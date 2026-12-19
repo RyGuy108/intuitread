@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, status
 
-from app.api.deps import ImporterDep, SessionDep, StorageDep, ZoteroDep
+from app.api.deps import ImporterDep, PrepDep, SessionDep, StorageDep, ZoteroDep
 from app.api.schemas import (
     PaperSummaryOut,
     ZoteroCollectionOut,
@@ -36,6 +36,7 @@ async def zotero_import(
     storage: StorageDep,
     zotero: ZoteroDep,
     links: ImporterDep,
+    prep: PrepDep,
 ) -> ZoteroImportOut:
     """Copy up to `limit` items into a folder named after the collection (or "Zotero").
     Nothing is kept of the API key: it is used for this request only."""
@@ -55,6 +56,8 @@ async def zotero_import(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(error)) from error
     except ProviderResponseError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
+    for paper in result.imported:
+        prep.start(paper.id)
     return ZoteroImportOut(
         folder_id=result.folder_id,
         imported=[PaperSummaryOut.model_validate(paper) for paper in result.imported],

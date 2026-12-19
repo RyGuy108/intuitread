@@ -4,7 +4,15 @@ from types import SimpleNamespace
 from typing import Any
 
 from app.ai.anthropic_explainer import FALLBACK_BETA, AnthropicExplainer
-from app.ai.base import ChatRequest, ExplainRequest, Level, PaperContext, Target
+from app.ai.base import (
+    ChatRequest,
+    DigestRequest,
+    DigestStage,
+    ExplainRequest,
+    Level,
+    PaperContext,
+    Target,
+)
 
 PAPER = PaperContext("p1", "A Paper", ["Ada"], [(1, "First page."), (2, "Second page.")])
 
@@ -43,23 +51,22 @@ def _explainer(client: FakeClient) -> AnthropicExplainer:
 
 
 def test_explain_request_shape() -> None:
-    client = FakeClient(
-        json.dumps({"explanation": "E", "key_terms": [], "quotes": ["First page."]})
-    )
+    client = FakeClient(json.dumps({"answer": "E", "key_terms": [], "quotes": ["First page."]}))
     draft = asyncio.run(
         _explainer(client).explain(
             PAPER,
             ExplainRequest(Target.SNIP, Level.GRAD, page_number=2, image_png=b"\x89PNG"),
         )
     )
-    assert draft.quotes == ["First page."]
+    assert draft.quotes == ["First page."] and draft.explanation == "E"
     call = client.calls[0]
     assert call["model"] == "claude-opus-5-5"
     assert call["betas"] == [FALLBACK_BETA] and call["fallbacks"] == "default"
     assert call["output_config"]["effort"] == "medium"
     assert call["output_config"]["format"]["type"] == "json_schema"
     system = call["system"]
-    assert system[1]["cache_control"] == {"type": "ephemeral"}
+    assert system[1]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
+    assert len(system) == 2  # no reading notes yet
     assert "[Page 2]\nSecond page." in system[1]["text"]
     content = call["messages"][0]["content"]
     assert content[0]["type"] == "image" and content[0]["source"]["media_type"] == "image/png"
@@ -67,7 +74,7 @@ def test_explain_request_shape() -> None:
 
 
 def test_chat_sends_memory_file_then_question() -> None:
-    client = FakeClient(json.dumps({"answer": "A", "quotes": []}))
+    client = FakeClient(json.dumps({"answer": "A", "key_terms": [], "quotes": []}))
     memory = "## Notes for the assistant\n\nI am a chemist.\n\n## Conversation\n\n### You\n\nQ1"
     asyncio.run(_explainer(client).chat(PAPER, ChatRequest("Why?", Level.EXPERT, memory=memory)))
     messages = client.calls[0]["messages"]
@@ -86,3 +93,25 @@ def test_refusal_and_bad_json_raise() -> None:
         asyncio.run(_explainer(FakeClient("", "refusal")).chat(PAPER, ChatRequest("q", Level.GRAD)))
     with pytest.raises(AIProviderError):
         asyncio.run(_explainer(FakeClient("not json")).chat(PAPER, ChatRequest("q", Level.GRAD)))
+
+
+def test_every_call_shares_one_output_format_so_the_cache_survives() -> None:
+    client = FakeClient(json.dumps({"answer": "A", "key_terms": [], "quotes": []}))
+    explainer = _explainer(client)
+    asyncio.run(explainer.chat(PAPER, ChatRequest("q", Level.GRAD)))
+    asyncio.run(explainer.explain(PAPER, ExplainRequest(Target.PAPER, Level.GRAD)))
+    asyncio.run(explainer.digest(PAPER, DigestRequest(DigestStage.MAP)))
+    formats = [call["output_config"] for call in client.calls]
+    assert formats[0] == formats[1] == formats[2]
+    prefixes = [call["system"] for call in client.calls]
+    assert prefixes[0] == prefixes[1] == prefixes[2]
+
+
+def test_reading_notes_follow_the_paper_with_their_own_cache_point() -> None:
+    client = FakeClient(json.dumps({"answer": "A", "key_terms": [], "quotes": []}))
+    read = PaperContext("p1", "A Paper", ["Ada"], [(1, "First page.")], digest="## Overview\nX")
+    asyncio.run(_explainer(client).chat(read, ChatRequest("q", Level.GRAD)))
+    system = client.calls[0]["system"]
+    assert "<paper>" in system[1]["text"]
+    assert system[2]["text"].startswith("<reading_notes>\n## Overview")
+    assert system[2]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}

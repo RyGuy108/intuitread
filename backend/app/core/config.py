@@ -1,6 +1,7 @@
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -40,6 +41,11 @@ class Settings(BaseSettings):
     ai_max_output_tokens: int = Field(default=16_000, ge=1_024, le=64_000)
     ai_timeout_seconds: float = Field(default=120.0, gt=0, le=600)
     chat_history_limit: int = Field(default=20, ge=2, le=100)
+    # How long Claude keeps a paper in its prompt cache after each use: "5m" or "1h". The hour
+    # costs more to write but keeps answers fast between a reader's questions.
+    anthropic_cache_ttl: Literal["5m", "1h"] = "1h"
+    # Read each paper and write reading notes as soon as it is added, before anyone asks.
+    prep_on_upload: bool = True
 
     # Paper metadata lookup (reused from Research Atlas).
     arxiv_base_url: str = "https://export.arxiv.org"

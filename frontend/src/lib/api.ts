@@ -118,6 +118,17 @@ export interface ChatMessage {
 export interface Memory {
   markdown: string;
   notes: string;
+  /** IntuitRead's own reading notes on the paper, written in the background after upload. */
+  reading_notes: string;
+}
+
+/** How far IntuitRead has read a paper ahead of questions. */
+export interface Prep {
+  state: "idle" | "reading" | "ready" | "failed" | "off";
+  stages_done: number;
+  stages_total: number;
+  stage: "map" | "deep" | null;
+  error: string | null;
 }
 
 export interface Backlink {
@@ -245,6 +256,7 @@ export const client = {
     request<ChatMessage[]>(`/papers/${paperId}/chat`, json("POST", body)),
   clearChat: (paperId: string) => request<void>(`/papers/${paperId}/chat`, { method: "DELETE" }),
   memory: (paperId: string) => request<Memory>(`/papers/${paperId}/memory`),
+  prep: (paperId: string) => request<Prep>(`/papers/${paperId}/prep`),
   updateMemory: (paperId: string, notes: string) =>
     request<Memory>(`/papers/${paperId}/memory`, json("PUT", { notes })),
 };

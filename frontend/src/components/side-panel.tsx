@@ -14,6 +14,7 @@ import {
   type Level,
   type MarginNote,
   type Paper,
+  type Prep,
 } from "@/lib/api";
 
 import { Download, Grip, Pencil, Trash } from "./icons";
@@ -25,18 +26,25 @@ export type Tab = "chat" | "summary" | "notes";
 export const DEFAULT_TABS: Tab[] = ["chat", "summary", "notes"];
 export type Dock = "left" | "right";
 
-/** A request on its way: shown at the end of the chat until the answer arrives. */
+/** A request that has no answer yet: shown at the end of the chat until it arrives. */
 export interface PendingTurn {
   kind: "chat" | "explain";
   text: string;
   label?: string;
   page?: number;
   image?: string;
+  /** The passage a question was asked about. */
+  focus?: string;
+}
+
+export interface QueuedTurn extends PendingTurn {
+  id: string;
 }
 
 export interface ChatState {
   messages: ChatMessage[];
-  pending: PendingTurn | null;
+  /** Requests without an answer yet, in order. The first is being answered; the rest wait. */
+  queue: QueuedTurn[];
   error: string | null;
   /** Snipped images by message id, kept for this visit only (they are not stored). */
   images: Record<string, string>;
@@ -52,6 +60,9 @@ interface SidePanelProps {
   attached: string | null;
   onClearAttached: () => void;
   onAsk: (question: string) => void;
+  onCancelQueued: (id: string) => void;
+  /** How far IntuitRead has read the paper ahead of questions. */
+  prep: Prep | null;
   onExplainAttached: () => void;
   onClearChat: () => void;
   onJump: (page: number) => void;
@@ -291,22 +302,25 @@ function ChatPanel({
   attached,
   onClearAttached,
   onAsk,
+  onCancelQueued,
   onExplainAttached,
   onClearChat,
   onJump,
+  prep,
 }: SidePanelProps) {
   const [question, setQuestion] = useState("");
   const [showMemory, setShowMemory] = useState(false);
   const end = useRef<HTMLDivElement>(null);
-  const { messages, pending, error, images } = chat;
+  const { messages, queue, error, images } = chat;
+  const busy = queue.length > 0;
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [messages, pending]);
+  }, [messages, queue.length]);
 
   function send() {
     const text = question.trim();
-    if (!text || pending) return;
+    if (!text) return;
     setQuestion("");
     onAsk(text);
   }
@@ -321,8 +335,9 @@ function ChatPanel({
           Memory
         </button>
       </div>
+      <PrepLine prep={prep} />
       <div className="messages">
-        {messages.length === 0 && !pending && (
+        {messages.length === 0 && !busy && (
           <div className="emptyPanel">
             <h2>Ask or explain</h2>
             <p>
@@ -359,26 +374,40 @@ function ChatPanel({
             )}
           </div>
         ))}
-        {pending && (
-          <>
-            <div className={`message user ${pending.kind}`}>
-              {pending.kind === "explain" ? (
-                <ExplainRequestCard
-                  label={pending.label ?? "Passage"}
-                  page={pending.page}
-                  source={pending.text}
-                  image={pending.image}
-                  onJump={onJump}
-                />
+        {queue.map((turn, index) => (
+          <div key={turn.id} className={`message user ${turn.kind} queued ${index === 0 ? "active" : "waiting"}`}>
+            {turn.kind === "explain" ? (
+              <ExplainRequestCard
+                label={turn.label ?? "Passage"}
+                page={turn.page}
+                source={turn.text}
+                image={turn.image}
+                onJump={onJump}
+              />
+            ) : (
+              <>
+                {turn.focus && <blockquote className="sourceText">{turn.focus}</blockquote>}
+                <p>{turn.text}</p>
+              </>
+            )}
+            <p className="turnStatus" role="status">
+              {index === 0 ? (
+                <>
+                  <span className="spinner" aria-hidden />
+                  {turn.kind === "explain" ? "Explaining…" : "Answering…"}
+                </>
               ) : (
-                <p>{pending.text}</p>
+                <>
+                  <span className="queueBadge">{ordinal(index)} in line</span>
+                  Waits for the answer above
+                  <button type="button" className="textButton" onClick={() => onCancelQueued(turn.id)}>
+                    Cancel
+                  </button>
+                </>
               )}
-            </div>
-            <p className="status" role="status">
-              {pending.kind === "explain" ? "Reading the paper…" : "Thinking…"}
             </p>
-          </>
-        )}
+          </div>
+        ))}
         {error && <p className="error" role="alert">{error}</p>}
         <div ref={end} />
       </div>
@@ -389,6 +418,14 @@ function ChatPanel({
           send();
         }}
       >
+        {busy && (
+          <p className="queueBar" role="status">
+            <span className="spinner" aria-hidden />
+            {queue.length === 1
+              ? "Working on 1 request. You can keep asking; new ones wait their turn."
+              : `Working on 1 request, ${queue.length - 1} waiting. They run in order.`}
+          </p>
+        )}
         {attached && (
           <p className="focusChip">
             About: <q>{attached.length > 140 ? `${attached.slice(0, 140)}…` : attached}</q>
@@ -414,7 +451,7 @@ function ChatPanel({
           <button
             type="button"
             className={`button ${attached && !question.trim() ? "primary" : ""}`}
-            disabled={!attached || !!pending}
+            disabled={!attached}
             onClick={onExplainAttached}
             title={attached ? "Explain the attached passage" : "Select text in the paper first, then choose Explain"}
           >
@@ -423,9 +460,10 @@ function ChatPanel({
           <button
             className={`button ${!attached || question.trim() ? "primary" : ""}`}
             type="submit"
-            disabled={!question.trim() || !!pending}
+            disabled={!question.trim()}
+            title={busy ? "Adds your question to the queue; it is answered after the ones before it" : undefined}
           >
-            Ask
+            {busy ? "Ask next" : "Ask"}
           </button>
           {messages.length > 0 && (
             <span className="pushRight">
@@ -444,8 +482,41 @@ function ChatPanel({
 }
 
 /** The paper's memory file: the reader's notes for the assistant plus the whole conversation. */
+function ordinal(index: number): string {
+  if (index === 1) return "Next";
+  const suffix = index === 2 ? "nd" : index === 3 ? "rd" : "th";
+  return `${index}${suffix}`;
+}
+
+/** One line under the chat header on how far the background read of the paper has got. */
+function PrepLine({ prep }: { prep: Prep | null }) {
+  if (!prep || prep.state === "off" || prep.state === "idle") return null;
+  if (prep.state === "ready") {
+    return <p className="prepLine ready">Paper read ahead of time. Answers draw on those notes.</p>;
+  }
+  if (prep.state === "failed") {
+    return (
+      <p className="prepLine failed">
+        Couldn&apos;t read the paper ahead of time ({prep.error}). Answers still work, but take longer. Retrying
+        shortly.
+      </p>
+    );
+  }
+  const step =
+    prep.stage === "deep"
+      ? "Quick map done; now working through equations and figures"
+      : "Reading the whole paper so answers come fast";
+  return (
+    <p className="prepLine reading" role="status">
+      <span className="spinner" aria-hidden />
+      {step} ({Math.min(prep.stages_done + 1, prep.stages_total)} of {prep.stages_total})…
+    </p>
+  );
+}
+
 function MemoryView({ paper, onBack }: { paper: Paper; onBack: () => void }) {
   const [markdown, setMarkdown] = useState<string | null>(null);
+  const [readingNotes, setReadingNotes] = useState("");
   const [notes, setNotes] = useState("");
   const [saved, setSaved] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -454,6 +525,7 @@ function MemoryView({ paper, onBack }: { paper: Paper; onBack: () => void }) {
     client.memory(paper.id).then(
       (memory) => {
         setMarkdown(memory.markdown);
+        setReadingNotes(memory.reading_notes);
         setNotes(memory.notes);
         setSaved(memory.notes);
       },
@@ -501,6 +573,12 @@ function MemoryView({ paper, onBack }: { paper: Paper; onBack: () => void }) {
         </button>
         {notes !== saved && <span className="hint">Unsaved</span>}
       </div>
+      {readingNotes && (
+        <details className="memoryFile">
+          <summary>IntuitRead&apos;s reading notes on this paper</summary>
+          <Markdown text={readingNotes} />
+        </details>
+      )}
       {markdown && (
         <details className="memoryFile">
           <summary>View the whole file</summary>

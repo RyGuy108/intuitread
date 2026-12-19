@@ -174,6 +174,16 @@ class ChatIn(BaseModel):
 class MemoryOut(BaseModel):
     markdown: str
     notes: str
+    # IntuitRead's own reading notes on the paper, written in the background after upload.
+    reading_notes: str = ""
+
+
+class PrepOut(BaseModel):
+    state: str  # idle, reading, ready, failed or off
+    stages_done: int
+    stages_total: int
+    stage: str | None
+    error: str | None
 
 
 class MemoryIn(BaseModel):

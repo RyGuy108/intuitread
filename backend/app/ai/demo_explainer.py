@@ -10,6 +10,8 @@ from app.ai.base import (
     LEVEL_GUIDE,
     ChatDraft,
     ChatRequest,
+    DigestRequest,
+    DigestStage,
     ExplainDraft,
     ExplainRequest,
     KeyTerm,
@@ -70,6 +72,16 @@ class DemoExplainer:
             answer=f'{DEMO_NOTICE}\n\nThe most relevant sentence I found: "{best[1]}"',
             quotes=[best[1]],
         )
+
+    async def digest(self, paper: PaperContext, request: DigestRequest) -> str:
+        if request.stage is DigestStage.MAP:
+            lines = [f"## Map of _{paper.title}_", "", DEMO_NOTICE, ""]
+            for number, text in paper.pages:
+                first = next(iter(_sentences(text)), "(no text on this page)")
+                lines.append(f"- p. {number}: {first}")
+            return "\n".join(lines)
+        terms = _key_terms(" ".join(text for _, text in paper.pages))
+        return "## Key terms\n\n" + "\n".join(f"- {t}" for t in terms) if terms else ""
 
 
 def _sentences(text: str) -> list[str]:

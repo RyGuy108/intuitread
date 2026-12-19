@@ -11,19 +11,30 @@ from app.ai.base import (
     AIRefusedError,
     ChatDraft,
     ChatRequest,
+    DigestRequest,
     ExplainDraft,
     ExplainRequest,
+    KeyTerm,
     PaperContext,
 )
-from app.ai.prompts import SYSTEM_PROMPT, chat_instruction, explain_instruction, paper_block
+from app.ai.prompts import (
+    SYSTEM_PROMPT,
+    chat_instruction,
+    digest_block,
+    digest_instruction,
+    explain_instruction,
+    paper_block,
+)
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
-_QUOTES_SCHEMA: dict[str, Any] = {"type": "array", "items": {"type": "string"}}
-EXPLAIN_SCHEMA: dict[str, Any] = {
+# One output format for every call on a paper. The API renders the format into the prompt, so a
+# different schema per call type (as explain and chat once had) throws the cached paper away
+# each time the reader switches between them.
+OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "explanation": {"type": "string"},
+        "answer": {"type": "string"},
         "key_terms": {
             "type": "array",
             "items": {
@@ -33,17 +44,17 @@ EXPLAIN_SCHEMA: dict[str, Any] = {
                 "additionalProperties": False,
             },
         },
-        "quotes": _QUOTES_SCHEMA,
+        "quotes": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["explanation", "key_terms", "quotes"],
+    "required": ["answer", "key_terms", "quotes"],
     "additionalProperties": False,
 }
-CHAT_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {"answer": {"type": "string"}, "quotes": _QUOTES_SCHEMA},
-    "required": ["answer", "quotes"],
-    "additionalProperties": False,
-}
+
+
+class _Output(BaseModel):
+    answer: str
+    key_terms: list[KeyTerm] = []
+    quotes: list[str] = []
 
 
 class AnthropicExplainer:
@@ -56,11 +67,13 @@ class AnthropicExplainer:
         model: str,
         effort: str,
         max_tokens: int,
+        cache_ttl: str = "1h",
     ) -> None:
         self._client = client
         self._model = model
         self._effort = effort
         self._max_tokens = max_tokens
+        self._cache = {"type": "ephemeral", "ttl": cache_ttl}
 
     async def explain(self, paper: PaperContext, request: ExplainRequest) -> ExplainDraft:
         content: list[dict[str, Any]] = []
@@ -76,29 +89,33 @@ class AnthropicExplainer:
                 }
             )
         content.append({"type": "text", "text": explain_instruction(request)})
-        return await self._call(
-            paper, [{"role": "user", "content": content}], EXPLAIN_SCHEMA, ExplainDraft
-        )
+        out = await self._call(paper, [{"role": "user", "content": content}])
+        return ExplainDraft(explanation=out.answer, key_terms=out.key_terms, quotes=out.quotes)
 
     async def chat(self, paper: PaperContext, request: ChatRequest) -> ChatDraft:
         # Earlier turns come from the memory file inside the instruction, so explanations and
         # chat answers share one history.
         messages: list[dict[str, Any]] = [{"role": "user", "content": chat_instruction(request)}]
-        return await self._call(paper, messages, CHAT_SCHEMA, ChatDraft)
+        out = await self._call(paper, messages)
+        return ChatDraft(answer=out.answer, quotes=out.quotes)
 
-    async def _call[ModelT: BaseModel](
-        self,
-        paper: PaperContext,
-        messages: list[dict[str, Any]],
-        schema: dict[str, Any],
-        model_type: type[ModelT],
-    ) -> ModelT:
-        # The instructions and the paper text form a stable prefix shared by every explain and
-        # chat call on the same paper, so the cache breakpoint sits right after the paper.
-        system = [
+    async def digest(self, paper: PaperContext, request: DigestRequest) -> str:
+        out = await self._call(paper, [{"role": "user", "content": digest_instruction(request)}])
+        return out.answer
+
+    async def _call(self, paper: PaperContext, messages: list[dict[str, Any]]) -> _Output:
+        # The instructions and the paper text form a stable prefix shared by every call on the
+        # same paper, so the first cache breakpoint sits right after the paper. The digest call
+        # made on upload writes it, so the reader's first question reads the paper from cache.
+        # The reading notes get a second breakpoint: they change once or twice per paper.
+        system: list[dict[str, Any]] = [
             {"type": "text", "text": SYSTEM_PROMPT},
-            {"type": "text", "text": paper_block(paper), "cache_control": {"type": "ephemeral"}},
+            {"type": "text", "text": paper_block(paper), "cache_control": self._cache},
         ]
+        if paper.digest.strip():
+            system.append(
+                {"type": "text", "text": digest_block(paper), "cache_control": self._cache}
+            )
         try:
             async with self._client.beta.messages.stream(
                 model=self._model,
@@ -107,7 +124,10 @@ class AnthropicExplainer:
                 messages=messages,  # type: ignore[arg-type]
                 output_config=cast(
                     BetaOutputConfigParam,
-                    {"effort": self._effort, "format": {"type": "json_schema", "schema": schema}},
+                    {
+                        "effort": self._effort,
+                        "format": {"type": "json_schema", "schema": OUTPUT_SCHEMA},
+                    },
                 ),
                 betas=[FALLBACK_BETA],
                 fallbacks="default",
@@ -128,6 +148,6 @@ class AnthropicExplainer:
         if text is None:
             raise AIProviderError("Claude returned no answer")
         try:
-            return model_type.model_validate(json.loads(text))
+            return _Output.model_validate(json.loads(text))
         except (json.JSONDecodeError, ValidationError) as error:
             raise AIProviderError("Claude returned an answer in the wrong shape") from error
