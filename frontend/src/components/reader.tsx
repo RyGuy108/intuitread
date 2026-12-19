@@ -141,6 +141,46 @@ export function Reader({ paperId }: { paperId: string }) {
 
   const reportError = (caught: unknown) => setError((caught as Error).message);
 
+  // Deleting shows an Undo in the Notes tab for a few seconds, which re-creates the item.
+  const [undo, setUndo] = useState<{ label: string; run: () => void } | null>(null);
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  function offerUndo(label: string, run: () => Promise<void>) {
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    setUndo({
+      label,
+      run: () => {
+        setUndo(null);
+        run().catch(reportError);
+      },
+    });
+    undoTimer.current = setTimeout(() => setUndo(null), 8000);
+  }
+
+  function deleteHighlight(highlight: Highlight) {
+    client.deleteHighlight(highlight.id).then(() => {
+      setHighlights((all) => all.filter((h) => h.id !== highlight.id));
+      offerUndo("Highlight deleted.", async () => {
+        const { page_number, rects, quote, note, color } = highlight;
+        const restored = await client.createHighlight(paperId, { page_number, rects, quote, note, color });
+        setHighlights((all) => [...all, restored]);
+      });
+    }, reportError);
+  }
+
+  function deleteNote(note: MarginNote) {
+    client.deleteMarginNote(note.id).then(() => {
+      setNotes((all) => all.filter((n) => n.id !== note.id));
+      offerUndo("Note deleted.", async () => {
+        const restored = await client.createMarginNote(paperId, {
+          page_number: note.page_number,
+          y: note.y,
+          text: note.text,
+        });
+        setNotes((all) => [...all, restored]);
+      });
+    }, reportError);
+  }
+
   const runExplain = useCallback(
     async (state: Omit<ExplainState, "loading">, body: Parameters<typeof client.explain>[1]) => {
       const sequence = ++explainSeq.current;
@@ -471,12 +511,7 @@ export function Reader({ paperId }: { paperId: string }) {
                   reportError,
                 )
               }
-              onHighlightDelete={(highlight) =>
-                client.deleteHighlight(highlight.id).then(
-                  () => setHighlights((all) => all.filter((h) => h.id !== highlight.id)),
-                  reportError,
-                )
-              }
+              onHighlightDelete={deleteHighlight}
             />
           )}
           {doc &&
@@ -521,12 +556,7 @@ export function Reader({ paperId }: { paperId: string }) {
                       reportError,
                     )
                   }
-                  onHighlightDelete={(highlight) =>
-                    client.deleteHighlight(highlight.id).then(
-                      () => setHighlights((all) => all.filter((h) => h.id !== highlight.id)),
-                      reportError,
-                    )
-                  }
+                  onHighlightDelete={deleteHighlight}
                   onNoteCreate={async (page, y, text) => {
                     try {
                       const created = await client.createMarginNote(paper.id, { page_number: page, y, text });
@@ -542,12 +572,7 @@ export function Reader({ paperId }: { paperId: string }) {
                       reportError,
                     )
                   }
-                  onNoteDelete={(note) =>
-                    client.deleteMarginNote(note.id).then(
-                      () => setNotes((all) => all.filter((n) => n.id !== note.id)),
-                      reportError,
-                    )
-                  }
+                  onNoteDelete={deleteNote}
                 />
               );
             })}
@@ -581,6 +606,9 @@ export function Reader({ paperId }: { paperId: string }) {
           notes={notes}
           backlinks={backlinks}
           outline={outline}
+          onDeleteHighlight={deleteHighlight}
+          onDeleteNote={deleteNote}
+          undo={undo}
           currentPage={currentPage}
         />
         )}
