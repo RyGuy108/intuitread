@@ -63,6 +63,21 @@ def test_search_and_summary_update(client: TestClient, paper_id: str) -> None:
     assert client.get("/api/v1/papers", params={"q": "diffusion"}).json() == []
 
 
+def test_page_text_range(client: TestClient, paper_id: str) -> None:
+    whole = client.get(f"/api/v1/papers/{paper_id}/text").json()
+    assert whole["page_count"] == 2
+    assert [page["page_number"] for page in whole["pages"]] == [1, 2]
+    assert "sparse attention pattern" in whole["pages"][0]["text"]
+
+    second = client.get(f"/api/v1/papers/{paper_id}/text", params={"start_page": 2}).json()
+    assert [page["page_number"] for page in second["pages"]] == [2]
+    past_end = client.get(
+        f"/api/v1/papers/{paper_id}/text", params={"start_page": 1, "end_page": 99}
+    ).json()
+    assert len(past_end["pages"]) == 2
+    assert client.get("/api/v1/papers/missing/text").status_code == 404
+
+
 def test_delete_paper_removes_it(client: TestClient, paper_id: str) -> None:
     assert client.delete(f"/api/v1/papers/{paper_id}").status_code == 204
     assert client.get(f"/api/v1/papers/{paper_id}").status_code == 404

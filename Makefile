@@ -1,4 +1,4 @@
-.PHONY: up check backend-check frontend-check migrate
+.PHONY: up check backend-check frontend-check mcp-check migrate
 
 up:
 	docker compose up --build
@@ -12,4 +12,7 @@ backend-check:
 frontend-check:
 	cd frontend && npm run lint && npm run typecheck && npm test && npm run build
 
-check: backend-check frontend-check
+mcp-check:
+	cd mcp-server && ruff check . && ruff format --check . && mypy intuitread_mcp && pytest
+
+check: backend-check frontend-check mcp-check

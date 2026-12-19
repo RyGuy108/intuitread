@@ -38,16 +38,27 @@ class PaperSummaryOut(ORM):
     venue: str | None
     folder_id: str | None
     page_count: int
+    doi: str | None
+    arxiv_id: str | None
+    source_url: str | None
     created_at: datetime
     updated_at: datetime
 
 
 class PaperOut(PaperSummaryOut):
     abstract: str | None
-    doi: str | None
-    arxiv_id: str | None
-    source_url: str | None
     summary: str
+
+
+class PageTextOut(BaseModel):
+    page_number: int
+    text: str
+
+
+class PaperTextOut(BaseModel):
+    paper_id: str
+    page_count: int
+    pages: list[PageTextOut]
 
 
 class PaperImport(BaseModel):
