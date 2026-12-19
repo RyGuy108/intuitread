@@ -20,6 +20,7 @@ import { toPageRects } from "@/lib/geometry";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 import { openPdf, type OpenedPdf, type PageSize } from "@/lib/pdf";
 
+import { ChevronLeft, Crop, Cursor, Download, Minus, Pilcrow, Plus, SidebarRight } from "./icons";
 import { PdfPage, type Mode } from "./pdf-page";
 import { SidePanel, type ExplainState, type Tab } from "./side-panel";
 
@@ -54,6 +55,9 @@ export function Reader({ paperId }: { paperId: string }) {
   const [pulsePage, setPulsePage] = useState<number | null>(null);
   const [provider, setProvider] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
+  const [openHighlight, setOpenHighlight] = useState<string | null>(null);
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [currentPage, setCurrentPage] = useState(1);
   const pagesRef = useRef<HTMLDivElement>(null);
   const explainSeq = useRef(0);
 
@@ -93,6 +97,7 @@ export function Reader({ paperId }: { paperId: string }) {
     async (state: Omit<ExplainState, "loading">, body: Parameters<typeof client.explain>[1]) => {
       const sequence = ++explainSeq.current;
       setTab("explain");
+      setPanelOpen(true);
       setExplain({ ...state, loading: true });
       try {
         const result = await client.explain(paperId, body);
@@ -164,13 +169,7 @@ export function Reader({ paperId }: { paperId: string }) {
         color,
       });
       setHighlights((current) => [...current, created]);
-      if (withNote) {
-        const note = window.prompt("Note for this highlight (Markdown, [[links]] work):");
-        if (note?.trim()) {
-          const updated = await client.updateHighlight(created.id, { note });
-          setHighlights((current) => current.map((h) => (h.id === updated.id ? updated : h)));
-        }
-      }
+      if (withNote) setOpenHighlight(created.id);
     } catch (caught) {
       reportError(caught);
     }
@@ -208,8 +207,8 @@ export function Reader({ paperId }: { paperId: string }) {
   return (
     <div className="reader">
       <div className="readerBar">
-        <Link href="/" className="back">
-          ← Library
+        <Link href="/" className="iconButton" aria-label="Back to library" title="Back to library">
+          <ChevronLeft />
         </Link>
         {editingTitle ? (
           <input
@@ -240,11 +239,11 @@ export function Reader({ paperId }: { paperId: string }) {
         <div className="modeSwitch" role="radiogroup" aria-label="Reading tool">
           {(
             [
-              ["select", "Select", "V"],
-              ["paragraph", "Paragraph", "P"],
-              ["snip", "Snip", "S"],
+              ["select", "Select", "V", Cursor],
+              ["paragraph", "Paragraph", "P", Pilcrow],
+              ["snip", "Snip", "S", Crop],
             ] as const
-          ).map(([value, label, key]) => (
+          ).map(([value, label, key, ToolIcon]) => (
             <button
               key={value}
               role="radio"
@@ -253,12 +252,13 @@ export function Reader({ paperId }: { paperId: string }) {
               onClick={() => setMode(value)}
               title={`${label} (${key})`}
             >
-              {label}
+              <ToolIcon />
+              <span>{label}</span>
             </button>
           ))}
         </div>
         <label className="levelPicker">
-          <span className="label">Explain for</span>
+          <span className="toolbarLabel">Level</span>
           <select
             value={level}
             onChange={(event) => {
@@ -275,25 +275,65 @@ export function Reader({ paperId }: { paperId: string }) {
           </select>
         </label>
         <div className="zoom" aria-label="Zoom">
-          <button onClick={() => setScaleIndex((i) => Math.max(0, i - 1))} aria-label="Zoom out" disabled={scaleIndex === 0}>
-            −
+          <button
+            className="iconButton small"
+            onClick={() => setScaleIndex((i) => Math.max(0, i - 1))}
+            aria-label="Zoom out"
+            disabled={scaleIndex === 0}
+          >
+            <Minus />
           </button>
           <span>{Math.round(scale * 100)}%</span>
           <button
+            className="iconButton small"
             onClick={() => setScaleIndex((i) => Math.min(SCALES.length - 1, i + 1))}
             aria-label="Zoom in"
             disabled={scaleIndex === SCALES.length - 1}
           >
-            +
+            <Plus />
           </button>
         </div>
-        <a className="textButton" href={exportUrl(paper.id)} download>
-          Export .md
+        {doc && (
+          <form
+            className="pageCounter"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const input = event.currentTarget.elements.namedItem("page") as HTMLInputElement;
+              const target = Math.min(doc.sizes.length, Math.max(1, Number(input.value) || 1));
+              jumpTo(target);
+              input.blur();
+            }}
+          >
+            <label className="visuallyHidden" htmlFor="page-input">
+              Go to page
+            </label>
+            <input id="page-input" name="page" key={currentPage} defaultValue={currentPage} inputMode="numeric" />
+            <span>of {doc.sizes.length}</span>
+          </form>
+        )}
+        <a
+          className="iconButton"
+          href={exportUrl(paper.id)}
+          download
+          aria-label="Export notes as Markdown"
+          title="Export notes as Markdown"
+        >
+          <Download />
         </a>
+        <button
+          className={`iconButton ${panelOpen ? "on" : ""}`}
+          aria-pressed={panelOpen}
+          aria-label={panelOpen ? "Hide panel" : "Show panel"}
+          onClick={() => setPanelOpen((open) => !open)}
+          title={panelOpen ? "Hide panel" : "Show panel"}
+        >
+          <SidebarRight />
+        </button>
       </div>
       {provider === "demo" && (
         <p className="demoBanner">
-          AI is in demo mode: set <code>ANTHROPIC_API_KEY</code> on the API server for real explanations.
+          Demo mode. Explanations are placeholders built from the paper&rsquo;s own sentences. Set{" "}
+          <code>ANTHROPIC_API_KEY</code> on the API server to use Claude.
         </p>
       )}
       {error && (
@@ -305,8 +345,25 @@ export function Reader({ paperId }: { paperId: string }) {
         </p>
       )}
 
-      <div className="readerBody">
-        <div className="pages" ref={pagesRef} onMouseUp={() => setTimeout(captureSelection, 0)}>
+      <div className={`readerBody ${panelOpen ? "" : "panelClosed"}`}>
+        <div
+          className="pages"
+          ref={pagesRef}
+          onMouseUp={() => setTimeout(captureSelection, 0)}
+          onScroll={(event) => {
+            const container = event.currentTarget;
+            const middle = container.getBoundingClientRect().top + container.clientHeight / 3;
+            const rows = container.querySelectorAll<HTMLElement>("[data-page]");
+            for (const row of rows) {
+              const rect = row.getBoundingClientRect();
+              if (rect.bottom >= middle) {
+                const number = Number(row.dataset.page);
+                if (number !== currentPage) setCurrentPage(number);
+                break;
+              }
+            }
+          }}
+        >
           {!doc && <p className="status">Rendering PDF…</p>}
           {doc &&
             doc.sizes.map((size, index) => {
@@ -320,6 +377,8 @@ export function Reader({ paperId }: { paperId: string }) {
                   scale={scale}
                   mode={mode}
                   pulse={pulsePage === number}
+                  openHighlightId={openHighlight}
+                  onOpenHandled={() => setOpenHighlight(null)}
                   highlights={highlights.filter((h) => h.page_number === number)}
                   notes={notes.filter((n) => n.page_number === number)}
                   onParagraph={(page, text, y) =>
@@ -377,6 +436,7 @@ export function Reader({ paperId }: { paperId: string }) {
               );
             })}
         </div>
+        {panelOpen && (
         <SidePanel
           tab={tab}
           onTab={setTab}
@@ -405,6 +465,7 @@ export function Reader({ paperId }: { paperId: string }) {
           notes={notes}
           backlinks={backlinks}
         />
+        )}
       </div>
 
       {selection && (
@@ -416,7 +477,7 @@ export function Reader({ paperId }: { paperId: string }) {
           onMouseUp={(event) => event.stopPropagation()}
         >
           <button
-            className="inkButton small"
+            className="button small primary"
             onClick={() => {
               const pending = selection;
               setSelection(null);
@@ -428,6 +489,7 @@ export function Reader({ paperId }: { paperId: string }) {
           >
             Explain
           </button>
+          <span className="menuDivider" aria-hidden="true" />
           <span className="swatches" aria-label="Highlight">
             {(["yellow", "green", "blue", "pink"] as const).map((color) => (
               <button
@@ -439,18 +501,20 @@ export function Reader({ paperId }: { paperId: string }) {
               />
             ))}
           </span>
-          <button className="textButton" onClick={() => void addHighlight("yellow", true)}>
-            Highlight + note
+          <span className="menuDivider" aria-hidden="true" />
+          <button className="menuButton" onClick={() => void addHighlight("yellow", true)}>
+            Add note
           </button>
           <button
-            className="textButton"
+            className="menuButton"
             onClick={() => {
               setChatFocus(selection.text);
               setSelection(null);
               setTab("chat");
+              setPanelOpen(true);
             }}
           >
-            Ask
+            Ask in chat
           </button>
         </div>
       )}

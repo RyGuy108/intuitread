@@ -32,6 +32,9 @@ interface PdfPageProps extends PageActions {
   highlights: Highlight[];
   notes: MarginNote[];
   pulse: boolean;
+  /** A highlight to open with its note editor, e.g. right after "Highlight + note". */
+  openHighlightId: string | null;
+  onOpenHandled: () => void;
 }
 
 export function PdfPage(props: PdfPageProps) {
@@ -146,8 +149,13 @@ export function PdfPage(props: PdfPageProps) {
     else hideTimer.current = setTimeout(() => setHovered(null), 250);
   }
 
-  const tipId = pinned ?? hovered;
+  const requested = highlights.some((h) => h.id === props.openHighlightId) ? props.openHighlightId : null;
+  const pinnedId = pinned ?? requested;
+  const tipId = pinnedId ?? hovered;
   const tip = highlights.find((h) => h.id === tipId);
+  const releaseRequest = () => {
+    if (requested) props.onOpenHandled();
+  };
 
   return (
     <div className="pageRow" ref={wrapper} data-page={pageNumber}>
@@ -233,17 +241,20 @@ export function PdfPage(props: PdfPageProps) {
             highlight={tip}
             top={(tip.rects[tip.rects.length - 1].y + tip.rects[tip.rects.length - 1].h) * height + 6}
             left={Math.min(tip.rects[0].x * width, width - 300)}
-            pinned={pinned === tip.id}
+            pinned={pinnedId === tip.id}
             onEnter={() => showTip(tip.id)}
             onLeave={() => showTip(null)}
             onPin={() => setPinned(tip.id)}
+            onCancelEdit={releaseRequest}
             onClose={() => {
               setPinned(null);
               setHovered(null);
+              releaseRequest();
             }}
             onSave={(note) => props.onHighlightNote(tip, note)}
             onDelete={() => {
               setPinned(null);
+              releaseRequest();
               props.onHighlightDelete(tip);
             }}
           />
@@ -272,6 +283,7 @@ function HighlightTip({
   onEnter,
   onLeave,
   onPin,
+  onCancelEdit,
   onClose,
   onSave,
   onDelete,
@@ -283,12 +295,23 @@ function HighlightTip({
   onEnter: () => void;
   onLeave: () => void;
   onPin: () => void;
+  onCancelEdit: () => void;
   onClose: () => void;
   onSave: (note: string) => void;
   onDelete: () => void;
 }) {
   const [editing, setEditing] = useState(pinned && !highlight.note);
   const [draft, setDraft] = useState(highlight.note);
+  // Once saved, the note goes back to showing only on hover.
+  const save = () => {
+    onSave(draft);
+    setEditing(false);
+    onClose();
+  };
+  const cancel = () => {
+    setEditing(false);
+    onCancelEdit();
+  };
   return (
     <div
       className="highlightTip"
@@ -307,26 +330,14 @@ function HighlightTip({
             value={draft}
             onChange={setDraft}
             autoFocus
-            onSubmit={() => {
-              onSave(draft);
-              setEditing(false);
-              onClose();
-            }}
-            onCancel={() => setEditing(false)}
+            onSubmit={save}
+            onCancel={cancel}
           />
           <div className="tipActions">
-            <button
-              className="inkButton small"
-              onClick={() => {
-                onSave(draft);
-                setEditing(false);
-                // Once saved, the note goes back to showing only on hover.
-                onClose();
-              }}
-            >
+            <button className="button small primary" onClick={save}>
               Save note
             </button>
-            <button className="textButton" onClick={() => setEditing(false)}>
+            <button className="button small" onClick={cancel}>
               Cancel
             </button>
           </div>
@@ -435,7 +446,7 @@ function MarginColumn({
               />
               <div className="tipActions">
                 <button
-                  className="inkButton small"
+                  className="button small primary"
                   onClick={() => {
                     if (editing.text.trim()) onUpdate(note, editing.text);
                     setEditing(null);
@@ -474,7 +485,7 @@ function MarginColumn({
             onChange={(text) => setDraft({ ...draft, text })}
             autoFocus
             rows={4}
-            placeholder="Margin note (Markdown, [[links]])"
+            placeholder="Write a note. Markdown and [[links]] work."
             onSubmit={() => {
               if (draft.text.trim()) void onCreate(pageNumber, draft.y, draft.text).then(() => setDraft(null));
             }}
@@ -482,13 +493,13 @@ function MarginColumn({
           />
           <div className="tipActions">
             <button
-              className="inkButton small"
+              className="button small primary"
               disabled={!draft.text.trim()}
               onClick={() => void onCreate(pageNumber, draft.y, draft.text).then(() => setDraft(null))}
             >
               Save
             </button>
-            <button className="textButton" onClick={() => setDraft(null)}>
+            <button className="button small" onClick={() => setDraft(null)}>
               Cancel
             </button>
           </div>

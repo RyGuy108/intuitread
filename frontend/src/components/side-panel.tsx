@@ -15,6 +15,7 @@ import {
   type Paper,
 } from "@/lib/api";
 
+import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
 import { NoteEditor } from "./note-editor";
 
@@ -103,19 +104,14 @@ function ExplainPanel({ explain, onJump, onSaveExplanation, onFollowUp }: SidePa
   if (!explain) {
     return (
       <div className="emptyPanel">
-        <h2>Ask about anything on the page</h2>
-        <ul>
-          <li>
-            <strong>Select text</strong>, then choose <em>Explain</em>. Nothing is highlighted unless you ask.
-          </li>
-          <li>
-            Switch to <strong>Paragraph</strong> (P) and click any paragraph to explain all of it.
-          </li>
-          <li>
-            Use <strong>Snip</strong> (S) and drag over an equation, figure or table.
-          </li>
-        </ul>
-        <p className="hint">Pick the explanation level at the top. Every explanation cites the sentences it rests on.</p>
+        <h2>Nothing explained yet</h2>
+        <p>
+          Select text and choose Explain, or switch to Paragraph (P) and click a paragraph. For an equation,
+          figure or table, switch to Snip (S) and drag a box around it.
+        </p>
+        <p className="hint">
+          Explanations are written for the level set in the toolbar and quote the sentences they rely on.
+        </p>
       </div>
     );
   }
@@ -158,11 +154,11 @@ function ExplainPanel({ explain, onJump, onSaveExplanation, onFollowUp }: SidePa
           )}
           <div className="panelActions">
             {explain.page && (
-              <button className="ghostButton" onClick={() => onSaveExplanation(explain)}>
+              <button className="button" onClick={() => onSaveExplanation(explain)}>
                 Save to margin
               </button>
             )}
-            <button className="ghostButton" onClick={() => onFollowUp(explain.source ?? explain.label)}>
+            <button className="button" onClick={() => onFollowUp(explain.source ?? explain.label)}>
               Ask a follow-up
             </button>
           </div>
@@ -209,7 +205,7 @@ function ChatPanel({ paper, level, chatFocus, onClearFocus, onJump }: SidePanelP
     <div className="chatPanel">
       <div className="messages">
         {messages.length === 0 && !pending && (
-          <p className="hint">Ask anything about this paper: its method, a result, how it compares, what a term means.</p>
+          <p className="hint">Ask about the method, a result or a term. Answers quote the paper.</p>
         )}
         {messages.map((message) => (
           <div key={message.id} className={`message ${message.role}`}>
@@ -257,21 +253,16 @@ function ChatPanel({ paper, level, chatFocus, onClearFocus, onJump }: SidePanelP
           }}
         />
         <div className="panelActions">
-          <button className="inkButton" type="submit" disabled={!question.trim() || !!pending}>
+          <button className="button primary" type="submit" disabled={!question.trim() || !!pending}>
             Ask
           </button>
           {messages.length > 0 && (
-            <button
-              type="button"
-              className="textButton"
-              onClick={() => {
-                if (window.confirm("Clear this conversation?")) {
-                  void client.clearChat(paper.id).then(() => setMessages([]));
-                }
-              }}
-            >
-              Clear chat
-            </button>
+            <ConfirmButton
+              label="Clear chat"
+              question="Clear this conversation?"
+              confirmLabel="Clear"
+              onConfirm={() => void client.clearChat(paper.id).then(() => setMessages([]))}
+            />
           )}
         </div>
       </form>
@@ -299,11 +290,11 @@ function SummaryPanel({ paper, level, onSummary, onJump }: SidePanelProps) {
   return (
     <div className="summaryPanel">
       <div className="panelActions">
-        <button className="ghostButton" onClick={() => setEditing(!editing)}>
+        <button className="button" onClick={() => setEditing(!editing)}>
           {editing ? "Preview" : "Edit"}
         </button>
         <button
-          className="ghostButton"
+          className="button"
           disabled={drafting}
           onClick={async () => {
             setDrafting(true);
@@ -331,7 +322,7 @@ function SummaryPanel({ paper, level, onSummary, onJump }: SidePanelProps) {
           value={text}
           onChange={setText}
           rows={18}
-          placeholder="Your high-level summary of the paper. Markdown and [[links]] to other papers work here."
+          placeholder="Summarize the paper in your own words. Markdown and [[links]] to other papers work here."
         />
       ) : text.trim() ? (
         <Markdown text={text} />
@@ -356,7 +347,7 @@ function NotesPanel({ highlights, notes, backlinks, onJump }: SidePanelProps) {
   ].sort((a, b) => a.page - b.page || a.y - b.y);
   return (
     <div className="notesPanel">
-      {items.length === 0 && <p className="hint">Highlights and margin notes you make will be listed here.</p>}
+      {items.length === 0 && <p className="hint">Your highlights and margin notes will appear here.</p>}
       <ol className="noteList">
         {items.map((item) => (
           <li key={item.kind === "highlight" ? item.h.id : item.n.id}>

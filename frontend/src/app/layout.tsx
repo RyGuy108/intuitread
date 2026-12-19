@@ -1,8 +1,6 @@
 import type { Metadata, Viewport } from "next";
-import Link from "next/link";
-
+import "@fontsource-variable/inter";
 import "katex/dist/katex.min.css";
-import "pdfjs-dist/web/pdf_viewer.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -11,7 +9,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#f3f1ea",
+  themeColor: "#f7f7f6",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -21,11 +19,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <a className="skipLink" href="#content">
           Skip to content
         </a>
-        <header className="runningHead">
-          <Link className="brand" href="/" aria-label="IntuitRead library">
-            IntuitRead
-          </Link>
-        </header>
         <main id="content">{children}</main>
       </body>
     </html>
