@@ -30,14 +30,54 @@ import {
   PageIcon,
   Pilcrow,
   Plus,
+  MarginIcon,
   SidebarRight,
   TextLines,
 } from "./icons";
+import { ContentsPanel } from "./contents-panel";
 import { PdfPage, type Mode } from "./pdf-page";
-import { SidePanel, type ExplainState, type Tab } from "./side-panel";
+import {
+  DEFAULT_TABS,
+  MAX_PANEL,
+  MIN_PANEL,
+  SidePanel,
+  type Dock,
+  type ExplainState,
+  type Tab,
+} from "./side-panel";
 import { TextView } from "./text-view";
 
 type View = "pdf" | "text";
+
+interface Layout {
+  dock: Dock;
+  width: number;
+  tabs: Tab[];
+  margin: boolean;
+}
+
+const LAYOUT_KEY = "intuitread.layout";
+const DEFAULT_LAYOUT: Layout = { dock: "right", width: 380, tabs: DEFAULT_TABS, margin: true };
+
+/** Panel side, width, tab order and margin notes are remembered in this browser. */
+function loadLayout(): Layout {
+  if (typeof window === "undefined") return DEFAULT_LAYOUT;
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(LAYOUT_KEY) ?? "{}") as Partial<Layout>;
+    const tabs =
+      Array.isArray(saved.tabs) && saved.tabs.length === DEFAULT_TABS.length && DEFAULT_TABS.every((t) => saved.tabs!.includes(t))
+        ? saved.tabs
+        : DEFAULT_TABS;
+    return {
+      dock: saved.dock === "left" ? "left" : "right",
+      width: Math.min(MAX_PANEL, Math.max(MIN_PANEL, Number(saved.width) || DEFAULT_LAYOUT.width)),
+      tabs,
+      margin: saved.margin !== false,
+    };
+  } catch {
+    return DEFAULT_LAYOUT;
+  }
+}
 
 interface PendingSelection {
   page: number;
@@ -76,6 +116,15 @@ export function Reader({ paperId }: { paperId: string }) {
     () => typeof window === "undefined" || !window.matchMedia("(max-width: 960px)").matches,
   );
   const [currentPage, setCurrentPage] = useState(1);
+  const [layout, setLayoutState] = useState<Layout>(loadLayout);
+  const setLayout = (patch: Partial<Layout>) =>
+    setLayoutState((current) => {
+      const next = { ...current, ...patch };
+      window.localStorage.setItem(LAYOUT_KEY, JSON.stringify(next));
+      return next;
+    });
+  // Collapsed each time a paper opens; the labeled rail shows where it is.
+  const [contentsOpen, setContentsOpen] = useState(false);
   const [view, setView] = useState<View>(() =>
     typeof window !== "undefined" && window.localStorage.getItem("intuitread.view") === "text" ? "text" : "pdf",
   );
@@ -439,6 +488,15 @@ export function Reader({ paperId }: { paperId: string }) {
           <Download />
         </a>
         <button
+          className={`iconButton ${layout.margin ? "on" : ""}`}
+          aria-pressed={layout.margin}
+          aria-label={layout.margin ? "Hide margin notes" : "Show margin notes"}
+          title={layout.margin ? "Hide margin notes" : "Show margin notes"}
+          onClick={() => setLayout({ margin: !layout.margin })}
+        >
+          <MarginIcon />
+        </button>
+        <button
           className={`iconButton ${panelOpen ? "on" : ""}`}
           aria-pressed={panelOpen}
           aria-label={panelOpen ? "Hide panel" : "Show panel"}
@@ -463,7 +521,16 @@ export function Reader({ paperId }: { paperId: string }) {
         </p>
       )}
 
-      <div className={`readerBody ${panelOpen ? "" : "panelClosed"}`}>
+      <div className={`readerBody ${panelOpen ? "" : "panelClosed"} dock-${layout.dock}`}>
+        <ContentsPanel
+          doc={doc?.pdf ?? null}
+          sizes={doc?.sizes ?? []}
+          outline={outline}
+          currentPage={currentPage}
+          open={contentsOpen}
+          onToggle={() => setContentsOpen((open) => !open)}
+          onJump={jumpTo}
+        />
         <div
           className="pages"
           ref={pagesRef}
@@ -492,7 +559,7 @@ export function Reader({ paperId }: { paperId: string }) {
               scale={scale}
               paragraphMode={mode === "paragraph"}
               highlights={highlights}
-              notes={notes}
+              notes={layout.margin ? notes : []}
               onParagraph={(page, text, y) =>
                 void runExplain(
                   { label: "Paragraph", source: text, page, y },
@@ -532,6 +599,7 @@ export function Reader({ paperId }: { paperId: string }) {
                   highlights={highlights.filter((h) => h.page_number === number)}
                   notes={notes.filter((n) => n.page_number === number)}
                   blocks={structure?.[index]}
+                  showMargin={layout.margin}
                   onParagraph={(page, text, y) =>
                     void runExplain(
                       { label: "Paragraph", source: text, page, y },
@@ -605,11 +673,15 @@ export function Reader({ paperId }: { paperId: string }) {
           highlights={highlights}
           notes={notes}
           backlinks={backlinks}
-          outline={outline}
           onDeleteHighlight={deleteHighlight}
           onDeleteNote={deleteNote}
           undo={undo}
-          currentPage={currentPage}
+          tabOrder={layout.tabs}
+          onTabOrder={(tabs) => setLayout({ tabs })}
+          dock={layout.dock}
+          onDock={(dock) => setLayout({ dock })}
+          width={layout.width}
+          onWidth={(width) => setLayout({ width })}
         />
         )}
       </div>

@@ -804,11 +804,134 @@ textarea {
 .readerBody {
   flex: 1;
   min-height: 0;
-  display: grid;
-  grid-template-columns: 1fr 380px;
+  display: flex;
 }
-.readerBody.panelClosed {
-  grid-template-columns: 1fr;
+.readerBody > .pages {
+  flex: 1;
+  min-width: 0;
+}
+/* The outline/pages panel always sits against the paper; the side panel goes either side. */
+.readerBody.dock-left > .sidePanel {
+  order: -1;
+}
+
+.contentsRail {
+  flex: none;
+  width: 36px;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--line);
+}
+.railButton {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.railButton .railChevron {
+  color: var(--fg-muted);
+}
+.railButton span {
+  writing-mode: vertical-rl;
+  letter-spacing: 0.01em;
+}
+.railButton:hover {
+  color: var(--fg);
+  background: var(--bg-hover);
+}
+.contentsPanel {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: 220px;
+  min-height: 0;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--line);
+}
+.contentsHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 41px;
+  padding: 0 6px 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+.contentsTabs {
+  display: flex;
+  gap: 2px;
+}
+.contentsTabs button {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.contentsTabs button:hover {
+  color: var(--fg);
+}
+.contentsTabs button.active {
+  color: var(--fg);
+  background: var(--bg-active);
+}
+.contentsBody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px;
+}
+.contentsBody .hint {
+  padding: 4px;
+}
+.thumbList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+}
+.thumbList button {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 11px;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.thumbList canvas {
+  display: block;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+}
+.thumbList button:hover canvas {
+  border-color: var(--line-strong);
+}
+.thumbList button.current canvas {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.thumbList button.current {
+  color: var(--fg);
+  font-weight: 550;
 }
 
 .pages {
@@ -1042,20 +1165,82 @@ textarea {
 /* Side panel ------------------------------------------------------------- */
 
 .sidePanel {
+  position: relative;
+  flex: none;
   display: flex;
   flex-direction: column;
+  width: var(--panel-width, 380px);
   min-height: 0;
   background: var(--bg);
   border-left: 1px solid var(--line);
 }
+.sidePanel.dock-left {
+  border-left: 0;
+  border-right: 1px solid var(--line);
+}
+.resizeHandle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  z-index: 5;
+  width: 6px;
+  cursor: col-resize;
+}
+.dock-left .resizeHandle {
+  left: auto;
+  right: -3px;
+}
+.resizeHandle:hover,
+.resizeHandle:focus-visible,
+body.resizing .resizeHandle {
+  background: var(--accent);
+  opacity: 0.5;
+}
+body.resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+.dockPreview {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  z-index: 40;
+  width: var(--panel-width, 380px);
+  background: var(--accent-tint);
+  border: 2px dashed var(--accent);
+  pointer-events: none;
+}
+.dockPreview.left {
+  left: 0;
+}
+.dockPreview.right {
+  right: 0;
+}
 .tabs {
   display: flex;
+  align-items: stretch;
   gap: 4px;
   height: 41px;
-  padding: 0 12px;
+  padding: 0 12px 0 6px;
   border-bottom: 1px solid var(--line);
 }
-.tabs button {
+.tabs .grip {
+  align-self: center;
+  flex: none;
+  color: var(--fg-faint);
+  cursor: grab;
+  touch-action: none;
+}
+.tabs .grip:active {
+  cursor: grabbing;
+}
+.tabList {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+.tabList button {
   position: relative;
   padding: 0 8px;
   border: 0;
@@ -1065,13 +1250,11 @@ textarea {
   font-weight: 500;
   cursor: pointer;
 }
-.tabs button:hover {
+.tabList button:hover,
+.tabList button.active {
   color: var(--fg);
 }
-.tabs button.active {
-  color: var(--fg);
-}
-.tabs button.active::after {
+.tabList button.active::after {
   content: "";
   position: absolute;
   left: 8px;
@@ -1080,6 +1263,9 @@ textarea {
   height: 2px;
   border-radius: 1px;
   background: var(--fg);
+}
+.tabList button.dragging {
+  opacity: 0.4;
 }
 .panelBody {
   flex: 1;
@@ -1621,8 +1807,8 @@ h4.tvHeading {
 }
 
 @media (max-width: 1180px) {
-  .readerBody {
-    grid-template-columns: 1fr 330px;
+  .sidePanel {
+    max-width: 330px;
   }
   .marginColumn {
     width: 170px;
@@ -1675,7 +1861,6 @@ h4.tvHeading {
 @media (max-width: 960px) {
   .readerBody {
     position: relative;
-    grid-template-columns: 1fr;
   }
   .sidePanel {
     position: absolute;
@@ -1684,6 +1869,23 @@ h4.tvHeading {
     bottom: 0;
     z-index: 30;
     width: min(380px, 100%);
+    max-width: none;
+    box-shadow: var(--shadow-float);
+  }
+  .sidePanel.dock-left {
+    right: auto;
+    left: 0;
+  }
+  .resizeHandle,
+  .dockPreview {
+    display: none;
+  }
+  .contentsPanel {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 25;
     box-shadow: var(--shadow-float);
   }
   .levelPicker,

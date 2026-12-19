@@ -55,7 +55,8 @@ If something goes wrong: make sure Docker Desktop is open, and that nothing else
 | Add papers | Upload PDFs (or drop them), or paste an arXiv link/ID, a DOI (open-access PDFs, via OpenAlex) or a direct PDF link. |
 | Zotero import | Copy a whole Zotero library or one collection, using a read-only Zotero API key. PDFs stored in Zotero come across as they are; other items are fetched by arXiv ID or DOI. |
 | Text view | Read the paper as clean, reflowed text instead of the PDF page. Selecting and highlighting works like any web page, equations and figures appear as images you can click to explain, and highlights show up in both views. |
-| Outline | A clickable list of the paper's sections, from the PDF's bookmarks or, when it has none, from its headings. |
+| Outline and pages | A sidebar beside the paper, collapsed to a labeled strip when a paper opens. It lists the paper's sections (from the PDF's bookmarks or, when it has none, from its headings) and page thumbnails; click either to jump. |
+| Your layout | Drag the side panel's grip to move it left or right, drag its edge to resize it, drag its tabs to reorder them, and press ] to hide it. The toolbar can hide margin notes. The reader remembers your layout. |
 | Highlights | Select text, pick a colour. Add a note to a highlight; the note stays hidden until you hover the highlight. |
 | Margin notes | Click anywhere in the margin beside a page to write a note anchored at that height. No need to highlight a whole paragraph. |
 | Summary | A per-paper summary panel, with an optional AI first draft you can edit. |
