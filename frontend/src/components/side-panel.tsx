@@ -14,12 +14,13 @@ import {
   type MarginNote,
   type Paper,
 } from "@/lib/api";
+import type { OutlineEntry } from "@/lib/structure";
 
 import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
 import { NoteEditor } from "./note-editor";
 
-export type Tab = "explain" | "chat" | "summary" | "notes";
+export type Tab = "outline" | "explain" | "chat" | "summary" | "notes";
 
 export interface ExplainState {
   label: string;
@@ -47,9 +48,13 @@ interface SidePanelProps {
   highlights: Highlight[];
   notes: MarginNote[];
   backlinks: Backlink[];
+  /** null while the outline is still being worked out. */
+  outline: OutlineEntry[] | null;
+  currentPage: number;
 }
 
 const TABS: Array<{ id: Tab; label: string }> = [
+  { id: "outline", label: "Outline" },
   { id: "explain", label: "Explain" },
   { id: "chat", label: "Chat" },
   { id: "summary", label: "Summary" },
@@ -75,6 +80,7 @@ export function SidePanel(props: SidePanelProps) {
         ))}
       </div>
       <div className="panelBody" role="tabpanel" id={`panel-${props.tab}`} aria-labelledby={`tab-${props.tab}`}>
+        {props.tab === "outline" && <OutlinePanel {...props} />}
         {props.tab === "explain" && <ExplainPanel {...props} />}
         {props.tab === "chat" && <ChatPanel {...props} />}
         {props.tab === "summary" && <SummaryPanel {...props} />}
@@ -337,6 +343,32 @@ function SummaryPanel({ paper, level, onSummary, onJump }: SidePanelProps) {
       )}
       <p className="hint">Saved automatically.</p>
     </div>
+  );
+}
+
+function OutlinePanel({ outline, onJump, currentPage }: SidePanelProps) {
+  if (outline === null) return <p className="hint">Reading the paper&rsquo;s sections…</p>;
+  if (!outline.length) {
+    return <p className="hint">No section headings found in this paper. Use the page box above to move around.</p>;
+  }
+  // The section you are in is the last one that starts on or before the current page.
+  let current = -1;
+  outline.forEach((entry, index) => {
+    if (entry.page <= currentPage) current = index;
+  });
+  return (
+    <nav aria-label="Paper outline">
+      <ol className="outlineList">
+        {outline.map((entry, index) => (
+          <li key={index} className={`level${Math.min(entry.level, 3)}`}>
+            <button aria-current={index === current ? "location" : undefined} onClick={() => onJump(entry.page)}>
+              <span className="outlineTitle">{entry.title}</span>
+              <span className="outlinePage">{entry.page}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
+    </nav>
   );
 }
 

@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     arxiv_base_url: str = "https://export.arxiv.org"
     arxiv_pdf_base_url: str = "https://arxiv.org"
     openalex_base_url: str = "https://api.openalex.org"
+    zotero_base_url: str = "https://api.zotero.org"
     openalex_api_key: SecretStr | None = None
     provider_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
     allow_private_pdf_hosts: bool = False

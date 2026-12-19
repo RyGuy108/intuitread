@@ -112,3 +112,16 @@ export const Pencil = (p: IconProps) => (
     <path d="m10.5 3 2.5 2.5L6 12.5H3.5V10L10.5 3Z" />
   </Icon>
 );
+
+export const PageIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 2.5h5l3 3v8H4z" />
+    <path d="M9 2.5v3h3" />
+  </Icon>
+);
+
+export const TextLines = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3 4h10M3 7h10M3 10h10M3 13h6" />
+  </Icon>
+);

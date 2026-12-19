@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.base import Explainer
 from app.db.models import Paper
 from app.db.session import get_session
+from app.providers.zotero import ZoteroClient
 from app.services.importer import LinkImporter
 from app.services.storage import PdfStorage
 
@@ -27,9 +28,15 @@ def get_importer(request: Request) -> LinkImporter:
     return importer
 
 
+def get_zotero(request: Request) -> ZoteroClient:
+    zotero: ZoteroClient = request.app.state.zotero
+    return zotero
+
+
 StorageDep = Annotated[PdfStorage, Depends(get_storage)]
 ExplainerDep = Annotated[Explainer, Depends(get_explainer)]
 ImporterDep = Annotated[LinkImporter, Depends(get_importer)]
+ZoteroDep = Annotated[ZoteroClient, Depends(get_zotero)]
 
 
 async def load_paper(session: AsyncSession, paper_id: str) -> Paper:

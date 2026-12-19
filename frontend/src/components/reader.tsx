@@ -18,11 +18,26 @@ import {
 } from "@/lib/api";
 import { toPageRects } from "@/lib/geometry";
 import { refreshPaperTitles } from "@/lib/paper-titles";
-import { openPdf, type OpenedPdf, type PageSize } from "@/lib/pdf";
+import { openPdf, readOutline, readStructure, type OpenedPdf, type PageSize } from "@/lib/pdf";
+import { outlineFromBlocks, type Block, type OutlineEntry } from "@/lib/structure";
 
-import { ChevronLeft, Crop, Cursor, Download, Minus, Pilcrow, Plus, SidebarRight } from "./icons";
+import {
+  ChevronLeft,
+  Crop,
+  Cursor,
+  Download,
+  Minus,
+  PageIcon,
+  Pilcrow,
+  Plus,
+  SidebarRight,
+  TextLines,
+} from "./icons";
 import { PdfPage, type Mode } from "./pdf-page";
 import { SidePanel, type ExplainState, type Tab } from "./side-panel";
+import { TextView } from "./text-view";
+
+type View = "pdf" | "text";
 
 interface PendingSelection {
   page: number;
@@ -61,6 +76,11 @@ export function Reader({ paperId }: { paperId: string }) {
     () => typeof window === "undefined" || !window.matchMedia("(max-width: 960px)").matches,
   );
   const [currentPage, setCurrentPage] = useState(1);
+  const [view, setView] = useState<View>(() =>
+    typeof window !== "undefined" && window.localStorage.getItem("intuitread.view") === "text" ? "text" : "pdf",
+  );
+  const [structure, setStructure] = useState<Block[][] | null>(null);
+  const [outline, setOutline] = useState<OutlineEntry[] | null>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
   const explainSeq = useRef(0);
 
@@ -94,6 +114,31 @@ export function Reader({ paperId }: { paperId: string }) {
     };
   }, [paperId]);
 
+  // Read the text structure once the PDF is open: it feeds the text view and the outline.
+  useEffect(() => {
+    if (!doc) return;
+    let cancelled = false;
+    void (async () => {
+      const pages = await readStructure(doc.pdf, doc.sizes).catch(() => [] as Block[][]);
+      if (cancelled) return;
+      setStructure(pages);
+      const bookmarks = await readOutline(doc.pdf).catch(() => [] as OutlineEntry[]);
+      if (!cancelled) setOutline(bookmarks.length ? bookmarks : outlineFromBlocks(pages));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [doc]);
+
+  function changeView(next: View) {
+    setView(next);
+    window.localStorage.setItem("intuitread.view", next);
+    if (next === "text" && mode === "snip") setMode("select");
+    setSelection(null);
+    const page = currentPage;
+    requestAnimationFrame(() => jumpTo(page, false));
+  }
+
   const reportError = (caught: unknown) => setError((caught as Error).message);
 
   const runExplain = useCallback(
@@ -121,13 +166,13 @@ export function Reader({ paperId }: { paperId: string }) {
       if (target.closest("input, textarea, select, [contenteditable]") || event.metaKey || event.ctrlKey) return;
       if (event.key === "v" || event.key === "Escape") setMode("select");
       if (event.key === "p") setMode("paragraph");
-      if (event.key === "s") setMode("snip");
+      if (event.key === "s" && view === "pdf") setMode("snip");
       if (event.key === "Escape") setSelection(null);
       if (event.key === "]") setPanelOpen((open) => !open);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [view]);
 
   function captureSelection() {
     if (mode !== "select") return;
@@ -139,24 +184,32 @@ export function Reader({ paperId }: { paperId: string }) {
     const range = current.getRangeAt(0);
     const startElement =
       range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
-    const pageSurface = startElement?.closest(".pdfPage");
     const pageRow = startElement?.closest<HTMLElement>("[data-page]");
-    if (!pageSurface || !pageRow || !startElement?.closest(".textLayer")) {
+    const textPage = startElement?.closest(".textPage");
+    const pageSurface = startElement?.closest(".pdfPage");
+    const inTextLayer = pageSurface && startElement?.closest(".textLayer");
+    if (!pageRow || (!textPage && !inTextLayer) || startElement?.closest(".highlightTip")) {
       setSelection(null);
       return;
     }
     const text = current.toString().replace(/-\n(\w)/g, "$1").replace(/\s+/g, " ").trim();
     if (!text) return;
-    const pageBox = pageSurface.getBoundingClientRect();
-    const rects = toPageRects(Array.from(range.getClientRects()), pageBox);
-    if (!rects.length) return;
+    // In the text view a highlight is anchored by its quote alone; the PDF view finds it again.
+    const rects = pageSurface
+      ? toPageRects(Array.from(range.getClientRects()), pageSurface.getBoundingClientRect())
+      : [];
+    if (pageSurface && !rects.length) return;
     const last = range.getBoundingClientRect();
     setSelection({
       page: Number(pageRow.dataset.page),
       text,
       rects,
-      y: rects[0].y,
-      anchor: { x: last.left + last.width / 2, y: last.bottom + 8 },
+      y: rects[0]?.y ?? 0,
+      // Below the selection, or above it when that would fall off the bottom of the window.
+      anchor: {
+        x: last.left + last.width / 2,
+        y: last.bottom + 56 > window.innerHeight ? Math.max(8, last.top - 48) : last.bottom + 8,
+      },
     });
   }
 
@@ -179,9 +232,10 @@ export function Reader({ paperId }: { paperId: string }) {
     }
   }
 
-  function jumpTo(page: number) {
+  function jumpTo(page: number, smooth = true) {
     const element = pagesRef.current?.querySelector<HTMLElement>(`[data-page="${page}"]`);
-    element?.scrollIntoView({ behavior: "smooth", block: "start" });
+    element?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+    if (!smooth) return;
     setPulsePage(page);
     setTimeout(() => setPulsePage(null), 1500);
   }
@@ -240,12 +294,32 @@ export function Reader({ paperId }: { paperId: string }) {
             {paper.title}
           </h1>
         )}
+        <div className="modeSwitch" role="radiogroup" aria-label="View">
+          {(
+            [
+              ["pdf", "PDF", "Original PDF pages", PageIcon],
+              ["text", "Text", "Reflowed text: easier to select and read", TextLines],
+            ] as const
+          ).map(([value, label, hint, ViewIcon]) => (
+            <button
+              key={value}
+              role="radio"
+              aria-checked={view === value}
+              className={view === value ? "active" : ""}
+              onClick={() => changeView(value)}
+              title={hint}
+            >
+              <ViewIcon />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
         <div className="modeSwitch" role="radiogroup" aria-label="Reading tool">
           {(
             [
               ["select", "Select", "V", Cursor],
               ["paragraph", "Paragraph", "P", Pilcrow],
-              ["snip", "Snip", "S", Crop],
+              ...(view === "pdf" ? ([["snip", "Snip", "S", Crop]] as const) : []),
             ] as const
           ).map(([value, label, key, ToolIcon]) => (
             <button
@@ -369,7 +443,44 @@ export function Reader({ paperId }: { paperId: string }) {
           }}
         >
           {!doc && <p className="status">Rendering PDF…</p>}
+          {doc && view === "text" && !structure && <p className="status">Reading the text…</p>}
+          {doc && view === "text" && structure && (
+            <TextView
+              doc={doc.pdf}
+              sizes={doc.sizes}
+              pages={structure}
+              scale={scale}
+              paragraphMode={mode === "paragraph"}
+              highlights={highlights}
+              notes={notes}
+              onParagraph={(page, text, y) =>
+                void runExplain(
+                  { label: "Paragraph", source: text, page, y },
+                  { target: "paragraph", text, level, page_number: page },
+                )
+              }
+              onVisual={(page, image, text, y, label) =>
+                void runExplain(
+                  { label, image, source: text || undefined, page, y },
+                  { target: "snip", image_base64: image, text: text || undefined, level, page_number: page },
+                )
+              }
+              onHighlightNote={(highlight, note) =>
+                client.updateHighlight(highlight.id, { note }).then(
+                  (updated) => setHighlights((all) => all.map((h) => (h.id === updated.id ? updated : h))),
+                  reportError,
+                )
+              }
+              onHighlightDelete={(highlight) =>
+                client.deleteHighlight(highlight.id).then(
+                  () => setHighlights((all) => all.filter((h) => h.id !== highlight.id)),
+                  reportError,
+                )
+              }
+            />
+          )}
           {doc &&
+            view === "pdf" &&
             doc.sizes.map((size, index) => {
               const number = index + 1;
               return (
@@ -385,15 +496,16 @@ export function Reader({ paperId }: { paperId: string }) {
                   onOpenHandled={() => setOpenHighlight(null)}
                   highlights={highlights.filter((h) => h.page_number === number)}
                   notes={notes.filter((n) => n.page_number === number)}
+                  blocks={structure?.[index]}
                   onParagraph={(page, text, y) =>
                     void runExplain(
                       { label: "Paragraph", source: text, page, y },
                       { target: "paragraph", text, level, page_number: page },
                     )
                   }
-                  onSnip={(page, image, text, y) =>
+                  onSnip={(page, image, text, y, label) =>
                     void runExplain(
-                      { label: "Snipped region", image, source: text || undefined, page, y },
+                      { label: label ?? "Snipped region", image, source: text || undefined, page, y },
                       {
                         target: "snip",
                         image_base64: image,
@@ -468,6 +580,8 @@ export function Reader({ paperId }: { paperId: string }) {
           highlights={highlights}
           notes={notes}
           backlinks={backlinks}
+          outline={outline}
+          currentPage={currentPage}
         />
         )}
       </div>
