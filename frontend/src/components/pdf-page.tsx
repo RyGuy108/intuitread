@@ -1,0 +1,533 @@
+"use client";
+
+import type { PDFDocumentProxy } from "pdfjs-dist";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+
+import type { Highlight, MarginNote } from "@/lib/api";
+import { paragraphAt, textInside, type Box, type TextBox } from "@/lib/geometry";
+import type { PageSize } from "@/lib/pdf";
+import { loadPdfJs } from "@/lib/pdf";
+
+import { Markdown } from "./markdown";
+import { NoteEditor } from "./note-editor";
+
+export type Mode = "select" | "paragraph" | "snip";
+
+export interface PageActions {
+  onParagraph: (page: number, text: string, y: number) => void;
+  onSnip: (page: number, imagePng: string, text: string, y: number) => void;
+  onHighlightNote: (highlight: Highlight, note: string) => void;
+  onHighlightDelete: (highlight: Highlight) => void;
+  onNoteCreate: (page: number, y: number, text: string) => Promise<void>;
+  onNoteUpdate: (note: MarginNote, text: string) => void;
+  onNoteDelete: (note: MarginNote) => void;
+}
+
+interface PdfPageProps extends PageActions {
+  doc: PDFDocumentProxy;
+  pageNumber: number;
+  size: PageSize;
+  scale: number;
+  mode: Mode;
+  highlights: Highlight[];
+  notes: MarginNote[];
+  pulse: boolean;
+}
+
+export function PdfPage(props: PdfPageProps) {
+  const { doc, pageNumber, size, scale, mode, highlights, notes, pulse } = props;
+  const wrapper = useRef<HTMLDivElement>(null);
+  const surface = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const textLayerRef = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [pinned, setPinned] = useState<string | null>(null);
+  const [snip, setSnip] = useState<{ start: [number, number]; end: [number, number] } | null>(null);
+  const [flash, setFlash] = useState<Box | null>(null);
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const width = size.width * scale;
+  const height = size.height * scale;
+
+  useEffect(() => {
+    const element = wrapper.current;
+    if (!element) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) setVisible(true);
+      },
+      { rootMargin: "1200px 0px" },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!visible) return;
+    let cancelled = false;
+    let renderTask: { cancel: () => void; promise: Promise<unknown> } | null = null;
+    let textLayer: { cancel: () => void } | null = null;
+    void (async () => {
+      const pdfjs = await loadPdfJs();
+      const page = await doc.getPage(pageNumber);
+      if (cancelled || !canvasRef.current || !textLayerRef.current) return;
+      const viewport = page.getViewport({ scale });
+      const ratio = window.devicePixelRatio || 1;
+      const canvas = canvasRef.current;
+      canvas.width = Math.floor(viewport.width * ratio);
+      canvas.height = Math.floor(viewport.height * ratio);
+      renderTask = page.render({
+        canvas,
+        viewport,
+        transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
+      });
+      try {
+        await renderTask.promise;
+      } catch {
+        return; // cancelled by a newer render
+      }
+      if (cancelled) return;
+      const container = textLayerRef.current;
+      container.replaceChildren();
+      const layer = new pdfjs.TextLayer({
+        textContentSource: page.streamTextContent(),
+        container,
+        viewport,
+      });
+      textLayer = layer;
+      try {
+        await layer.render();
+      } catch {
+        // cancelled
+      }
+    })();
+    return () => {
+      cancelled = true;
+      renderTask?.cancel();
+      textLayer?.cancel();
+    };
+  }, [doc, pageNumber, scale, visible]);
+
+  function textBoxes(): TextBox[] {
+    const layer = textLayerRef.current;
+    const page = surface.current?.getBoundingClientRect();
+    if (!layer || !page) return [];
+    return Array.from(layer.querySelectorAll<HTMLElement>("span"))
+      .filter((span) => span.childElementCount === 0 && span.textContent?.trim())
+      .map((span) => {
+        const rect = span.getBoundingClientRect();
+        return {
+          text: span.textContent ?? "",
+          left: rect.left - page.left,
+          right: rect.right - page.left,
+          top: rect.top - page.top,
+          bottom: rect.bottom - page.top,
+        };
+      });
+  }
+
+  function localPoint(event: React.MouseEvent): [number, number] {
+    const rect = surface.current!.getBoundingClientRect();
+    return [event.clientX - rect.left, event.clientY - rect.top];
+  }
+
+  function highlightAt(x: number, y: number): Highlight | undefined {
+    const fx = x / width;
+    const fy = y / height;
+    return highlights.find((h) =>
+      h.rects.some((r) => fx >= r.x && fx <= r.x + r.w && fy >= r.y - 0.002 && fy <= r.y + r.h + 0.002),
+    );
+  }
+
+  function showTip(id: string | null) {
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    if (id) setHovered(id);
+    else hideTimer.current = setTimeout(() => setHovered(null), 250);
+  }
+
+  const tipId = pinned ?? hovered;
+  const tip = highlights.find((h) => h.id === tipId);
+
+  return (
+    <div className="pageRow" ref={wrapper} data-page={pageNumber}>
+      <div
+        ref={surface}
+        className={`pdfPage mode-${mode} ${pulse ? "pulse" : ""}`}
+        style={
+          {
+            width,
+            height,
+            "--total-scale-factor": scale,
+            "--scale-round-x": "1px",
+            "--scale-round-y": "1px",
+          } as React.CSSProperties
+        }
+        onMouseMove={(event) => {
+          if (snip) {
+            setSnip({ ...snip, end: localPoint(event) });
+            return;
+          }
+          if (mode !== "select") return;
+          const [x, y] = localPoint(event);
+          const hit = highlightAt(x, y);
+          if (hit) showTip(hit.id);
+          else if (hovered) showTip(null);
+        }}
+        onMouseLeave={() => showTip(null)}
+        onMouseDown={(event) => {
+          if (mode === "snip" && event.button === 0) {
+            event.preventDefault();
+            const point = localPoint(event);
+            setSnip({ start: point, end: point });
+          }
+        }}
+        onMouseUp={() => {
+          if (mode === "snip" && snip) {
+            const box = normalize(snip.start, snip.end);
+            setSnip(null);
+            if (box.right - box.left < 12 || box.bottom - box.top < 12) return;
+            const png = cropCanvas(canvasRef.current!, box, width);
+            if (png) {
+              setFlash(box);
+              setTimeout(() => setFlash(null), 1200);
+              props.onSnip(pageNumber, png, textInside(textBoxes(), box), box.top / height);
+            }
+          }
+        }}
+        onClick={(event) => {
+          const [x, y] = localPoint(event);
+          if (mode === "paragraph") {
+            const found = paragraphAt(textBoxes(), x, y);
+            if (found) {
+              setFlash(found.box);
+              setTimeout(() => setFlash(null), 1200);
+              props.onParagraph(pageNumber, found.text, found.box.top / height);
+            }
+            return;
+          }
+          if (mode === "select" && window.getSelection()?.isCollapsed) {
+            const hit = highlightAt(x, y);
+            setPinned(hit ? hit.id : null);
+          }
+        }}
+      >
+        <canvas ref={canvasRef} style={{ width, height }} aria-hidden />
+        <div className="highlightLayer" aria-hidden>
+          {highlights.map((h) =>
+            h.rects.map((r, index) => (
+              <div
+                key={`${h.id}-${index}`}
+                className={`hl hl-${h.color} ${h.note ? "hasNote" : ""} ${tipId === h.id ? "active" : ""}`}
+                style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` }}
+              />
+            )),
+          )}
+        </div>
+        <div ref={textLayerRef} className="textLayer" />
+        {snip && <div className="snipBox" style={boxStyle(normalize(snip.start, snip.end))} />}
+        {flash && <div className="flashBox" style={boxStyle(flash)} />}
+        {tip && (
+          <HighlightTip
+            key={tip.id}
+            highlight={tip}
+            top={(tip.rects[tip.rects.length - 1].y + tip.rects[tip.rects.length - 1].h) * height + 6}
+            left={Math.min(tip.rects[0].x * width, width - 300)}
+            pinned={pinned === tip.id}
+            onEnter={() => showTip(tip.id)}
+            onLeave={() => showTip(null)}
+            onPin={() => setPinned(tip.id)}
+            onClose={() => {
+              setPinned(null);
+              setHovered(null);
+            }}
+            onSave={(note) => props.onHighlightNote(tip, note)}
+            onDelete={() => {
+              setPinned(null);
+              props.onHighlightDelete(tip);
+            }}
+          />
+        )}
+        <span className="pageNumber" aria-hidden>
+          {pageNumber}
+        </span>
+      </div>
+      <MarginColumn
+        pageNumber={pageNumber}
+        height={height}
+        notes={notes}
+        onCreate={props.onNoteCreate}
+        onUpdate={props.onNoteUpdate}
+        onDelete={props.onNoteDelete}
+      />
+    </div>
+  );
+}
+
+function HighlightTip({
+  highlight,
+  top,
+  left,
+  pinned,
+  onEnter,
+  onLeave,
+  onPin,
+  onClose,
+  onSave,
+  onDelete,
+}: {
+  highlight: Highlight;
+  top: number;
+  left: number;
+  pinned: boolean;
+  onEnter: () => void;
+  onLeave: () => void;
+  onPin: () => void;
+  onClose: () => void;
+  onSave: (note: string) => void;
+  onDelete: () => void;
+}) {
+  const [editing, setEditing] = useState(pinned && !highlight.note);
+  const [draft, setDraft] = useState(highlight.note);
+  return (
+    <div
+      className="highlightTip"
+      style={{ top, left: Math.max(0, left) }}
+      onMouseEnter={onEnter}
+      onMouseLeave={onLeave}
+      onClick={(event) => event.stopPropagation()}
+      onMouseUp={(event) => event.stopPropagation()}
+      role="dialog"
+      aria-label="Highlight note"
+    >
+      {editing ? (
+        <>
+          <NoteEditor
+            label="Note on this highlight"
+            value={draft}
+            onChange={setDraft}
+            autoFocus
+            onSubmit={() => {
+              onSave(draft);
+              setEditing(false);
+              onClose();
+            }}
+            onCancel={() => setEditing(false)}
+          />
+          <div className="tipActions">
+            <button
+              className="inkButton small"
+              onClick={() => {
+                onSave(draft);
+                setEditing(false);
+                // Once saved, the note goes back to showing only on hover.
+                onClose();
+              }}
+            >
+              Save note
+            </button>
+            <button className="textButton" onClick={() => setEditing(false)}>
+              Cancel
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          {highlight.note ? (
+            <Markdown text={highlight.note} />
+          ) : (
+            <p className="hint">No note on this highlight yet.</p>
+          )}
+          <div className="tipActions">
+            <button
+              className="textButton"
+              onClick={() => {
+                onPin();
+                setEditing(true);
+              }}
+            >
+              {highlight.note ? "Edit note" : "Add note"}
+            </button>
+            <button className="textButton danger" onClick={onDelete}>
+              Remove highlight
+            </button>
+            {pinned && (
+              <button className="textButton" onClick={onClose}>
+                Close
+              </button>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function MarginColumn({
+  pageNumber,
+  height,
+  notes,
+  onCreate,
+  onUpdate,
+  onDelete,
+}: {
+  pageNumber: number;
+  height: number;
+  notes: MarginNote[];
+  onCreate: (page: number, y: number, text: string) => Promise<void>;
+  onUpdate: (note: MarginNote, text: string) => void;
+  onDelete: (note: MarginNote) => void;
+}) {
+  const [draft, setDraft] = useState<{ y: number; text: string } | null>(null);
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const column = useRef<HTMLDivElement>(null);
+
+  const anchors = [
+    ...notes.map((n) => ({ id: n.id, y: n.y })),
+    ...(draft ? [{ id: "draft", y: draft.y }] : []),
+  ].sort((a, b) => a.y - b.y);
+  const layoutKey = anchors.map((a) => `${a.id}:${a.y}`).join("|") + `|${editing?.id}|${height}`;
+
+  // Place each note beside its anchor, pushing it down only as far as needed to avoid overlap.
+  // Positions are written straight to the DOM because they depend on rendered note heights.
+  useLayoutEffect(() => {
+    const element = column.current;
+    if (!element) return;
+    let floor = 0;
+    for (const anchor of anchors) {
+      const note = element.querySelector<HTMLElement>(`[data-note="${anchor.id}"]`);
+      if (!note) continue;
+      const top = Math.max(anchor.y * height, floor);
+      note.style.top = `${top}px`;
+      floor = top + note.offsetHeight + 8;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layoutKey]);
+
+  return (
+    <div
+      ref={column}
+      className="marginColumn"
+      style={{ height }}
+      aria-label={`Margin notes for page ${pageNumber}`}
+      onClick={(event) => {
+        if (event.target !== event.currentTarget || draft) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        setDraft({ y: Math.min(0.98, Math.max(0, (event.clientY - rect.top) / height)), text: "" });
+      }}
+      title="Click to add a margin note here"
+    >
+      {notes.map((note) => (
+        <article key={note.id} data-note={note.id} className="marginNote" style={{ top: note.y * height }}>
+          {editing?.id === note.id ? (
+            <>
+              <NoteEditor
+                label="Edit margin note"
+                value={editing.text}
+                onChange={(text) => setEditing({ id: note.id, text })}
+                autoFocus
+                rows={4}
+                onSubmit={() => {
+                  if (editing.text.trim()) onUpdate(note, editing.text);
+                  setEditing(null);
+                }}
+                onCancel={() => setEditing(null)}
+              />
+              <div className="tipActions">
+                <button
+                  className="inkButton small"
+                  onClick={() => {
+                    if (editing.text.trim()) onUpdate(note, editing.text);
+                    setEditing(null);
+                  }}
+                >
+                  Save
+                </button>
+                <button className="textButton danger" onClick={() => onDelete(note)}>
+                  Delete
+                </button>
+              </div>
+            </>
+          ) : (
+            <div
+              role="button"
+              tabIndex={0}
+              className="marginNoteBody"
+              onClick={(event) => {
+                if ((event.target as HTMLElement).closest("a")) return;
+                setEditing({ id: note.id, text: note.text });
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") setEditing({ id: note.id, text: note.text });
+              }}
+            >
+              <Markdown text={note.text} />
+            </div>
+          )}
+        </article>
+      ))}
+      {draft && (
+        <article data-note="draft" className="marginNote draft" style={{ top: draft.y * height }}>
+          <NoteEditor
+            label="New margin note"
+            value={draft.text}
+            onChange={(text) => setDraft({ ...draft, text })}
+            autoFocus
+            rows={4}
+            placeholder="Margin note (Markdown, [[links]])"
+            onSubmit={() => {
+              if (draft.text.trim()) void onCreate(pageNumber, draft.y, draft.text).then(() => setDraft(null));
+            }}
+            onCancel={() => setDraft(null)}
+          />
+          <div className="tipActions">
+            <button
+              className="inkButton small"
+              disabled={!draft.text.trim()}
+              onClick={() => void onCreate(pageNumber, draft.y, draft.text).then(() => setDraft(null))}
+            >
+              Save
+            </button>
+            <button className="textButton" onClick={() => setDraft(null)}>
+              Cancel
+            </button>
+          </div>
+        </article>
+      )}
+    </div>
+  );
+}
+
+function normalize(a: [number, number], b: [number, number]): Box {
+  return {
+    left: Math.min(a[0], b[0]),
+    right: Math.max(a[0], b[0]),
+    top: Math.min(a[1], b[1]),
+    bottom: Math.max(a[1], b[1]),
+  };
+}
+
+function boxStyle(box: Box): React.CSSProperties {
+  return { left: box.left, top: box.top, width: box.right - box.left, height: box.bottom - box.top };
+}
+
+function cropCanvas(canvas: HTMLCanvasElement, box: Box, cssWidth: number): string | null {
+  const ratio = canvas.width / cssWidth;
+  const out = document.createElement("canvas");
+  out.width = Math.round((box.right - box.left) * ratio);
+  out.height = Math.round((box.bottom - box.top) * ratio);
+  const context = out.getContext("2d");
+  if (!context || !out.width || !out.height) return null;
+  context.drawImage(
+    canvas,
+    box.left * ratio,
+    box.top * ratio,
+    out.width,
+    out.height,
+    0,
+    0,
+    out.width,
+    out.height,
+  );
+  return out.toDataURL("image/png");
+}

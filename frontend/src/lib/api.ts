@@ -1,0 +1,207 @@
+export const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const api = `${apiBaseUrl}/api/v1`;
+
+export type Level = "high_school" | "undergrad" | "grad" | "expert";
+export type ExplainTarget = "selection" | "paragraph" | "snip" | "paper";
+
+export const LEVELS: Array<{ value: Level; label: string }> = [
+  { value: "high_school", label: "High school" },
+  { value: "undergrad", label: "Undergrad" },
+  { value: "grad", label: "Grad student" },
+  { value: "expert", label: "Expert" },
+];
+
+export interface Folder {
+  id: string;
+  name: string;
+  parent_id: string | null;
+  created_at: string;
+}
+
+export interface PaperSummary {
+  id: string;
+  title: string;
+  authors: string[];
+  year: number | null;
+  venue: string | null;
+  folder_id: string | null;
+  page_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Paper extends PaperSummary {
+  abstract: string | null;
+  doi: string | null;
+  arxiv_id: string | null;
+  source_url: string | null;
+  summary: string;
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type HighlightColor = "yellow" | "green" | "blue" | "pink";
+
+export interface Highlight {
+  id: string;
+  paper_id: string;
+  page_number: number;
+  rects: Rect[];
+  quote: string;
+  note: string;
+  color: HighlightColor;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MarginNote {
+  id: string;
+  paper_id: string;
+  page_number: number;
+  y: number;
+  text: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Citation {
+  quote: string;
+  page_number: number;
+}
+
+export interface Explanation {
+  explanation: string;
+  key_terms: Array<{ term: string; meaning: string }>;
+  citations: Citation[];
+  unverified_quotes: number;
+  provider: string;
+  level: Level;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  citations: Citation[];
+  created_at: string;
+}
+
+export interface Backlink {
+  source_paper_id: string;
+  source_paper_title: string;
+  kind: "summary" | "highlight" | "margin_note";
+  note_id: string | null;
+  page_number: number | null;
+  excerpt: string;
+}
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
+  let response: Response;
+  try {
+    response = await fetch(`${api}${path}`, { ...init, headers });
+  } catch {
+    throw new ApiError("Can't reach the IntuitRead server. Is the API running?", 0);
+  }
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`;
+    try {
+      const body = (await response.json()) as { detail?: unknown };
+      if (typeof body.detail === "string") message = body.detail;
+      else if (Array.isArray(body.detail) && body.detail[0]?.msg) message = String(body.detail[0].msg);
+    } catch {
+      // keep the generic message
+    }
+    throw new ApiError(message, response.status);
+  }
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
+}
+
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  body: JSON.stringify(body),
+});
+
+export const pdfUrl = (paperId: string) => `${api}/papers/${paperId}/pdf`;
+export const exportUrl = (paperId: string) => `${api}/papers/${paperId}/export.md`;
+export const vaultUrl = () => `${api}/export/vault.zip`;
+
+export const client = {
+  aiStatus: () => request<{ provider: string; model: string | null }>("/ai/status"),
+
+  folders: () => request<Folder[]>("/folders"),
+  createFolder: (name: string, parent_id: string | null) =>
+    request<Folder>("/folders", json("POST", { name, parent_id })),
+  renameFolder: (id: string, name: string) => request<Folder>(`/folders/${id}`, json("PATCH", { name })),
+  deleteFolder: (id: string) => request<void>(`/folders/${id}`, { method: "DELETE" }),
+
+  papers: (params: { folder_id?: string; q?: string } = {}) => {
+    const query = new URLSearchParams();
+    if (params.folder_id) query.set("folder_id", params.folder_id);
+    if (params.q) query.set("q", params.q);
+    const suffix = query.size ? `?${query}` : "";
+    return request<PaperSummary[]>(`/papers${suffix}`);
+  },
+  paper: (id: string) => request<Paper>(`/papers/${id}`),
+  upload: (file: File, folder_id: string | null) => {
+    const body = new FormData();
+    body.set("file", file);
+    if (folder_id) body.set("folder_id", folder_id);
+    return request<Paper>("/papers/upload", { method: "POST", body });
+  },
+  importLink: (link: string, folder_id: string | null) =>
+    request<Paper>("/papers/import", json("POST", { link, folder_id })),
+  updatePaper: (
+    id: string,
+    patch: Partial<Pick<Paper, "title" | "summary" | "authors" | "folder_id">> & { move_to_root?: boolean },
+  ) => request<Paper>(`/papers/${id}`, json("PATCH", patch)),
+  deletePaper: (id: string) => request<void>(`/papers/${id}`, { method: "DELETE" }),
+  backlinks: (id: string) => request<Backlink[]>(`/papers/${id}/backlinks`),
+
+  highlights: (paperId: string) => request<Highlight[]>(`/papers/${paperId}/highlights`),
+  createHighlight: (
+    paperId: string,
+    body: { page_number: number; rects: Rect[]; quote: string; note?: string; color?: HighlightColor },
+  ) => request<Highlight>(`/papers/${paperId}/highlights`, json("POST", body)),
+  updateHighlight: (id: string, patch: { note?: string; color?: HighlightColor }) =>
+    request<Highlight>(`/highlights/${id}`, json("PATCH", patch)),
+  deleteHighlight: (id: string) => request<void>(`/highlights/${id}`, { method: "DELETE" }),
+
+  marginNotes: (paperId: string) => request<MarginNote[]>(`/papers/${paperId}/margin-notes`),
+  createMarginNote: (paperId: string, body: { page_number: number; y: number; text: string }) =>
+    request<MarginNote>(`/papers/${paperId}/margin-notes`, json("POST", body)),
+  updateMarginNote: (id: string, patch: { text?: string; y?: number }) =>
+    request<MarginNote>(`/margin-notes/${id}`, json("PATCH", patch)),
+  deleteMarginNote: (id: string) => request<void>(`/margin-notes/${id}`, { method: "DELETE" }),
+
+  explain: (
+    paperId: string,
+    body: {
+      target: ExplainTarget;
+      level: Level;
+      page_number?: number;
+      text?: string;
+      image_base64?: string;
+    },
+  ) => request<Explanation>(`/papers/${paperId}/explain`, json("POST", body)),
+  chat: (paperId: string) => request<ChatMessage[]>(`/papers/${paperId}/chat`),
+  ask: (paperId: string, body: { question: string; level: Level; focus_text?: string }) =>
+    request<ChatMessage[]>(`/papers/${paperId}/chat`, json("POST", body)),
+  clearChat: (paperId: string) => request<void>(`/papers/${paperId}/chat`, { method: "DELETE" }),
+};
