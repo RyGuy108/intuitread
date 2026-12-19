@@ -43,6 +43,12 @@ interface PdfPageProps extends PageActions {
   onOpenHandled: () => void;
 }
 
+/** Start rendering a page when it is this close (in px) to the visible part of the paper. */
+const RENDER_MARGIN = 1200;
+/** Free a rendered page once it is this far away. Larger than RENDER_MARGIN, so a page at the
+ * edge is not rendered and freed over and over as the reader scrolls back and forth. */
+const RELEASE_MARGIN = 3600;
+
 export function PdfPage(props: PdfPageProps) {
   const { doc, pageNumber, size, scale, mode, highlights, notes, pulse } = props;
   const wrapper = useRef<HTMLDivElement>(null);
@@ -65,19 +71,44 @@ export function PdfPage(props: PdfPageProps) {
   useEffect(() => {
     const element = wrapper.current;
     if (!element) return;
-    const observer = new IntersectionObserver(
+    // The pages scroll inside their own container, so it must be the root for the margins to apply.
+    const root = element.closest(".pages");
+    // Render a page as it comes near, and free it again once it is far away, so only the pages
+    // around the reader hold a canvas and a text layer. Keeping every page a reader has passed
+    // costs hundreds of MB of canvas and makes a zoom re-render the whole paper.
+    const near = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) setVisible(true);
       },
-      // The pages scroll inside their own container, so it must be the root for the margin to apply.
-      { root: element.closest(".pages"), rootMargin: "1200px 0px" },
+      { root, rootMargin: `${RENDER_MARGIN}px 0px` },
     );
-    observer.observe(element);
-    return () => observer.disconnect();
+    const far = new IntersectionObserver(
+      ([entry]) => {
+        // Keep a page that holds part of the reader's selection, so a long drag still works.
+        if (!entry.isIntersecting && !window.getSelection()?.containsNode(element, true)) {
+          setVisible(false);
+        }
+      },
+      { root, rootMargin: `${RELEASE_MARGIN}px 0px` },
+    );
+    near.observe(element);
+    far.observe(element);
+    return () => {
+      near.disconnect();
+      far.disconnect();
+    };
   }, []);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      // Far from view: give the canvas memory back and drop the text layer's DOM.
+      if (canvasRef.current) {
+        canvasRef.current.width = 0;
+        canvasRef.current.height = 0;
+      }
+      textLayerRef.current?.replaceChildren();
+      return;
+    }
     let cancelled = false;
     let renderTask: { cancel: () => void; promise: Promise<unknown> } | null = null;
     let textLayer: { cancel: () => void } | null = null;

@@ -31,12 +31,15 @@ export async function openPdf(url: string): Promise<OpenedPdf> {
   const pdfjs = await loadPdfJs();
   const task = pdfjs.getDocument({ url });
   const doc = await task.promise;
-  const sizes: PageSize[] = [];
-  for (let number = 1; number <= doc.numPages; number += 1) {
-    const page = await doc.getPage(number);
+  // Ask for every page at once: one round trip to the worker per page, in parallel, instead of
+  // waiting for each page before asking for the next.
+  const pages = await Promise.all(
+    Array.from({ length: doc.numPages }, (_, index) => doc.getPage(index + 1)),
+  );
+  const sizes: PageSize[] = pages.map((page) => {
     const viewport = page.getViewport({ scale: 1 });
-    sizes.push({ width: viewport.width, height: viewport.height });
-  }
+    return { width: viewport.width, height: viewport.height };
+  });
   return { doc, sizes, destroy: () => task.destroy() };
 }
 
