@@ -7,6 +7,47 @@ be found word for word in the PDF are dropped.
 
 ![Reader with a hover note on a highlight and a margin note linking to a paper](docs/images/reader-notes.png)
 
+## Open the app on your computer
+
+You need about 10 minutes and 3 GB of free disk space. These steps work on Mac, Windows and Linux.
+
+1. **Install Docker Desktop** from https://www.docker.com/products/docker-desktop/ and open it.
+   Wait until it says Docker is running.
+2. **Get the code.** Either click the green **Code** button on this page and choose
+   **Download ZIP**, then unzip it, or run:
+
+   ```bash
+   git clone https://github.com/RyGuy108/intuitread.git
+   ```
+
+3. **Open a terminal in the `intuitread` folder.** On a Mac, open Terminal and type `cd `
+   (with a space), drag the folder into the window and press Enter. On Windows, open the folder,
+   click the address bar, type `powershell` and press Enter.
+4. **Create the settings file** by copying `.env.example` to `.env`:
+
+   ```bash
+   cp .env.example .env        # Mac or Linux
+   copy .env.example .env      # Windows
+   ```
+
+   You can leave it as it is. The app then runs in demo mode, where explanations are placeholders.
+   For real AI explanations, open `.env` in any text editor and paste a Claude API key after
+   `ANTHROPIC_API_KEY=` (get one at https://console.anthropic.com). Calls are billed to that key.
+5. **Start the app:**
+
+   ```bash
+   docker compose up --build
+   ```
+
+   The first start takes a few minutes. It is ready when the messages stop scrolling.
+6. **Open http://localhost:3000** in your browser and drop in a PDF or paste an arXiv link.
+
+To stop the app, press `Ctrl+C` in the terminal. To start it again later, run
+`docker compose up` in the same folder. Your papers and notes are kept between runs.
+
+If something goes wrong: make sure Docker Desktop is open, and that nothing else is using ports
+3000, 8000 or 5432 (a database already installed on your computer often uses 5432; quit it first).
+
 ## What the MVP does
 
 | Area | Feature |
@@ -40,7 +81,7 @@ Out of scope for now: discovery/search, Zotero and Obsidian sync, the mind-map v
 Reused from [research-atlas](https://github.com/RyGuy108/research-atlas): the FastAPI/Next.js/Postgres
 setup, arXiv and OpenAlex clients, the paper model, the evidence validator, observability and CI.
 
-## Run locally
+## Run locally (for developers)
 
 With Docker:
 
