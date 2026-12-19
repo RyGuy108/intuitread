@@ -75,7 +75,8 @@ class Rect(BaseModel):
 
 class HighlightCreate(BaseModel):
     page_number: int = Field(ge=1)
-    rects: list[Rect] = Field(min_length=1, max_length=200)
+    # Empty when the highlight was made in the text view; the PDF view then finds the quote.
+    rects: list[Rect] = Field(default_factory=list, max_length=200)
     quote: Annotated[str, StringConstraints(min_length=1, max_length=20_000)]
     note: Annotated[str, StringConstraints(max_length=20_000)] = ""
     color: Annotated[str, StringConstraints(pattern=r"^(yellow|green|blue|pink)$")] = "yellow"
@@ -174,3 +175,37 @@ class BacklinkOut(BaseModel):
 class AIStatusOut(BaseModel):
     provider: str
     model: str | None
+
+
+ZoteroUserId = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\d{1,12}$")]
+ZoteroKey = Annotated[str, StringConstraints(strip_whitespace=True, min_length=8, max_length=64)]
+
+
+class ZoteroCredentials(BaseModel):
+    user_id: ZoteroUserId
+    api_key: ZoteroKey
+
+
+class ZoteroCollectionOut(BaseModel):
+    key: str
+    name: str
+    item_count: int
+
+
+class ZoteroImportRequest(ZoteroCredentials):
+    collection_key: (
+        Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Z0-9]{8}$")] | None
+    ) = None
+    collection_name: Name | None = None
+    limit: int = Field(default=25, ge=1, le=100)
+
+
+class ZoteroSkipped(BaseModel):
+    title: str
+    reason: str
+
+
+class ZoteroImportOut(BaseModel):
+    folder_id: str
+    imported: list[PaperSummaryOut]
+    skipped: list[ZoteroSkipped]

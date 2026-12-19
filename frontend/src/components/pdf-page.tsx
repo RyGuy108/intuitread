@@ -3,10 +3,14 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { Highlight, MarginNote } from "@/lib/api";
-import { paragraphAt, textInside, type Box, type TextBox } from "@/lib/geometry";
+import { findQuote } from "@/lib/anchors";
+import type { Highlight, MarginNote, Rect } from "@/lib/api";
+import { paragraphAt, textInside, toPageRects, type Box, type TextBox } from "@/lib/geometry";
 import type { PageSize } from "@/lib/pdf";
 import { loadPdfJs } from "@/lib/pdf";
+import { blockAt, inkBlocks, inkGrid } from "@/lib/regions";
+import { isProse, type Block } from "@/lib/structure";
+import { enhanceTextLayer } from "@/lib/text-selection";
 
 import { Markdown } from "./markdown";
 import { NoteEditor } from "./note-editor";
@@ -15,7 +19,7 @@ export type Mode = "select" | "paragraph" | "snip";
 
 export interface PageActions {
   onParagraph: (page: number, text: string, y: number) => void;
-  onSnip: (page: number, imagePng: string, text: string, y: number) => void;
+  onSnip: (page: number, imagePng: string, text: string, y: number, label?: string) => void;
   onHighlightNote: (highlight: Highlight, note: string) => void;
   onHighlightDelete: (highlight: Highlight) => void;
   onNoteCreate: (page: number, y: number, text: string) => Promise<void>;
@@ -31,6 +35,8 @@ interface PdfPageProps extends PageActions {
   mode: Mode;
   highlights: Highlight[];
   notes: MarginNote[];
+  /** This page's text blocks, once read; used to find a whole display equation from a click. */
+  blocks?: Block[];
   pulse: boolean;
   /** A highlight to open with its note editor, e.g. right after "Highlight + note". */
   openHighlightId: string | null;
@@ -49,6 +55,9 @@ export function PdfPage(props: PdfPageProps) {
   const [snip, setSnip] = useState<{ start: [number, number]; end: [number, number] } | null>(null);
   const [flash, setFlash] = useState<Box | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Bumped each time the text layer finishes rendering, so quote-only highlights get placed.
+  const [textVersion, setTextVersion] = useState(0);
+  const [derived, setDerived] = useState<Record<string, Rect[]>>({});
 
   const width = size.width * scale;
   const height = size.height * scale;
@@ -60,7 +69,8 @@ export function PdfPage(props: PdfPageProps) {
       ([entry]) => {
         if (entry.isIntersecting) setVisible(true);
       },
-      { rootMargin: "1200px 0px" },
+      // The pages scroll inside their own container, so it must be the root for the margin to apply.
+      { root: element.closest(".pages"), rootMargin: "1200px 0px" },
     );
     observer.observe(element);
     return () => observer.disconnect();
@@ -71,6 +81,7 @@ export function PdfPage(props: PdfPageProps) {
     let cancelled = false;
     let renderTask: { cancel: () => void; promise: Promise<unknown> } | null = null;
     let textLayer: { cancel: () => void } | null = null;
+    let releaseLayer: (() => void) | null = null;
     void (async () => {
       const pdfjs = await loadPdfJs();
       const page = await doc.getPage(pageNumber);
@@ -102,15 +113,79 @@ export function PdfPage(props: PdfPageProps) {
       try {
         await layer.render();
       } catch {
-        // cancelled
+        return; // cancelled
       }
+      if (cancelled) return;
+      releaseLayer = enhanceTextLayer(container);
+      setTextVersion((version) => version + 1);
     })();
     return () => {
       cancelled = true;
       renderTask?.cancel();
       textLayer?.cancel();
+      releaseLayer?.();
     };
   }, [doc, pageNumber, scale, visible]);
+
+  // Highlights made in the text view only carry their quote: find it in the text layer.
+  const quoteOnly = highlights.filter((h) => !h.rects.length);
+  const quoteKey = quoteOnly.map((h) => h.id).join(",");
+  useEffect(() => {
+    const layer = textLayerRef.current;
+    const page = surface.current?.getBoundingClientRect();
+    if (!textVersion || !layer || !page || !quoteOnly.length) return;
+    const next: Record<string, Rect[]> = {};
+    for (const h of quoteOnly) next[h.id] = quoteRects(layer, page, h.quote);
+    setDerived(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [textVersion, quoteKey]);
+  const shown = highlights
+    .map((h) => (h.rects.length ? h : { ...h, rects: derived[h.id] ?? [] }))
+    .filter((h) => h.rects.length);
+
+  /** The equation, figure or table under a point, found from the ink on the rendered page. */
+  function visualBlockAt(x: number, y: number): Box | null {
+    const canvas = canvasRef.current;
+    const context = canvas?.getContext("2d", { willReadFrequently: true });
+    if (!canvas || !context || !canvas.width) return null;
+    const ratio = canvas.width / width;
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    const grid = inkGrid(pixels, canvas.width, canvas.height, Math.max(1, Math.round(3 * ratio)), 1 / ratio);
+    const blocks = inkBlocks(grid, 2, 2);
+    let found = blockAt(blocks, x, y, 14);
+    // A display equation is spread out (sums, fractions, its number): take the whole equation
+    // block from the text structure and every piece of ink inside it.
+    const equation = props.blocks
+      ?.filter((b) => b.kind === "equation")
+      .map((b) => ({
+        left: b.box.left * scale - 4,
+        right: b.box.right * scale + 4,
+        top: b.box.top * scale - 4,
+        bottom: b.box.bottom * scale + 4,
+      }))
+      .find((b) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom);
+    if (equation) {
+      found = blocks
+        .filter((b) => b.left < equation.right && b.right > equation.left && b.top < equation.bottom && b.bottom > equation.top)
+        .reduce(
+          (all, b) => ({
+            left: Math.min(all.left, b.left),
+            right: Math.max(all.right, b.right),
+            top: Math.min(all.top, b.top),
+            bottom: Math.max(all.bottom, b.bottom),
+          }),
+          equation,
+        );
+    }
+    if (!found || found.right - found.left < 8 || found.bottom - found.top < 6) return null;
+    const pad = 6;
+    return {
+      left: Math.max(0, found.left - pad),
+      top: Math.max(0, found.top - pad),
+      right: Math.min(width, found.right + pad),
+      bottom: Math.min(height, found.bottom + pad),
+    };
+  }
 
   function textBoxes(): TextBox[] {
     const layer = textLayerRef.current;
@@ -138,7 +213,7 @@ export function PdfPage(props: PdfPageProps) {
   function highlightAt(x: number, y: number): Highlight | undefined {
     const fx = x / width;
     const fy = y / height;
-    return highlights.find((h) =>
+    return shown.find((h) =>
       h.rects.some((r) => fx >= r.x && fx <= r.x + r.w && fy >= r.y - 0.002 && fy <= r.y + r.h + 0.002),
     );
   }
@@ -149,10 +224,10 @@ export function PdfPage(props: PdfPageProps) {
     else hideTimer.current = setTimeout(() => setHovered(null), 250);
   }
 
-  const requested = highlights.some((h) => h.id === props.openHighlightId) ? props.openHighlightId : null;
+  const requested = shown.some((h) => h.id === props.openHighlightId) ? props.openHighlightId : null;
   const pinnedId = pinned ?? requested;
   const tipId = pinnedId ?? hovered;
-  const tip = highlights.find((h) => h.id === tipId);
+  const tip = shown.find((h) => h.id === tipId);
   const releaseRequest = () => {
     if (requested) props.onOpenHandled();
   };
@@ -206,10 +281,27 @@ export function PdfPage(props: PdfPageProps) {
         onClick={(event) => {
           const [x, y] = localPoint(event);
           if (mode === "paragraph") {
-            const found = paragraphAt(textBoxes(), x, y);
-            if (found) {
-              setFlash(found.box);
+            const boxes = textBoxes();
+            const found = paragraphAt(boxes, x, y);
+            const flashBox = (box: Box) => {
+              setFlash(box);
               setTimeout(() => setFlash(null), 1200);
+            };
+            // Prose goes to the model as text. Equations, figures and tables go as an image,
+            // because their extracted text is usually unreadable.
+            if (found && isProse(found.text)) {
+              flashBox(found.box);
+              props.onParagraph(pageNumber, found.text, found.box.top / height);
+              return;
+            }
+            const region = visualBlockAt(x, y);
+            const png = region && cropCanvas(canvasRef.current!, region, width);
+            if (region && png) {
+              flashBox(region);
+              const label = region.bottom - region.top > 70 ? "Figure or table" : "Equation";
+              props.onSnip(pageNumber, png, textInside(boxes, region), region.top / height, label);
+            } else if (found) {
+              flashBox(found.box);
               props.onParagraph(pageNumber, found.text, found.box.top / height);
             }
             return;
@@ -222,7 +314,7 @@ export function PdfPage(props: PdfPageProps) {
       >
         <canvas ref={canvasRef} style={{ width, height }} aria-hidden />
         <div className="highlightLayer" aria-hidden>
-          {highlights.map((h) =>
+          {shown.map((h) =>
             h.rects.map((r, index) => (
               <div
                 key={`${h.id}-${index}`}
@@ -275,7 +367,7 @@ export function PdfPage(props: PdfPageProps) {
   );
 }
 
-function HighlightTip({
+export function HighlightTip({
   highlight,
   top,
   left,
@@ -507,6 +599,29 @@ function MarginColumn({
       )}
     </div>
   );
+}
+
+function quoteRects(layer: HTMLElement, page: DOMRect, quote: string): Rect[] {
+  const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  const starts: number[] = [];
+  let joined = "";
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    starts.push(joined.length);
+    nodes.push(node as Text);
+    joined += `${node.textContent ?? ""} `;
+  }
+  const found = findQuote(joined, quote);
+  if (!found) return [];
+  const locate = (offset: number): [Text, number] => {
+    let index = starts.length - 1;
+    while (index > 0 && starts[index] > offset) index -= 1;
+    return [nodes[index], Math.min(offset - starts[index], nodes[index].length)];
+  };
+  const range = document.createRange();
+  range.setStart(...locate(found[0]));
+  range.setEnd(...locate(found[1]));
+  return toPageRects(Array.from(range.getClientRects()), page);
 }
 
 function normalize(a: [number, number], b: [number, number]): Box {

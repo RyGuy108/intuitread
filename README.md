@@ -53,16 +53,19 @@ If something goes wrong: make sure Docker Desktop is open, and that nothing else
 | Area | Feature |
 |---|---|
 | Add papers | Upload PDFs (or drop them), or paste an arXiv link/ID, a DOI (open-access PDFs, via OpenAlex) or a direct PDF link. |
+| Zotero import | Copy a whole Zotero library or one collection, using a read-only Zotero API key. PDFs stored in Zotero come across as they are; other items are fetched by arXiv ID or DOI. |
+| Text view | Read the paper as clean, reflowed text instead of the PDF page. Selecting and highlighting works like any web page, equations and figures appear as images you can click to explain, and highlights show up in both views. |
+| Outline | A clickable list of the paper's sections, from the PDF's bookmarks or, when it has none, from its headings. |
 | Highlights | Select text, pick a colour. Add a note to a highlight; the note stays hidden until you hover the highlight. |
 | Margin notes | Click anywhere in the margin beside a page to write a note anchored at that height. No need to highlight a whole paragraph. |
 | Summary | A per-paper summary panel, with an optional AI first draft you can edit. |
-| Explain | Select text and choose **Explain** (nothing is highlighted). **Paragraph** mode (P): click any paragraph. **Snip** mode (S): drag over an equation, figure or table and the image goes to the model. |
+| Explain | Select text and choose **Explain** (nothing is highlighted). **Paragraph** mode (P): click any paragraph, or click an equation, figure or table and its image goes to the model. **Snip** mode (S): drag a box yourself when the automatic detection picks the wrong area. |
 | Level | Explanations for a high-school student, undergrad, grad student or expert. |
 | Chat | Follow-up questions about the paper, optionally about a selected passage, with cited sources. |
 | Library | Nested folders, drag papers onto folders, search titles and summaries. |
 | Your notes, your files | Notes are Markdown. `[[Paper title]]` links notes to papers, each paper lists its backlinks, and you can export one paper as `.md` or the whole library as an Obsidian vault (.zip). |
 
-Out of scope for now: discovery/search, Zotero and Obsidian sync, the mind-map view, accounts.
+Out of scope for now: discovery/search, two-way Zotero and Obsidian sync, the mind-map view, accounts.
 
 ## How it works
 

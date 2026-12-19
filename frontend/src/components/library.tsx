@@ -7,6 +7,7 @@ import { client, vaultUrl, type Folder, type PaperSummary } from "@/lib/api";
 import { ConfirmButton, InlineInput } from "./inline-controls";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 import { Download, FolderIcon, Pencil, Plus, Search, Stack, Tray, Upload } from "./icons";
+import { ZoteroImport } from "./zotero-import";
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
@@ -34,6 +35,7 @@ export function Library() {
   const [dragging, setDragging] = useState(false);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [zotero, setZotero] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const targetFolder = selection.kind === "folder" ? selection.id : null;
@@ -200,6 +202,10 @@ export function Library() {
         {!folders.length && !creatingFolder && <p className="sidebarHint">Drag papers onto a folder to file them.</p>}
 
         <div className="sidebarFoot">
+          <button className="navLink" onClick={() => setZotero(true)} aria-expanded={zotero}>
+            <Upload />
+            Import from Zotero
+          </button>
           <a
             className="navLink"
             href={vaultUrl()}
@@ -304,6 +310,16 @@ export function Library() {
             }}
           />
         </header>
+
+        {zotero && (
+          <ZoteroImport
+            onClose={() => setZotero(false)}
+            onImported={(folderId) => {
+              void load();
+              select({ kind: "folder", id: folderId });
+            }}
+          />
+        )}
 
         <div className="listToolbar">
           <label className="searchField">

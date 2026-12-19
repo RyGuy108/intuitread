@@ -59,6 +59,18 @@ export interface Highlight {
   updated_at: string;
 }
 
+export interface ZoteroCollection {
+  key: string;
+  name: string;
+  item_count: number;
+}
+
+export interface ZoteroImportResult {
+  folder_id: string;
+  imported: PaperSummary[];
+  skipped: { title: string; reason: string }[];
+}
+
 export interface MarginNote {
   id: string;
   paper_id: string;
@@ -165,6 +177,15 @@ export const client = {
     if (folder_id) body.set("folder_id", folder_id);
     return request<Paper>("/papers/upload", { method: "POST", body });
   },
+  zoteroCollections: (user_id: string, api_key: string) =>
+    request<ZoteroCollection[]>("/import/zotero/collections", json("POST", { user_id, api_key })),
+  zoteroImport: (body: {
+    user_id: string;
+    api_key: string;
+    collection_key?: string;
+    collection_name?: string;
+    limit: number;
+  }) => request<ZoteroImportResult>("/import/zotero", json("POST", body)),
   importLink: (link: string, folder_id: string | null) =>
     request<Paper>("/papers/import", json("POST", { link, folder_id })),
   updatePaper: (

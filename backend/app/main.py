@@ -15,6 +15,7 @@ from app.core.observability import RequestObservabilityMiddleware, configure_log
 from app.db.session import create_engine, create_session_factory
 from app.providers.arxiv import ArxivProvider
 from app.providers.openalex import OpenAlexProvider
+from app.providers.zotero import ZoteroClient
 from app.services.importer import LinkImporter
 from app.services.pdf_fetcher import PdfFetcher
 from app.services.storage import PdfStorage
@@ -27,6 +28,7 @@ def create_app(
     *,
     explainer: Explainer | None = None,
     importer: LinkImporter | None = None,
+    zotero: ZoteroClient | None = None,
 ) -> FastAPI:
     """Assemble the API in one place so tests can swap the AI and network pieces."""
     resolved = settings or get_settings()
@@ -41,6 +43,9 @@ def create_app(
         base_url=resolved.openalex_base_url, timeout=timeout, headers=headers
     )
     pdf_client = httpx.AsyncClient(timeout=timeout, headers=headers)
+    zotero_client = httpx.AsyncClient(
+        base_url=resolved.zotero_base_url, timeout=timeout, headers=headers
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -48,6 +53,7 @@ def create_app(
         await arxiv_client.aclose()
         await openalex_client.aclose()
         await pdf_client.aclose()
+        await zotero_client.aclose()
         await engine.dispose()
 
     application = FastAPI(
@@ -74,6 +80,9 @@ def create_app(
             allow_private_hosts=resolved.allow_private_pdf_hosts,
         ),
         arxiv_pdf_base_url=resolved.arxiv_pdf_base_url,
+    )
+    application.state.zotero = zotero or ZoteroClient(
+        zotero_client, max_bytes=resolved.max_pdf_bytes
     )
     application.add_middleware(RequestObservabilityMiddleware)
     application.add_middleware(
