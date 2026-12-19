@@ -16,6 +16,7 @@ import {
   type MarginNote,
   type ChatMessage,
   type Paper,
+  type Prep,
 } from "@/lib/api";
 import { readPageSelection, type PageSegment } from "@/lib/page-selection";
 import { refreshPaperTitles } from "@/lib/paper-titles";
@@ -111,7 +112,7 @@ export function Reader({ paperId }: { paperId: string }) {
     return LEVELS.find((l) => l.value === stored)?.value ?? "undergrad";
   });
   const [tab, setTab] = useState<Tab>("chat");
-  const [chat, setChat] = useState<ChatState>({ messages: [], pending: null, error: null, images: {} });
+  const [chat, setChat] = useState<ChatState>({ messages: [], queue: [], error: null, images: {} });
   const [attached, setAttached] = useState<Attached | null>(null);
   const [selection, setSelection] = useState<PendingSelection | null>(null);
   const [pulsePage, setPulsePage] = useState<number | null>(null);
@@ -156,7 +157,7 @@ export function Reader({ paperId }: { paperId: string }) {
         setHighlights(highlightData);
         setNotes(noteData);
         setBacklinks(backlinkData);
-        setChat({ messages: chatData, pending: null, error: null, images: {} });
+        setChat({ messages: chatData, queue: [], error: null, images: {} });
         const loaded = await openPdf(pdfUrl(paperId));
         opened = loaded;
         if (!cancelled) setDoc({ pdf: loaded.doc, sizes: loaded.sizes });
@@ -241,54 +242,99 @@ export function Reader({ paperId }: { paperId: string }) {
   }
 
   // Explanations and questions go to one chat, which the backend also keeps as the paper's
-  // Markdown memory file. One request at a time.
-  const busy = useRef(false);
+  // Markdown memory file. They run one at a time, in order: anything sent while an answer is on
+  // its way waits in a queue that the chat shows, and can be cancelled until it starts.
+  const jobs = useRef<Array<{ id: string; run: () => Promise<void> }>>([]);
+  const draining = useRef(false);
+  const nextId = useRef(0);
+
+  const drain = useCallback(async () => {
+    if (draining.current) return;
+    draining.current = true;
+    while (jobs.current.length) {
+      const job = jobs.current[0];
+      try {
+        await job.run();
+      } catch (caught) {
+        setChat((current) => ({ ...current, error: (caught as Error).message }));
+      }
+      jobs.current.shift();
+      setChat((current) => ({ ...current, queue: current.queue.filter((turn) => turn.id !== job.id) }));
+    }
+    draining.current = false;
+  }, []);
+
+  const enqueue = useCallback(
+    (turn: PendingTurn, run: () => Promise<void>) => {
+      const id = `q${++nextId.current}`;
+      jobs.current.push({ id, run });
+      setChat((current) => ({ ...current, queue: [...current.queue, { ...turn, id }], error: null }));
+      void drain();
+    },
+    [drain],
+  );
+
+  function cancelQueued(id: string) {
+    // The first job is already on its way to the server; only waiting ones can be cancelled.
+    if (jobs.current[0]?.id === id) return;
+    jobs.current = jobs.current.filter((job) => job.id !== id);
+    setChat((current) => ({ ...current, queue: current.queue.filter((turn) => turn.id !== id) }));
+  }
+
   const runExplain = useCallback(
-    async (job: ExplainJob, body: Omit<Parameters<typeof client.explain>[1], "level" | "save_to_chat" | "label">) => {
-      if (busy.current) return;
-      busy.current = true;
+    (job: ExplainJob, body: Omit<Parameters<typeof client.explain>[1], "level" | "save_to_chat" | "label">) => {
       setTab("chat");
       setPanelOpen(true);
-      const pending: PendingTurn = { kind: "explain", text: job.source ?? "", label: job.label, page: job.page, image: job.image };
-      setChat((current) => ({ ...current, pending, error: null }));
-      try {
+      const turn: PendingTurn = { kind: "explain", text: job.source ?? "", label: job.label, page: job.page, image: job.image };
+      enqueue(turn, async () => {
         const result = await client.explain(paperId, { ...body, level, save_to_chat: true, label: job.label });
         setChat((current) => ({
           ...current,
-          pending: null,
           messages: [...current.messages, ...result.messages],
           images:
             job.image && result.messages[0]
               ? { ...current.images, [result.messages[0].id]: job.image }
               : current.images,
         }));
-      } catch (caught) {
-        setChat((current) => ({ ...current, pending: null, error: (caught as Error).message }));
-      } finally {
-        busy.current = false;
-      }
+      });
     },
-    [paperId, level],
+    [paperId, level, enqueue],
   );
 
-  async function ask(question: string) {
-    if (busy.current) return;
-    busy.current = true;
+  function ask(question: string) {
     const focus = attached;
-    setChat((current) => ({ ...current, pending: { kind: "chat", text: question }, error: null }));
-    try {
+    setAttached(null);
+    enqueue({ kind: "chat", text: question, focus: focus?.text }, async () => {
       const added: ChatMessage[] = await client.ask(paperId, { question, level, focus_text: focus?.text });
-      setChat((current) => ({ ...current, pending: null, messages: [...current.messages, ...added] }));
-      setAttached((current) => (current === focus ? null : current));
-    } catch (caught) {
-      setChat((current) => ({ ...current, pending: null, error: (caught as Error).message }));
-    } finally {
-      busy.current = false;
-    }
+      setChat((current) => ({ ...current, messages: [...current.messages, ...added] }));
+    });
   }
 
+  // IntuitRead reads the paper in the background as soon as it is added. Show how far it got,
+  // checking every few seconds until it is done.
+  const [prep, setPrep] = useState<Prep | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () =>
+      client.prep(paperId).then(
+        (status) => {
+          if (cancelled) return;
+          setPrep(status);
+          if (status.state === "reading" || status.state === "idle") timer = setTimeout(check, 3000);
+          else if (status.state === "failed") timer = setTimeout(check, 30000);
+        },
+        () => undefined,
+      );
+    void check();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [paperId]);
+
   function explainText(text: string, page: number, label = "Selection") {
-    void runExplain(
+    runExplain(
       { label, page, source: text },
       { target: "selection", text, page_number: page },
     );
@@ -580,7 +626,7 @@ export function Reader({ paperId }: { paperId: string }) {
                   blocks={structure?.[index]}
                   showMargin={layout.margin}
                   onSnip={(page, image, text, _y, label) =>
-                    void runExplain(
+                    runExplain(
                       { label: label ?? "Snipped region", image, source: text || undefined, page },
                       { target: "snip", image_base64: image, text: text || undefined, page_number: page },
                     )
@@ -611,7 +657,9 @@ export function Reader({ paperId }: { paperId: string }) {
           chat={chat}
           attached={attached?.text ?? null}
           onClearAttached={() => setAttached(null)}
-          onAsk={(question) => void ask(question)}
+          onAsk={ask}
+          onCancelQueued={cancelQueued}
+          prep={prep}
           onExplainAttached={() => {
             if (!attached) return;
             const passage = attached;
@@ -619,10 +667,11 @@ export function Reader({ paperId }: { paperId: string }) {
             explainText(passage.text, passage.page);
           }}
           onClearChat={() =>
-            void client.clearChat(paper.id).then(
-              () => setChat({ messages: [], pending: null, error: null, images: {} }),
-              reportError,
-            )
+            void client.clearChat(paper.id).then(() => {
+              // Waiting questions go too; the one already on its way still lands.
+              jobs.current = jobs.current.slice(0, 1);
+              setChat((current) => ({ messages: [], queue: current.queue.slice(0, 1), error: null, images: {} }));
+            }, reportError)
           }
           onJump={jumpTo}
           onSummary={saveSummary}

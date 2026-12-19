@@ -14,7 +14,7 @@ from fastapi import (
 from fastapi.responses import FileResponse
 from sqlalchemy import or_, select
 
-from app.api.deps import ImporterDep, MemoryDep, SessionDep, StorageDep, load_paper
+from app.api.deps import ImporterDep, MemoryDep, PrepDep, SessionDep, StorageDep, load_paper
 from app.api.schemas import (
     BacklinkOut,
     FolderCreate,
@@ -146,6 +146,7 @@ async def upload_paper(
     request: Request,
     session: SessionDep,
     storage: StorageDep,
+    prep: PrepDep,
     file: Annotated[UploadFile, File()],
     folder_id: Annotated[str | None, Form()] = None,
 ) -> Paper:
@@ -155,21 +156,27 @@ async def upload_paper(
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "PDF is larger than the limit")
     await _check_folder(session, folder_id)
     try:
-        return await create_paper(
+        paper = await create_paper(
             session, storage, data, filename=file.filename or "paper.pdf", folder_id=folder_id
         )
     except InvalidPdfError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    prep.start(paper.id)
+    return paper
 
 
 @router.post("/papers/import", response_model=PaperOut, status_code=status.HTTP_201_CREATED)
 async def import_paper(
-    payload: PaperImport, session: SessionDep, storage: StorageDep, importer: ImporterDep
+    payload: PaperImport,
+    session: SessionDep,
+    storage: StorageDep,
+    importer: ImporterDep,
+    prep: PrepDep,
 ) -> Paper:
     await _check_folder(session, payload.folder_id)
     try:
         imported = await importer.fetch(payload.link)
-        return await create_paper(
+        paper = await create_paper(
             session,
             storage,
             imported.data,
@@ -186,6 +193,8 @@ async def import_paper(
         raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, str(error)) from error
     except (PdfDownloadError, ProviderResponseError) as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
+    prep.start(paper.id)
+    return paper
 
 
 @router.get("/papers/{paper_id}", response_model=PaperOut)
@@ -214,7 +223,7 @@ async def update_paper(paper_id: str, payload: PaperUpdate, session: SessionDep)
 
 @router.delete("/papers/{paper_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_paper(
-    paper_id: str, session: SessionDep, storage: StorageDep, memory: MemoryDep
+    paper_id: str, session: SessionDep, storage: StorageDep, memory: MemoryDep, prep: PrepDep
 ) -> Response:
     paper = await load_paper(session, paper_id)
     key = paper.pdf_key
@@ -222,6 +231,7 @@ async def delete_paper(
     await session.commit()
     storage.delete(key)
     memory.delete(paper_id)
+    prep.forget(paper_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

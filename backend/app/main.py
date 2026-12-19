@@ -18,6 +18,7 @@ from app.providers.openalex import OpenAlexProvider
 from app.providers.zotero import ZoteroClient
 from app.services.chat_memory import ChatMemory
 from app.services.importer import LinkImporter
+from app.services.paper_prep import PaperPrep
 from app.services.pdf_fetcher import PdfFetcher
 from app.services.storage import PdfStorage
 
@@ -51,6 +52,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
+        await application.state.prep.aclose()
         await arxiv_client.aclose()
         await openalex_client.aclose()
         await pdf_client.aclose()
@@ -69,6 +71,12 @@ def create_app(
     application.state.storage = PdfStorage(resolved.storage_dir)
     application.state.memory = ChatMemory(resolved.storage_dir)
     application.state.explainer = explainer or build_explainer(resolved)
+    application.state.prep = PaperPrep(
+        resolved.storage_dir,
+        application.state.explainer,
+        application.state.session_factory,
+        enabled=resolved.prep_on_upload,
+    )
     application.state.importer = importer or LinkImporter(
         arxiv=ArxivProvider(arxiv_client),
         openalex=(

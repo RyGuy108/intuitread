@@ -46,6 +46,16 @@ class PaperContext:
     title: str
     authors: Sequence[str]
     pages: Sequence[tuple[int, str]]
+    # Reading notes IntuitRead wrote about the paper in the background, right after it was added
+    # (see app.services.paper_prep). Empty until the first stage is done.
+    digest: str = ""
+
+
+class DigestStage(StrEnum):
+    # A short map of the paper first, so answers can lean on it within a minute of the upload.
+    MAP = "map"
+    # Then the slow part: every equation, figure and step of the method worked through.
+    DEEP = "deep"
 
 
 @dataclass(frozen=True)
@@ -66,6 +76,11 @@ class ChatRequest:
     focus_text: str | None = None
     # The paper's memory file: the reader's notes and every earlier explanation and answer.
     memory: str | None = None
+
+
+@dataclass(frozen=True)
+class DigestRequest:
+    stage: DigestStage
 
 
 class KeyTerm(BaseModel):
@@ -107,3 +122,5 @@ class Explainer(Protocol):
     async def explain(self, paper: PaperContext, request: ExplainRequest) -> ExplainDraft: ...
 
     async def chat(self, paper: PaperContext, request: ChatRequest) -> ChatDraft: ...
+
+    async def digest(self, paper: PaperContext, request: DigestRequest) -> str: ...

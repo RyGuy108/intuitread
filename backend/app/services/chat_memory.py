@@ -17,6 +17,10 @@ CONVERSATION_HEADING = "## Conversation"
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
+def valid_id(paper_id: str) -> bool:
+    return bool(_ID.match(paper_id))
+
+
 @dataclass(frozen=True)
 class MemoryTurn:
     role: str  # "user" or "assistant"

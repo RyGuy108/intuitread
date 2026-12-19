@@ -14,7 +14,7 @@ from app.ai.base import (
     PaperContext,
     Target,
 )
-from app.api.deps import ExplainerDep, MemoryDep, SessionDep, load_paper
+from app.api.deps import ExplainerDep, MemoryDep, PrepDep, SessionDep, load_paper
 from app.api.schemas import (
     AIStatusOut,
     ChatIn,
@@ -25,11 +25,13 @@ from app.api.schemas import (
     KeyTermOut,
     MemoryIn,
     MemoryOut,
+    PrepOut,
 )
 from app.core.config import Settings
-from app.db.models import ChatMessage, Paper, PaperPage
+from app.db.models import ChatMessage, Paper
 from app.services.chat_memory import ChatMemory, MemoryTurn, render
 from app.services.evidence_validator import validate_quotes
+from app.services.paper_prep import PaperPrep, PrepStatus, load_context
 
 router = APIRouter(tags=["ai"])
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -44,15 +46,28 @@ async def ai_status(request: Request, explainer: ExplainerDep) -> AIStatusOut:
     )
 
 
-async def _context(session: SessionDep, paper_id: str) -> PaperContext:
-    paper = await load_paper(session, paper_id)
-    rows = await session.execute(
-        select(PaperPage.page_number, PaperPage.text)
-        .where(PaperPage.paper_id == paper_id)
-        .order_by(PaperPage.page_number)
+async def _context(session: SessionDep, prep: PaperPrep, paper_id: str) -> PaperContext:
+    await load_paper(session, paper_id)
+    # Start the background read if it never ran (a paper added before it existed, or a restart).
+    prep.start(paper_id)
+    return await load_context(session, paper_id, prep.digest(paper_id))
+
+
+def _prep_out(found: PrepStatus) -> PrepOut:
+    return PrepOut(
+        state=found.state.value,
+        stages_done=found.stages_done,
+        stages_total=found.stages_total,
+        stage=found.stage.value if found.stage else None,
+        error=found.error,
     )
-    pages = [(row.page_number, row.text) for row in rows]
-    return PaperContext(paper.id, paper.title, list(paper.authors), pages)
+
+
+@router.get("/papers/{paper_id}/prep", response_model=PrepOut)
+async def prep_status(paper_id: str, session: SessionDep, prep: PrepDep) -> PrepOut:
+    """How far IntuitRead has read the paper ahead of questions. Starts reading if needed."""
+    await load_paper(session, paper_id)
+    return _prep_out(prep.start(paper_id))
 
 
 @router.post("/papers/{paper_id}/explain", response_model=ExplainOut)
@@ -63,9 +78,10 @@ async def explain(
     session: SessionDep,
     explainer: ExplainerDep,
     memory: MemoryDep,
+    prep: PrepDep,
 ) -> ExplainOut:
     settings: Settings = request.app.state.settings
-    context = await _context(session, paper_id)
+    context = await _context(session, prep, paper_id)
     image: bytes | None = None
     if payload.target is Target.SNIP:
         if not payload.image_base64:
@@ -164,9 +180,10 @@ async def chat(
     session: SessionDep,
     explainer: ExplainerDep,
     memory: MemoryDep,
+    prep: PrepDep,
 ) -> list[ChatMessage]:
     settings: Settings = request.app.state.settings
-    context = await _context(session, paper_id)
+    context = await _context(session, prep, paper_id)
     remembered = await _prompt_memory(session, memory, context, settings.chat_history_limit)
     try:
         draft = await explainer.chat(
@@ -208,9 +225,13 @@ async def clear_chat(paper_id: str, session: SessionDep, memory: MemoryDep) -> R
 
 
 @router.get("/papers/{paper_id}/memory", response_model=MemoryOut)
-async def get_memory(paper_id: str, session: SessionDep, memory: MemoryDep) -> MemoryOut:
+async def get_memory(
+    paper_id: str, session: SessionDep, memory: MemoryDep, prep: PrepDep
+) -> MemoryOut:
     markdown = await _write_memory(session, memory, paper_id)
-    return MemoryOut(markdown=markdown, notes=memory.notes(paper_id))
+    return MemoryOut(
+        markdown=markdown, notes=memory.notes(paper_id), reading_notes=prep.digest(paper_id)
+    )
 
 
 @router.put("/papers/{paper_id}/memory", response_model=MemoryOut)

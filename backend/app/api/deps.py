@@ -9,6 +9,7 @@ from app.db.session import get_session
 from app.providers.zotero import ZoteroClient
 from app.services.chat_memory import ChatMemory
 from app.services.importer import LinkImporter
+from app.services.paper_prep import PaperPrep
 from app.services.storage import PdfStorage
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
@@ -29,6 +30,11 @@ def get_explainer(request: Request) -> Explainer:
     return explainer
 
 
+def get_prep(request: Request) -> PaperPrep:
+    prep: PaperPrep = request.app.state.prep
+    return prep
+
+
 def get_importer(request: Request) -> LinkImporter:
     importer: LinkImporter = request.app.state.importer
     return importer
@@ -42,6 +48,7 @@ def get_zotero(request: Request) -> ZoteroClient:
 StorageDep = Annotated[PdfStorage, Depends(get_storage)]
 MemoryDep = Annotated[ChatMemory, Depends(get_memory)]
 ExplainerDep = Annotated[Explainer, Depends(get_explainer)]
+PrepDep = Annotated[PaperPrep, Depends(get_prep)]
 ImporterDep = Annotated[LinkImporter, Depends(get_importer)]
 ZoteroDep = Annotated[ZoteroClient, Depends(get_zotero)]
 

@@ -2046,3 +2046,97 @@ body.resizing {
     padding: 20px 18px 24px;
   }
 }
+
+/* Requests without an answer yet: the one being answered, then the ones waiting in line. */
+.message.queued.waiting {
+  opacity: 0.72;
+}
+.message.queued .sourceText {
+  margin: 0 0 6px 32px;
+  max-height: 72px;
+  overflow: hidden;
+}
+.message.user .turnStatus,
+.turnStatus {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 0 32px;
+  padding: 0;
+  font-size: 12px;
+  color: var(--fg-muted);
+  background: none;
+}
+.message.user.explain .turnStatus {
+  margin-left: 0;
+}
+.message.queued.active .turnStatus {
+  color: var(--accent);
+  font-weight: 500;
+}
+.turnStatus .textButton {
+  margin-left: auto;
+  font-size: 12px;
+}
+.queueBadge {
+  padding: 1px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fg);
+  background: var(--bg-active);
+  border-radius: 999px;
+}
+.queueBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--accent);
+  background: var(--accent-tint);
+  border-radius: var(--radius);
+}
+.prepLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  font-size: 12px;
+  border-radius: var(--radius);
+}
+.prepLine.reading {
+  color: var(--accent);
+  background: var(--accent-tint);
+}
+.prepLine.ready {
+  padding: 0;
+  color: var(--fg-muted);
+}
+.prepLine.failed {
+  color: var(--warn-fg);
+  background: var(--warn-tint);
+  border: 1px solid var(--warn-line);
+}
+.spinner {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+    border-right-color: currentColor;
+    opacity: 0.6;
+  }
+}

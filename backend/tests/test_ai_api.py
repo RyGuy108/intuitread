@@ -1,9 +1,18 @@
 import base64
+import time
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.ai.base import ChatDraft, ChatRequest, ExplainDraft, ExplainRequest, PaperContext
+from app.ai.base import (
+    AIProviderError,
+    ChatDraft,
+    ChatRequest,
+    DigestRequest,
+    ExplainDraft,
+    ExplainRequest,
+    PaperContext,
+)
 from tests.pdf_factory import make_pdf
 
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16).decode()
@@ -15,6 +24,8 @@ class RecordingExplainer:
     def __init__(self) -> None:
         self.explains: list[ExplainRequest] = []
         self.chats: list[ChatRequest] = []
+        self.chat_digests: list[str] = []
+        self.digests: list[DigestRequest] = []
 
     async def explain(self, paper: PaperContext, request: ExplainRequest) -> ExplainDraft:
         self.explains.append(request)
@@ -29,7 +40,12 @@ class RecordingExplainer:
 
     async def chat(self, paper: PaperContext, request: ChatRequest) -> ChatDraft:
         self.chats.append(request)
+        self.chat_digests.append(paper.digest)
         return ChatDraft(answer=f"Answer {len(self.chats)}", quotes=["global tokens are essential"])
+
+    async def digest(self, paper: PaperContext, request: DigestRequest) -> str:
+        self.digests.append(request)
+        return f"Notes from the {request.stage.value} pass on {paper.title}."
 
 
 @pytest.fixture
@@ -166,3 +182,64 @@ def test_explanations_and_chat_share_one_memory_file(
 
 def test_ai_status_reports_provider(client: TestClient) -> None:
     assert client.get("/api/v1/ai/status").json() == {"provider": "recording", "model": None}
+
+
+def _wait_until_read(client: TestClient, paper_id: str) -> dict[str, object]:
+    for _ in range(200):
+        body: dict[str, object] = client.get(f"/api/v1/papers/{paper_id}/prep").json()
+        if body["state"] not in ("reading", "idle"):
+            return body
+        time.sleep(0.01)
+    raise AssertionError("the paper was never read")
+
+
+def test_paper_is_read_on_upload_and_answers_use_the_notes(
+    client: TestClient, paper_id: str, explainer: RecordingExplainer
+) -> None:
+    status = _wait_until_read(client, paper_id)
+    assert status == {
+        "state": "ready",
+        "stages_done": 2,
+        "stages_total": 2,
+        "stage": None,
+        "error": None,
+    }
+    # Read once, map then deep, with no question asked.
+    assert [d.stage for d in explainer.digests] == ["map", "deep"]
+    assert explainer.chats == []
+
+    client.post(f"/api/v1/papers/{paper_id}/chat", json={"question": "What is new?"})
+    notes = explainer.chat_digests[0]
+    assert "map pass" in notes and "deep pass" in notes
+    assert notes.index("map pass") < notes.index("deep pass")
+
+    memory = client.get(f"/api/v1/papers/{paper_id}/memory").json()
+    assert "deep pass" in memory["reading_notes"]
+
+    # Opening the paper again does not read it again.
+    client.get(f"/api/v1/papers/{paper_id}/prep")
+    assert len(explainer.digests) == 2
+
+    assert client.delete(f"/api/v1/papers/{paper_id}").status_code == 204
+    assert not list((client.app.state.settings.storage_dir / "digest").glob("*.md"))  # type: ignore[attr-defined]
+
+
+def test_failed_read_is_reported_and_not_retried_at_once(
+    client: TestClient, paper_id: str, explainer: RecordingExplainer
+) -> None:
+    _wait_until_read(client, paper_id)
+    prep = client.app.state.prep  # type: ignore[attr-defined]
+    prep.forget(paper_id)
+
+    async def broken(paper: PaperContext, request: DigestRequest) -> str:
+        raise AIProviderError("Claude is rate limited; try again in a moment")
+
+    explainer.digest = broken  # type: ignore[method-assign]
+    status = _wait_until_read(client, paper_id)
+    assert status["state"] == "failed"
+    assert "rate limited" in str(status["error"])
+    # Questions still work while the read is failing; they just go without notes.
+    response = client.post(f"/api/v1/papers/{paper_id}/chat", json={"question": "What is new?"})
+    assert response.status_code == 200
+    assert explainer.chat_digests[-1] == ""
+    assert client.get(f"/api/v1/papers/{paper_id}/prep").json()["state"] == "failed"
