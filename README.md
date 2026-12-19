@@ -48,6 +48,49 @@ To stop the app, press `Ctrl+C` in the terminal. To start it again later, run
 If something goes wrong: make sure Docker Desktop is open, and that nothing else is using ports
 3000, 8000 or 5432 (a database already installed on your computer often uses 5432; quit it first).
 
+## Use IntuitRead from Claude
+
+IntuitRead comes with an MCP server, so Claude can work in your library for you. You can ask
+Claude Desktop or Claude Code to find related papers and add them to a folder, read a paper and
+summarise it, or highlight the key sentences. Claude finds papers with its own web search, then
+adds them by arXiv ID, DOI or PDF link. The server runs on your computer and talks to the app,
+so start the app first (see above).
+
+1. **Install uv**, a Python tool runner, from https://docs.astral.sh/uv/getting-started/installation/.
+   On a Mac: `curl -LsSf https://astral.sh/uv/install.sh | sh`. Then run `which uv` and note the
+   path it prints (for example `/Users/you/.local/bin/uv`).
+2. **Find the full path of the `intuitread` folder.** In a terminal inside it, run `pwd`.
+3. **Claude Desktop:** open Settings, then Developer, then **Edit Config**. This opens
+   `claude_desktop_config.json`. Add the `intuitread` entry below (keep any servers already
+   there inside `mcpServers`), with your two paths in place of the examples:
+
+   ```json
+   {
+     "mcpServers": {
+       "intuitread": {
+         "command": "/Users/you/.local/bin/uv",
+         "args": ["run", "--directory", "/Users/you/intuitread/mcp-server", "intuitread-mcp"]
+       }
+     }
+   }
+   ```
+
+   Quit Claude Desktop fully (Cmd+Q) and open it again. IntuitRead now shows in the chat's
+   connectors menu. The first start takes a few seconds while uv installs the server.
+
+   **Claude Code:** run this once, with your path:
+
+   ```bash
+   claude mcp add intuitread -- uv run --directory /Users/you/intuitread/mcp-server intuitread-mcp
+   ```
+
+4. **Try it:** "Find 5 recent papers related to *Attention Is All You Need* that build on sparse
+   attention, add them to my IntuitRead folder *Thesis/Related work*, and give me a one-line note
+   on why each matters."
+
+If you set `WRITE_API_KEY` in `.env`, add `"env": {"INTUITREAD_API_KEY": "<the same key>"}` to the
+`intuitread` entry. The full list of tools is in [mcp-server/README.md](mcp-server/README.md).
+
 ## What the MVP does
 
 | Area | Feature |
@@ -65,6 +108,7 @@ If something goes wrong: make sure Docker Desktop is open, and that nothing else
 | Memory | Explanations and questions share one memory, kept as a Markdown file per paper (`memory/<paper id>.md` in storage) that the assistant reads before every answer. Open **Memory** in the chat to add notes for the assistant or download the file. |
 | Level | Explanations for a high-school student, undergrad, grad student or expert. |
 | Library | Nested folders, drag papers onto folders, search titles and summaries. |
+| Use from Claude | An MCP server lets Claude Desktop and Claude Code search the library, add papers, read them and leave highlights and notes. See [Use IntuitRead from Claude](#use-intuitread-from-claude). |
 | Your notes, your files | Notes are Markdown. `[[Paper title]]` links notes to papers, each paper lists its backlinks, and you can export one paper as `.md` or the whole library as an Obsidian vault (.zip). |
 
 Out of scope for now: discovery/search, two-way Zotero and Obsidian sync, the mind-map view, accounts.
@@ -117,7 +161,7 @@ npm run dev
 ## Checks
 
 ```bash
-make check   # ruff, mypy, pytest, eslint, tsc, vitest, next build
+make check   # ruff, mypy, pytest, eslint, tsc, vitest, next build, and the MCP server's checks
 ```
 
 Tests never call the real API: they use fakes and the demo explainer.

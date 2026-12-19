@@ -20,13 +20,15 @@ from app.api.schemas import (
     FolderCreate,
     FolderOut,
     FolderUpdate,
+    PageTextOut,
     PaperImport,
     PaperOut,
     PaperSummaryOut,
+    PaperTextOut,
     PaperUpdate,
 )
 from app.core.config import Settings
-from app.db.models import Folder, Highlight, MarginNote, Paper
+from app.db.models import Folder, Highlight, MarginNote, Paper, PaperPage
 from app.providers.base import (
     PaperNotFoundError,
     ProviderConfigurationError,
@@ -200,6 +202,33 @@ async def import_paper(
 @router.get("/papers/{paper_id}", response_model=PaperOut)
 async def get_paper(paper_id: str, session: SessionDep) -> Paper:
     return await load_paper(session, paper_id)
+
+
+@router.get("/papers/{paper_id}/text", response_model=PaperTextOut)
+async def get_paper_text(
+    paper_id: str,
+    session: SessionDep,
+    start_page: Annotated[int, Query(ge=1)] = 1,
+    end_page: Annotated[int | None, Query(ge=1)] = None,
+) -> PaperTextOut:
+    """The extracted text of a range of pages, for agents and other tools that read the paper."""
+    paper = await load_paper(session, paper_id)
+    last = min(end_page or paper.page_count, paper.page_count)
+    query = (
+        select(PaperPage)
+        .where(
+            PaperPage.paper_id == paper_id,
+            PaperPage.page_number >= start_page,
+            PaperPage.page_number <= last,
+        )
+        .order_by(PaperPage.page_number)
+    )
+    pages = (await session.scalars(query)).all()
+    return PaperTextOut(
+        paper_id=paper_id,
+        page_count=paper.page_count,
+        pages=[PageTextOut(page_number=p.page_number, text=p.text) for p in pages],
+    )
 
 
 @router.patch("/papers/{paper_id}", response_model=PaperOut)
