@@ -37,6 +37,7 @@ interface PdfPageProps extends PageActions {
   notes: MarginNote[];
   /** This page's text blocks, once read; used to find a whole display equation from a click. */
   blocks?: Block[];
+  showMargin: boolean;
   pulse: boolean;
   /** A highlight to open with its note editor, e.g. right after "Highlight + note". */
   openHighlightId: string | null;
@@ -355,14 +356,16 @@ export function PdfPage(props: PdfPageProps) {
           {pageNumber}
         </span>
       </div>
-      <MarginColumn
-        pageNumber={pageNumber}
-        height={height}
-        notes={notes}
-        onCreate={props.onNoteCreate}
-        onUpdate={props.onNoteUpdate}
-        onDelete={props.onNoteDelete}
-      />
+      {props.showMargin && (
+        <MarginColumn
+          pageNumber={pageNumber}
+          height={height}
+          notes={notes}
+          onCreate={props.onNoteCreate}
+          onUpdate={props.onNoteUpdate}
+          onDelete={props.onNoteDelete}
+        />
+      )}
     </div>
   );
 }

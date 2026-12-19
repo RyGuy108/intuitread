@@ -14,14 +14,15 @@ import {
   type MarginNote,
   type Paper,
 } from "@/lib/api";
-import type { OutlineEntry } from "@/lib/structure";
 
-import { Trash } from "./icons";
+import { Grip, Trash } from "./icons";
 import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
 import { NoteEditor } from "./note-editor";
 
-export type Tab = "outline" | "explain" | "chat" | "summary" | "notes";
+export type Tab = "explain" | "chat" | "summary" | "notes";
+export const DEFAULT_TABS: Tab[] = ["explain", "chat", "summary", "notes"];
+export type Dock = "left" | "right";
 
 export interface ExplainState {
   label: string;
@@ -49,43 +50,148 @@ interface SidePanelProps {
   highlights: Highlight[];
   notes: MarginNote[];
   backlinks: Backlink[];
-  /** null while the outline is still being worked out. */
-  outline: OutlineEntry[] | null;
+  tabOrder: Tab[];
+  onTabOrder: (order: Tab[]) => void;
+  dock: Dock;
+  onDock: (dock: Dock) => void;
+  width: number;
+  onWidth: (width: number) => void;
   onDeleteHighlight: (highlight: Highlight) => void;
   onDeleteNote: (note: MarginNote) => void;
   /** Set right after a delete, so it can be undone. */
   undo: { label: string; run: () => void } | null;
-  currentPage: number;
 }
 
-const TABS: Array<{ id: Tab; label: string }> = [
-  { id: "outline", label: "Outline" },
-  { id: "explain", label: "Explain" },
-  { id: "chat", label: "Chat" },
-  { id: "summary", label: "Summary" },
-  { id: "notes", label: "Notes" },
-];
+const LABELS: Record<Tab, string> = { explain: "Explain", chat: "Chat", summary: "Summary", notes: "Notes" };
+export const MIN_PANEL = 300;
+export const MAX_PANEL = 640;
 
 export function SidePanel(props: SidePanelProps) {
+  const [dragTab, setDragTab] = useState<Tab | null>(null);
+  const [moving, setMoving] = useState<{ x: number; top: number } | null>(null);
+  const panel = useRef<HTMLElement>(null);
+  const dragged = useRef(false);
+
+  // Drag the grip to the other half of the window to move the panel to that side.
+  function startMove(event: React.PointerEvent) {
+    event.preventDefault();
+    const startX = event.clientX;
+    dragged.current = false;
+    const top = panel.current!.getBoundingClientRect().top;
+    const onMove = (move: PointerEvent) => setMoving({ x: move.clientX, top });
+    const onUp = (up: PointerEvent) => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      setMoving(null);
+      if (Math.abs(up.clientX - startX) < 4) return; // a click, handled by onClick
+      dragged.current = true;
+      props.onDock(up.clientX < window.innerWidth / 2 ? "left" : "right");
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  // Drag the inner edge to resize.
+  function startResize(event: React.PointerEvent) {
+    event.preventDefault();
+    const box = panel.current!.getBoundingClientRect();
+    const onMove = (move: PointerEvent) => {
+      const width = props.dock === "right" ? box.right - move.clientX : move.clientX - box.left;
+      props.onWidth(Math.round(Math.min(MAX_PANEL, Math.max(MIN_PANEL, width))));
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      document.body.classList.remove("resizing");
+    };
+    document.body.classList.add("resizing");
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  function dropOn(target: Tab) {
+    if (!dragTab || dragTab === target) return;
+    const order = props.tabOrder.filter((t) => t !== dragTab);
+    order.splice(order.indexOf(target) + (props.tabOrder.indexOf(dragTab) < props.tabOrder.indexOf(target) ? 1 : 0), 0, dragTab);
+    props.onTabOrder(order);
+  }
+
+  const side = moving ? (moving.x < window.innerWidth / 2 ? "left" : "right") : null;
   return (
-    <aside className="sidePanel" aria-label="Reading companion">
-      <div className="tabs" role="tablist">
-        {TABS.map((tab) => (
-          <button
-            key={tab.id}
-            role="tab"
-            id={`tab-${tab.id}`}
-            aria-selected={props.tab === tab.id}
-            aria-controls={`panel-${tab.id}`}
-            className={props.tab === tab.id ? "active" : ""}
-            onClick={() => props.onTab(tab.id)}
-          >
-            {tab.label}
-          </button>
-        ))}
+    <aside
+      ref={panel}
+      className={`sidePanel dock-${props.dock}`}
+      style={{ "--panel-width": `${props.width}px` } as React.CSSProperties}
+      aria-label="Reading companion"
+    >
+      {side && (
+        <div
+          className={`dockPreview ${side}`}
+          style={{ top: moving!.top }}
+          aria-hidden
+        />
+      )}
+      <div
+        className="resizeHandle"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize panel"
+        aria-valuemin={MIN_PANEL}
+        aria-valuemax={MAX_PANEL}
+        aria-valuenow={props.width}
+        tabIndex={0}
+        onPointerDown={startResize}
+        onKeyDown={(event) => {
+          const grow = props.dock === "right" ? "ArrowLeft" : "ArrowRight";
+          const shrink = props.dock === "right" ? "ArrowRight" : "ArrowLeft";
+          if (event.key === grow) props.onWidth(Math.min(MAX_PANEL, props.width + 20));
+          if (event.key === shrink) props.onWidth(Math.max(MIN_PANEL, props.width - 20));
+        }}
+      />
+      <div className="tabs">
+        <button
+          className="iconButton small grip"
+          onPointerDown={startMove}
+          onClick={() => {
+            if (dragged.current) return void (dragged.current = false);
+            props.onDock(props.dock === "right" ? "left" : "right");
+          }}
+          aria-label={`Move panel to the ${props.dock === "right" ? "left" : "right"}`}
+          title="Drag (or click) to move this panel to the other side"
+        >
+          <Grip />
+        </button>
+        <div className="tabList" role="tablist">
+          {props.tabOrder.map((id) => (
+            <button
+              key={id}
+              role="tab"
+              id={`tab-${id}`}
+              aria-selected={props.tab === id}
+              aria-controls={`panel-${id}`}
+              className={`${props.tab === id ? "active" : ""} ${dragTab === id ? "dragging" : ""}`}
+              onClick={() => props.onTab(id)}
+              draggable
+              title="Drag to reorder"
+              onDragStart={(event) => {
+                setDragTab(id);
+                event.dataTransfer.effectAllowed = "move";
+              }}
+              onDragOver={(event) => {
+                if (dragTab) event.preventDefault();
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                dropOn(id);
+              }}
+              onDragEnd={() => setDragTab(null)}
+            >
+              {LABELS[id]}
+            </button>
+          ))}
+        </div>
       </div>
       <div className="panelBody" role="tabpanel" id={`panel-${props.tab}`} aria-labelledby={`tab-${props.tab}`}>
-        {props.tab === "outline" && <OutlinePanel {...props} />}
         {props.tab === "explain" && <ExplainPanel {...props} />}
         {props.tab === "chat" && <ChatPanel {...props} />}
         {props.tab === "summary" && <SummaryPanel {...props} />}
@@ -348,32 +454,6 @@ function SummaryPanel({ paper, level, onSummary, onJump }: SidePanelProps) {
       )}
       <p className="hint">Saved automatically.</p>
     </div>
-  );
-}
-
-function OutlinePanel({ outline, onJump, currentPage }: SidePanelProps) {
-  if (outline === null) return <p className="hint">Reading the paper&rsquo;s sections…</p>;
-  if (!outline.length) {
-    return <p className="hint">No section headings found in this paper. Use the page box above to move around.</p>;
-  }
-  // The section you are in is the last one that starts on or before the current page.
-  let current = -1;
-  outline.forEach((entry, index) => {
-    if (entry.page <= currentPage) current = index;
-  });
-  return (
-    <nav aria-label="Paper outline">
-      <ol className="outlineList">
-        {outline.map((entry, index) => (
-          <li key={index} className={`level${Math.min(entry.level, 3)}`}>
-            <button aria-current={index === current ? "location" : undefined} onClick={() => onJump(entry.page)}>
-              <span className="outlineTitle">{entry.title}</span>
-              <span className="outlinePage">{entry.page}</span>
-            </button>
-          </li>
-        ))}
-      </ol>
-    </nav>
   );
 }
 

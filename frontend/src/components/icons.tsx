@@ -31,6 +31,12 @@ export const ChevronLeft = (p: IconProps) => (
   </Icon>
 );
 
+export const ChevronRight = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M6 3.5 10.5 8 6 12.5" />
+  </Icon>
+);
+
 export const Plus = (p: IconProps) => (
   <Icon {...p}>
     <path d="M8 3.5v9M3.5 8h9" />
@@ -129,5 +135,23 @@ export const TextLines = (p: IconProps) => (
 export const Trash = (p: IconProps) => (
   <Icon {...p}>
     <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" />
+  </Icon>
+);
+
+export const ListIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M6 4h7M6 8h7M6 12h7M3 4h.01M3 8h.01M3 12h.01" />
+  </Icon>
+);
+
+export const Grip = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M6 4h.01M10 4h.01M6 8h.01M10 8h.01M6 12h.01M10 12h.01" strokeWidth="2" />
+  </Icon>
+);
+
+export const MarginIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M2.5 3h7v10h-7zM11.5 4.5h2M11.5 7h2M11.5 9.5h2" />
   </Icon>
 );
