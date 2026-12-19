@@ -125,3 +125,9 @@ export const TextLines = (p: IconProps) => (
     <path d="M3 4h10M3 7h10M3 10h10M3 13h6" />
   </Icon>
 );
+
+export const Trash = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" />
+  </Icon>
+);

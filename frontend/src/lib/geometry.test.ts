@@ -42,7 +42,22 @@ describe("paragraphAt", () => {
     expect(paragraphAt(boxes, 300, 5)?.text).toBe("Right one first right one second line");
   });
 
-  it("returns null when nothing is under the click", () => {
+  it("splits paragraphs marked by an indent, with no gap between them", () => {
+    const tight: TextBox[] = [
+      line("First paragraph line one", 0, 0, 400),
+      line("line two ends", 0, 12, 400),
+      line("short.", 0, 24, 120),
+      line("Second starts indented", 20, 36, 400),
+      line("and keeps going", 0, 48, 400),
+      line("to the end.", 0, 60, 250),
+      line("Third one here.", 20, 72, 400),
+    ];
+    expect(paragraphAt(tight, 50, 52)?.text).toBe("Second starts indented and keeps going to the end.");
+    expect(paragraphAt(tight, 50, 3)?.text).toBe("First paragraph line one line two ends short.");
+    expect(paragraphAt(tight, 50, 75)?.text).toBe("Third one here.");
+  });
+
+    it("returns null when nothing is under the click", () => {
     expect(paragraphAt(boxes, 230, 100)).toBeNull();
   });
 

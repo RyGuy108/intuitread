@@ -66,12 +66,20 @@ export function paragraphAt(boxes: TextBox[], x: number, y: number): { text: str
     .sort((a, b) => a.top - b.top);
   const index = column.indexOf(lines[hit]);
   const height = lines[hit].bottom - lines[hit].top;
+  // Most papers mark a new paragraph by indenting its first line, or by ending the previous one
+  // short, rather than with a blank gap. Treat either as a boundary.
+  const columnLeft = Math.min(...column.map((l) => l.left));
+  const columnRight = Math.max(...column.map((l) => l.right));
+  const startsParagraph = (i: number) => {
+    const indent = column[i].left - columnLeft;
+    const previousShort = i > 0 && column[i - 1].right < columnRight - height * 3;
+    return (indent > height * 0.8 && indent < height * 6) || previousShort;
+  };
+  const joined = (i: number) => column[i + 1].top - column[i].bottom < height * 0.75;
   let first = index;
-  while (first > 0 && column[first].top - column[first - 1].bottom < height * 0.75) first -= 1;
+  while (first > 0 && joined(first - 1) && !startsParagraph(first)) first -= 1;
   let last = index;
-  while (last < column.length - 1 && column[last + 1].top - column[last].bottom < height * 0.75) {
-    last += 1;
-  }
+  while (last < column.length - 1 && joined(last) && !startsParagraph(last + 1)) last += 1;
   const chosen = column.slice(first, last + 1);
   const text = chosen
     .map((line) => line.text)

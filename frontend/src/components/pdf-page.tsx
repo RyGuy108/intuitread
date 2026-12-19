@@ -221,7 +221,7 @@ export function PdfPage(props: PdfPageProps) {
   function showTip(id: string | null) {
     if (hideTimer.current) clearTimeout(hideTimer.current);
     if (id) setHovered(id);
-    else hideTimer.current = setTimeout(() => setHovered(null), 250);
+    else hideTimer.current = setTimeout(() => setHovered(null), 50);
   }
 
   const requested = shown.some((h) => h.id === props.openHighlightId) ? props.openHighlightId : null;

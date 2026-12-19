@@ -16,6 +16,7 @@ import {
 } from "@/lib/api";
 import type { OutlineEntry } from "@/lib/structure";
 
+import { Trash } from "./icons";
 import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
 import { NoteEditor } from "./note-editor";
@@ -50,6 +51,10 @@ interface SidePanelProps {
   backlinks: Backlink[];
   /** null while the outline is still being worked out. */
   outline: OutlineEntry[] | null;
+  onDeleteHighlight: (highlight: Highlight) => void;
+  onDeleteNote: (note: MarginNote) => void;
+  /** Set right after a delete, so it can be undone. */
+  undo: { label: string; run: () => void } | null;
   currentPage: number;
 }
 
@@ -372,13 +377,21 @@ function OutlinePanel({ outline, onJump, currentPage }: SidePanelProps) {
   );
 }
 
-function NotesPanel({ highlights, notes, backlinks, onJump }: SidePanelProps) {
+function NotesPanel({ highlights, notes, backlinks, onJump, onDeleteHighlight, onDeleteNote, undo }: SidePanelProps) {
   const items = [
     ...highlights.map((h) => ({ kind: "highlight" as const, page: h.page_number, y: h.rects[0]?.y ?? 0, h })),
     ...notes.map((n) => ({ kind: "note" as const, page: n.page_number, y: n.y, n })),
   ].sort((a, b) => a.page - b.page || a.y - b.y);
   return (
     <div className="notesPanel">
+      {undo && (
+        <p className="undoBar" role="status">
+          {undo.label}
+          <button className="textButton" onClick={undo.run}>
+            Undo
+          </button>
+        </p>
+      )}
       {items.length === 0 && <p className="hint">Your highlights and margin notes will appear here.</p>}
       <ol className="noteList">
         {items.map((item) => (
@@ -394,6 +407,14 @@ function NotesPanel({ highlights, notes, backlinks, onJump }: SidePanelProps) {
             ) : (
               <Markdown text={item.n.text} />
             )}
+            <button
+              className="iconButton small deleteNote"
+              aria-label={item.kind === "highlight" ? "Delete highlight" : "Delete note"}
+              title={item.kind === "highlight" ? "Delete highlight" : "Delete note"}
+              onClick={() => (item.kind === "highlight" ? onDeleteHighlight(item.h) : onDeleteNote(item.n))}
+            >
+              <Trash />
+            </button>
           </li>
         ))}
       </ol>

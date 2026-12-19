@@ -141,7 +141,7 @@ function TextPage(
   function showTip(mark: HTMLElement | null, pinned = false) {
     if (hideTimer.current) clearTimeout(hideTimer.current);
     if (!mark) {
-      hideTimer.current = setTimeout(() => setTip((current) => (current?.pinned ? current : null)), 250);
+      hideTimer.current = setTimeout(() => setTip((current) => (current?.pinned ? current : null)), 50);
       return;
     }
     const page = section.current!.getBoundingClientRect();

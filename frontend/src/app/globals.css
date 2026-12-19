@@ -1269,12 +1269,39 @@ textarea {
 }
 .noteList li {
   display: grid;
-  grid-template-columns: 40px 1fr;
+  grid-template-columns: 40px 1fr 28px;
   align-items: start;
   gap: 6px;
   padding: 10px 0;
   border-bottom: 1px solid var(--line);
   font-size: 13px;
+}
+.noteList .deleteNote {
+  opacity: 0;
+  color: var(--fg-muted);
+}
+.noteList li:hover .deleteNote,
+.noteList .deleteNote:focus-visible {
+  opacity: 1;
+}
+.noteList .deleteNote:hover {
+  color: var(--danger);
+}
+@media (pointer: coarse) {
+  .noteList .deleteNote {
+    opacity: 1;
+  }
+}
+.undoBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  font-size: 13px;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
 }
 .noteList .markdown {
   font-size: 13px;
