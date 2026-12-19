@@ -15,7 +15,7 @@
 
   --fg: #1c1c1e;
   --fg-muted: #66666b;
-  --fg-faint: #8d8d92;
+  --fg-faint: #707075;
 
   --line: #e5e5e2;
   --line-strong: #d3d3cf;
@@ -543,7 +543,9 @@ textarea {
   color: var(--fg-muted);
   font-size: 12px;
   font-weight: 500;
+  line-height: 18px;
   text-align: left;
+  vertical-align: middle;
 }
 .paperTable th:first-child,
 .paperTable td:first-child {
@@ -573,6 +575,36 @@ textarea {
   width: 120px;
   white-space: nowrap;
   color: var(--fg-muted);
+}
+.sortButton {
+  display: inline-flex;
+  vertical-align: top;
+  line-height: inherit;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.sortButton:hover,
+.sortButton.active {
+  color: var(--fg);
+}
+.num .sortButton {
+  flex-direction: row-reverse;
+}
+.sortArrow {
+  display: inline-block;
+  width: 10px;
+  font-size: 11px;
+}
+.venue {
+  margin-left: 8px;
+  padding-left: 8px;
+  border-left: 1px solid var(--line-strong);
 }
 .titleCell {
   max-width: 0;
@@ -784,7 +816,8 @@ textarea {
   padding: 28px 28px 96px;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  /* "safe" keeps a page that is wider than the view scrollable from its left edge. */
+  align-items: safe center;
   gap: 28px;
   background: var(--canvas);
 }
@@ -1345,6 +1378,138 @@ textarea {
     width: 200px;
   }
   .toolbarHint {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flashBox {
+    animation-duration: 0.01s;
+  }
+  .pdfPage.pulse {
+    transition: none;
+  }
+}
+
+/* Touch screens get 40px targets for the small icon controls. */
+@media (pointer: coarse) {
+  .iconButton,
+  .iconButton.small,
+  .modeSwitch button,
+  .navList button,
+  .navLink {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .swatch {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+@media (max-width: 1100px) {
+  .paperTable .year,
+  .paperTable .pageCount {
+    display: none;
+  }
+}
+
+/* Below tablet width the side panel slides over the paper instead of squeezing it. */
+@media (max-width: 960px) {
+  .readerBody {
+    position: relative;
+    grid-template-columns: 1fr;
+  }
+  .sidePanel {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    width: min(380px, 100%);
+    box-shadow: var(--shadow-float);
+  }
+  .levelPicker,
+  .pageCounter span {
+    display: none;
+  }
+  .pageHeader {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 12px 16px;
+  }
+  .importForm {
+    flex: 1;
+  }
+  .importForm input {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+  .paperTable .date {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .library {
+    grid-template-columns: 1fr;
+    align-content: start;
+  }
+  .libSidebar {
+    position: static;
+    height: auto;
+    padding: 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .brand {
+    padding-bottom: 8px;
+  }
+  .navList {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .navList button {
+    width: auto;
+    background: var(--bg);
+    border: 1px solid var(--line);
+  }
+  .folderTree .folderTree {
+    padding-left: 0;
+  }
+  .sectionHead {
+    margin-top: 10px;
+  }
+  .sidebarHint {
+    display: none;
+  }
+  .sidebarFoot {
+    display: none;
+  }
+  .listToolbar,
+  .paperTable th:first-child,
+  .paperTable td:first-child {
+    padding-left: 16px;
+  }
+  .searchField,
+  .searchField input {
+    width: 100%;
+  }
+  .rowActions select {
+    max-width: 96px;
+    margin-right: 0;
+  }
+  .readerBar {
+    gap: 4px;
+    padding: 0 6px;
+  }
+  .zoom span,
+  .readerBar > a.iconButton[download] {
+    display: none;
+  }
+  .marginColumn {
     display: none;
   }
 }

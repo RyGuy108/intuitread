@@ -117,7 +117,7 @@ function ExplainPanel({ explain, onJump, onSaveExplanation, onFollowUp }: SidePa
   }
   return (
     <div className="explainPanel">
-      <p className="label">{explain.label}{explain.page ? ` · page ${explain.page}` : ""}</p>
+      <p className="label">{explain.label}{explain.page ? `, page ${explain.page}` : ""}</p>
       {explain.image && (
         // eslint-disable-next-line @next/next/no-img-element -- a local data: URL, nothing to optimize
         <img className="snipPreview" src={explain.image} alt="The region you snipped" />

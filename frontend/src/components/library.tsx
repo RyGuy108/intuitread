@@ -10,6 +10,14 @@ import { Download, FolderIcon, Pencil, Plus, Search, Stack, Tray, Upload } from 
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
+type SortKey = "title" | "year" | "added";
+
+function compareBy(key: SortKey, a: PaperSummary, b: PaperSummary): number {
+  if (key === "title") return a.title.localeCompare(b.title);
+  if (key === "year") return (a.year ?? 0) - (b.year ?? 0);
+  return a.created_at.localeCompare(b.created_at);
+}
+
 type Selection = { kind: "all" } | { kind: "unfiled" } | { kind: "folder"; id: string };
 
 export function Library() {
@@ -18,6 +26,9 @@ export function Library() {
   const [selection, setSelection] = useState<Selection>({ kind: "all" });
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "added", dir: -1 });
   const [busy, setBusy] = useState<string | null>(null);
   const [link, setLink] = useState("");
   const [dragging, setDragging] = useState(false);
@@ -42,8 +53,12 @@ export function Library() {
       setFolders(folderList);
       setPapers(paperList);
       setError(null);
+      setLoadFailed(false);
     } catch (caught) {
       setError((caught as Error).message);
+      setLoadFailed(true);
+    } finally {
+      setLoaded(true);
     }
   }, [query]);
 
@@ -53,11 +68,35 @@ export function Library() {
   }, [load, query]);
 
   const visible = useMemo(() => {
-    if (selection.kind === "all") return papers;
-    if (selection.kind === "unfiled") return papers.filter((p) => !p.folder_id);
-    const inside = new Set([selection.id, ...descendants(folders, selection.id)]);
-    return papers.filter((p) => p.folder_id && inside.has(p.folder_id));
-  }, [folders, papers, selection]);
+    let list = papers;
+    if (selection.kind === "unfiled") list = papers.filter((p) => !p.folder_id);
+    if (selection.kind === "folder") {
+      const inside = new Set([selection.id, ...descendants(folders, selection.id)]);
+      list = papers.filter((p) => p.folder_id && inside.has(p.folder_id));
+    }
+    return [...list].sort((a, b) => compareBy(sort.key, a, b) * sort.dir);
+  }, [folders, papers, selection, sort]);
+
+  const options = useMemo(() => folderOptions(folders), [folders]);
+
+  function sortHeader(key: SortKey, label: string, className?: string) {
+    const active = sort.key === key;
+    return (
+      <th scope="col" className={className} aria-sort={active ? (sort.dir === 1 ? "ascending" : "descending") : "none"}>
+        <button
+          className={`sortButton ${active ? "active" : ""}`}
+          onClick={() =>
+            setSort(active ? { key, dir: sort.dir === 1 ? -1 : 1 } : { key, dir: key === "title" ? 1 : -1 })
+          }
+        >
+          {label}
+          <span className="sortArrow" aria-hidden="true">
+            {active ? (sort.dir === 1 ? "↑" : "↓") : ""}
+          </span>
+        </button>
+      </th>
+    );
+  }
 
   async function run(label: string, action: () => Promise<unknown>) {
     setBusy(label);
@@ -282,17 +321,29 @@ export function Library() {
               {busy}
             </span>
           )}
-          {error && (
+          {error && !(loadFailed && papers.length === 0) && (
             <span className="error" role="alert">
               {error}
             </span>
           )}
           <span className="toolbarHint">
-            {targetFolder ? `Uploads go into ${heading}` : "Uploads go to Unfiled"} · drop PDFs anywhere here
+            {targetFolder ? `New papers go into ${heading}.` : "New papers go to Unfiled."} You can also drop PDFs here.
           </span>
         </div>
 
-        {visible.length === 0 ? (
+        {!loaded ? (
+          <p className="emptyState small" role="status">
+            Loading your library…
+          </p>
+        ) : loadFailed && papers.length === 0 ? (
+          <div className="emptyState" role="alert">
+            <h2>Couldn’t reach the IntuitRead server</h2>
+            <p>Check that the API is running, then try again.</p>
+            <button className="button" onClick={() => void load()}>
+              Try again
+            </button>
+          </div>
+        ) : visible.length === 0 ? (
           papers.length === 0 && !query ? (
             <div className="emptyState">
               <h2>No papers yet</h2>
@@ -310,14 +361,12 @@ export function Library() {
           <table className="paperTable">
             <thead>
               <tr>
-                <th scope="col">Title</th>
-                <th scope="col" className="num">
-                  Year
-                </th>
-                <th scope="col" className="num">
+                {sortHeader("title", "Title")}
+                {sortHeader("year", "Year", "num year")}
+                <th scope="col" className="num pageCount">
                   Pages
                 </th>
-                <th scope="col">Added</th>
+                {sortHeader("added", "Added", "date")}
                 <th scope="col">
                   <span className="visuallyHidden">Folder and actions</span>
                 </th>
@@ -335,16 +384,14 @@ export function Library() {
                       {paper.title}
                     </Link>
                     <span className="authors">
-                      {[
-                        paper.authors.slice(0, 3).join(", ") + (paper.authors.length > 3 ? " et al." : ""),
-                        paper.venue,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ") || "Unknown authors"}
+                      {paper.authors.length
+                        ? paper.authors.slice(0, 3).join(", ") + (paper.authors.length > 3 ? " et al." : "")
+                        : "Unknown authors"}
+                      {paper.venue && <span className="venue">{paper.venue}</span>}
                     </span>
                   </td>
-                  <td className="num">{paper.year ?? "—"}</td>
-                  <td className="num">{paper.page_count}</td>
+                  <td className="num year">{paper.year ?? "—"}</td>
+                  <td className="num pageCount">{paper.page_count}</td>
                   <td className="date">{DATE_FORMAT.format(new Date(paper.created_at))}</td>
                   <td className="rowActions">
                     <label>
@@ -360,7 +407,7 @@ export function Library() {
                         }
                       >
                         <option value="">Unfiled</option>
-                        {folderOptions(folders).map(({ folder, depth }) => (
+                        {options.map(({ folder, depth }) => (
                           <option key={folder.id} value={folder.id}>
                             {"\u2003".repeat(depth)}
                             {folder.name}

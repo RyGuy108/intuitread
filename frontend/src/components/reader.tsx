@@ -56,7 +56,10 @@ export function Reader({ paperId }: { paperId: string }) {
   const [provider, setProvider] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
   const [openHighlight, setOpenHighlight] = useState<string | null>(null);
-  const [panelOpen, setPanelOpen] = useState(true);
+  // On narrow screens the panel covers the paper, so it starts closed there.
+  const [panelOpen, setPanelOpen] = useState(
+    () => typeof window === "undefined" || !window.matchMedia("(max-width: 960px)").matches,
+  );
   const [currentPage, setCurrentPage] = useState(1);
   const pagesRef = useRef<HTMLDivElement>(null);
   const explainSeq = useRef(0);
@@ -120,6 +123,7 @@ export function Reader({ paperId }: { paperId: string }) {
       if (event.key === "p") setMode("paragraph");
       if (event.key === "s") setMode("snip");
       if (event.key === "Escape") setSelection(null);
+      if (event.key === "]") setPanelOpen((open) => !open);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -325,7 +329,7 @@ export function Reader({ paperId }: { paperId: string }) {
           aria-pressed={panelOpen}
           aria-label={panelOpen ? "Hide panel" : "Show panel"}
           onClick={() => setPanelOpen((open) => !open)}
-          title={panelOpen ? "Hide panel" : "Show panel"}
+          title={panelOpen ? "Hide panel (])" : "Show panel (])"}
         >
           <SidebarRight />
         </button>
