@@ -1,0 +1,320 @@
+from typing import Annotated
+
+from fastapi import (
+    APIRouter,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
+from fastapi.responses import FileResponse
+from sqlalchemy import or_, select
+
+from app.api.deps import ImporterDep, SessionDep, StorageDep, load_paper
+from app.api.schemas import (
+    BacklinkOut,
+    FolderCreate,
+    FolderOut,
+    FolderUpdate,
+    PaperImport,
+    PaperOut,
+    PaperSummaryOut,
+    PaperUpdate,
+)
+from app.core.config import Settings
+from app.db.models import Folder, Highlight, MarginNote, Paper
+from app.providers.base import (
+    PaperNotFoundError,
+    ProviderConfigurationError,
+    ProviderResponseError,
+)
+from app.services.link_parser import UnsupportedLinkError
+from app.services.markdown_export import paper_markdown, vault_zip
+from app.services.paper_service import create_paper
+from app.services.pdf_fetcher import PdfDownloadError
+from app.services.pdf_text import InvalidPdfError
+from app.services.wikilinks import LinkResolver, excerpt_around_link, safe_filename
+
+router = APIRouter(tags=["library"])
+
+
+# Folders ------------------------------------------------------------------------------------
+
+
+@router.get("/folders", response_model=list[FolderOut])
+async def list_folders(session: SessionDep) -> list[Folder]:
+    return list((await session.scalars(select(Folder).order_by(Folder.name))).all())
+
+
+@router.post("/folders", response_model=FolderOut, status_code=status.HTTP_201_CREATED)
+async def create_folder(payload: FolderCreate, session: SessionDep) -> Folder:
+    if payload.parent_id and await session.get(Folder, payload.parent_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "parent folder not found")
+    folder = Folder(name=payload.name, parent_id=payload.parent_id)
+    session.add(folder)
+    await session.commit()
+    return folder
+
+
+@router.patch("/folders/{folder_id}", response_model=FolderOut)
+async def update_folder(folder_id: str, payload: FolderUpdate, session: SessionDep) -> Folder:
+    folder = await session.get(Folder, folder_id)
+    if folder is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
+    if payload.name is not None:
+        folder.name = payload.name
+    if payload.move_to_root:
+        folder.parent_id = None
+    elif payload.parent_id is not None:
+        if await _would_cycle(session, folder_id, payload.parent_id):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "a folder cannot go inside itself")
+        folder.parent_id = payload.parent_id
+    await session.commit()
+    return folder
+
+
+@router.delete("/folders/{folder_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_folder(folder_id: str, session: SessionDep) -> Response:
+    folder = await session.get(Folder, folder_id)
+    if folder is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
+    # Papers are never deleted with a folder: they move to the parent (or the root).
+    folders = list((await session.scalars(select(Folder))).all())
+    doomed = _descendants(folders, folder_id) | {folder_id}
+    papers = await session.scalars(select(Paper).where(Paper.folder_id.in_(doomed)))
+    for paper in papers:
+        paper.folder_id = folder.parent_id
+    for child in sorted(
+        (f for f in folders if f.id in doomed), key=lambda f: -_depth(folders, f.id)
+    ):
+        await session.delete(child)
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+async def _would_cycle(session: SessionDep, folder_id: str, parent_id: str) -> bool:
+    folders = list((await session.scalars(select(Folder))).all())
+    if parent_id not in {f.id for f in folders}:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "parent folder not found")
+    return parent_id == folder_id or parent_id in _descendants(folders, folder_id)
+
+
+def _descendants(folders: list[Folder], folder_id: str) -> set[str]:
+    found: set[str] = set()
+    frontier = [folder_id]
+    while frontier:
+        current = frontier.pop()
+        for folder in folders:
+            if folder.parent_id == current and folder.id not in found:
+                found.add(folder.id)
+                frontier.append(folder.id)
+    return found
+
+
+def _depth(folders: list[Folder], folder_id: str) -> int:
+    parents = {f.id: f.parent_id for f in folders}
+    depth, current = 0, parents.get(folder_id)
+    while current and depth < 100:
+        depth, current = depth + 1, parents.get(current)
+    return depth
+
+
+# Papers -------------------------------------------------------------------------------------
+
+
+@router.get("/papers", response_model=list[PaperSummaryOut])
+async def list_papers(
+    session: SessionDep,
+    folder_id: str | None = None,
+    q: Annotated[str | None, Query(max_length=200)] = None,
+) -> list[Paper]:
+    query = select(Paper).order_by(Paper.updated_at.desc())
+    if folder_id:
+        query = query.where(Paper.folder_id == folder_id)
+    if q:
+        like = f"%{q.strip()}%"
+        query = query.where(or_(Paper.title.ilike(like), Paper.summary.ilike(like)))
+    return list((await session.scalars(query)).all())
+
+
+@router.post("/papers/upload", response_model=PaperOut, status_code=status.HTTP_201_CREATED)
+async def upload_paper(
+    request: Request,
+    session: SessionDep,
+    storage: StorageDep,
+    file: Annotated[UploadFile, File()],
+    folder_id: Annotated[str | None, Form()] = None,
+) -> Paper:
+    settings: Settings = request.app.state.settings
+    data = await file.read(settings.max_pdf_bytes + 1)
+    if len(data) > settings.max_pdf_bytes:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "PDF is larger than the limit")
+    await _check_folder(session, folder_id)
+    try:
+        return await create_paper(
+            session, storage, data, filename=file.filename or "paper.pdf", folder_id=folder_id
+        )
+    except InvalidPdfError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+
+
+@router.post("/papers/import", response_model=PaperOut, status_code=status.HTTP_201_CREATED)
+async def import_paper(
+    payload: PaperImport, session: SessionDep, storage: StorageDep, importer: ImporterDep
+) -> Paper:
+    await _check_folder(session, payload.folder_id)
+    try:
+        imported = await importer.fetch(payload.link)
+        return await create_paper(
+            session,
+            storage,
+            imported.data,
+            filename=imported.filename,
+            metadata=imported.metadata,
+            folder_id=payload.folder_id,
+            source_url=imported.source_url,
+        )
+    except (UnsupportedLinkError, InvalidPdfError) as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    except PaperNotFoundError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from error
+    except ProviderConfigurationError as error:
+        raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, str(error)) from error
+    except (PdfDownloadError, ProviderResponseError) as error:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
+
+
+@router.get("/papers/{paper_id}", response_model=PaperOut)
+async def get_paper(paper_id: str, session: SessionDep) -> Paper:
+    return await load_paper(session, paper_id)
+
+
+@router.patch("/papers/{paper_id}", response_model=PaperOut)
+async def update_paper(paper_id: str, payload: PaperUpdate, session: SessionDep) -> Paper:
+    paper = await load_paper(session, paper_id)
+    if payload.title is not None:
+        paper.title = payload.title
+    if payload.authors is not None:
+        paper.authors = [a.strip() for a in payload.authors if a.strip()][:100]
+    if payload.summary is not None:
+        paper.summary = payload.summary
+    if payload.move_to_root:
+        paper.folder_id = None
+    elif payload.folder_id is not None:
+        await _check_folder(session, payload.folder_id)
+        paper.folder_id = payload.folder_id
+    await session.commit()
+    await session.refresh(paper)
+    return paper
+
+
+@router.delete("/papers/{paper_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_paper(paper_id: str, session: SessionDep, storage: StorageDep) -> Response:
+    paper = await load_paper(session, paper_id)
+    key = paper.pdf_key
+    await session.delete(paper)
+    await session.commit()
+    storage.delete(key)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/papers/{paper_id}/pdf")
+async def get_pdf(paper_id: str, session: SessionDep, storage: StorageDep) -> FileResponse:
+    paper = await load_paper(session, paper_id)
+    path = storage.path(paper.pdf_key)
+    if not path.exists():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "PDF file is missing")
+    return FileResponse(path, media_type="application/pdf")
+
+
+@router.get("/papers/{paper_id}/backlinks", response_model=list[BacklinkOut])
+async def backlinks(paper_id: str, session: SessionDep) -> list[BacklinkOut]:
+    await load_paper(session, paper_id)
+    papers = list((await session.execute(select(Paper.id, Paper.title, Paper.summary))).all())
+    resolver = LinkResolver((row.id, row.title) for row in papers)
+    titles = {row.id: row.title for row in papers}
+    found: list[BacklinkOut] = []
+    for row in papers:
+        if row.id != paper_id and "[[" in row.summary and resolver.links_to(row.summary, paper_id):
+            found.append(
+                BacklinkOut(
+                    source_paper_id=row.id,
+                    source_paper_title=row.title,
+                    kind="summary",
+                    note_id=None,
+                    page_number=None,
+                    excerpt=excerpt_around_link(row.summary, resolver, paper_id),
+                )
+            )
+    highlights = await session.scalars(select(Highlight).where(Highlight.note.contains("[[")))
+    for highlight in highlights:
+        if resolver.links_to(highlight.note, paper_id):
+            found.append(
+                BacklinkOut(
+                    source_paper_id=highlight.paper_id,
+                    source_paper_title=titles.get(highlight.paper_id, ""),
+                    kind="highlight",
+                    note_id=highlight.id,
+                    page_number=highlight.page_number,
+                    excerpt=excerpt_around_link(highlight.note, resolver, paper_id),
+                )
+            )
+    notes = await session.scalars(select(MarginNote).where(MarginNote.text.contains("[[")))
+    for note in notes:
+        if resolver.links_to(note.text, paper_id):
+            found.append(
+                BacklinkOut(
+                    source_paper_id=note.paper_id,
+                    source_paper_title=titles.get(note.paper_id, ""),
+                    kind="margin_note",
+                    note_id=note.id,
+                    page_number=note.page_number,
+                    excerpt=excerpt_around_link(note.text, resolver, paper_id),
+                )
+            )
+    return found
+
+
+@router.get("/papers/{paper_id}/export.md")
+async def export_paper(paper_id: str, session: SessionDep) -> Response:
+    paper = await load_paper(session, paper_id)
+    highlights = list(
+        (await session.scalars(select(Highlight).where(Highlight.paper_id == paper_id))).all()
+    )
+    notes = list(
+        (await session.scalars(select(MarginNote).where(MarginNote.paper_id == paper_id))).all()
+    )
+    titles = {row.id: row.title for row in await session.execute(select(Paper.id, Paper.title))}
+    body = paper_markdown(paper, highlights, notes, titles)
+    filename = safe_filename(paper.title).encode("ascii", "ignore").decode() or "paper"
+    return Response(
+        body,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}.md"'},
+    )
+
+
+@router.get("/export/vault.zip")
+async def export_vault(session: SessionDep) -> Response:
+    papers = list((await session.scalars(select(Paper))).all())
+    folders = list((await session.scalars(select(Folder))).all())
+    highlights: dict[str, list[Highlight]] = {}
+    for highlight in await session.scalars(select(Highlight)):
+        highlights.setdefault(highlight.paper_id, []).append(highlight)
+    notes: dict[str, list[MarginNote]] = {}
+    for note in await session.scalars(select(MarginNote)):
+        notes.setdefault(note.paper_id, []).append(note)
+    return Response(
+        vault_zip(papers, folders, highlights, notes),
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="intuitread-vault.zip"'},
+    )
+
+
+async def _check_folder(session: SessionDep, folder_id: str | None) -> None:
+    if folder_id and await session.get(Folder, folder_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")

@@ -1,0 +1,112 @@
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Protocol
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class Level(StrEnum):
+    HIGH_SCHOOL = "high_school"
+    UNDERGRAD = "undergrad"
+    GRAD = "grad"
+    EXPERT = "expert"
+
+
+LEVEL_GUIDE: dict[Level, str] = {
+    Level.HIGH_SCHOOL: (
+        "a curious high-school student: no jargon without a plain definition, everyday analogies, "
+        "and no assumed calculus or field background"
+    ),
+    Level.UNDERGRAD: (
+        "an undergraduate in a related major: define field-specific terms, show the intuition "
+        "behind each step, and connect to standard coursework"
+    ),
+    Level.GRAD: (
+        "a PhD student new to this subfield: assume general graduate background, focus on what "
+        "is specific to this paper and how it relates to the usual approaches"
+    ),
+    Level.EXPERT: (
+        "an expert in the field: be terse and precise, skip basics, and point out assumptions, "
+        "subtleties and limitations"
+    ),
+}
+
+
+class Target(StrEnum):
+    SELECTION = "selection"
+    PARAGRAPH = "paragraph"
+    SNIP = "snip"
+    PAPER = "paper"
+
+
+@dataclass(frozen=True)
+class PaperContext:
+    paper_id: str
+    title: str
+    authors: Sequence[str]
+    pages: Sequence[tuple[int, str]]
+
+
+@dataclass(frozen=True)
+class ExplainRequest:
+    target: Target
+    level: Level
+    page_number: int | None = None
+    text: str | None = None
+    image_png: bytes | None = None
+
+
+@dataclass(frozen=True)
+class ChatTurn:
+    role: str  # "user" or "assistant"
+    content: str
+
+
+@dataclass(frozen=True)
+class ChatRequest:
+    question: str
+    level: Level
+    history: Sequence[ChatTurn] = field(default_factory=tuple)
+    focus_text: str | None = None
+
+
+class KeyTerm(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    term: str
+    meaning: str
+
+
+class ExplainDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    explanation: str = Field(description="Markdown. Use $...$ / $$...$$ for math.")
+    key_terms: list[KeyTerm] = Field(default_factory=list)
+    quotes: list[str] = Field(
+        default_factory=list,
+        description="Exact sentences copied verbatim from the paper that support the explanation.",
+    )
+
+
+class ChatDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    answer: str
+    quotes: list[str] = Field(default_factory=list)
+
+
+class AIProviderError(RuntimeError):
+    """The model call failed or returned something unusable."""
+
+
+class AIRefusedError(AIProviderError):
+    """The model declined the request."""
+
+
+class Explainer(Protocol):
+    name: str
+
+    async def explain(self, paper: PaperContext, request: ExplainRequest) -> ExplainDraft: ...
+
+    async def chat(self, paper: PaperContext, request: ChatRequest) -> ChatDraft: ...

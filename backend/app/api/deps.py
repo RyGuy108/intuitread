@@ -1,0 +1,39 @@
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, Request, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.ai.base import Explainer
+from app.db.models import Paper
+from app.db.session import get_session
+from app.services.importer import LinkImporter
+from app.services.storage import PdfStorage
+
+SessionDep = Annotated[AsyncSession, Depends(get_session)]
+
+
+def get_storage(request: Request) -> PdfStorage:
+    storage: PdfStorage = request.app.state.storage
+    return storage
+
+
+def get_explainer(request: Request) -> Explainer:
+    explainer: Explainer = request.app.state.explainer
+    return explainer
+
+
+def get_importer(request: Request) -> LinkImporter:
+    importer: LinkImporter = request.app.state.importer
+    return importer
+
+
+StorageDep = Annotated[PdfStorage, Depends(get_storage)]
+ExplainerDep = Annotated[Explainer, Depends(get_explainer)]
+ImporterDep = Annotated[LinkImporter, Depends(get_importer)]
+
+
+async def load_paper(session: AsyncSession, paper_id: str) -> Paper:
+    paper = await session.get(Paper, paper_id)
+    if paper is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="paper not found")
+    return paper
