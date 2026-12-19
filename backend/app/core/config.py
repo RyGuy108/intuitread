@@ -1,0 +1,68 @@
+from enum import StrEnum
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class AppEnvironment(StrEnum):
+    DEVELOPMENT = "development"
+    TEST = "test"
+    PRODUCTION = "production"
+
+
+class AIProviderName(StrEnum):
+    AUTO = "auto"
+    ANTHROPIC = "anthropic"
+    DEMO = "demo"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_name: str = "IntuitRead API"
+    app_version: str = "0.1.0"
+    app_env: AppEnvironment = AppEnvironment.DEVELOPMENT
+    api_prefix: str = "/api/v1"
+    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+    write_api_key: SecretStr | None = None
+
+    database_url: str = "postgresql+asyncpg://intuitread:intuitread@localhost:5432/intuitread"
+    storage_dir: Path = Path("storage")
+    max_pdf_bytes: int = Field(default=50 * 1024 * 1024, ge=1024)
+
+    # AI. "auto" uses Claude when ANTHROPIC_API_KEY is set and the offline demo explainer otherwise.
+    ai_provider: AIProviderName = AIProviderName.AUTO
+    anthropic_api_key: SecretStr | None = None
+    anthropic_model: str = "claude-opus-5-5"
+    anthropic_effort: str = "medium"
+    ai_max_output_tokens: int = Field(default=16_000, ge=1_024, le=64_000)
+    ai_timeout_seconds: float = Field(default=120.0, gt=0, le=600)
+    chat_history_limit: int = Field(default=20, ge=2, le=100)
+
+    # Paper metadata lookup (reused from Research Atlas).
+    arxiv_base_url: str = "https://export.arxiv.org"
+    arxiv_pdf_base_url: str = "https://arxiv.org"
+    openalex_base_url: str = "https://api.openalex.org"
+    openalex_api_key: SecretStr | None = None
+    provider_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
+    allow_private_pdf_hosts: bool = False
+
+    @field_validator("anthropic_api_key", "openalex_api_key", "write_api_key", mode="before")
+    @classmethod
+    def blank_secret_is_unset(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @property
+    def resolved_ai_provider(self) -> AIProviderName:
+        if self.ai_provider is not AIProviderName.AUTO:
+            return self.ai_provider
+        return AIProviderName.ANTHROPIC if self.anthropic_api_key else AIProviderName.DEMO
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

@@ -1,0 +1,176 @@
+from datetime import datetime
+from typing import Annotated, Any
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from app.ai.base import Level, Target
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
+class ORM(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class FolderOut(ORM):
+    id: str
+    name: str
+    parent_id: str | None
+    created_at: datetime
+
+
+class FolderCreate(BaseModel):
+    name: Name
+    parent_id: str | None = None
+
+
+class FolderUpdate(BaseModel):
+    name: Name | None = None
+    parent_id: str | None = None
+    move_to_root: bool = False
+
+
+class PaperSummaryOut(ORM):
+    id: str
+    title: str
+    authors: list[str]
+    year: int | None
+    venue: str | None
+    folder_id: str | None
+    page_count: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class PaperOut(PaperSummaryOut):
+    abstract: str | None
+    doi: str | None
+    arxiv_id: str | None
+    source_url: str | None
+    summary: str
+
+
+class PaperImport(BaseModel):
+    link: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=1000)]
+    folder_id: str | None = None
+
+
+class PaperUpdate(BaseModel):
+    title: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+        | None
+    ) = None
+    authors: list[str] | None = None
+    summary: Annotated[str, StringConstraints(max_length=100_000)] | None = None
+    folder_id: str | None = None
+    move_to_root: bool = False
+
+
+class Rect(BaseModel):
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    w: float = Field(gt=0, le=1)
+    h: float = Field(gt=0, le=1)
+
+
+class HighlightCreate(BaseModel):
+    page_number: int = Field(ge=1)
+    rects: list[Rect] = Field(min_length=1, max_length=200)
+    quote: Annotated[str, StringConstraints(min_length=1, max_length=20_000)]
+    note: Annotated[str, StringConstraints(max_length=20_000)] = ""
+    color: Annotated[str, StringConstraints(pattern=r"^(yellow|green|blue|pink)$")] = "yellow"
+
+
+class HighlightUpdate(BaseModel):
+    note: Annotated[str, StringConstraints(max_length=20_000)] | None = None
+    color: Annotated[str, StringConstraints(pattern=r"^(yellow|green|blue|pink)$")] | None = None
+
+
+class HighlightOut(ORM):
+    id: str
+    paper_id: str
+    page_number: int
+    rects: list[Rect]
+    quote: str
+    note: str
+    color: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class MarginNoteCreate(BaseModel):
+    page_number: int = Field(ge=1)
+    y: float = Field(ge=0, le=1)
+    text: Annotated[str, StringConstraints(min_length=1, max_length=20_000)]
+
+
+class MarginNoteUpdate(BaseModel):
+    text: Annotated[str, StringConstraints(min_length=1, max_length=20_000)] | None = None
+    y: float | None = Field(default=None, ge=0, le=1)
+
+
+class MarginNoteOut(ORM):
+    id: str
+    paper_id: str
+    page_number: int
+    y: float
+    text: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class CitationOut(BaseModel):
+    quote: str
+    page_number: int
+
+
+class ExplainIn(BaseModel):
+    target: Target
+    level: Level = Level.UNDERGRAD
+    page_number: int | None = Field(default=None, ge=1)
+    text: Annotated[str, StringConstraints(max_length=20_000)] | None = None
+    image_base64: Annotated[str, StringConstraints(max_length=8_000_000)] | None = None
+
+
+class KeyTermOut(BaseModel):
+    term: str
+    meaning: str
+
+
+class ExplainOut(BaseModel):
+    explanation: str
+    key_terms: list[KeyTermOut]
+    citations: list[CitationOut]
+    unverified_quotes: int
+    provider: str
+    level: Level
+
+
+class ChatIn(BaseModel):
+    question: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4_000)
+    ]
+    level: Level = Level.UNDERGRAD
+    focus_text: Annotated[str, StringConstraints(max_length=20_000)] | None = None
+
+
+class ChatMessageOut(ORM):
+    id: str
+    role: str
+    content: str
+    citations: list[dict[str, Any]]
+    created_at: datetime
+
+
+class BacklinkOut(BaseModel):
+    source_paper_id: str
+    source_paper_title: str
+    kind: str  # "summary", "highlight" or "margin_note"
+    note_id: str | None
+    page_number: int | None
+    excerpt: str
+
+
+class AIStatusOut(BaseModel):
+    provider: str
+    model: str | None

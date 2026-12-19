@@ -1,3 +1,85 @@
 # IntuitRead
 
-A focused workspace for understanding research papers.
+A focused workspace for understanding research papers. Add a paper, read it with highlights and
+margin notes, and ask an AI to explain any sentence, paragraph, equation or figure at the level you
+choose. Every explanation cites the exact sentences of the paper it rests on, and quotes that cannot
+be found word for word in the PDF are dropped.
+
+![Reader with a hover note on a highlight and a margin note linking to a paper](docs/images/reader-notes.png)
+
+## What the MVP does
+
+| Area | Feature |
+|---|---|
+| Add papers | Upload PDFs (or drop them), or paste an arXiv link/ID, a DOI (open-access PDFs, via OpenAlex) or a direct PDF link. |
+| Highlights | Select text, pick a colour. Add a note to a highlight; the note stays hidden until you hover the highlight. |
+| Margin notes | Click anywhere in the margin beside a page to write a note anchored at that height. No need to highlight a whole paragraph. |
+| Summary | A per-paper summary panel, with an optional AI first draft you can edit. |
+| Explain | Select text and choose **Explain** (nothing is highlighted). **Paragraph** mode (P): click any paragraph. **Snip** mode (S): drag over an equation, figure or table and the image goes to the model. |
+| Level | Explanations for a high-school student, undergrad, grad student or expert. |
+| Chat | Follow-up questions about the paper, optionally about a selected passage, with cited sources. |
+| Library | Nested folders, drag papers onto folders, search titles and summaries. |
+| Your notes, your files | Notes are Markdown. `[[Paper title]]` links notes to papers, each paper lists its backlinks, and you can export one paper as `.md` or the whole library as an Obsidian vault (.zip). |
+
+Out of scope for now: discovery/search, Zotero and Obsidian sync, the mind-map view, accounts.
+
+## How it works
+
+- **Backend** (`backend/`): FastAPI, SQLAlchemy (async) and Alembic on PostgreSQL. PDFs are stored on
+  disk and their text is extracted per page with pdfium. The AI layer (`app/ai/`) sends the full
+  paper text plus the request to Claude (`claude-opus-5-5` by default) and asks for JSON with the
+  explanation and supporting quotes. The paper text sits in a cached prefix, so repeat questions
+  on the same paper are cheaper. `app/services/evidence_validator.py` checks every quote against
+  the extracted text and attaches its page number.
+- **Frontend** (`frontend/`): Next.js and React. pdf.js renders pages with a selectable text layer;
+  highlights are stored as page-relative rectangles so they survive zoom. Markdown and LaTeX math
+  render with react-markdown and KaTeX.
+- **Demo mode**: with no `ANTHROPIC_API_KEY`, a stand-in explainer quotes the paper's own
+  sentences so every flow works offline and in tests. The reader shows a banner when this is on.
+
+Reused from [research-atlas](https://github.com/RyGuy108/research-atlas): the FastAPI/Next.js/Postgres
+setup, arXiv and OpenAlex clients, the paper model, the evidence validator, observability and CI.
+
+## Run locally
+
+With Docker:
+
+```bash
+cp -n .env.example .env   # add ANTHROPIC_API_KEY for real explanations
+docker compose up --build
+```
+
+Open http://localhost:3000. The API docs are at http://localhost:8000/docs.
+
+Without Docker (Python 3.12+, Node 22, a PostgreSQL database):
+
+```bash
+cd backend
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e '.[dev]'
+export DATABASE_URL=postgresql+asyncpg://intuitread:intuitread@localhost:5432/intuitread
+alembic upgrade head
+uvicorn app.main:app --reload
+```
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+## Checks
+
+```bash
+make check   # ruff, mypy, pytest, eslint, tsc, vitest, next build
+```
+
+Tests never call the real API: they use fakes and the demo explainer.
+
+## Known gaps
+
+- No accounts yet: anyone who can reach the API can read the library. `WRITE_API_KEY` guards
+  changes but is a stopgap. Do not host it publicly before adding auth.
+- PDFs live on local disk; move to object storage (S3/R2) before hosting.
+- Scanned PDFs without a text layer only work with the snip tool.
+- A highlight that spans two pages is saved on the first page only.
