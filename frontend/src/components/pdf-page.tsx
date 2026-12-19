@@ -5,20 +5,19 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { findQuote } from "@/lib/anchors";
 import type { Highlight, MarginNote, Rect } from "@/lib/api";
-import { paragraphAt, textInside, toPageRects, type Box, type TextBox } from "@/lib/geometry";
+import { textInside, toPageRects, type Box, type TextBox } from "@/lib/geometry";
 import type { PageSize } from "@/lib/pdf";
 import { loadPdfJs } from "@/lib/pdf";
 import { blockAt, inkBlocks, inkGrid } from "@/lib/regions";
-import { isProse, type Block } from "@/lib/structure";
+import type { Block } from "@/lib/structure";
 import { enhanceTextLayer } from "@/lib/text-selection";
 
 import { Markdown } from "./markdown";
 import { NoteEditor } from "./note-editor";
 
-export type Mode = "select" | "paragraph" | "snip";
+export type Mode = "select" | "snip";
 
 export interface PageActions {
-  onParagraph: (page: number, text: string, y: number) => void;
   onSnip: (page: number, imagePng: string, text: string, y: number, label?: string) => void;
   onHighlightNote: (highlight: Highlight, note: string) => void;
   onHighlightDelete: (highlight: Highlight) => void;
@@ -270,7 +269,18 @@ export function PdfPage(props: PdfPageProps) {
           if (mode === "snip" && snip) {
             const box = normalize(snip.start, snip.end);
             setSnip(null);
-            if (box.right - box.left < 12 || box.bottom - box.top < 12) return;
+            if (box.right - box.left < 12 || box.bottom - box.top < 12) {
+              // A click rather than a drag: take the whole equation, figure or table under it.
+              const region = visualBlockAt(snip.end[0], snip.end[1]);
+              const png = region && cropCanvas(canvasRef.current!, region, width);
+              if (region && png) {
+                setFlash(region);
+                setTimeout(() => setFlash(null), 1200);
+                const label = region.bottom - region.top > 70 ? "Figure or table" : "Equation";
+                props.onSnip(pageNumber, png, textInside(textBoxes(), region), region.top / height, label);
+              }
+              return;
+            }
             const png = cropCanvas(canvasRef.current!, box, width);
             if (png) {
               setFlash(box);
@@ -281,32 +291,6 @@ export function PdfPage(props: PdfPageProps) {
         }}
         onClick={(event) => {
           const [x, y] = localPoint(event);
-          if (mode === "paragraph") {
-            const boxes = textBoxes();
-            const found = paragraphAt(boxes, x, y);
-            const flashBox = (box: Box) => {
-              setFlash(box);
-              setTimeout(() => setFlash(null), 1200);
-            };
-            // Prose goes to the model as text. Equations, figures and tables go as an image,
-            // because their extracted text is usually unreadable.
-            if (found && isProse(found.text)) {
-              flashBox(found.box);
-              props.onParagraph(pageNumber, found.text, found.box.top / height);
-              return;
-            }
-            const region = visualBlockAt(x, y);
-            const png = region && cropCanvas(canvasRef.current!, region, width);
-            if (region && png) {
-              flashBox(region);
-              const label = region.bottom - region.top > 70 ? "Figure or table" : "Equation";
-              props.onSnip(pageNumber, png, textInside(boxes, region), region.top / height, label);
-            } else if (found) {
-              flashBox(found.box);
-              props.onParagraph(pageNumber, found.text, found.box.top / height);
-            }
-            return;
-          }
           if (mode === "select" && window.getSelection()?.isCollapsed) {
             const hit = highlightAt(x, y);
             setPinned(hit ? hit.id : null);
@@ -495,20 +479,28 @@ function MarginColumn({
   const layoutKey = anchors.map((a) => `${a.id}:${a.y}`).join("|") + `|${editing?.id}|${height}`;
 
   // Place each note beside its anchor, pushing it down only as far as needed to avoid overlap.
-  // Positions are written straight to the DOM because they depend on rendered note heights.
+  // Positions are written straight to the DOM because they depend on rendered note heights,
+  // which change whenever the column gets narrower or wider (e.g. when the side panel is resized).
   useLayoutEffect(() => {
     const element = column.current;
     if (!element) return;
-    let floor = 0;
-    for (const anchor of anchors) {
-      const note = element.querySelector<HTMLElement>(`[data-note="${anchor.id}"]`);
-      if (!note) continue;
-      const top = Math.max(anchor.y * height, floor);
-      note.style.top = `${top}px`;
-      floor = top + note.offsetHeight + 8;
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layoutKey]);
+    const place = () => {
+      let floor = 0;
+      const placed = Array.from(element.querySelectorAll<HTMLElement>("[data-note]")).sort(
+        (a, b) => Number(a.dataset.y) - Number(b.dataset.y),
+      );
+      for (const note of placed) {
+        const top = Math.max(Number(note.dataset.y) * height, floor);
+        note.style.top = `${top}px`;
+        floor = top + note.offsetHeight + 8;
+      }
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(element);
+    element.querySelectorAll("[data-note]").forEach((note) => observer.observe(note));
+    return () => observer.disconnect();
+  }, [layoutKey, height]);
 
   return (
     <div
@@ -524,7 +516,7 @@ function MarginColumn({
       title="Click to add a margin note here"
     >
       {notes.map((note) => (
-        <article key={note.id} data-note={note.id} className="marginNote" style={{ top: note.y * height }}>
+        <article key={note.id} data-note={note.id} data-y={note.y} className="marginNote" style={{ top: note.y * height }}>
           {editing?.id === note.id ? (
             <>
               <NoteEditor
@@ -573,7 +565,7 @@ function MarginColumn({
         </article>
       ))}
       {draft && (
-        <article data-note="draft" className="marginNote draft" style={{ top: draft.y * height }}>
+        <article data-note="draft" data-y={draft.y} className="marginNote draft" style={{ top: draft.y * height }}>
           <NoteEditor
             label="New margin note"
             value={draft.text}

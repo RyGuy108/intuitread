@@ -102,21 +102,66 @@ def test_chat_keeps_history_and_citations(
     assert first.json()[1]["citations"] == [
         {"quote": "global tokens are essential", "page_number": 2}
     ]
+    assert first.json()[0]["kind"] == "chat"
+    assert explainer.chats[0].memory == ""
     client.post(
         f"/api/v1/papers/{paper_id}/chat",
         json={"question": "Why globals?", "focus_text": "global tokens", "level": "expert"},
     )
     second_request = explainer.chats[1]
-    assert [(t.role, t.content) for t in second_request.history] == [
-        ("user", "What is new?"),
-        ("assistant", "Answer 1"),
-    ]
+    assert second_request.memory is not None
+    assert "### You\n\nWhat is new?" in second_request.memory
+    assert "### IntuitRead\n\nAnswer 1" in second_request.memory
     assert second_request.focus_text == "global tokens"
 
     history = client.get(f"/api/v1/papers/{paper_id}/chat").json()
     assert [m["role"] for m in history] == ["user", "assistant", "user", "assistant"]
     assert client.delete(f"/api/v1/papers/{paper_id}/chat").status_code == 204
     assert client.get(f"/api/v1/papers/{paper_id}/chat").json() == []
+
+
+def test_explanations_and_chat_share_one_memory_file(
+    client: TestClient, paper_id: str, explainer: RecordingExplainer
+) -> None:
+    explained = client.post(
+        f"/api/v1/papers/{paper_id}/explain",
+        json={
+            "target": "selection",
+            "text": "sparse attention",
+            "page_number": 1,
+            "save_to_chat": True,
+            "label": "Selection",
+        },
+    )
+    assert explained.status_code == 200, explained.text
+    asked, answer = explained.json()["messages"]
+    assert asked["kind"] == "explain" and asked["extra"]["source"] == "sparse attention"
+    assert answer["content"].startswith("It cuts memory.")
+    assert len(answer["citations"]) == 2  # the invented quote never reaches the chat
+
+    # The reader's notes go in the same file and survive new messages.
+    notes = client.put(f"/api/v1/papers/{paper_id}/memory", json={"notes": "I am a chemist."})
+    assert notes.status_code == 200
+    client.post(f"/api/v1/papers/{paper_id}/chat", json={"question": "And then?"})
+    memory = explainer.chats[0].memory or ""
+    assert "I am a chemist." in memory
+    assert "### You asked to explain: Selection, p. 1" in memory
+    assert "It cuts memory." in memory
+
+    # A later explanation reads the chat too.
+    client.post(f"/api/v1/papers/{paper_id}/explain", json={"target": "selection", "text": "x"})
+    assert "And then?" in (explainer.explains[-1].memory or "")
+
+    stored = client.get(f"/api/v1/papers/{paper_id}/memory").json()
+    assert stored["notes"] == "I am a chemist."
+    assert stored["markdown"].count("### IntuitRead") == 2
+    download = client.get(f"/api/v1/papers/{paper_id}/memory.md")
+    assert download.headers["content-type"].startswith("text/markdown")
+
+    # Clearing the chat keeps the notes.
+    client.delete(f"/api/v1/papers/{paper_id}/chat")
+    cleared = client.get(f"/api/v1/papers/{paper_id}/memory").json()
+    assert cleared["notes"] == "I am a chemist." and "### IntuitRead" not in cleared["markdown"]
 
 
 def test_ai_status_reports_provider(client: TestClient) -> None:

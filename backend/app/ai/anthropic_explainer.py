@@ -81,10 +81,9 @@ class AnthropicExplainer:
         )
 
     async def chat(self, paper: PaperContext, request: ChatRequest) -> ChatDraft:
-        messages: list[dict[str, Any]] = [
-            {"role": turn.role, "content": turn.content} for turn in request.history
-        ]
-        messages.append({"role": "user", "content": chat_instruction(request)})
+        # Earlier turns come from the memory file inside the instruction, so explanations and
+        # chat answers share one history.
+        messages: list[dict[str, Any]] = [{"role": "user", "content": chat_instruction(request)}]
         return await self._call(paper, messages, CHAT_SCHEMA, ChatDraft)
 
     async def _call[ModelT: BaseModel](

@@ -54,15 +54,16 @@ If something goes wrong: make sure Docker Desktop is open, and that nothing else
 |---|---|
 | Add papers | Upload PDFs (or drop them), or paste an arXiv link/ID, a DOI (open-access PDFs, via OpenAlex) or a direct PDF link. |
 | Zotero import | Copy a whole Zotero library or one collection, using a read-only Zotero API key. PDFs stored in Zotero come across as they are; other items are fetched by arXiv ID or DOI. |
-| Text view | Read the paper as clean, reflowed text instead of the PDF page. Selecting and highlighting works like any web page, equations and figures appear as images you can click to explain, and highlights show up in both views. |
 | Outline and pages | A sidebar beside the paper, collapsed to a labeled strip when a paper opens. It lists the paper's sections (from the PDF's bookmarks or, when it has none, from its headings) and page thumbnails; click either to jump. |
 | Your layout | Drag the side panel's grip to move it left or right, drag its edge to resize it, drag its tabs to reorder them, and press ] to hide it. The toolbar can hide margin notes. The reader remembers your layout. |
-| Highlights | Select text, pick a colour. Add a note to a highlight; the note stays hidden until you hover the highlight. |
-| Margin notes | Click anywhere in the margin beside a page to write a note anchored at that height. No need to highlight a whole paragraph. |
+| Highlights | Drag across as many sentences as you like, even past the end of a page onto the next, and pick a colour. Add a note to a highlight; the note stays hidden until you hover the highlight. |
+| Margin notes | Click anywhere in the margin beside a page to write a note anchored at that height. Notes wrap and get narrower when the side panel is widened. |
+| Equations in notes | The **∑ Equation** button under any note box (or Ctrl+Shift+E) opens a visual equation editor with symbol palettes, like the one in Google Docs. It inserts LaTeX that the note renders. |
 | Summary | A per-paper summary panel, with an optional AI first draft you can edit. |
-| Explain | Select text and choose **Explain** (nothing is highlighted). **Paragraph** mode (P): click any paragraph, or click an equation, figure or table and its image goes to the model. **Snip** mode (S): drag a box yourself when the automatic detection picks the wrong area. |
+| Notes | Every highlight and margin note in page order. Edit or delete any of them in place. |
+| Chat and Explain | One chat per paper. Select text and choose **Explain**, or **Ask in chat** to attach it and then press Explain or ask a question. **Snip** mode (S): click an equation, figure or table, or drag a box, and its image is explained. Answers cite the paper. |
+| Memory | Explanations and questions share one memory, kept as a Markdown file per paper (`memory/<paper id>.md` in storage) that the assistant reads before every answer. Open **Memory** in the chat to add notes for the assistant or download the file. |
 | Level | Explanations for a high-school student, undergrad, grad student or expert. |
-| Chat | Follow-up questions about the paper, optionally about a selected passage, with cited sources. |
 | Library | Nested folders, drag papers onto folders, search titles and summaries. |
 | Your notes, your files | Notes are Markdown. `[[Paper title]]` links notes to papers, each paper lists its backlinks, and you can export one paper as `.md` or the whole library as an Obsidian vault (.zip). |
 

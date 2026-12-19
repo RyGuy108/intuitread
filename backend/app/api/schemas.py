@@ -131,11 +131,25 @@ class ExplainIn(BaseModel):
     page_number: int | None = Field(default=None, ge=1)
     text: Annotated[str, StringConstraints(max_length=20_000)] | None = None
     image_base64: Annotated[str, StringConstraints(max_length=8_000_000)] | None = None
+    # Add the request and the explanation to the paper's chat (and its memory file).
+    save_to_chat: bool = False
+    # Shown in the chat above the request, e.g. "Selection" or "Equation".
+    label: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] | None = None
 
 
 class KeyTermOut(BaseModel):
     term: str
     meaning: str
+
+
+class ChatMessageOut(ORM):
+    id: str
+    role: str
+    kind: str
+    content: str
+    citations: list[dict[str, Any]]
+    extra: dict[str, Any]
+    created_at: datetime
 
 
 class ExplainOut(BaseModel):
@@ -145,6 +159,8 @@ class ExplainOut(BaseModel):
     unverified_quotes: int
     provider: str
     level: Level
+    # The request and answer as saved in the chat, when save_to_chat was set.
+    messages: list[ChatMessageOut] = Field(default_factory=list)
 
 
 class ChatIn(BaseModel):
@@ -155,12 +171,13 @@ class ChatIn(BaseModel):
     focus_text: Annotated[str, StringConstraints(max_length=20_000)] | None = None
 
 
-class ChatMessageOut(ORM):
-    id: str
-    role: str
-    content: str
-    citations: list[dict[str, Any]]
-    created_at: datetime
+class MemoryOut(BaseModel):
+    markdown: str
+    notes: str
+
+
+class MemoryIn(BaseModel):
+    notes: Annotated[str, StringConstraints(max_length=20_000)]
 
 
 class BacklinkOut(BaseModel):

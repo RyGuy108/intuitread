@@ -949,6 +949,8 @@ textarea {
   display: flex;
   gap: 14px;
   align-items: flex-start;
+  /* Lets the margin column shrink (and its notes wrap taller) when the side panel grows. */
+  max-width: 100%;
 }
 
 .pdfPage {
@@ -966,18 +968,10 @@ textarea {
     var(--shadow-page);
   transition: box-shadow 0.3s;
 }
-.pdfPage.mode-paragraph .textLayer,
-.pdfPage.mode-paragraph .textLayer :is(span, br) {
-  cursor: pointer;
-  user-select: none;
-}
 .pdfPage.mode-snip,
 .pdfPage.mode-snip .textLayer :is(span, br) {
   cursor: crosshair;
   user-select: none;
-}
-.pdfPage.mode-paragraph .textLayer span:hover {
-  background: var(--accent-tint);
 }
 .pageNumber {
   position: absolute;
@@ -988,6 +982,7 @@ textarea {
   font-size: 11px;
   color: var(--fg-muted);
   font-variant-numeric: tabular-nums;
+  user-select: none;
 }
 
 .highlightLayer {
@@ -1050,6 +1045,7 @@ textarea {
 }
 .highlightTip .markdown {
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
 .highlightTip .hint {
   margin: 0 0 4px;
@@ -1063,10 +1059,12 @@ textarea {
 
 .marginColumn {
   position: relative;
-  flex: none;
-  width: 230px;
+  flex: 0 1 230px;
+  min-width: 140px;
   border-radius: var(--radius);
   cursor: copy;
+  /* Dragging a selection past a page must not pick up the notes beside it. */
+  user-select: none;
 }
 .marginColumn:hover {
   background: rgb(255 255 255 / 0.35);
@@ -1075,6 +1073,9 @@ textarea {
   position: absolute;
   left: 0;
   right: 0;
+  min-width: 0;
+  /* Long words and URLs wrap instead of running off the page. */
+  overflow-wrap: anywhere;
   padding: 8px 10px;
   font-size: 13px;
   cursor: auto;
@@ -1091,6 +1092,11 @@ textarea {
 .marginNote .markdown {
   font-size: 13px;
   line-height: 1.5;
+}
+.marginNote textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
 }
 .marginNoteBody {
   cursor: text;
@@ -1342,32 +1348,6 @@ body.resizing {
   cursor: help;
 }
 
-.keyTerms {
-  margin: 16px 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
-.keyTerms > div {
-  padding: 8px 12px;
-}
-.keyTerms > div + div {
-  border-top: 1px solid var(--line);
-}
-.keyTerms dt {
-  font-size: 13px;
-  font-weight: 600;
-}
-.keyTerms dd {
-  margin: 2px 0 0;
-  color: var(--fg-muted);
-}
-.keyTerms dd .markdown {
-  font-size: 13px;
-}
-.keyTerms dd .markdown p {
-  margin: 0;
-}
-
 .citations {
   list-style: none;
   padding: 0;
@@ -1412,6 +1392,76 @@ body.resizing {
 }
 .message {
   margin: 14px 0;
+  overflow-wrap: anywhere;
+}
+.message.user.explain {
+  margin-left: 32px;
+  padding: 8px 12px;
+  background: var(--bg-hover);
+  border-radius: var(--radius-lg);
+}
+.explainRequest .label {
+  margin: 0 0 6px;
+}
+.explainRequest .sourceText {
+  margin: 0;
+  max-height: 96px;
+}
+.explainRequest .snipPreview {
+  margin: 0;
+  max-height: 160px;
+  object-fit: contain;
+}
+.pageRef.inline {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+}
+.chatHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0 2px;
+  font-size: 12px;
+}
+.chatHead .hint {
+  margin: 0;
+  font-size: 12px;
+}
+.chatHead a.textButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  text-decoration: none;
+}
+.pushRight {
+  margin-left: auto;
+}
+.memoryPanel textarea {
+  width: 100%;
+}
+.memoryFile summary {
+  font-size: 13px;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.memoryFile pre {
+  max-height: 420px;
+  overflow: auto;
+  padding: 10px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
 }
 .message.user p {
   margin: 0 0 0 32px;
@@ -1455,26 +1505,36 @@ body.resizing {
 }
 .noteList li {
   display: grid;
-  grid-template-columns: 40px 1fr 28px;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
   align-items: start;
   gap: 6px;
   padding: 10px 0;
   border-bottom: 1px solid var(--line);
   font-size: 13px;
 }
-.noteList .deleteNote {
+.noteItemBody {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.noteItemBody textarea {
+  width: 100%;
+  margin-top: 6px;
+}
+.noteItemActions {
+  display: flex;
+  gap: 2px;
   opacity: 0;
   color: var(--fg-muted);
 }
-.noteList li:hover .deleteNote,
-.noteList .deleteNote:focus-visible {
+.noteList li:hover .noteItemActions,
+.noteItemActions:focus-within {
   opacity: 1;
 }
-.noteList .deleteNote:hover {
+.noteItemActions .iconButton:last-child:hover {
   color: var(--danger);
 }
 @media (pointer: coarse) {
-  .noteList .deleteNote {
+  .noteItemActions {
     opacity: 1;
   }
 }
@@ -1543,6 +1603,147 @@ body.resizing {
 .noteEditor {
   position: relative;
 }
+.editorTools {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+.toolButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.toolButton:hover {
+  color: var(--fg);
+  background: var(--bg-hover);
+}
+.toolButton .sigma {
+  font-size: 14px;
+  line-height: 1;
+}
+
+/* Equation builder ---------------------------------------------------------------------- */
+.modalBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(0 0 0 / 0.25);
+  cursor: auto;
+  user-select: text;
+}
+.equationBuilder {
+  width: min(560px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  padding: 16px;
+  font-size: 13px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-float);
+}
+.equationHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.equationHead h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.modeSwitch.small button {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.symbolGroups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  border-bottom: 1px solid var(--line);
+}
+.symbolGroups button {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.symbolGroups button.active {
+  color: var(--fg);
+  border-bottom-color: var(--fg);
+}
+.symbolGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  gap: 4px;
+  padding: 10px 0;
+}
+.symbol {
+  height: 38px;
+  padding: 0 2px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  font-size: 13px;
+  cursor: pointer;
+}
+.symbol:hover {
+  background: var(--bg-hover);
+  border-color: var(--line-strong);
+}
+.mathFieldHost math-field {
+  display: block;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 10px;
+  font-size: 22px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+.mathFieldHost math-field:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.equationBuilder .hint kbd {
+  padding: 0 4px;
+  font-family: var(--mono);
+  font-size: 11px;
+  background: var(--bg-hover);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+.latexSource {
+  display: grid;
+  gap: 4px;
+  margin-top: 4px;
+}
+.latexSource .label {
+  margin: 0;
+}
+.latexSource input {
+  width: 100%;
+  font-family: var(--mono);
+  font-size: 12px;
+}
 .linkSuggestions {
   position: absolute;
   left: 0;
@@ -1574,139 +1775,6 @@ body.resizing {
 .loadingPage,
 .readerError {
   padding: 40px;
-}
-
-/* Text view ------------------------------------------------------------------------------ */
-.textView {
-  width: 100%;
-  max-width: 46em;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  line-height: 1.65;
-}
-.textPage {
-  position: relative;
-  padding: 28px 44px 32px;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  color: var(--fg);
-}
-.textPage.pulse,
-.textPage:target {
-  box-shadow: 0 0 0 3px var(--accent);
-}
-.textPageLabel {
-  margin: 0 0 12px;
-  font-size: 12px;
-  line-height: 1;
-  color: var(--fg-muted);
-  font-variant-numeric: tabular-nums;
-}
-.tvBlock > p {
-  margin: 0 0 0.9em;
-}
-.tvTitle {
-  margin: 0 0 0.8em;
-  font-size: 1.6em;
-  line-height: 1.25;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-}
-.tvHeading {
-  margin: 1.3em 0 0.5em;
-  font-size: 1.15em;
-  line-height: 1.35;
-  font-weight: 620;
-}
-h4.tvHeading {
-  font-size: 1em;
-}
-.tvMark {
-  color: inherit;
-  border-radius: 2px;
-  padding: 0.05em 0;
-  cursor: pointer;
-}
-.tvMark.hasNote {
-  box-shadow: inset 0 -2px 0 rgb(0 0 0 / 0.35);
-}
-.textPage.mode-paragraph .tvBlock > :is(p, h3, h4) {
-  cursor: pointer;
-  border-radius: var(--radius);
-  user-select: none;
-}
-.textPage.mode-paragraph .tvBlock > :is(p, h3, h4):hover {
-  background: var(--accent-tint);
-  box-shadow: 0 0 0 4px var(--accent-tint);
-}
-.tvEquation,
-.tvFigure {
-  margin: 0.6em 0 1em;
-}
-.visualButton {
-  position: relative;
-  display: flex;
-  justify-content: center;
-  width: 100%;
-  padding: 6px;
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-  background: none;
-  cursor: pointer;
-  font: inherit;
-  color: inherit;
-}
-.visualButton img {
-  display: block;
-  max-width: 100%;
-  height: auto;
-}
-.visualButton code {
-  font-family: var(--mono);
-  font-size: 0.85em;
-  color: var(--fg-muted);
-  white-space: pre-wrap;
-}
-.visualHint {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  padding: 2px 8px;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--on-accent);
-  background: var(--accent);
-  border-radius: var(--radius);
-  opacity: 0;
-}
-.visualButton:hover:not(:disabled),
-.visualButton:focus-visible {
-  border-color: var(--accent);
-  background: var(--accent-tint);
-}
-.visualButton:hover:not(:disabled) .visualHint,
-.visualButton:focus-visible .visualHint {
-  opacity: 1;
-}
-.visualButton:disabled {
-  cursor: default;
-}
-.tvNote {
-  margin: 0 0 1em;
-  padding: 8px 12px;
-  font-size: 13px;
-  line-height: 1.5;
-  background: var(--bg-sidebar);
-  border-left: 3px solid var(--line-strong);
-  border-radius: 0 var(--radius) var(--radius) 0;
-}
-.tvNote .markdown > :first-child {
-  margin-top: 0;
-}
-.tvNote .markdown > :last-child {
-  margin-bottom: 0;
 }
 
 /* Outline -------------------------------------------------------------------------------- */

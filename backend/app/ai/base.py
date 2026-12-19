@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
@@ -55,20 +55,17 @@ class ExplainRequest:
     page_number: int | None = None
     text: str | None = None
     image_png: bytes | None = None
-
-
-@dataclass(frozen=True)
-class ChatTurn:
-    role: str  # "user" or "assistant"
-    content: str
+    # The paper's memory file (reader's notes and the conversation so far), as Markdown.
+    memory: str | None = None
 
 
 @dataclass(frozen=True)
 class ChatRequest:
     question: str
     level: Level
-    history: Sequence[ChatTurn] = field(default_factory=tuple)
     focus_text: str | None = None
+    # The paper's memory file: the reader's notes and every earlier explanation and answer.
+    memory: str | None = None
 
 
 class KeyTerm(BaseModel):

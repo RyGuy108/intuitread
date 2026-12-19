@@ -23,7 +23,24 @@ def paper_block(paper: PaperContext) -> str:
     return f"<paper>\nTitle: {paper.title}\nAuthors: {authors}\n\n{body}\n</paper>"
 
 
+def memory_block(memory: str | None) -> str:
+    if not memory or not memory.strip():
+        return ""
+    return (
+        "<memory>\n"
+        f"{memory.strip()}\n"
+        "</memory>\n"
+        "The memory above is this reader's file for the paper: their notes for you and the "
+        "conversation so far, explanations included. Follow their notes, build on what you "
+        "already explained instead of repeating it, and quote only from the paper itself.\n\n"
+    )
+
+
 def explain_instruction(request: ExplainRequest) -> str:
+    return memory_block(request.memory) + _explain_task(request)
+
+
+def _explain_task(request: ExplainRequest) -> str:
     reader = f"Write for {LEVEL_GUIDE[request.level]}."
     where = f" It is on page {request.page_number}." if request.page_number else ""
     if request.target is Target.PAPER:
@@ -59,4 +76,7 @@ def chat_instruction(request: ChatRequest) -> str:
         if request.focus_text
         else ""
     )
-    return f"Answer for {LEVEL_GUIDE[request.level]}.{focus}\n\nQuestion: {request.question}"
+    return (
+        f"{memory_block(request.memory)}Answer for {LEVEL_GUIDE[request.level]}.{focus}\n\n"
+        f"Question: {request.question}"
+    )

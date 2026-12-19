@@ -14,9 +14,10 @@ import {
   type HighlightColor,
   type Level,
   type MarginNote,
+  type ChatMessage,
   type Paper,
 } from "@/lib/api";
-import { toPageRects } from "@/lib/geometry";
+import { readPageSelection, type PageSegment } from "@/lib/page-selection";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 import { openPdf, readOutline, readStructure, type OpenedPdf, type PageSize } from "@/lib/pdf";
 import { outlineFromBlocks, type Block, type OutlineEntry } from "@/lib/structure";
@@ -27,12 +28,9 @@ import {
   Cursor,
   Download,
   Minus,
-  PageIcon,
-  Pilcrow,
   Plus,
   MarginIcon,
   SidebarRight,
-  TextLines,
 } from "./icons";
 import { ContentsPanel } from "./contents-panel";
 import { PdfPage, type Mode } from "./pdf-page";
@@ -41,13 +39,11 @@ import {
   MAX_PANEL,
   MIN_PANEL,
   SidePanel,
+  type ChatState,
   type Dock,
-  type ExplainState,
+  type PendingTurn,
   type Tab,
 } from "./side-panel";
-import { TextView } from "./text-view";
-
-type View = "pdf" | "text";
 
 interface Layout {
   dock: Dock;
@@ -80,11 +76,22 @@ function loadLayout(): Layout {
 }
 
 interface PendingSelection {
-  page: number;
+  segments: PageSegment[];
   text: string;
-  rects: ReturnType<typeof toPageRects>;
-  y: number;
   anchor: { x: number; y: number };
+}
+
+/** A passage attached to the chat box, for Explain or a question about it. */
+interface Attached {
+  text: string;
+  page: number;
+}
+
+interface ExplainJob {
+  label: string;
+  page: number;
+  source?: string;
+  image?: string;
 }
 
 const SCALES = [0.8, 1, 1.2, 1.4, 1.7, 2];
@@ -103,9 +110,9 @@ export function Reader({ paperId }: { paperId: string }) {
     const stored = window.localStorage.getItem("intuitread.level");
     return LEVELS.find((l) => l.value === stored)?.value ?? "undergrad";
   });
-  const [tab, setTab] = useState<Tab>("explain");
-  const [explain, setExplain] = useState<ExplainState | null>(null);
-  const [chatFocus, setChatFocus] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("chat");
+  const [chat, setChat] = useState<ChatState>({ messages: [], pending: null, error: null, images: {} });
+  const [attached, setAttached] = useState<Attached | null>(null);
   const [selection, setSelection] = useState<PendingSelection | null>(null);
   const [pulsePage, setPulsePage] = useState<number | null>(null);
   const [provider, setProvider] = useState<string | null>(null);
@@ -125,13 +132,9 @@ export function Reader({ paperId }: { paperId: string }) {
     });
   // Collapsed each time a paper opens; the labeled rail shows where it is.
   const [contentsOpen, setContentsOpen] = useState(false);
-  const [view, setView] = useState<View>(() =>
-    typeof window !== "undefined" && window.localStorage.getItem("intuitread.view") === "text" ? "text" : "pdf",
-  );
   const [structure, setStructure] = useState<Block[][] | null>(null);
   const [outline, setOutline] = useState<OutlineEntry[] | null>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
-  const explainSeq = useRef(0);
 
   useEffect(() => {
     client.aiStatus().then((status) => setProvider(status.provider), () => undefined);
@@ -145,13 +148,15 @@ export function Reader({ paperId }: { paperId: string }) {
       client.highlights(paperId),
       client.marginNotes(paperId),
       client.backlinks(paperId),
+      client.chat(paperId),
     ])
-      .then(async ([paperData, highlightData, noteData, backlinkData]) => {
+      .then(async ([paperData, highlightData, noteData, backlinkData, chatData]) => {
         if (cancelled) return;
         setPaper(paperData);
         setHighlights(highlightData);
         setNotes(noteData);
         setBacklinks(backlinkData);
+        setChat({ messages: chatData, pending: null, error: null, images: {} });
         const loaded = await openPdf(pdfUrl(paperId));
         opened = loaded;
         if (!cancelled) setDoc({ pdf: loaded.doc, sizes: loaded.sizes });
@@ -163,7 +168,7 @@ export function Reader({ paperId }: { paperId: string }) {
     };
   }, [paperId]);
 
-  // Read the text structure once the PDF is open: it feeds the text view and the outline.
+  // Read the text structure once the PDF is open: it feeds the outline and equation detection.
   useEffect(() => {
     if (!doc) return;
     let cancelled = false;
@@ -178,15 +183,6 @@ export function Reader({ paperId }: { paperId: string }) {
       cancelled = true;
     };
   }, [doc]);
-
-  function changeView(next: View) {
-    setView(next);
-    window.localStorage.setItem("intuitread.view", next);
-    if (next === "text" && mode === "snip") setMode("select");
-    setSelection(null);
-    const page = currentPage;
-    requestAnimationFrame(() => jumpTo(page, false));
-  }
 
   const reportError = (caught: unknown) => setError((caught as Error).message);
 
@@ -216,6 +212,20 @@ export function Reader({ paperId }: { paperId: string }) {
     }, reportError);
   }
 
+  function updateHighlightNote(highlight: Highlight, note: string) {
+    client.updateHighlight(highlight.id, { note }).then(
+      (updated) => setHighlights((all) => all.map((h) => (h.id === updated.id ? updated : h))),
+      reportError,
+    );
+  }
+
+  function updateNote(note: MarginNote, text: string) {
+    client.updateMarginNote(note.id, { text }).then(
+      (updated) => setNotes((all) => all.map((n) => (n.id === updated.id ? updated : n))),
+      reportError,
+    );
+  }
+
   function deleteNote(note: MarginNote) {
     client.deleteMarginNote(note.id).then(() => {
       setNotes((all) => all.filter((n) => n.id !== note.id));
@@ -230,74 +240,90 @@ export function Reader({ paperId }: { paperId: string }) {
     }, reportError);
   }
 
+  // Explanations and questions go to one chat, which the backend also keeps as the paper's
+  // Markdown memory file. One request at a time.
+  const busy = useRef(false);
   const runExplain = useCallback(
-    async (state: Omit<ExplainState, "loading">, body: Parameters<typeof client.explain>[1]) => {
-      const sequence = ++explainSeq.current;
-      setTab("explain");
+    async (job: ExplainJob, body: Omit<Parameters<typeof client.explain>[1], "level" | "save_to_chat" | "label">) => {
+      if (busy.current) return;
+      busy.current = true;
+      setTab("chat");
       setPanelOpen(true);
-      setExplain({ ...state, loading: true });
+      const pending: PendingTurn = { kind: "explain", text: job.source ?? "", label: job.label, page: job.page, image: job.image };
+      setChat((current) => ({ ...current, pending, error: null }));
       try {
-        const result = await client.explain(paperId, body);
-        if (sequence === explainSeq.current) setExplain({ ...state, loading: false, result });
+        const result = await client.explain(paperId, { ...body, level, save_to_chat: true, label: job.label });
+        setChat((current) => ({
+          ...current,
+          pending: null,
+          messages: [...current.messages, ...result.messages],
+          images:
+            job.image && result.messages[0]
+              ? { ...current.images, [result.messages[0].id]: job.image }
+              : current.images,
+        }));
       } catch (caught) {
-        if (sequence === explainSeq.current) {
-          setExplain({ ...state, loading: false, error: (caught as Error).message });
-        }
+        setChat((current) => ({ ...current, pending: null, error: (caught as Error).message }));
+      } finally {
+        busy.current = false;
       }
     },
-    [paperId],
+    [paperId, level],
   );
 
-  // Keyboard shortcuts for the three reading modes.
+  async function ask(question: string) {
+    if (busy.current) return;
+    busy.current = true;
+    const focus = attached;
+    setChat((current) => ({ ...current, pending: { kind: "chat", text: question }, error: null }));
+    try {
+      const added: ChatMessage[] = await client.ask(paperId, { question, level, focus_text: focus?.text });
+      setChat((current) => ({ ...current, pending: null, messages: [...current.messages, ...added] }));
+      setAttached((current) => (current === focus ? null : current));
+    } catch (caught) {
+      setChat((current) => ({ ...current, pending: null, error: (caught as Error).message }));
+    } finally {
+      busy.current = false;
+    }
+  }
+
+  function explainText(text: string, page: number, label = "Selection") {
+    void runExplain(
+      { label, page, source: text },
+      { target: "selection", text, page_number: page },
+    );
+  }
+
+  // Keyboard shortcuts for the two reading tools.
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       const target = event.target as HTMLElement;
-      if (target.closest("input, textarea, select, [contenteditable]") || event.metaKey || event.ctrlKey) return;
+      if (target.closest("input, textarea, select, [contenteditable], math-field, [role=dialog]") || event.metaKey || event.ctrlKey) return;
       if (event.key === "v" || event.key === "Escape") setMode("select");
-      if (event.key === "p") setMode("paragraph");
-      if (event.key === "s" && view === "pdf") setMode("snip");
+      if (event.key === "s") setMode("snip");
       if (event.key === "Escape") setSelection(null);
       if (event.key === "]") setPanelOpen((open) => !open);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [view]);
+  }, []);
 
   function captureSelection() {
-    if (mode !== "select") return;
+    if (mode !== "select" || !pagesRef.current) return;
     const current = window.getSelection();
-    if (!current || current.isCollapsed || !current.rangeCount) {
-      setSelection(null);
+    const read = current && readPageSelection(current, pagesRef.current);
+    if (!read) {
+      if (!current || current.isCollapsed) setSelection(null);
       return;
     }
-    const range = current.getRangeAt(0);
-    const startElement =
-      range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
-    const pageRow = startElement?.closest<HTMLElement>("[data-page]");
-    const textPage = startElement?.closest(".textPage");
-    const pageSurface = startElement?.closest(".pdfPage");
-    const inTextLayer = pageSurface && startElement?.closest(".textLayer");
-    if (!pageRow || (!textPage && !inTextLayer) || startElement?.closest(".highlightTip")) {
-      setSelection(null);
-      return;
-    }
-    const text = current.toString().replace(/-\n(\w)/g, "$1").replace(/\s+/g, " ").trim();
-    if (!text) return;
-    // In the text view a highlight is anchored by its quote alone; the PDF view finds it again.
-    const rects = pageSurface
-      ? toPageRects(Array.from(range.getClientRects()), pageSurface.getBoundingClientRect())
-      : [];
-    if (pageSurface && !rects.length) return;
-    const last = range.getBoundingClientRect();
+    const end = read.end;
     setSelection({
-      page: Number(pageRow.dataset.page),
-      text,
-      rects,
-      y: rects[0]?.y ?? 0,
-      // Below the selection, or above it when that would fall off the bottom of the window.
+      segments: read.segments,
+      text: read.text,
+      // Below the end of the selection, or above it when that would fall off the window.
       anchor: {
-        x: last.left + last.width / 2,
-        y: last.bottom + 56 > window.innerHeight ? Math.max(8, last.top - 48) : last.bottom + 8,
+        x: Math.min(window.innerWidth - 200, Math.max(200, end.left + end.width / 2)),
+        y: end.bottom + 56 > window.innerHeight ? Math.max(8, end.top - 48) : end.bottom + 8,
       },
     });
   }
@@ -308,14 +334,20 @@ export function Reader({ paperId }: { paperId: string }) {
     setSelection(null);
     window.getSelection()?.removeAllRanges();
     try {
-      const created = await client.createHighlight(paperId, {
-        page_number: pending.page,
-        rects: pending.rects,
-        quote: pending.text,
-        color,
-      });
-      setHighlights((current) => [...current, created]);
-      if (withNote) setOpenHighlight(created.id);
+      // A selection that runs onto the next page becomes one highlight per page.
+      const created: Highlight[] = [];
+      for (const segment of pending.segments) {
+        created.push(
+          await client.createHighlight(paperId, {
+            page_number: segment.page,
+            rects: segment.rects,
+            quote: segment.text,
+            color,
+          }),
+        );
+      }
+      setHighlights((current) => [...current, ...created]);
+      if (withNote && created[0]) setOpenHighlight(created[0].id);
     } catch (caught) {
       reportError(caught);
     }
@@ -383,41 +415,20 @@ export function Reader({ paperId }: { paperId: string }) {
             {paper.title}
           </h1>
         )}
-        <div className="modeSwitch" role="radiogroup" aria-label="View">
-          {(
-            [
-              ["pdf", "PDF", "Original PDF pages", PageIcon],
-              ["text", "Text", "Reflowed text: easier to select and read", TextLines],
-            ] as const
-          ).map(([value, label, hint, ViewIcon]) => (
-            <button
-              key={value}
-              role="radio"
-              aria-checked={view === value}
-              className={view === value ? "active" : ""}
-              onClick={() => changeView(value)}
-              title={hint}
-            >
-              <ViewIcon />
-              <span>{label}</span>
-            </button>
-          ))}
-        </div>
         <div className="modeSwitch" role="radiogroup" aria-label="Reading tool">
           {(
             [
-              ["select", "Select", "V", Cursor],
-              ["paragraph", "Paragraph", "P", Pilcrow],
-              ...(view === "pdf" ? ([["snip", "Snip", "S", Crop]] as const) : []),
+              ["select", "Select", "V", Cursor, "Select (V): drag across sentences, even onto the next page"],
+              ["snip", "Snip", "S", Crop, "Snip (S): click an equation or figure, or drag a box around anything"],
             ] as const
-          ).map(([value, label, key, ToolIcon]) => (
+          ).map(([value, label, , ToolIcon, hint]) => (
             <button
               key={value}
               role="radio"
               aria-checked={mode === value}
               className={mode === value ? "active" : ""}
               onClick={() => setMode(value)}
-              title={`${label} (${key})`}
+              title={hint}
             >
               <ToolIcon />
               <span>{label}</span>
@@ -550,39 +561,7 @@ export function Reader({ paperId }: { paperId: string }) {
           }}
         >
           {!doc && <p className="status">Rendering PDF…</p>}
-          {doc && view === "text" && !structure && <p className="status">Reading the text…</p>}
-          {doc && view === "text" && structure && (
-            <TextView
-              doc={doc.pdf}
-              sizes={doc.sizes}
-              pages={structure}
-              scale={scale}
-              paragraphMode={mode === "paragraph"}
-              highlights={highlights}
-              notes={layout.margin ? notes : []}
-              onParagraph={(page, text, y) =>
-                void runExplain(
-                  { label: "Paragraph", source: text, page, y },
-                  { target: "paragraph", text, level, page_number: page },
-                )
-              }
-              onVisual={(page, image, text, y, label) =>
-                void runExplain(
-                  { label, image, source: text || undefined, page, y },
-                  { target: "snip", image_base64: image, text: text || undefined, level, page_number: page },
-                )
-              }
-              onHighlightNote={(highlight, note) =>
-                client.updateHighlight(highlight.id, { note }).then(
-                  (updated) => setHighlights((all) => all.map((h) => (h.id === updated.id ? updated : h))),
-                  reportError,
-                )
-              }
-              onHighlightDelete={deleteHighlight}
-            />
-          )}
           {doc &&
-            view === "pdf" &&
             doc.sizes.map((size, index) => {
               const number = index + 1;
               return (
@@ -600,30 +579,13 @@ export function Reader({ paperId }: { paperId: string }) {
                   notes={notes.filter((n) => n.page_number === number)}
                   blocks={structure?.[index]}
                   showMargin={layout.margin}
-                  onParagraph={(page, text, y) =>
+                  onSnip={(page, image, text, _y, label) =>
                     void runExplain(
-                      { label: "Paragraph", source: text, page, y },
-                      { target: "paragraph", text, level, page_number: page },
+                      { label: label ?? "Snipped region", image, source: text || undefined, page },
+                      { target: "snip", image_base64: image, text: text || undefined, page_number: page },
                     )
                   }
-                  onSnip={(page, image, text, y, label) =>
-                    void runExplain(
-                      { label: label ?? "Snipped region", image, source: text || undefined, page, y },
-                      {
-                        target: "snip",
-                        image_base64: image,
-                        text: text || undefined,
-                        level,
-                        page_number: page,
-                      },
-                    )
-                  }
-                  onHighlightNote={(highlight, note) =>
-                    client.updateHighlight(highlight.id, { note }).then(
-                      (updated) => setHighlights((all) => all.map((h) => (h.id === updated.id ? updated : h))),
-                      reportError,
-                    )
-                  }
+                  onHighlightNote={updateHighlightNote}
                   onHighlightDelete={deleteHighlight}
                   onNoteCreate={async (page, y, text) => {
                     try {
@@ -634,12 +596,7 @@ export function Reader({ paperId }: { paperId: string }) {
                       throw caught;
                     }
                   }}
-                  onNoteUpdate={(note, text) =>
-                    client.updateMarginNote(note.id, { text }).then(
-                      (updated) => setNotes((all) => all.map((n) => (n.id === updated.id ? updated : n))),
-                      reportError,
-                    )
-                  }
+                  onNoteUpdate={updateNote}
                   onNoteDelete={deleteNote}
                 />
               );
@@ -651,30 +608,31 @@ export function Reader({ paperId }: { paperId: string }) {
           onTab={setTab}
           paper={paper}
           level={level}
-          explain={explain}
+          chat={chat}
+          attached={attached?.text ?? null}
+          onClearAttached={() => setAttached(null)}
+          onAsk={(question) => void ask(question)}
+          onExplainAttached={() => {
+            if (!attached) return;
+            const passage = attached;
+            setAttached(null);
+            explainText(passage.text, passage.page);
+          }}
+          onClearChat={() =>
+            void client.clearChat(paper.id).then(
+              () => setChat({ messages: [], pending: null, error: null, images: {} }),
+              reportError,
+            )
+          }
           onJump={jumpTo}
-          chatFocus={chatFocus}
-          onClearFocus={() => setChatFocus(null)}
-          onFollowUp={(focus) => {
-            setChatFocus(focus);
-            setTab("chat");
-          }}
-          onSaveExplanation={(state) => {
-            if (!state.page || !state.result) return;
-            const text = `**AI (${LEVELS.find((l) => l.value === state.result!.level)?.label}):** ${state.result.explanation}`;
-            client
-              .createMarginNote(paper.id, { page_number: state.page, y: state.y ?? 0, text })
-              .then((created) => {
-                setNotes((all) => [...all, created]);
-                jumpTo(state.page!);
-              }, reportError);
-          }}
           onSummary={saveSummary}
           highlights={highlights}
           notes={notes}
           backlinks={backlinks}
           onDeleteHighlight={deleteHighlight}
           onDeleteNote={deleteNote}
+          onUpdateHighlightNote={updateHighlightNote}
+          onUpdateNote={updateNote}
           undo={undo}
           tabOrder={layout.tabs}
           onTabOrder={(tabs) => setLayout({ tabs })}
@@ -699,10 +657,7 @@ export function Reader({ paperId }: { paperId: string }) {
             onClick={() => {
               const pending = selection;
               setSelection(null);
-              void runExplain(
-                { label: "Selection", source: pending.text, page: pending.page, y: pending.y },
-                { target: "selection", text: pending.text, level, page_number: pending.page },
-              );
+              explainText(pending.text, pending.segments[0].page);
             }}
           >
             Explain
@@ -726,7 +681,7 @@ export function Reader({ paperId }: { paperId: string }) {
           <button
             className="menuButton"
             onClick={() => {
-              setChatFocus(selection.text);
+              setAttached({ text: selection.text, page: selection.segments[0].page });
               setSelection(null);
               setTab("chat");
               setPanelOpen(true);
