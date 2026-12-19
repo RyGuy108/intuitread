@@ -208,8 +208,11 @@ export function Reader({ paperId }: { paperId: string }) {
   return (
     <div className="reader">
       <div className="readerBar">
-        <Link href="/" className="back">
-          ← Library
+        <Link href="/" className="back" aria-label="Back to library" title="Back to library">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
+            <path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          Library
         </Link>
         {editingTitle ? (
           <input
@@ -237,28 +240,8 @@ export function Reader({ paperId }: { paperId: string }) {
             {paper.title}
           </h1>
         )}
-        <div className="modeSwitch" role="radiogroup" aria-label="Reading tool">
-          {(
-            [
-              ["select", "Select", "V"],
-              ["paragraph", "Paragraph", "P"],
-              ["snip", "Snip", "S"],
-            ] as const
-          ).map(([value, label, key]) => (
-            <button
-              key={value}
-              role="radio"
-              aria-checked={mode === value}
-              className={mode === value ? "active" : ""}
-              onClick={() => setMode(value)}
-              title={`${label} (${key})`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
         <label className="levelPicker">
-          <span className="label">Explain for</span>
+          <span>Explain for</span>
           <select
             value={level}
             onChange={(event) => {
@@ -274,26 +257,13 @@ export function Reader({ paperId }: { paperId: string }) {
             ))}
           </select>
         </label>
-        <div className="zoom" aria-label="Zoom">
-          <button onClick={() => setScaleIndex((i) => Math.max(0, i - 1))} aria-label="Zoom out" disabled={scaleIndex === 0}>
-            −
-          </button>
-          <span>{Math.round(scale * 100)}%</span>
-          <button
-            onClick={() => setScaleIndex((i) => Math.min(SCALES.length - 1, i + 1))}
-            aria-label="Zoom in"
-            disabled={scaleIndex === SCALES.length - 1}
-          >
-            +
-          </button>
-        </div>
-        <a className="textButton" href={exportUrl(paper.id)} download>
-          Export .md
+        <a className="secondaryButton" href={exportUrl(paper.id)} download>
+          Export Markdown
         </a>
       </div>
       {provider === "demo" && (
         <p className="demoBanner">
-          AI is in demo mode: set <code>ANTHROPIC_API_KEY</code> on the API server for real explanations.
+          Demo mode: explanations are placeholders. Set <code>ANTHROPIC_API_KEY</code> on the API server for real ones.
         </p>
       )}
       {error && (
@@ -306,6 +276,7 @@ export function Reader({ paperId }: { paperId: string }) {
       )}
 
       <div className="readerBody">
+        <div className="pagesWrap">
         <div className="pages" ref={pagesRef} onMouseUp={() => setTimeout(captureSelection, 0)}>
           {!doc && <p className="status">Rendering PDF…</p>}
           {doc &&
@@ -377,6 +348,44 @@ export function Reader({ paperId }: { paperId: string }) {
               );
             })}
         </div>
+        <div className="dock" role="toolbar" aria-label="Reading tools">
+          <div className="modeSwitch" role="radiogroup" aria-label="Reading tool">
+            {(
+              [
+                ["select", "Select", "V"],
+                ["paragraph", "Paragraph", "P"],
+                ["snip", "Snip", "S"],
+              ] as const
+            ).map(([value, label, key]) => (
+              <button
+                key={value}
+                role="radio"
+                aria-checked={mode === value}
+                className={mode === value ? "active" : ""}
+                onClick={() => setMode(value)}
+                title={`${label} (${key})`}
+              >
+                {label}
+                <kbd>{key}</kbd>
+              </button>
+            ))}
+          </div>
+          <span className="dockDivider" aria-hidden />
+          <div className="zoom" aria-label="Zoom">
+            <button onClick={() => setScaleIndex((i) => Math.max(0, i - 1))} aria-label="Zoom out" disabled={scaleIndex === 0}>
+              −
+            </button>
+            <span>{Math.round(scale * 100)}%</span>
+            <button
+              onClick={() => setScaleIndex((i) => Math.min(SCALES.length - 1, i + 1))}
+              aria-label="Zoom in"
+              disabled={scaleIndex === SCALES.length - 1}
+            >
+              +
+            </button>
+          </div>
+        </div>
+        </div>
         <SidePanel
           tab={tab}
           onTab={setTab}
@@ -416,7 +425,7 @@ export function Reader({ paperId }: { paperId: string }) {
           onMouseUp={(event) => event.stopPropagation()}
         >
           <button
-            className="inkButton small"
+            className="menuPrimary"
             onClick={() => {
               const pending = selection;
               setSelection(null);
@@ -428,7 +437,7 @@ export function Reader({ paperId }: { paperId: string }) {
           >
             Explain
           </button>
-          <span className="swatches" aria-label="Highlight">
+          <span className="swatches" role="group" aria-label="Highlight">
             {(["yellow", "green", "blue", "pink"] as const).map((color) => (
               <button
                 key={color}
@@ -439,11 +448,11 @@ export function Reader({ paperId }: { paperId: string }) {
               />
             ))}
           </span>
-          <button className="textButton" onClick={() => void addHighlight("yellow", true)}>
-            Highlight + note
+          <button className="menuButton" onClick={() => void addHighlight("yellow", true)}>
+            Add note
           </button>
           <button
-            className="textButton"
+            className="menuButton"
             onClick={() => {
               setChatFocus(selection.text);
               setSelection(null);

@@ -316,7 +316,7 @@ function HighlightTip({
           />
           <div className="tipActions">
             <button
-              className="inkButton small"
+              className="primaryButton small"
               onClick={() => {
                 onSave(draft);
                 setEditing(false);
@@ -435,7 +435,7 @@ function MarginColumn({
               />
               <div className="tipActions">
                 <button
-                  className="inkButton small"
+                  className="primaryButton small"
                   onClick={() => {
                     if (editing.text.trim()) onUpdate(note, editing.text);
                     setEditing(null);
@@ -482,7 +482,7 @@ function MarginColumn({
           />
           <div className="tipActions">
             <button
-              className="inkButton small"
+              className="primaryButton small"
               disabled={!draft.text.trim()}
               onClick={() => void onCreate(pageNumber, draft.y, draft.text).then(() => setDraft(null))}
             >

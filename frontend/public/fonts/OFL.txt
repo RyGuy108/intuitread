@@ -1,5 +1,5 @@
 The fonts in this folder are self-hosted latin subsets of:
-- Archivo and Archivo Narrow, by Omnibus-Type
+- Instrument Sans, by Rodrigo Fuenzalida and Jordan Egstad
 - Source Serif 4, by Adobe
 
 Each font's copyright notice is embedded in the font file's metadata.

@@ -104,24 +104,30 @@ function ExplainPanel({ explain, onJump, onSaveExplanation, onFollowUp }: SidePa
     return (
       <div className="emptyPanel">
         <h2>Ask about anything on the page</h2>
-        <ul>
+        <ol className="howTo">
           <li>
-            <strong>Select text</strong>, then choose <em>Explain</em>. Nothing is highlighted unless you ask.
+            <span className="howKey">Select</span>
+            <span>Select text, then choose Explain. Nothing is highlighted unless you ask.</span>
           </li>
           <li>
-            Switch to <strong>Paragraph</strong> (P) and click any paragraph to explain all of it.
+            <span className="howKey">Paragraph</span>
+            <span>Press P and click a paragraph to explain all of it.</span>
           </li>
           <li>
-            Use <strong>Snip</strong> (S) and drag over an equation, figure or table.
+            <span className="howKey">Snip</span>
+            <span>Press S and drag over an equation, figure or table.</span>
           </li>
-        </ul>
-        <p className="hint">Pick the explanation level at the top. Every explanation cites the sentences it rests on.</p>
+        </ol>
+        <p className="hint">Every explanation lists the sentences in the paper it rests on.</p>
       </div>
     );
   }
   return (
     <div className="explainPanel">
-      <p className="label">{explain.label}{explain.page ? ` · page ${explain.page}` : ""}</p>
+      <p className="label">
+        {explain.label}
+        {explain.page ? <span className="pageTag">Page {explain.page}</span> : null}
+      </p>
       {explain.image && (
         // eslint-disable-next-line @next/next/no-img-element -- a local data: URL, nothing to optimize
         <img className="snipPreview" src={explain.image} alt="The region you snipped" />
@@ -144,7 +150,7 @@ function ExplainPanel({ explain, onJump, onSaveExplanation, onFollowUp }: SidePa
               ))}
             </dl>
           )}
-          <p className="label">From the paper</p>
+          <p className="label">Where the paper says this</p>
           <Citations citations={explain.result.citations} onJump={onJump} />
           {explain.result.citations.length === 0 && (
             <p className="hint">No supporting sentence could be matched in the paper, so treat this as background.</p>
@@ -158,11 +164,11 @@ function ExplainPanel({ explain, onJump, onSaveExplanation, onFollowUp }: SidePa
           )}
           <div className="panelActions">
             {explain.page && (
-              <button className="ghostButton" onClick={() => onSaveExplanation(explain)}>
+              <button className="secondaryButton" onClick={() => onSaveExplanation(explain)}>
                 Save to margin
               </button>
             )}
-            <button className="ghostButton" onClick={() => onFollowUp(explain.source ?? explain.label)}>
+            <button className="secondaryButton" onClick={() => onFollowUp(explain.source ?? explain.label)}>
               Ask a follow-up
             </button>
           </div>
@@ -257,7 +263,7 @@ function ChatPanel({ paper, level, chatFocus, onClearFocus, onJump }: SidePanelP
           }}
         />
         <div className="panelActions">
-          <button className="inkButton" type="submit" disabled={!question.trim() || !!pending}>
+          <button className="primaryButton" type="submit" disabled={!question.trim() || !!pending}>
             Ask
           </button>
           {messages.length > 0 && (
@@ -299,11 +305,11 @@ function SummaryPanel({ paper, level, onSummary, onJump }: SidePanelProps) {
   return (
     <div className="summaryPanel">
       <div className="panelActions">
-        <button className="ghostButton" onClick={() => setEditing(!editing)}>
+        <button className="secondaryButton" onClick={() => setEditing(!editing)}>
           {editing ? "Preview" : "Edit"}
         </button>
         <button
-          className="ghostButton"
+          className="secondaryButton"
           disabled={drafting}
           onClick={async () => {
             setDrafting(true);

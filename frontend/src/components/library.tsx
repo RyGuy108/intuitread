@@ -81,10 +81,19 @@ export function Library() {
         ? "Unfiled"
         : (folders.find((f) => f.id === selection.id)?.name ?? "Folder");
 
+  const unfiledCount = papers.filter((p) => !p.folder_id).length;
+
   return (
     <div className="library">
       <aside className="folderPane" aria-label="Folders">
-        <p className="label">Library</p>
+        <Link className="brand" href="/">
+          <svg viewBox="0 0 32 32" aria-hidden width="22" height="22">
+            <rect width="32" height="32" rx="8" fill="currentColor" />
+            <path d="M10 9.5h12M10 14h12M10 18.5h7" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
+            <rect x="8.5" y="21" width="15" height="3.6" rx="1.2" fill="#ffd84d" />
+          </svg>
+          IntuitRead
+        </Link>
         <ul className="folderTree">
           <li>
             <button
@@ -99,104 +108,67 @@ export function Library() {
               className={selection.kind === "unfiled" ? "active" : ""}
               onClick={() => setSelection({ kind: "unfiled" })}
             >
-              Unfiled <span className="count">{papers.filter((p) => !p.folder_id).length}</span>
+              Unfiled <span className="count">{unfiledCount}</span>
             </button>
           </li>
         </ul>
-        <p className="label">Folders</p>
-        <FolderTree
-          folders={folders}
-          parentId={null}
-          selected={selection.kind === "folder" ? selection.id : null}
-          onSelect={(id) => setSelection({ kind: "folder", id })}
-          onDropPaper={(paperId, folderId) =>
-            void run("Moving…", () => client.updatePaper(paperId, { folder_id: folderId }))
-          }
-        />
-        <button
-          className="textButton"
-          onClick={() => {
-            const name = window.prompt(
-              targetFolder ? "New folder inside the selected folder:" : "New folder name:",
-            );
-            if (name?.trim()) void run("Creating folder…", () => client.createFolder(name.trim(), targetFolder));
-          }}
-        >
-          + New folder
-        </button>
-        <a className="textButton" href={vaultUrl()} download>
-          Export notes as Markdown (Obsidian vault)
+        <div className="paneHead">
+          <p className="label">Folders</p>
+          <button
+            className="iconButton"
+            aria-label="New folder"
+            title="New folder"
+            onClick={() => {
+              const name = window.prompt(
+                targetFolder ? "New folder inside the selected folder:" : "New folder name:",
+              );
+              if (name?.trim()) void run("Creating folder…", () => client.createFolder(name.trim(), targetFolder));
+            }}
+          >
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+              <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
+        {folders.length === 0 ? (
+          <p className="paneHint">Make folders for a chapter, a course or a review.</p>
+        ) : (
+          <FolderTree
+            folders={folders}
+            parentId={null}
+            selected={selection.kind === "folder" ? selection.id : null}
+            counts={papers}
+            onSelect={(id) => setSelection({ kind: "folder", id })}
+            onDropPaper={(paperId, folderId) =>
+              void run("Moving…", () => client.updatePaper(paperId, { folder_id: folderId }))
+            }
+          />
+        )}
+        <a className="vaultLink" href={vaultUrl()} download>
+          Export all notes for Obsidian
         </a>
       </aside>
 
-      <section className="libraryMain" aria-labelledby="library-heading">
-        <div
-          className={`dropZone ${dragging ? "dragging" : ""}`}
-          onDragOver={(event) => {
-            if (event.dataTransfer.types.includes("Files")) {
-              event.preventDefault();
-              setDragging(true);
-            }
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(event) => {
-            if (!event.dataTransfer.files.length) return;
+      <section
+        className={`libraryMain ${dragging ? "dragging" : ""}`}
+        aria-labelledby="library-heading"
+        onDragOver={(event) => {
+          if (event.dataTransfer.types.includes("Files")) {
             event.preventDefault();
-            setDragging(false);
-            void uploadFiles(event.dataTransfer.files);
-          }}
-        >
-          <form
-            className="importForm"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!link.trim()) return;
-              void run("Importing…", async () => {
-                await client.importLink(link.trim(), targetFolder);
-                setLink("");
-              });
-            }}
-          >
-            <label className="label" htmlFor="import-link">
-              Add a paper
-            </label>
-            <div className="importRow">
-              <input
-                id="import-link"
-                value={link}
-                onChange={(event) => setLink(event.target.value)}
-                placeholder="arXiv link or ID, DOI, or a link to a PDF"
-              />
-              <button className="inkButton" type="submit" disabled={!!busy || !link.trim()}>
-                Import
-              </button>
-              <span className="or">or</span>
-              <button type="button" className="ghostButton" onClick={() => fileInput.current?.click()}>
-                Upload PDF
-              </button>
-              <input
-                ref={fileInput}
-                type="file"
-                accept="application/pdf,.pdf"
-                multiple
-                hidden
-                onChange={(event) => {
-                  if (event.target.files) void uploadFiles(event.target.files);
-                  event.target.value = "";
-                }}
-              />
-            </div>
-            <p className="hint">
-              You can also drop PDFs here.{" "}
-              {targetFolder ? `New papers go into “${heading}”.` : "New papers go to Unfiled."}
-            </p>
-          </form>
-        </div>
-
-        {busy && <p className="status" role="status">{busy}</p>}
-        {error && <p className="error" role="alert">{error}</p>}
-
-        <div className="listHead">
+            setDragging(true);
+          }
+        }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+        }}
+        onDrop={(event) => {
+          if (!event.dataTransfer.files.length) return;
+          event.preventDefault();
+          setDragging(false);
+          void uploadFiles(event.dataTransfer.files);
+        }}
+      >
+        <header className="listHead">
           <h1 id="library-heading">{heading}</h1>
           {selection.kind === "folder" && (
             <span className="folderActions">
@@ -233,14 +205,67 @@ export function Library() {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
-        </div>
+        </header>
+
+        <form
+          className="addBar"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!link.trim()) return;
+            void run("Importing…", async () => {
+              await client.importLink(link.trim(), targetFolder);
+              setLink("");
+            });
+          }}
+        >
+          <label className="visuallyHidden" htmlFor="import-link">
+            Add a paper by link
+          </label>
+          <input
+            id="import-link"
+            value={link}
+            onChange={(event) => setLink(event.target.value)}
+            placeholder="Paste an arXiv link, DOI or PDF link"
+            autoComplete="off"
+          />
+          <button className="primaryButton" type="submit" disabled={!!busy || !link.trim()}>
+            Add paper
+          </button>
+          <button type="button" className="secondaryButton" onClick={() => fileInput.current?.click()}>
+            Upload PDF
+          </button>
+          <input
+            ref={fileInput}
+            type="file"
+            accept="application/pdf,.pdf"
+            multiple
+            hidden
+            onChange={(event) => {
+              if (event.target.files) void uploadFiles(event.target.files);
+              event.target.value = "";
+            }}
+          />
+        </form>
+        <p className="addHint">
+          Or drop PDFs anywhere on this page. {targetFolder ? `They go into ${heading}.` : "They go to Unfiled."}
+        </p>
+
+        {busy && <p className="status" role="status">{busy}</p>}
+        {error && <p className="error" role="alert">{error}</p>}
 
         {visible.length === 0 ? (
-          <p className="empty">
-            {papers.length === 0
-              ? "No papers yet. Paste an arXiv link above or upload a PDF to start reading."
-              : "Nothing here yet. Drag papers onto a folder to file them."}
-          </p>
+          <div className="empty">
+            {papers.length === 0 ? (
+              <>
+                <p className="emptyTitle">Your library is empty</p>
+                <p>Add the first paper you need to read: paste its arXiv link above or upload the PDF.</p>
+              </>
+            ) : query ? (
+              <p>No papers match “{query}”.</p>
+            ) : (
+              <p>No papers here yet. Drag a paper onto this folder in the sidebar to file it.</p>
+            )}
+          </div>
         ) : (
           <ol className="paperList">
             {visible.map((paper) => (
@@ -249,19 +274,21 @@ export function Library() {
                 draggable
                 onDragStart={(event) => event.dataTransfer.setData("text/x-paper", paper.id)}
               >
-                <Link className="paperTitle" href={`/papers/${paper.id}`}>
-                  {paper.title}
-                </Link>
-                <p className="meta">
-                  {[
-                    paper.authors.slice(0, 3).join(", ") + (paper.authors.length > 3 ? " et al." : ""),
-                    paper.year,
-                    paper.venue,
-                    `${paper.page_count} pages`,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
+                <div className="paperText">
+                  <Link className="paperTitle" href={`/papers/${paper.id}`}>
+                    {paper.title}
+                  </Link>
+                  <p className="meta">
+                    {[
+                      paper.authors.slice(0, 3).join(", ") + (paper.authors.length > 3 ? " et al." : ""),
+                      paper.year,
+                      paper.venue,
+                      `${paper.page_count} ${paper.page_count === 1 ? "page" : "pages"}`,
+                    ]
+                      .filter(Boolean)
+                      .join(", ")}
+                  </p>
+                </div>
                 <div className="rowActions">
                   <label>
                     <span className="visuallyHidden">Folder for {paper.title}</span>
@@ -285,19 +312,34 @@ export function Library() {
                     </select>
                   </label>
                   <button
-                    className="textButton danger"
+                    className="iconButton danger"
+                    aria-label={`Delete ${paper.title}`}
+                    title="Delete paper"
                     onClick={() => {
                       if (window.confirm(`Delete “${paper.title}” and all its notes?`)) {
                         void run("Deleting…", () => client.deletePaper(paper.id));
                       }
                     }}
                   >
-                    Delete
+                    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden>
+                      <path
+                        d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.4"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
                   </button>
                 </div>
               </li>
             ))}
           </ol>
+        )}
+        {dragging && (
+          <div className="dropOverlay" aria-hidden>
+            <p>Drop PDFs to add them{targetFolder ? ` to ${heading}` : ""}</p>
+          </div>
         )}
       </section>
     </div>
@@ -308,12 +350,14 @@ function FolderTree({
   folders,
   parentId,
   selected,
+  counts,
   onSelect,
   onDropPaper,
 }: {
   folders: Folder[];
   parentId: string | null;
   selected: string | null;
+  counts: PaperSummary[];
   onSelect: (id: string) => void;
   onDropPaper: (paperId: string, folderId: string) => void;
 }) {
@@ -341,11 +385,15 @@ function FolderTree({
             }}
           >
             {folder.name}
+            <span className="count">
+              {counts.filter((p) => p.folder_id && [folder.id, ...descendants(folders, folder.id)].includes(p.folder_id)).length}
+            </span>
           </button>
           <FolderTree
             folders={folders}
             parentId={folder.id}
             selected={selected}
+            counts={counts}
             onSelect={onSelect}
             onDropPaper={onDropPaper}
           />
