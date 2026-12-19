@@ -93,14 +93,31 @@ export interface Explanation {
   unverified_quotes: number;
   provider: string;
   level: Level;
+  /** The request and answer as saved in the chat, when save_to_chat was set. */
+  messages: ChatMessage[];
 }
 
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
+  /** "explain" for an Explain request and its answer, "chat" for a typed question. */
+  kind: "chat" | "explain";
   content: string;
   citations: Citation[];
+  extra: {
+    label?: string;
+    page_number?: number | null;
+    source?: string;
+    image?: boolean;
+    level?: Level;
+    unverified_quotes?: number;
+  };
   created_at: string;
+}
+
+export interface Memory {
+  markdown: string;
+  notes: string;
 }
 
 export interface Backlink {
@@ -219,10 +236,17 @@ export const client = {
       page_number?: number;
       text?: string;
       image_base64?: string;
+      save_to_chat?: boolean;
+      label?: string;
     },
   ) => request<Explanation>(`/papers/${paperId}/explain`, json("POST", body)),
   chat: (paperId: string) => request<ChatMessage[]>(`/papers/${paperId}/chat`),
   ask: (paperId: string, body: { question: string; level: Level; focus_text?: string }) =>
     request<ChatMessage[]>(`/papers/${paperId}/chat`, json("POST", body)),
   clearChat: (paperId: string) => request<void>(`/papers/${paperId}/chat`, { method: "DELETE" }),
+  memory: (paperId: string) => request<Memory>(`/papers/${paperId}/memory`),
+  updateMemory: (paperId: string, notes: string) =>
+    request<Memory>(`/papers/${paperId}/memory`, json("PUT", { notes })),
 };
+
+export const memoryUrl = (paperId: string) => `${api}/papers/${paperId}/memory.md`;

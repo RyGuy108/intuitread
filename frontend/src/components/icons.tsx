@@ -94,12 +94,6 @@ export const Cursor = (p: IconProps) => (
   </Icon>
 );
 
-export const Pilcrow = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="M11.5 3H7a2.5 2.5 0 0 0 0 5h1.5M8.5 3v10M11 3v10" />
-  </Icon>
-);
-
 export const Crop = (p: IconProps) => (
   <Icon {...p}>
     <path d="M4.5 1.75v9.75h9.75M1.75 4.5h9.75v9.75" />
@@ -116,19 +110,6 @@ export const SidebarRight = (p: IconProps) => (
 export const Pencil = (p: IconProps) => (
   <Icon {...p}>
     <path d="m10.5 3 2.5 2.5L6 12.5H3.5V10L10.5 3Z" />
-  </Icon>
-);
-
-export const PageIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="M4 2.5h5l3 3v8H4z" />
-    <path d="M9 2.5v3h3" />
-  </Icon>
-);
-
-export const TextLines = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="M3 4h10M3 7h10M3 10h10M3 13h6" />
   </Icon>
 );
 

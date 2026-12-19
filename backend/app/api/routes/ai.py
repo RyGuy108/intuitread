@@ -2,18 +2,19 @@ import base64
 import binascii
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi.responses import PlainTextResponse
 from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.base import (
     AIProviderError,
     AIRefusedError,
     ChatRequest,
-    ChatTurn,
     ExplainRequest,
     PaperContext,
     Target,
 )
-from app.api.deps import ExplainerDep, SessionDep, load_paper
+from app.api.deps import ExplainerDep, MemoryDep, SessionDep, load_paper
 from app.api.schemas import (
     AIStatusOut,
     ChatIn,
@@ -22,9 +23,12 @@ from app.api.schemas import (
     ExplainIn,
     ExplainOut,
     KeyTermOut,
+    MemoryIn,
+    MemoryOut,
 )
 from app.core.config import Settings
-from app.db.models import ChatMessage, PaperPage
+from app.db.models import ChatMessage, Paper, PaperPage
+from app.services.chat_memory import ChatMemory, MemoryTurn, render
 from app.services.evidence_validator import validate_quotes
 
 router = APIRouter(tags=["ai"])
@@ -53,8 +57,14 @@ async def _context(session: SessionDep, paper_id: str) -> PaperContext:
 
 @router.post("/papers/{paper_id}/explain", response_model=ExplainOut)
 async def explain(
-    paper_id: str, payload: ExplainIn, session: SessionDep, explainer: ExplainerDep
+    request: Request,
+    paper_id: str,
+    payload: ExplainIn,
+    session: SessionDep,
+    explainer: ExplainerDep,
+    memory: MemoryDep,
 ) -> ExplainOut:
+    settings: Settings = request.app.state.settings
     context = await _context(session, paper_id)
     image: bytes | None = None
     if payload.target is Target.SNIP:
@@ -79,6 +89,7 @@ async def explain(
                 page_number=payload.page_number,
                 text=payload.text,
                 image_png=image,
+                memory=await _prompt_memory(session, memory, context, settings.chat_history_limit),
             ),
         )
     except AIRefusedError as error:
@@ -86,15 +97,51 @@ async def explain(
     except AIProviderError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
     checked = validate_quotes(context.pages, draft.quotes)
+    key_terms = [KeyTermOut(term=t.term, meaning=t.meaning) for t in draft.key_terms]
+    citations = [CitationOut(quote=c.quote, page_number=c.page_number) for c in checked.citations]
+    saved: list[ChatMessage] = []
+    if payload.save_to_chat:
+        label = payload.label or _default_label(payload.target)
+        where = f" on page {payload.page_number}" if payload.page_number else ""
+        source = (payload.text or "").strip()
+        asked = f"Explain this {label.lower()}{where}"
+        asked += f":\n\n> {source[:2000]}" if source else " (sent as an image)."
+        question = ChatMessage(
+            paper_id=paper_id,
+            role="user",
+            kind="explain",
+            content=asked,
+            citations=[],
+            extra={
+                "label": label,
+                "page_number": payload.page_number,
+                "source": source[:2000],
+                "image": image is not None,
+                "level": payload.level.value,
+            },
+        )
+        answer = ChatMessage(
+            paper_id=paper_id,
+            role="assistant",
+            kind="explain",
+            content=_with_key_terms(draft.explanation, key_terms),
+            citations=[c.model_dump() for c in citations],
+            extra={"unverified_quotes": len(checked.rejected), "level": payload.level.value},
+        )
+        session.add(question)
+        await session.flush()
+        session.add(answer)
+        await session.commit()
+        saved = [question, answer]
+        await _write_memory(session, memory, paper_id)
     return ExplainOut(
         explanation=draft.explanation,
-        key_terms=[KeyTermOut(term=t.term, meaning=t.meaning) for t in draft.key_terms],
-        citations=[
-            CitationOut(quote=c.quote, page_number=c.page_number) for c in checked.citations
-        ],
+        key_terms=key_terms,
+        citations=citations,
         unverified_quotes=len(checked.rejected),
         provider=explainer.name,
         level=payload.level,
+        messages=[ChatMessageOut.model_validate(m) for m in saved],
     )
 
 
@@ -116,31 +163,19 @@ async def chat(
     payload: ChatIn,
     session: SessionDep,
     explainer: ExplainerDep,
+    memory: MemoryDep,
 ) -> list[ChatMessage]:
     settings: Settings = request.app.state.settings
     context = await _context(session, paper_id)
-    previous = list(
-        (
-            await session.scalars(
-                select(ChatMessage)
-                .where(ChatMessage.paper_id == paper_id)
-                .order_by(ChatMessage.created_at.desc(), ChatMessage.role)
-                .limit(settings.chat_history_limit)
-            )
-        ).all()
-    )
-    history = [ChatTurn(m.role, m.content) for m in reversed(previous)]
-    # The API needs the history to start with the reader and alternate turns.
-    while history and history[0].role != "user":
-        history.pop(0)
+    remembered = await _prompt_memory(session, memory, context, settings.chat_history_limit)
     try:
         draft = await explainer.chat(
             context,
             ChatRequest(
                 question=payload.question,
                 level=payload.level,
-                history=history,
                 focus_text=payload.focus_text,
+                memory=remembered,
             ),
         )
     except AIRefusedError as error:
@@ -159,15 +194,95 @@ async def chat(
     await session.flush()
     session.add(answer)
     await session.commit()
+    await _write_memory(session, memory, paper_id)
     return [question, answer]
 
 
 @router.delete("/papers/{paper_id}/chat", status_code=status.HTTP_204_NO_CONTENT)
-async def clear_chat(paper_id: str, session: SessionDep) -> Response:
+async def clear_chat(paper_id: str, session: SessionDep, memory: MemoryDep) -> Response:
     await load_paper(session, paper_id)
     await session.execute(delete(ChatMessage).where(ChatMessage.paper_id == paper_id))
     await session.commit()
+    await _write_memory(session, memory, paper_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/papers/{paper_id}/memory", response_model=MemoryOut)
+async def get_memory(paper_id: str, session: SessionDep, memory: MemoryDep) -> MemoryOut:
+    markdown = await _write_memory(session, memory, paper_id)
+    return MemoryOut(markdown=markdown, notes=memory.notes(paper_id))
+
+
+@router.put("/papers/{paper_id}/memory", response_model=MemoryOut)
+async def update_memory(
+    paper_id: str, payload: MemoryIn, session: SessionDep, memory: MemoryDep
+) -> MemoryOut:
+    markdown = await _write_memory(session, memory, paper_id, notes=payload.notes)
+    return MemoryOut(markdown=markdown, notes=memory.notes(paper_id))
+
+
+@router.get("/papers/{paper_id}/memory.md", response_class=PlainTextResponse)
+async def download_memory(paper_id: str, session: SessionDep, memory: MemoryDep) -> Response:
+    markdown = await _write_memory(session, memory, paper_id)
+    return Response(
+        markdown,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="memory-{paper_id}.md"'},
+    )
+
+
+async def _turns(session: AsyncSession, paper_id: str) -> list[MemoryTurn]:
+    rows = await session.scalars(
+        select(ChatMessage)
+        .where(ChatMessage.paper_id == paper_id)
+        .order_by(ChatMessage.created_at, ChatMessage.role.desc())
+    )
+    return [
+        MemoryTurn(
+            role=m.role,
+            kind=m.kind,
+            content=m.content,
+            label=(m.extra or {}).get("label"),
+            page_number=(m.extra or {}).get("page_number"),
+        )
+        for m in rows
+    ]
+
+
+async def _write_memory(
+    session: AsyncSession, memory: ChatMemory, paper_id: str, *, notes: str | None = None
+) -> str:
+    """Rewrite the paper's memory file from the chat, keeping (or replacing) the notes."""
+    paper: Paper = await load_paper(session, paper_id)
+    return memory.write(paper_id, paper.title, await _turns(session, paper_id), notes=notes)
+
+
+async def _prompt_memory(
+    session: AsyncSession, memory: ChatMemory, paper: PaperContext, limit: int
+) -> str:
+    """The memory file as the model reads it: the notes and the latest ``limit`` messages."""
+    turns = await _turns(session, paper.paper_id)
+    recent = turns[-limit:]
+    notes = memory.notes(paper.paper_id)
+    if not recent and not notes:
+        return ""
+    return render(paper.title, notes, recent, omitted=len(turns) - len(recent))
+
+
+def _default_label(target: Target) -> str:
+    return {
+        Target.SELECTION: "Selection",
+        Target.PARAGRAPH: "Paragraph",
+        Target.SNIP: "Snipped region",
+        Target.PAPER: "Paper",
+    }[target]
+
+
+def _with_key_terms(explanation: str, key_terms: list[KeyTermOut]) -> str:
+    if not key_terms:
+        return explanation
+    terms = "\n".join(f"- **{t.term}**: {t.meaning}" for t in key_terms)
+    return f"{explanation.rstrip()}\n\n**Key terms**\n\n{terms}"
 
 
 def _decode_png(value: str) -> bytes:

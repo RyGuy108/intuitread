@@ -1,0 +1,103 @@
+"""The assistant's memory for a paper, kept as one Markdown file per paper.
+
+Explanations and chat answers share a single conversation. After every change the conversation
+is written to ``<storage>/memory/<paper id>.md`` together with "Notes for the assistant", which
+the reader can edit. Every explain and chat call reads this file, so the assistant remembers what
+it already explained and what the reader told it, and any other tool (an MCP server, a coding
+agent, Obsidian) can read the same file.
+"""
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+NOTES_HEADING = "## Notes for the assistant"
+CONVERSATION_HEADING = "## Conversation"
+_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+@dataclass(frozen=True)
+class MemoryTurn:
+    role: str  # "user" or "assistant"
+    kind: str  # "chat" or "explain"
+    content: str
+    label: str | None = None
+    page_number: int | None = None
+
+
+def _heading(turn: MemoryTurn) -> str:
+    if turn.role == "assistant":
+        return "### IntuitRead"
+    if turn.kind == "explain":
+        where = f", p. {turn.page_number}" if turn.page_number else ""
+        return f"### You asked to explain: {turn.label or 'a passage'}{where}"
+    return "### You"
+
+
+def render(title: str, notes: str, turns: Sequence[MemoryTurn], *, omitted: int = 0) -> str:
+    lines = [
+        f"# IntuitRead memory: {title}",
+        "",
+        "The assistant reads this whole file before every explanation and answer about this "
+        "paper. Edit the notes below to tell it what to remember: your background, what you "
+        "are reading the paper for, or how you like answers written.",
+        "",
+        NOTES_HEADING,
+        "",
+        notes.strip(),
+        "",
+        CONVERSATION_HEADING,
+        "",
+    ]
+    if omitted:
+        lines += [f"_{omitted} earlier messages are left out here._", ""]
+    if not turns:
+        lines += ["_No messages yet._", ""]
+    for turn in turns:
+        lines += [_heading(turn), "", turn.content.strip(), ""]
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def notes_from(markdown: str) -> str:
+    """The reader's notes section of a memory file ("" when there is none)."""
+    start = markdown.find(NOTES_HEADING)
+    if start == -1:
+        return ""
+    body = markdown[start + len(NOTES_HEADING) :]
+    end = body.find(f"\n{CONVERSATION_HEADING}\n")
+    return (body if end == -1 else body[:end]).strip()
+
+
+class ChatMemory:
+    def __init__(self, root: Path) -> None:
+        self._root = root / "memory"
+        self._root.mkdir(parents=True, exist_ok=True)
+
+    def path(self, paper_id: str) -> Path:
+        if not _ID.match(paper_id):
+            raise ValueError("invalid paper id")
+        return self._root / f"{paper_id}.md"
+
+    def read(self, paper_id: str) -> str:
+        path = self.path(paper_id)
+        return path.read_text(encoding="utf-8") if path.exists() else ""
+
+    def notes(self, paper_id: str) -> str:
+        return notes_from(self.read(paper_id))
+
+    def write(
+        self,
+        paper_id: str,
+        title: str,
+        turns: Sequence[MemoryTurn],
+        *,
+        notes: str | None = None,
+    ) -> str:
+        """Rewrite the file. Keeps the reader's notes unless new ones are given."""
+        text = render(title, self.notes(paper_id) if notes is None else notes, turns)
+        self.path(paper_id).write_text(text, encoding="utf-8")
+        return text
+
+    def delete(self, paper_id: str) -> None:
+        self.path(paper_id).unlink(missing_ok=True)

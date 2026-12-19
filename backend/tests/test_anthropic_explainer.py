@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from app.ai.anthropic_explainer import FALLBACK_BETA, AnthropicExplainer
-from app.ai.base import ChatRequest, ChatTurn, ExplainRequest, Level, PaperContext, Target
+from app.ai.base import ChatRequest, ExplainRequest, Level, PaperContext, Target
 
 PAPER = PaperContext("p1", "A Paper", ["Ada"], [(1, "First page."), (2, "Second page.")])
 
@@ -66,19 +66,15 @@ def test_explain_request_shape() -> None:
     assert "PhD student" in content[1]["text"]
 
 
-def test_chat_sends_history_then_question() -> None:
+def test_chat_sends_memory_file_then_question() -> None:
     client = FakeClient(json.dumps({"answer": "A", "quotes": []}))
-    asyncio.run(
-        _explainer(client).chat(
-            PAPER,
-            ChatRequest(
-                "Why?", Level.EXPERT, history=[ChatTurn("user", "Q1"), ChatTurn("assistant", "A1")]
-            ),
-        )
-    )
+    memory = "## Notes for the assistant\n\nI am a chemist.\n\n## Conversation\n\n### You\n\nQ1"
+    asyncio.run(_explainer(client).chat(PAPER, ChatRequest("Why?", Level.EXPERT, memory=memory)))
     messages = client.calls[0]["messages"]
-    assert [m["role"] for m in messages] == ["user", "assistant", "user"]
-    assert messages[-1]["content"].endswith("Question: Why?")
+    assert [m["role"] for m in messages] == ["user"]
+    assert messages[0]["content"].startswith("<memory>\n## Notes for the assistant")
+    assert "I am a chemist." in messages[0]["content"]
+    assert messages[0]["content"].endswith("Question: Why?")
 
 
 def test_refusal_and_bad_json_raise() -> None:

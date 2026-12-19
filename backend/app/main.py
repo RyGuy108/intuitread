@@ -16,6 +16,7 @@ from app.db.session import create_engine, create_session_factory
 from app.providers.arxiv import ArxivProvider
 from app.providers.openalex import OpenAlexProvider
 from app.providers.zotero import ZoteroClient
+from app.services.chat_memory import ChatMemory
 from app.services.importer import LinkImporter
 from app.services.pdf_fetcher import PdfFetcher
 from app.services.storage import PdfStorage
@@ -66,6 +67,7 @@ def create_app(
     application.state.engine = engine
     application.state.session_factory = create_session_factory(engine)
     application.state.storage = PdfStorage(resolved.storage_dir)
+    application.state.memory = ChatMemory(resolved.storage_dir)
     application.state.explainer = explainer or build_explainer(resolved)
     application.state.importer = importer or LinkImporter(
         arxiv=ArxivProvider(arxiv_client),
