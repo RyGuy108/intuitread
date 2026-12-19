@@ -53,10 +53,20 @@ class Settings(BaseSettings):
     openalex_base_url: str = "https://api.openalex.org"
     zotero_base_url: str = "https://api.zotero.org"
     openalex_api_key: SecretStr | None = None
+    # Used to check that papers the AI recommends exist. Works without a key; a free key from
+    # semanticscholar.org/product/api avoids the shared rate limit.
+    semantic_scholar_base_url: str = "https://api.semanticscholar.org"
+    semantic_scholar_api_key: SecretStr | None = None
     provider_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
     allow_private_pdf_hosts: bool = False
 
-    @field_validator("anthropic_api_key", "openalex_api_key", "write_api_key", mode="before")
+    @field_validator(
+        "anthropic_api_key",
+        "openalex_api_key",
+        "semantic_scholar_api_key",
+        "write_api_key",
+        mode="before",
+    )
     @classmethod
     def blank_secret_is_unset(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():

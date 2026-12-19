@@ -136,3 +136,10 @@ export const MarginIcon = (p: IconProps) => (
     <path d="M2.5 3h7v10h-7zM11.5 4.5h2M11.5 7h2M11.5 9.5h2" />
   </Icon>
 );
+
+export const Sparkle = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M8 2v3M8 11v3M2 8h3M11 8h3" />
+    <path d="M8 5.5 9 7l1.5 1L9 9l-1 1.5L7 9 5.5 8 7 7z" />
+  </Icon>
+);

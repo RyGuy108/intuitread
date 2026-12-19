@@ -108,6 +108,66 @@ class ChatDraft(BaseModel):
     quotes: list[str] = Field(default_factory=list)
 
 
+class PaperSuggestion(BaseModel):
+    """A paper the model recommends. Only a lead: the app looks it up in arXiv, OpenAlex or
+    Semantic Scholar before showing it, and drops it when no record matches."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+    first_author: str = ""
+    year: str = ""
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class PrereqRequest:
+    level: Level
+
+
+class PrereqDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    overview: str
+    # The concepts to understand first, each with why this paper needs it.
+    concepts: list[KeyTerm] = Field(default_factory=list)
+    # Papers to read first, in reading order.
+    papers: list[PaperSuggestion] = Field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class LibraryPaper:
+    paper_id: str
+    title: str
+    authors: Sequence[str]
+    year: int | None
+    abstract: str
+    # The reader's own summary of the paper and the start of IntuitRead's reading notes.
+    summary: str = ""
+    notes: str = ""
+
+
+@dataclass(frozen=True)
+class LibraryContext:
+    papers: Sequence[LibraryPaper]
+
+
+@dataclass(frozen=True)
+class LibraryChatRequest:
+    question: str
+    level: Level
+    # The library chat's memory file: the reader's notes and the conversation so far.
+    memory: str | None = None
+
+
+class LibraryChatDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    answer: str
+    # A reading list, in the order to read it. Empty when the question asks for none.
+    papers: list[PaperSuggestion] = Field(default_factory=list)
+
+
 class AIProviderError(RuntimeError):
     """The model call failed or returned something unusable."""
 
@@ -124,3 +184,9 @@ class Explainer(Protocol):
     async def chat(self, paper: PaperContext, request: ChatRequest) -> ChatDraft: ...
 
     async def digest(self, paper: PaperContext, request: DigestRequest) -> str: ...
+
+    async def prerequisites(self, paper: PaperContext, request: PrereqRequest) -> PrereqDraft: ...
+
+    async def library_chat(
+        self, library: LibraryContext, request: LibraryChatRequest
+    ) -> LibraryChatDraft: ...

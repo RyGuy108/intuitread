@@ -9,7 +9,9 @@ from app.db.session import get_session
 from app.providers.zotero import ZoteroClient
 from app.services.chat_memory import ChatMemory
 from app.services.importer import LinkImporter
+from app.services.paper_check import PaperChecker
 from app.services.paper_prep import PaperPrep
+from app.services.prerequisites import PrereqStore
 from app.services.storage import PdfStorage
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
@@ -45,6 +47,18 @@ def get_zotero(request: Request) -> ZoteroClient:
     return zotero
 
 
+def get_checker(request: Request) -> PaperChecker:
+    checker: PaperChecker = request.app.state.checker
+    return checker
+
+
+def get_prereqs(request: Request) -> PrereqStore:
+    prereqs: PrereqStore = request.app.state.prereqs
+    return prereqs
+
+
+CheckerDep = Annotated[PaperChecker, Depends(get_checker)]
+PrereqDep = Annotated[PrereqStore, Depends(get_prereqs)]
 StorageDep = Annotated[PdfStorage, Depends(get_storage)]
 MemoryDep = Annotated[ChatMemory, Depends(get_memory)]
 ExplainerDep = Annotated[Explainer, Depends(get_explainer)]

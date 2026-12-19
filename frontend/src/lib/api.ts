@@ -140,6 +140,45 @@ export interface Backlink {
   excerpt: string;
 }
 
+/** A paper the AI recommended, as a real record (Semantic Scholar, OpenAlex or arXiv) describes it. */
+export interface CheckedPaper {
+  title: string;
+  authors: string[];
+  year: number | null;
+  venue: string | null;
+  abstract: string | null;
+  arxiv_id: string | null;
+  doi: string | null;
+  url: string | null;
+  source: "semantic_scholar" | "openalex" | "arxiv" | "library" | string;
+  reason: string;
+  /** What to import to add it; null when there is no open copy to fetch. */
+  link: string | null;
+  /** Set when the paper is already in the library. */
+  library_paper_id: string | null;
+}
+
+export interface Prerequisites {
+  level: Level;
+  overview: string;
+  concepts: Array<{ term: string; meaning: string }>;
+  papers: CheckedPaper[];
+  /** Titles the AI suggested that no source had a record of, so they were left out. */
+  not_found: string[];
+  /** Titles that could not be checked because the lookup services were unreachable. */
+  unchecked: string[];
+  created_at: string;
+}
+
+export interface LibraryMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  papers: CheckedPaper[];
+  extra: { not_found?: string[]; unchecked?: string[]; level?: Level };
+  created_at: string;
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -259,6 +298,14 @@ export const client = {
   prep: (paperId: string) => request<Prep>(`/papers/${paperId}/prep`),
   updateMemory: (paperId: string, notes: string) =>
     request<Memory>(`/papers/${paperId}/memory`, json("PUT", { notes })),
+
+  prerequisites: (paperId: string) => request<Prerequisites | null>(`/papers/${paperId}/prerequisites`),
+  findPrerequisites: (paperId: string, level: Level) =>
+    request<Prerequisites>(`/papers/${paperId}/prerequisites`, json("POST", { level })),
+  libraryChat: () => request<LibraryMessage[]>("/library/chat"),
+  askLibrary: (question: string, level: Level) =>
+    request<LibraryMessage[]>("/library/chat", json("POST", { question, level })),
+  clearLibraryChat: () => request<void>("/library/chat", { method: "DELETE" }),
 };
 
 export const memoryUrl = (paperId: string) => `${api}/papers/${paperId}/memory.md`;

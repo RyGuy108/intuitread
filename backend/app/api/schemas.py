@@ -4,6 +4,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.ai.base import Level, Target
+from app.services.paper_check import CheckedPaper
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
@@ -247,3 +248,24 @@ class ZoteroImportOut(BaseModel):
     folder_id: str
     imported: list[PaperSummaryOut]
     skipped: list[ZoteroSkipped]
+
+
+class PrereqIn(BaseModel):
+    level: Level = Level.UNDERGRAD
+
+
+class LibraryChatIn(BaseModel):
+    question: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4_000)
+    ]
+    level: Level = Level.UNDERGRAD
+
+
+class LibraryMessageOut(ORM):
+    id: str
+    role: str
+    content: str
+    # Recommended papers, each checked against arXiv, OpenAlex or Semantic Scholar.
+    papers: list[CheckedPaper]
+    extra: dict[str, Any]
+    created_at: datetime

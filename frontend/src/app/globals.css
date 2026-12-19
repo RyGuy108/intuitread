@@ -2140,3 +2140,180 @@ body.resizing {
     opacity: 0.6;
   }
 }
+
+/* Recommended papers (prerequisites and the library assistant) ------------------------------ */
+
+.panelHeading {
+  margin: 20px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.conceptList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.conceptList li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.conceptList li > div {
+  flex: 1;
+  min-width: 0;
+}
+.conceptList li p {
+  margin: 2px 0 0;
+  color: var(--fg-muted);
+}
+.suggestions {
+  margin: 8px 0;
+}
+.suggestionList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.suggestion {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+.suggestionNumber {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--bg-hover);
+  color: var(--fg-muted);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.suggestionMain {
+  flex: 1;
+  min-width: 0;
+}
+.suggestionAction {
+  flex: none;
+}
+.suggestionAction .status {
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.suggestionTitle {
+  display: block;
+  font-weight: 500;
+}
+.suggestionTitle a {
+  color: var(--fg);
+  text-decoration: none;
+}
+.suggestionTitle a:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.suggestionMeta,
+.suggestionReason {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.suggestionReason {
+  color: var(--fg);
+}
+.suggestionMain .error {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+}
+.suggestionFoot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+.suggestionFoot .hint {
+  margin: 0;
+  font-size: 12px;
+}
+
+.library.withAssistant {
+  grid-template-columns: 232px 1fr minmax(340px, 420px);
+}
+.libAssistant {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--line);
+  background: var(--bg);
+}
+.assistantHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.assistantHead h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.assistantBody {
+  flex: 1;
+  overflow: auto;
+  padding: 0 16px;
+}
+.assistantForm {
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--line);
+}
+.assistantForm textarea {
+  width: 100%;
+}
+.assistantForm .hint {
+  margin: 0;
+  font-size: 12px;
+}
+.exampleList {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.exampleList li {
+  margin: 6px 0;
+}
+.exampleList .textButton {
+  text-align: left;
+}
+
+@media (max-width: 1100px) {
+  .library.withAssistant {
+    grid-template-columns: 232px 1fr;
+  }
+  .libAssistant {
+    position: fixed;
+    right: 0;
+    top: 0;
+    z-index: 20;
+    width: min(420px, 100vw);
+    box-shadow: var(--shadow-float);
+  }
+}
+a.button {
+  text-decoration: none;
+}
+.levelPicker {
+  flex: none;
+}

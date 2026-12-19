@@ -14,6 +14,7 @@ from app.db.base import Base
 from app.domain.paper import PaperMetadata
 from app.main import create_app
 from app.services.importer import ImportedPdf
+from app.services.paper_check import PaperChecker
 from tests.pdf_factory import make_pdf
 
 PAPER_PAGES = [
@@ -78,12 +79,48 @@ def importer() -> FakeImporter:
     return FakeImporter()
 
 
+# Papers the fake lookup service knows, by exact title. Anything else "does not exist".
+KNOWN_PAPERS = {
+    "Attention Is All You Need": PaperMetadata(
+        title="Attention Is All You Need",
+        authors=("Ashish Vaswani", "Noam Shazeer"),
+        year=2017,
+        arxiv_id="1706.03762",
+    ),
+    "Longformer: The Long-Document Transformer": PaperMetadata(
+        title="Longformer: The Long-Document Transformer",
+        authors=("Iz Beltagy", "Matthew E. Peters"),
+        year=2020,
+        arxiv_id="2004.05150",
+    ),
+}
+
+
+class FakeLookup:
+    def __init__(self) -> None:
+        self.titles: list[str] = []
+
+    async def __call__(self, title: str) -> list[PaperMetadata]:
+        self.titles.append(title)
+        return [paper for known, paper in KNOWN_PAPERS.items() if known.lower() == title.lower()]
+
+
+@pytest.fixture
+def lookup() -> FakeLookup:
+    return FakeLookup()
+
+
+@pytest.fixture
+def checker(lookup: FakeLookup) -> PaperChecker:
+    return PaperChecker([("fake", lookup)], doi_import=False)
+
+
 @pytest.fixture
 def client(
-    settings: Settings, explainer: Explainer, importer: FakeImporter
+    settings: Settings, explainer: Explainer, importer: FakeImporter, checker: PaperChecker
 ) -> Iterator[TestClient]:
     asyncio.run(_create_schema(settings.database_url))
-    app = create_app(settings, explainer=explainer, importer=importer)  # type: ignore[arg-type]
+    app = create_app(settings, explainer=explainer, importer=importer, checker=checker)  # type: ignore[arg-type]
     with TestClient(app) as test_client:
         yield test_client
 
