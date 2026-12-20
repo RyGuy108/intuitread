@@ -15,6 +15,7 @@ import {
   type Level,
   type MarginNote,
   type ChatMessage,
+  type Citation,
   type Paper,
   type Prep,
 } from "@/lib/api";
@@ -61,10 +62,12 @@ function loadLayout(): Layout {
   if (typeof window === "undefined") return DEFAULT_LAYOUT;
   try {
     const saved = JSON.parse(window.localStorage.getItem(LAYOUT_KEY) ?? "{}") as Partial<Layout>;
-    const tabs =
-      Array.isArray(saved.tabs) && saved.tabs.length === DEFAULT_TABS.length && DEFAULT_TABS.every((t) => saved.tabs!.includes(t))
-        ? saved.tabs
-        : DEFAULT_TABS;
+    // Keep the reader's tab order; tabs added since it was saved go where they are by default.
+    const kept = Array.isArray(saved.tabs) ? saved.tabs.filter((t, i, all) => DEFAULT_TABS.includes(t) && all.indexOf(t) === i) : [];
+    const tabs = [...kept];
+    DEFAULT_TABS.forEach((t, index) => {
+      if (!tabs.includes(t)) tabs.splice(Math.min(index, tabs.length), 0, t);
+    });
     return {
       dock: saved.dock === "left" ? "left" : "right",
       width: Math.min(MAX_PANEL, Math.max(MIN_PANEL, Number(saved.width) || DEFAULT_LAYOUT.width)),
@@ -86,6 +89,8 @@ interface PendingSelection {
 interface Attached {
   text: string;
   page: number;
+  /** Where it came from when it is not a selection, e.g. a Cite answer. */
+  label?: string;
 }
 
 interface ExplainJob {
@@ -116,6 +121,10 @@ export function Reader({ paperId }: { paperId: string }) {
   const [attached, setAttached] = useState<Attached | null>(null);
   const [selection, setSelection] = useState<PendingSelection | null>(null);
   const [pulsePage, setPulsePage] = useState<number | null>(null);
+  // A sentence to flash on its page after a jump from a citation.
+  const [flash, setFlash] = useState<{ page: number; quote: string; key: number } | null>(null);
+  const [citing, setCiting] = useState<string[]>([]);
+  const [citeError, setCiteError] = useState<string | null>(null);
   const [provider, setProvider] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
   const [openHighlight, setOpenHighlight] = useState<string | null>(null);
@@ -303,11 +312,16 @@ export function Reader({ paperId }: { paperId: string }) {
     [paperId, level, enqueue],
   );
 
-  function ask(question: string) {
+  function ask(question: string, options: { outside?: boolean } = {}) {
     const focus = attached;
     setAttached(null);
     enqueue({ kind: "chat", text: question, focus: focus?.text }, async () => {
-      const added: ChatMessage[] = await client.ask(paperId, { question, level, focus_text: focus?.text });
+      const added: ChatMessage[] = await client.ask(paperId, {
+        question,
+        level,
+        focus_text: focus?.text,
+        outside: options.outside || undefined,
+      });
       setChat((current) => ({ ...current, messages: [...current.messages, ...added] }));
     });
   }
@@ -335,6 +349,34 @@ export function Reader({ paperId }: { paperId: string }) {
     };
   }, [paperId]);
 
+  // Cite searches run side by side with the chat: they are quick and read nothing but the paper.
+  function cite(question: string) {
+    setCiteError(null);
+    setCiting((current) => [...current, question]);
+    client
+      .cite(paperId, question)
+      .then(
+        (added) => setChat((current) => ({ ...current, messages: [...current.messages, ...added] })),
+        (caught: Error) => setCiteError(caught.message),
+      )
+      .finally(() =>
+        setCiting((current) => {
+          const index = current.indexOf(question);
+          return index === -1 ? current : [...current.slice(0, index), ...current.slice(index + 1)];
+        }),
+      );
+  }
+
+  // Open a Cite answer in the chat: its sentences become the passage the next question (or
+  // Explain) is about, and the search itself is already in the shared memory.
+  function followUp(question: string, citations: Citation[]) {
+    const text = citations.map((c) => `"${c.quote}" (p. ${c.page_number})`).join("\n");
+    setAttached({ text, page: citations[0]?.page_number ?? currentPage, label: `Cite: ${question}` });
+    setTab("chat");
+    setPanelOpen(true);
+    setTimeout(() => document.querySelector<HTMLTextAreaElement>(".askForm textarea")?.focus(), 0);
+  }
+
   function explainText(text: string, page: number, label = "Selection") {
     runExplain(
       { label, page, source: text },
@@ -351,6 +393,11 @@ export function Reader({ paperId }: { paperId: string }) {
       if (event.key === "s") setMode("snip");
       if (event.key === "Escape") setSelection(null);
       if (event.key === "]") setPanelOpen((open) => !open);
+      if (event.key === "c") {
+        event.preventDefault();
+        setTab("cite");
+        setPanelOpen(true);
+      }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -401,10 +448,12 @@ export function Reader({ paperId }: { paperId: string }) {
     }
   }
 
-  function jumpTo(page: number, smooth = true) {
+  function jumpTo(page: number, smooth = true, quote?: string) {
     const element = pagesRef.current?.querySelector<HTMLElement>(`[data-page="${page}"]`);
     element?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
     if (!smooth) return;
+    // The page scrolls on to the sentence once it is found in the text layer.
+    if (quote) setFlash({ page, quote, key: Date.now() });
     setPulsePage(page);
     setTimeout(() => setPulsePage(null), 1500);
   }
@@ -621,6 +670,7 @@ export function Reader({ paperId }: { paperId: string }) {
                   scale={scale}
                   mode={mode}
                   pulse={pulsePage === number}
+                  flash={flash?.page === number ? flash : null}
                   openHighlightId={openHighlight}
                   onOpenHandled={() => setOpenHighlight(null)}
                   highlights={highlights.filter((h) => h.page_number === number)}
@@ -658,7 +708,26 @@ export function Reader({ paperId }: { paperId: string }) {
           level={level}
           chat={chat}
           attached={attached?.text ?? null}
+          attachedLabel={attached?.label ?? null}
           onClearAttached={() => setAttached(null)}
+          citing={citing}
+          citeError={citeError}
+          onCite={cite}
+          onFollowUp={followUp}
+          onClearCite={() =>
+            void client.clearChat(paper.id, "cite").then(
+              () => setChat((current) => ({ ...current, messages: current.messages.filter((m) => m.kind !== "cite") })),
+              reportError,
+            )
+          }
+          pdf={doc ? { doc: doc.pdf, sizes: doc.sizes } : null}
+          structure={structure}
+          onExplainImage={(image, page, label, text) =>
+            runExplain(
+              { label, image, source: text || undefined, page },
+              { target: "snip", image_base64: image, text: text || undefined, page_number: page },
+            )
+          }
           onAsk={ask}
           onCancelQueued={cancelQueued}
           prep={prep}
@@ -666,16 +735,21 @@ export function Reader({ paperId }: { paperId: string }) {
             if (!attached) return;
             const passage = attached;
             setAttached(null);
-            explainText(passage.text, passage.page);
+            explainText(passage.text, passage.page, passage.label ? "Cited sentences" : "Selection");
           }}
           onClearChat={() =>
             void client.clearChat(paper.id).then(() => {
               // Waiting questions go too; the one already on its way still lands.
               jobs.current = jobs.current.slice(0, 1);
-              setChat((current) => ({ messages: [], queue: current.queue.slice(0, 1), error: null, images: {} }));
+              setChat((current) => ({
+                messages: current.messages.filter((m) => m.kind === "cite"),
+                queue: current.queue.slice(0, 1),
+                error: null,
+                images: {},
+              }));
             }, reportError)
           }
-          onJump={jumpTo}
+          onJump={(page, quote) => jumpTo(page, true, quote)}
           onSummary={saveSummary}
           highlights={highlights}
           notes={notes}

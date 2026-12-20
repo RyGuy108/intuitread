@@ -103,7 +103,8 @@ class ChatMessage(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
     paper_id: Mapped[str] = mapped_column(ForeignKey("papers.id", ondelete="CASCADE"), index=True)
     role: Mapped[str] = mapped_column(String(20))
-    # "chat" for a typed question and its answer, "explain" for an Explain request and its result.
+    # "chat" for a typed question and its answer, "explain" for an Explain request and its result,
+    # "cite" for a Cite-mode search and the sentences it found.
     kind: Mapped[str] = mapped_column(String(20), default="chat", server_default="chat")
     content: Mapped[str] = mapped_column(Text)
     citations: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)

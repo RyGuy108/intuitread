@@ -38,6 +38,8 @@ interface PdfPageProps extends PageActions {
   blocks?: Block[];
   showMargin: boolean;
   pulse: boolean;
+  /** A sentence to find on this page, flash and scroll to (from a citation). */
+  flash?: { quote: string; key: number } | null;
   /** A highlight to open with its note editor, e.g. right after "Highlight + note". */
   openHighlightId: string | null;
   onOpenHandled: () => void;
@@ -170,6 +172,27 @@ export function PdfPage(props: PdfPageProps) {
     setDerived(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [textVersion, quoteKey]);
+  // Flash a cited sentence once the text layer is there to find it in; fall back to the page.
+  const [flashRects, setFlashRects] = useState<Rect[]>([]);
+  const flashKey = props.flash?.key;
+  useEffect(() => {
+    const layer = textLayerRef.current;
+    const page = surface.current?.getBoundingClientRect();
+    if (!props.flash || !textVersion || !layer || !page) return;
+    const rects = quoteRects(layer, page, props.flash.quote);
+    setFlashRects(rects);
+    const root = wrapper.current?.closest(".pages");
+    if (rects.length && root) {
+      // Where the sentence is now, in the scroll container's coordinates; this replaces the
+      // scroll to the top of the page that may still be under way.
+      const sentenceTop = page.top + rects[0].y * height;
+      const target = root.scrollTop + sentenceTop - root.getBoundingClientRect().top - 140;
+      root.scrollTo({ top: Math.max(0, target), behavior: "smooth" });
+    }
+    const timer = setTimeout(() => setFlashRects([]), 2600);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flashKey, textVersion]);
   const shown = highlights
     .map((h) => (h.rects.length ? h : { ...h, rects: derived[h.id] ?? [] }))
     .filter((h) => h.rects.length);
@@ -340,6 +363,17 @@ export function PdfPage(props: PdfPageProps) {
             )),
           )}
         </div>
+        {flashRects.length > 0 && (
+          <div className="highlightLayer" aria-hidden>
+            {flashRects.map((r, index) => (
+              <div
+                key={`${flashKey}-${index}`}
+                className="citeFlash"
+                style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` }}
+              />
+            ))}
+          </div>
+        )}
         <div ref={textLayerRef} className="textLayer" />
         {snip && <div className="snipBox" style={boxStyle(normalize(snip.start, snip.end))} />}
         {flash && <div className="flashBox" style={boxStyle(flash)} />}

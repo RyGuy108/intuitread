@@ -112,6 +112,13 @@ function wordCount(text: string): number {
   return text.match(/[A-Za-z]{3,}/g)?.length ?? 0;
 }
 
+/** A short line ending in an equation number, e.g. "Attn(Q, K, V) = softmax(QK / d) V (1)". */
+export function numberedEquation(text: string): boolean {
+  // "as shown in Eq. (3)" is prose that ends in a reference, not an equation.
+  if (/\b(eqs?\.?|equations?|in|and|see|of)\s*\(\s*[\w.]+\s*\)\s*$/i.test(text)) return false;
+  return text.length <= 160 && /[=<>\u2264\u2265\u2248\u221d]/.test(text) && /\(\s*(?:[A-Z]\.)?\d{1,3}(?:\.\d{1,3})?[a-z]?\s*\)\s*$/.test(text);
+}
+
 export function isProse(text: string): boolean {
   return text.length >= 60 && wordCount(text) >= 8 && mathScore(text) < 0.06;
 }
@@ -134,6 +141,7 @@ function classify(lines: Line[], body: number, first: boolean): Block {
     return { kind: "heading", text, box, level };
   }
   const words = wordCount(text);
+  if (lines.length <= 2 && numberedEquation(text)) return { kind: "equation", text, box };
   if (lines.length <= 4 && text.length <= 400 && (mathScore(text) > 0.1 || words === 0 || (words <= 2 && mathScore(text) > 0))) {
     return { kind: "equation", text, box };
   }
@@ -158,7 +166,9 @@ export function structurePage(items: RawItem[]): Block[] {
       const blockRight = Math.max(...current.map((l) => l.right));
       const prevShort = prev.right < blockRight - body * 1.5;
       const prevEquation = mathScore(prev.text) > 0.1 || mathScore(line.text) > 0.1;
-      if (gap > body * 0.9 || movedUp || otherColumn || fontChange || (indented && (prevShort || current.length === 1)) || (prevEquation && gap > body * 0.4)) {
+      // An equation line that ends in its number stands alone, however tight the spacing.
+      const numbered = numberedEquation(prev.text) || numberedEquation(line.text);
+      if (numbered || gap > body * 0.9 || movedUp || otherColumn || fontChange || (indented && (prevShort || current.length === 1)) || (prevEquation && gap > body * 0.4)) {
         groups.push(current);
         current = [];
       }

@@ -11,6 +11,8 @@ from app.ai.base import (
     AIRefusedError,
     ChatDraft,
     ChatRequest,
+    CiteDraft,
+    CiteRequest,
     DigestRequest,
     ExplainDraft,
     ExplainRequest,
@@ -22,11 +24,16 @@ from app.ai.base import (
     PaperSuggestion,
     PrereqDraft,
     PrereqRequest,
+    SummaryDraft,
+    SummaryPoint,
+    SummaryRequest,
+    SummarySection,
 )
 from app.ai.prompts import (
     LIBRARY_SYSTEM_PROMPT,
     SYSTEM_PROMPT,
     chat_instruction,
+    cite_instruction,
     digest_block,
     digest_instruction,
     explain_instruction,
@@ -34,6 +41,7 @@ from app.ai.prompts import (
     library_chat_instruction,
     paper_block,
     prerequisites_instruction,
+    summary_instruction,
 )
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -69,8 +77,21 @@ OUTPUT_SCHEMA: dict[str, Any] = {
                 "additionalProperties": False,
             },
         },
+        "points": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "section": {"type": "string", "enum": [s.value for s in SummarySection]},
+                    "text": {"type": "string"},
+                    "quotes": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["section", "text", "quotes"],
+                "additionalProperties": False,
+            },
+        },
     },
-    "required": ["answer", "key_terms", "quotes", "papers"],
+    "required": ["answer", "key_terms", "quotes", "papers", "points"],
     "additionalProperties": False,
 }
 
@@ -80,6 +101,7 @@ class _Output(BaseModel):
     key_terms: list[KeyTerm] = []
     quotes: list[str] = []
     papers: list[PaperSuggestion] = []
+    points: list[SummaryPoint] = []
 
 
 class AnthropicExplainer:
@@ -127,6 +149,17 @@ class AnthropicExplainer:
     async def digest(self, paper: PaperContext, request: DigestRequest) -> str:
         out = await self._call(paper, [{"role": "user", "content": digest_instruction(request)}])
         return out.answer
+
+    async def cite(self, paper: PaperContext, request: CiteRequest) -> CiteDraft:
+        out = await self._call(paper, [{"role": "user", "content": cite_instruction(request)}])
+        return CiteDraft(quotes=out.quotes)
+
+    async def structured_summary(
+        self, paper: PaperContext, request: SummaryRequest
+    ) -> SummaryDraft:
+        content = summary_instruction(request)
+        out = await self._call(paper, [{"role": "user", "content": content}])
+        return SummaryDraft(points=out.points)
 
     async def prerequisites(self, paper: PaperContext, request: PrereqRequest) -> PrereqDraft:
         content = prerequisites_instruction(request)

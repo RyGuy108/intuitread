@@ -1,5 +1,6 @@
 import base64
 import binascii
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from fastapi.responses import PlainTextResponse
@@ -10,28 +11,40 @@ from app.ai.base import (
     AIProviderError,
     AIRefusedError,
     ChatRequest,
+    CiteRequest,
     ExplainRequest,
     PaperContext,
+    SummaryRequest,
     Target,
 )
-from app.api.deps import ExplainerDep, MemoryDep, PrepDep, SessionDep, load_paper
+from app.api.deps import (
+    ExplainerDep,
+    MemoryDep,
+    PrepDep,
+    SessionDep,
+    SummaryDep,
+    load_paper,
+)
 from app.api.schemas import (
     AIStatusOut,
     ChatIn,
     ChatMessageOut,
     CitationOut,
+    CiteIn,
     ExplainIn,
     ExplainOut,
     KeyTermOut,
     MemoryIn,
     MemoryOut,
     PrepOut,
+    SummaryIn,
 )
 from app.core.config import Settings
 from app.db.models import ChatMessage, Paper
 from app.services.chat_memory import ChatMemory, MemoryTurn, render
 from app.services.evidence_validator import validate_quotes
 from app.services.paper_prep import PaperPrep, PrepStatus, load_context
+from app.services.structured_summary import StructuredSummary, cite_points
 
 router = APIRouter(tags=["ai"])
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -193,6 +206,7 @@ async def chat(
                 level=payload.level,
                 focus_text=payload.focus_text,
                 memory=remembered,
+                outside=payload.outside,
             ),
         )
     except AIRefusedError as error:
@@ -200,7 +214,12 @@ async def chat(
     except AIProviderError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
     checked = validate_quotes(context.pages, draft.quotes)
-    question = ChatMessage(paper_id=paper_id, role="user", content=payload.question, citations=[])
+    extra: dict[str, object] = {"outside": True} if payload.outside else {}
+    if payload.focus_text:
+        extra["focus"] = payload.focus_text[:2000]
+    question = ChatMessage(
+        paper_id=paper_id, role="user", content=payload.question, citations=[], extra=extra
+    )
     answer = ChatMessage(
         paper_id=paper_id,
         role="assistant",
@@ -216,12 +235,116 @@ async def chat(
 
 
 @router.delete("/papers/{paper_id}/chat", status_code=status.HTTP_204_NO_CONTENT)
-async def clear_chat(paper_id: str, session: SessionDep, memory: MemoryDep) -> Response:
+async def clear_chat(
+    paper_id: str,
+    session: SessionDep,
+    memory: MemoryDep,
+    scope: Literal["chat", "cite", "all"] = "chat",
+) -> Response:
+    """Clear the chat (questions and explanations), the Cite searches, or both."""
     await load_paper(session, paper_id)
-    await session.execute(delete(ChatMessage).where(ChatMessage.paper_id == paper_id))
+    query = delete(ChatMessage).where(ChatMessage.paper_id == paper_id)
+    if scope == "cite":
+        query = query.where(ChatMessage.kind == "cite")
+    elif scope == "chat":
+        query = query.where(ChatMessage.kind != "cite")
+    await session.execute(query)
     await session.commit()
     await _write_memory(session, memory, paper_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+NOTHING_FOUND = "Nothing in this paper answers this."
+
+
+@router.post("/papers/{paper_id}/cite", response_model=list[ChatMessageOut])
+async def cite(
+    paper_id: str,
+    payload: CiteIn,
+    session: SessionDep,
+    explainer: ExplainerDep,
+    memory: MemoryDep,
+    prep: PrepDep,
+) -> list[ChatMessage]:
+    """Cite mode: only the paper's own sentences that answer the question, with their pages.
+
+    No explanation and no other papers. Every sentence is checked word for word against the
+    paper; when none survive, the answer says nothing in the paper answers it. The search and
+    its sentences go into the paper's memory file, so the chat can follow up on them.
+    """
+    context = await _context(session, prep, paper_id)
+    if not any(text.strip() for _, text in context.pages):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "this PDF has no text layer (it may be a scan), so it can't be searched",
+        )
+    try:
+        draft = await explainer.cite(context, CiteRequest(question=payload.question))
+    except AIRefusedError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    except AIProviderError as error:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
+    checked = validate_quotes(context.pages, draft.quotes)
+    citations = [{"quote": c.quote, "page_number": c.page_number} for c in checked.citations]
+    # The memory file keeps the sentences themselves, so a follow-up question can use them.
+    content = (
+        "\n".join(f'- "{c["quote"]}" (p. {c["page_number"]})' for c in citations)
+        if citations
+        else NOTHING_FOUND
+    )
+    question = ChatMessage(
+        paper_id=paper_id, role="user", kind="cite", content=payload.question, citations=[]
+    )
+    answer = ChatMessage(
+        paper_id=paper_id,
+        role="assistant",
+        kind="cite",
+        content=content,
+        citations=citations,
+        extra={"found": bool(citations), "unverified_quotes": len(checked.rejected)},
+    )
+    session.add(question)
+    await session.flush()
+    session.add(answer)
+    await session.commit()
+    await _write_memory(session, memory, paper_id)
+    return [question, answer]
+
+
+@router.get("/papers/{paper_id}/structured-summary", response_model=StructuredSummary | None)
+async def get_structured_summary(
+    paper_id: str, session: SessionDep, summaries: SummaryDep
+) -> StructuredSummary | None:
+    """The saved structured summary, or null before it is first written."""
+    await load_paper(session, paper_id)
+    return summaries.read(paper_id)
+
+
+@router.post("/papers/{paper_id}/structured-summary", response_model=StructuredSummary)
+async def write_structured_summary(
+    paper_id: str,
+    payload: SummaryIn,
+    session: SessionDep,
+    explainer: ExplainerDep,
+    summaries: SummaryDep,
+    prep: PrepDep,
+) -> StructuredSummary:
+    """Write the problem, method, key results and limitations, each point cited (one AI call)."""
+    context = await _context(session, prep, paper_id)
+    if not any(text.strip() for _, text in context.pages):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "this PDF has no text layer (it may be a scan), so it can't be summarized",
+        )
+    try:
+        draft = await explainer.structured_summary(context, SummaryRequest(level=payload.level))
+    except AIRefusedError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    except AIProviderError as error:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
+    summary = cite_points(list(context.pages), draft.points, payload.level)
+    summaries.write(paper_id, summary)
+    return summary
 
 
 @router.get("/papers/{paper_id}/memory", response_model=MemoryOut)

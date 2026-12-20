@@ -13,6 +13,7 @@ from app.services.paper_check import PaperChecker
 from app.services.paper_prep import PaperPrep
 from app.services.prerequisites import PrereqStore
 from app.services.storage import PdfStorage
+from app.services.structured_summary import SummaryStore
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
@@ -57,8 +58,14 @@ def get_prereqs(request: Request) -> PrereqStore:
     return prereqs
 
 
+def get_summaries(request: Request) -> SummaryStore:
+    summaries: SummaryStore = request.app.state.summaries
+    return summaries
+
+
 CheckerDep = Annotated[PaperChecker, Depends(get_checker)]
 PrereqDep = Annotated[PrereqStore, Depends(get_prereqs)]
+SummaryDep = Annotated[SummaryStore, Depends(get_summaries)]
 StorageDep = Annotated[PdfStorage, Depends(get_storage)]
 MemoryDep = Annotated[ChatMemory, Depends(get_memory)]
 ExplainerDep = Annotated[Explainer, Depends(get_explainer)]

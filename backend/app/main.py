@@ -24,6 +24,7 @@ from app.services.paper_prep import PaperPrep
 from app.services.pdf_fetcher import PdfFetcher
 from app.services.prerequisites import PrereqStore
 from app.services.storage import PdfStorage
+from app.services.structured_summary import SummaryStore
 
 USER_AGENT = "IntuitRead/0.1 (paper import)"
 
@@ -105,6 +106,7 @@ def create_app(
     sources.append(("arxiv", arxiv.search_title))
     application.state.checker = checker or PaperChecker(sources, doi_import=openalex is not None)
     application.state.prereqs = PrereqStore(resolved.storage_dir)
+    application.state.summaries = SummaryStore(resolved.storage_dir)
     application.state.importer = importer or LinkImporter(
         arxiv=arxiv,
         openalex=openalex,
