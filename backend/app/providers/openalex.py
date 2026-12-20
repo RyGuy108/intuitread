@@ -52,6 +52,10 @@ class _Work(BaseModel):
     ids: _ExternalIds = Field(default_factory=_ExternalIds)
 
 
+class _WorkList(BaseModel):
+    results: list[_Work] = Field(default_factory=list)
+
+
 class OpenAlexProvider:
     def __init__(
         self,
@@ -71,15 +75,39 @@ class OpenAlexProvider:
         self._sleep = sleep
 
     async def lookup_doi(self, doi: str) -> PaperMetadata:
-        path = f"/works/doi:{doi}"
+        payload = await self._get(
+            f"/works/doi:{doi}", {}, missing=f"OpenAlex has no work with DOI {doi}"
+        )
+        try:
+            work = _Work.model_validate(payload)
+        except ValidationError as error:
+            raise ProviderResponseError("OpenAlex returned invalid work data") from error
+        return to_metadata(work)
+
+    async def search_title(self, title: str, *, max_results: int = 5) -> list[PaperMetadata]:
+        """Works whose title matches ``title``, most relevant first."""
+        cleaned = " ".join(re.findall(r"[^\s,:|]+", title))
+        if not cleaned:
+            return []
+        payload = await self._get(
+            "/works",
+            {"filter": f"title.search:{cleaned}", "per-page": max_results},
+            missing="OpenAlex search failed",
+        )
+        try:
+            works = _WorkList.model_validate(payload).results
+        except ValidationError as error:
+            raise ProviderResponseError("OpenAlex returned invalid search data") from error
+        return [to_metadata(work) for work in works if work.title]
+
+    async def _get(self, path: str, params: dict[str, str | int], *, missing: str) -> object:
         for attempt in range(self._max_attempts):
             try:
-                response = await self._client.get(path, params={"api_key": self._api_key})
+                response = await self._client.get(path, params={**params, "api_key": self._api_key})
                 if response.status_code == 404:
-                    raise PaperNotFoundError(f"OpenAlex has no work with DOI {doi}")
+                    raise PaperNotFoundError(missing)
                 response.raise_for_status()
-                payload = response.json()
-                break
+                return response.json()
             except (httpx.TimeoutException, httpx.TransportError, httpx.HTTPStatusError) as error:
                 retryable = not isinstance(
                     error, httpx.HTTPStatusError
@@ -89,11 +117,7 @@ class OpenAlexProvider:
                 await self._sleep(float(2**attempt))
             except ValueError as error:
                 raise ProviderResponseError("OpenAlex returned invalid JSON") from error
-        try:
-            work = _Work.model_validate(payload)
-        except ValidationError as error:
-            raise ProviderResponseError("OpenAlex returned invalid work data") from error
-        return to_metadata(work)
+        raise ProviderResponseError("OpenAlex request failed")
 
 
 def to_metadata(work: _Work) -> PaperMetadata:

@@ -158,6 +158,8 @@ export function Reader({ paperId }: { paperId: string }) {
         setNotes(noteData);
         setBacklinks(backlinkData);
         setChat({ messages: chatData, queue: [], error: null, images: {} });
+        // A paper not yet discussed opens on what to know before reading it.
+        if (!highlightData.length && !noteData.length && !chatData.length) setTab("prereqs");
         const loaded = await openPdf(pdfUrl(paperId));
         opened = loaded;
         if (!cancelled) setDoc({ pdf: loaded.doc, sizes: loaded.sizes });

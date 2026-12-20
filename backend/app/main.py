@@ -15,11 +15,14 @@ from app.core.observability import RequestObservabilityMiddleware, configure_log
 from app.db.session import create_engine, create_session_factory
 from app.providers.arxiv import ArxivProvider
 from app.providers.openalex import OpenAlexProvider
+from app.providers.semantic_scholar import SemanticScholarProvider
 from app.providers.zotero import ZoteroClient
 from app.services.chat_memory import ChatMemory
 from app.services.importer import LinkImporter
+from app.services.paper_check import PaperChecker, TitleSearch
 from app.services.paper_prep import PaperPrep
 from app.services.pdf_fetcher import PdfFetcher
+from app.services.prerequisites import PrereqStore
 from app.services.storage import PdfStorage
 
 USER_AGENT = "IntuitRead/0.1 (paper import)"
@@ -31,6 +34,7 @@ def create_app(
     explainer: Explainer | None = None,
     importer: LinkImporter | None = None,
     zotero: ZoteroClient | None = None,
+    checker: PaperChecker | None = None,
 ) -> FastAPI:
     """Assemble the API in one place so tests can swap the AI and network pieces."""
     resolved = settings or get_settings()
@@ -48,6 +52,9 @@ def create_app(
     zotero_client = httpx.AsyncClient(
         base_url=resolved.zotero_base_url, timeout=timeout, headers=headers
     )
+    scholar_client = httpx.AsyncClient(
+        base_url=resolved.semantic_scholar_base_url, timeout=timeout, headers=headers
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -57,6 +64,7 @@ def create_app(
         await openalex_client.aclose()
         await pdf_client.aclose()
         await zotero_client.aclose()
+        await scholar_client.aclose()
         await engine.dispose()
 
     application = FastAPI(
@@ -77,13 +85,29 @@ def create_app(
         application.state.session_factory,
         enabled=resolved.prep_on_upload,
     )
-    application.state.importer = importer or LinkImporter(
-        arxiv=ArxivProvider(arxiv_client),
-        openalex=(
-            OpenAlexProvider(openalex_client, api_key=resolved.openalex_api_key.get_secret_value())
-            if resolved.openalex_api_key
+    arxiv = ArxivProvider(arxiv_client)
+    openalex = (
+        OpenAlexProvider(openalex_client, api_key=resolved.openalex_api_key.get_secret_value())
+        if resolved.openalex_api_key
+        else None
+    )
+    scholar = SemanticScholarProvider(
+        scholar_client,
+        api_key=(
+            resolved.semantic_scholar_api_key.get_secret_value()
+            if resolved.semantic_scholar_api_key
             else None
         ),
+    )
+    sources: list[tuple[str, TitleSearch]] = [("semantic_scholar", scholar.match_title)]
+    if openalex is not None:
+        sources.append(("openalex", openalex.search_title))
+    sources.append(("arxiv", arxiv.search_title))
+    application.state.checker = checker or PaperChecker(sources, doi_import=openalex is not None)
+    application.state.prereqs = PrereqStore(resolved.storage_dir)
+    application.state.importer = importer or LinkImporter(
+        arxiv=arxiv,
+        openalex=openalex,
         fetcher=PdfFetcher(
             pdf_client,
             max_bytes=resolved.max_pdf_bytes,

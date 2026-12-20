@@ -15,7 +15,13 @@ from app.ai.base import (
     ExplainDraft,
     ExplainRequest,
     KeyTerm,
+    LibraryChatDraft,
+    LibraryChatRequest,
+    LibraryContext,
     PaperContext,
+    PaperSuggestion,
+    PrereqDraft,
+    PrereqRequest,
     Target,
 )
 
@@ -82,6 +88,56 @@ class DemoExplainer:
             return "\n".join(lines)
         terms = _key_terms(" ".join(text for _, text in paper.pages))
         return "## Key terms\n\n" + "\n".join(f"- {t}" for t in terms) if terms else ""
+
+    async def prerequisites(self, paper: PaperContext, request: PrereqRequest) -> PrereqDraft:
+        text = " ".join(text for _, text in paper.pages)
+        return PrereqDraft(
+            overview=(
+                f"{DEMO_NOTICE}\n\nThe concepts below are long words from the paper, and the "
+                "papers are titles quoted in its reference list."
+            ),
+            concepts=[
+                KeyTerm(term=word, meaning="(demo) a term the paper uses")
+                for word in _key_terms(text)
+            ],
+            papers=[PaperSuggestion(title=title) for title in _reference_titles(paper)[:4]],
+        )
+
+    async def library_chat(
+        self, library: LibraryContext, request: LibraryChatRequest
+    ) -> LibraryChatDraft:
+        words = {w.lower() for w in re.findall(r"[A-Za-z]{4,}", request.question)}
+        related = [
+            paper
+            for paper in library.papers
+            if words & {w.lower() for w in re.findall(r"[A-Za-z]{4,}", paper.title)}
+        ]
+        if not library.papers:
+            found = "Your library is empty."
+        elif related:
+            found = "Papers in your library that share words with your message:\n\n" + "\n".join(
+                f"- _{paper.title}_" for paper in related[:5]
+            )
+        else:
+            found = f"Your library has {len(library.papers)} papers; none match those words."
+        return LibraryChatDraft(answer=f"{DEMO_NOTICE}\n\n{found}")
+
+
+_QUOTED_TITLE = re.compile(r"[\u201c\"]([^\u201d\"]{20,200}?)[,.]?[\u201d\"]")
+
+
+def _reference_titles(paper: PaperContext) -> list[str]:
+    """Titles in quotation marks after the paper's References heading (IEEE style)."""
+    text = "\n".join(text for _, text in paper.pages)
+    start = max(text.rfind("References"), text.rfind("REFERENCES"))
+    if start == -1:
+        return []
+    titles: list[str] = []
+    for match in _QUOTED_TITLE.finditer(text[start:]):
+        title = " ".join(match.group(1).split())
+        if title not in titles:
+            titles.append(title)
+    return titles
 
 
 def _sentences(text: str) -> list[str]:

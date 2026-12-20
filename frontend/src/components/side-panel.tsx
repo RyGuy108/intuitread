@@ -15,15 +15,17 @@ import {
   type MarginNote,
   type Paper,
   type Prep,
+  type Prerequisites,
 } from "@/lib/api";
 
 import { Download, Grip, Pencil, Trash } from "./icons";
 import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
 import { NoteEditor } from "./note-editor";
+import { SuggestedPapers } from "./paper-suggestions";
 
-export type Tab = "chat" | "summary" | "notes";
-export const DEFAULT_TABS: Tab[] = ["chat", "summary", "notes"];
+export type Tab = "prereqs" | "chat" | "summary" | "notes";
+export const DEFAULT_TABS: Tab[] = ["prereqs", "chat", "summary", "notes"];
 export type Dock = "left" | "right";
 
 /** A request that has no answer yet: shown at the end of the chat until it arrives. */
@@ -84,7 +86,7 @@ interface SidePanelProps {
   undo: { label: string; run: () => void } | null;
 }
 
-const LABELS: Record<Tab, string> = { chat: "Chat", summary: "Summary", notes: "Notes" };
+const LABELS: Record<Tab, string> = { prereqs: "Before you read", chat: "Chat", summary: "Summary", notes: "Notes" };
 export const MIN_PANEL = 300;
 export const MAX_PANEL = 640;
 /** Margin notes never get narrower than this (see .marginColumn in globals.css). */
@@ -234,6 +236,18 @@ export function SidePanel(props: SidePanelProps) {
         </div>
       </div>
       <div className="panelBody" role="tabpanel" id={`panel-${props.tab}`} aria-labelledby={`tab-${props.tab}`}>
+        {props.tab === "prereqs" && (
+          <PrereqPanel
+            paperId={props.paper.id}
+            level={props.level}
+            onExplain={(concept) => {
+              props.onTab("chat");
+              props.onAsk(
+                `Before I read this paper: explain "${concept}" and how this paper relies on it.`,
+              );
+            }}
+          />
+        )}
         {props.tab === "chat" && <ChatPanel {...props} />}
         {props.tab === "summary" && <SummaryPanel {...props} />}
         {props.tab === "notes" && <NotesPanel {...props} />}
@@ -774,6 +788,121 @@ function NotesPanel({
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+/** What to know and read before this paper: worked out once per paper (one AI call) and saved. */
+function PrereqPanel({
+  paperId,
+  level,
+  onExplain,
+}: {
+  paperId: string;
+  level: Level;
+  onExplain: (concept: string) => void;
+}) {
+  const [found, setFound] = useState<Prerequisites | null>(null);
+  const [state, setState] = useState<"loading" | "working" | "ready" | "error">("loading");
+  const [error, setError] = useState<string | null>(null);
+  const started = useRef(false);
+
+  async function work(forLevel: Level) {
+    setState("working");
+    setError(null);
+    try {
+      setFound(await client.findPrerequisites(paperId, forLevel));
+      setState("ready");
+    } catch (caught) {
+      setError((caught as Error).message);
+      setState("error");
+    }
+  }
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    client
+      .prerequisites(paperId)
+      .then((saved) => {
+        if (saved) {
+          setFound(saved);
+          setState("ready");
+        } else {
+          // Nothing saved yet: work it out now, so the tab is useful the first time it opens.
+          void work(level);
+        }
+      })
+      .catch((caught: Error) => {
+        setError(caught.message);
+        setState("error");
+      });
+    // Runs once per paper; a level change offers a redo instead of spending a call by itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paperId]);
+
+  if (state === "loading") return <p className="hint">Loading…</p>;
+  if (state === "working")
+    return (
+      <div className="prereqPanel">
+        <p className="turnStatus" role="status">
+          <span className="spinner" aria-hidden />
+          Working out what to know first, then checking each recommended paper exists…
+        </p>
+      </div>
+    );
+  if (state === "error" || !found)
+    return (
+      <div className="prereqPanel">
+        <p className="error" role="alert">
+          {error ?? "Something went wrong."}
+        </p>
+        <button className="button" onClick={() => void work(level)}>
+          Try again
+        </button>
+      </div>
+    );
+
+  return (
+    <div className="prereqPanel">
+      <div className="chatHead">
+        <span className="hint">Written for: {levelLabel(found.level)}.</span>
+        <button
+          className="textButton"
+          onClick={() => void work(level)}
+          title={found.level === level ? "Work it out again" : `Redo for ${levelLabel(level)}, the level in the toolbar`}
+        >
+          {found.level === level ? "Refresh" : `Redo for ${levelLabel(level)}`}
+        </button>
+      </div>
+      <Markdown text={found.overview} />
+      <h2 className="panelHeading">Concepts to know first</h2>
+      {found.concepts.length ? (
+        <ul className="conceptList">
+          {found.concepts.map((concept) => (
+            <li key={concept.term}>
+              <div>
+                <strong>{concept.term}</strong>
+                <Markdown text={concept.meaning} />
+              </div>
+              <button
+                className="button small"
+                onClick={() => onExplain(concept.term)}
+                title="Ask the chat to explain this concept"
+              >
+                Explain
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="hint">Nothing beyond what this level already knows.</p>
+      )}
+      <h2 className="panelHeading">Read these first</h2>
+      {found.papers.length === 0 && (
+        <p className="hint">No earlier papers to recommend that could be found in arXiv, OpenAlex or Semantic Scholar.</p>
+      )}
+      <SuggestedPapers papers={found.papers} notFound={found.not_found} unchecked={found.unchecked} />
     </div>
   );
 }

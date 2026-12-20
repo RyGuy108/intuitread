@@ -110,3 +110,18 @@ class ChatMessage(Base):
     # Display details: the label, page and source of an explain, or the key terms of its answer.
     extra: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, server_default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class LibraryMessage(Base):
+    """A message in the library-wide chat, which sees every paper rather than one."""
+
+    __tablename__ = "library_messages"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    role: Mapped[str] = mapped_column(String(20))
+    content: Mapped[str] = mapped_column(Text)
+    # Checked paper recommendations (see app.services.paper_check), in reading order.
+    papers: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    # Titles the AI suggested that could not be found or checked, and so were left out.
+    extra: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

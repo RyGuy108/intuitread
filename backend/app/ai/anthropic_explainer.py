@@ -15,15 +15,25 @@ from app.ai.base import (
     ExplainDraft,
     ExplainRequest,
     KeyTerm,
+    LibraryChatDraft,
+    LibraryChatRequest,
+    LibraryContext,
     PaperContext,
+    PaperSuggestion,
+    PrereqDraft,
+    PrereqRequest,
 )
 from app.ai.prompts import (
+    LIBRARY_SYSTEM_PROMPT,
     SYSTEM_PROMPT,
     chat_instruction,
     digest_block,
     digest_instruction,
     explain_instruction,
+    library_block,
+    library_chat_instruction,
     paper_block,
+    prerequisites_instruction,
 )
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -45,8 +55,22 @@ OUTPUT_SCHEMA: dict[str, Any] = {
             },
         },
         "quotes": {"type": "array", "items": {"type": "string"}},
+        "papers": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string"},
+                    "first_author": {"type": "string"},
+                    "year": {"type": "string"},
+                    "reason": {"type": "string"},
+                },
+                "required": ["title", "first_author", "year", "reason"],
+                "additionalProperties": False,
+            },
+        },
     },
-    "required": ["answer", "key_terms", "quotes"],
+    "required": ["answer", "key_terms", "quotes", "papers"],
     "additionalProperties": False,
 }
 
@@ -55,6 +79,7 @@ class _Output(BaseModel):
     answer: str
     key_terms: list[KeyTerm] = []
     quotes: list[str] = []
+    papers: list[PaperSuggestion] = []
 
 
 class AnthropicExplainer:
@@ -103,6 +128,24 @@ class AnthropicExplainer:
         out = await self._call(paper, [{"role": "user", "content": digest_instruction(request)}])
         return out.answer
 
+    async def prerequisites(self, paper: PaperContext, request: PrereqRequest) -> PrereqDraft:
+        content = prerequisites_instruction(request)
+        out = await self._call(paper, [{"role": "user", "content": content}])
+        return PrereqDraft(overview=out.answer, concepts=out.key_terms, papers=out.papers)
+
+    async def library_chat(
+        self, library: LibraryContext, request: LibraryChatRequest
+    ) -> LibraryChatDraft:
+        # The library listing changes only when a paper is added or edited, so it is cached
+        # between the reader's messages.
+        system: list[dict[str, Any]] = [
+            {"type": "text", "text": LIBRARY_SYSTEM_PROMPT},
+            {"type": "text", "text": library_block(library), "cache_control": self._cache},
+        ]
+        messages = [{"role": "user", "content": library_chat_instruction(request)}]
+        out = await self._send(system, messages)
+        return LibraryChatDraft(answer=out.answer, papers=out.papers)
+
     async def _call(self, paper: PaperContext, messages: list[dict[str, Any]]) -> _Output:
         # The instructions and the paper text form a stable prefix shared by every call on the
         # same paper, so the first cache breakpoint sits right after the paper. The digest call
@@ -116,6 +159,9 @@ class AnthropicExplainer:
             system.append(
                 {"type": "text", "text": digest_block(paper), "cache_control": self._cache}
             )
+        return await self._send(system, messages)
+
+    async def _send(self, system: list[dict[str, Any]], messages: list[dict[str, Any]]) -> _Output:
         try:
             async with self._client.beta.messages.stream(
                 model=self._model,

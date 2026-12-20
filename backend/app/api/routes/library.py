@@ -14,7 +14,15 @@ from fastapi import (
 from fastapi.responses import FileResponse
 from sqlalchemy import or_, select
 
-from app.api.deps import ImporterDep, MemoryDep, PrepDep, SessionDep, StorageDep, load_paper
+from app.api.deps import (
+    ImporterDep,
+    MemoryDep,
+    PrepDep,
+    PrereqDep,
+    SessionDep,
+    StorageDep,
+    load_paper,
+)
 from app.api.schemas import (
     BacklinkOut,
     FolderCreate,
@@ -252,7 +260,12 @@ async def update_paper(paper_id: str, payload: PaperUpdate, session: SessionDep)
 
 @router.delete("/papers/{paper_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_paper(
-    paper_id: str, session: SessionDep, storage: StorageDep, memory: MemoryDep, prep: PrepDep
+    paper_id: str,
+    session: SessionDep,
+    storage: StorageDep,
+    memory: MemoryDep,
+    prep: PrepDep,
+    prereqs: PrereqDep,
 ) -> Response:
     paper = await load_paper(session, paper_id)
     key = paper.pdf_key
@@ -261,6 +274,7 @@ async def delete_paper(
     storage.delete(key)
     memory.delete(paper_id)
     prep.forget(paper_id)
+    prereqs.delete(paper_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

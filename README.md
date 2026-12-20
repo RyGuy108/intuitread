@@ -106,12 +106,15 @@ If you set `WRITE_API_KEY` in `.env`, add `"env": {"INTUITREAD_API_KEY": "<the s
 | Notes | Every highlight and margin note in page order. Edit or delete any of them in place. |
 | Chat and Explain | One chat per paper. Select text and choose **Explain**, or **Ask in chat** to attach it and then press Explain or ask a question. **Snip** mode (S): click an equation, figure or table, or drag a box, and its image is explained. Answers cite the paper. |
 | Memory | Explanations and questions share one memory, kept as a Markdown file per paper (`memory/<paper id>.md` in storage) that the assistant reads before every answer. Open **Memory** in the chat to add notes for the assistant or download the file. |
+| Before you read | A tab in the reader (opened first on a new paper) with the concepts to know before starting, each with an Explain button, and the papers to read first in reading order, mostly from the paper's own references. Worked out once per paper and level, then saved. |
+| Ask your library | A chat in the library that reads every paper you have (abstract, your summary, IntuitRead's reading notes). Ask it anything, or name a topic and it picks the most important papers and puts them in reading order, with **Add** and **Add all**. |
+| Checked recommendations | AI recommendations are only leads. Every recommended paper is looked up by title in Semantic Scholar, OpenAlex (with a key) and arXiv, and shown only if a record matches. The record supplies the authors, year and the arXiv ID or DOI used to add it; invented or misremembered titles are left out and counted. |
 | Level | Explanations for a high-school student, undergrad, grad student or expert. |
 | Library | Nested folders, drag papers onto folders, search titles and summaries. |
 | Use from Claude | An MCP server lets Claude Desktop and Claude Code search the library, add papers, read them and leave highlights and notes. See [Use IntuitRead from Claude](#use-intuitread-from-claude). |
 | Your notes, your files | Notes are Markdown. `[[Paper title]]` links notes to papers, each paper lists its backlinks, and you can export one paper as `.md` or the whole library as an Obsidian vault (.zip). |
 
-Out of scope for now: discovery/search, two-way Zotero and Obsidian sync, the mind-map view, accounts.
+Out of scope for now: open-ended search across all papers (recommendations come from the AI and are then checked), two-way Zotero and Obsidian sync, the mind-map view, accounts.
 
 ## How it works
 

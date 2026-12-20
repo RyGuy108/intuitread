@@ -6,7 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { client, vaultUrl, type Folder, type PaperSummary } from "@/lib/api";
 import { ConfirmButton, InlineInput } from "./inline-controls";
 import { refreshPaperTitles } from "@/lib/paper-titles";
-import { Download, FolderIcon, Pencil, Plus, Search, Stack, Tray, Upload } from "./icons";
+import { Download, FolderIcon, Pencil, Plus, Search, Sparkle, Stack, Tray, Upload } from "./icons";
+import { LibraryAssistant } from "./library-assistant";
 import { ZoteroImport } from "./zotero-import";
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -36,6 +37,7 @@ export function Library() {
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [zotero, setZotero] = useState(false);
+  const [assistant, setAssistant] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const targetFolder = selection.kind === "folder" ? selection.id : null;
@@ -137,7 +139,7 @@ export function Library() {
   const count = visible.length;
 
   return (
-    <div className="library">
+    <div className={`library ${assistant ? "withAssistant" : ""}`}>
       <aside className="libSidebar" aria-label="Library">
         <Link className="brand" href="/">
           IntuitRead
@@ -163,6 +165,17 @@ export function Library() {
               <Tray />
               <span className="navLabel">Unfiled</span>
               <span className="count">{papers.filter((p) => !p.folder_id).length}</span>
+            </button>
+          </li>
+          <li>
+            <button
+              className={assistant ? "active" : ""}
+              aria-expanded={assistant}
+              onClick={() => setAssistant((open) => !open)}
+              title="Chat with an AI that sees every paper here, and get reading paths"
+            >
+              <Sparkle />
+              <span className="navLabel">Ask your library</span>
             </button>
           </li>
         </ul>
@@ -443,6 +456,14 @@ export function Library() {
           </table>
         )}
       </section>
+      {assistant && (
+        <LibraryAssistant
+          folderId={targetFolder}
+          folderName={targetFolder ? heading : null}
+          onClose={() => setAssistant(false)}
+          onAdded={() => void load()}
+        />
+      )}
     </div>
   );
 }

@@ -28,7 +28,30 @@ class ArxivProvider:
         self._sleep = sleep
 
     async def lookup(self, arxiv_id: str) -> PaperMetadata:
-        params: dict[str, str | int] = {"id_list": arxiv_id, "max_results": 1}
+        papers = await self._query({"id_list": arxiv_id, "max_results": 1})
+        if not papers:
+            raise PaperNotFoundError(f"arXiv has no paper {arxiv_id}")
+        return papers[0]
+
+    async def search_title(self, title: str, *, max_results: int = 5) -> list[PaperMetadata]:
+        """Papers whose title contains the words of ``title``, best matches first."""
+        words = re.findall(r"[A-Za-z0-9]+", title)[:20]
+        if not words:
+            return []
+        # The exact phrase finds the paper; arXiv skips stop words ("is", "all") when they are
+        # searched on their own, so a word-by-word query would miss "Attention Is All You Need".
+        phrase = " ".join(words)
+        found = await self._query({"search_query": f'ti:"{phrase}"', "max_results": max_results})
+        if found:
+            return found
+        # A slightly misremembered title: fall back to its longer words, in any order.
+        long_words = [w for w in words if len(w) > 3][:10]
+        if len(long_words) < 2:
+            return []
+        query = " AND ".join(f"ti:{word}" for word in long_words)
+        return await self._query({"search_query": query, "max_results": max_results})
+
+    async def _query(self, params: dict[str, str | int]) -> list[PaperMetadata]:
         for attempt in range(self._max_attempts):
             try:
                 response = await self._client.get("/api/query", params=params)
@@ -41,10 +64,7 @@ class ArxivProvider:
                 if not retryable or attempt + 1 == self._max_attempts:
                     raise ProviderResponseError("arXiv request failed") from error
                 await self._sleep(float(2**attempt))
-        papers = parse_arxiv_feed(response.text)
-        if not papers:
-            raise PaperNotFoundError(f"arXiv has no paper {arxiv_id}")
-        return papers[0]
+        return parse_arxiv_feed(response.text)
 
 
 def parse_arxiv_feed(content: str) -> list[PaperMetadata]:
