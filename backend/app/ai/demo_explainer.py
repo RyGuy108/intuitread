@@ -10,6 +10,8 @@ from app.ai.base import (
     LEVEL_GUIDE,
     ChatDraft,
     ChatRequest,
+    CiteDraft,
+    CiteRequest,
     DigestRequest,
     DigestStage,
     ExplainDraft,
@@ -22,6 +24,10 @@ from app.ai.base import (
     PaperSuggestion,
     PrereqDraft,
     PrereqRequest,
+    SummaryDraft,
+    SummaryPoint,
+    SummaryRequest,
+    SummarySection,
     Target,
 )
 
@@ -78,6 +84,45 @@ class DemoExplainer:
             answer=f'{DEMO_NOTICE}\n\nThe most relevant sentence I found: "{best[1]}"',
             quotes=[best[1]],
         )
+
+    async def cite(self, paper: PaperContext, request: CiteRequest) -> CiteDraft:
+        # Without a model, "answers the question" can only mean "shares its words": keep the
+        # sentences that share at least two of its words (one for a short question), best first.
+        words = _words(request.question)
+        need = 1 if len(words) <= 2 else 2
+        scored: list[tuple[int, int, str]] = []
+        for _, text in paper.pages:
+            for sentence in _sentences(text):
+                score = len(words & _words(sentence))
+                if need and score >= need:
+                    scored.append((score, len(scored), sentence))
+        scored.sort(key=lambda item: (-item[0], item[1]))
+        return CiteDraft(quotes=[sentence for _, _, sentence in scored[:5]])
+
+    async def structured_summary(
+        self, paper: PaperContext, request: SummaryRequest
+    ) -> SummaryDraft:
+        # Sort the paper's own sentences into sections by telltale words, so every point is a
+        # real, citable sentence.
+        cues = {
+            SummarySection.PROBLEM: ("problem", "struggle", "challenge", "however", "costly"),
+            SummarySection.METHOD: ("we propose", "our method", "we introduce", "approach"),
+            SummarySection.RESULTS: ("we find", "results", "outperform", "reduces", "improves"),
+            SummarySection.LIMITATIONS: ("limitation", "future work", "does not", "fails"),
+        }
+        points: list[SummaryPoint] = []
+        used: set[str] = set()
+        sentences = [s for _, text in paper.pages for s in _sentences(text)]
+        for section, words in cues.items():
+            found = [s for s in sentences if s not in used and any(w in s.lower() for w in words)][
+                :2
+            ]
+            for sentence in found:
+                used.add(sentence)
+                points.append(
+                    SummaryPoint(section=section, text=f"(demo) {sentence}", quotes=[sentence])
+                )
+        return SummaryDraft(points=points)
 
     async def digest(self, paper: PaperContext, request: DigestRequest) -> str:
         if request.stage is DigestStage.MAP:
@@ -138,6 +183,13 @@ def _reference_titles(paper: PaperContext) -> list[str]:
         if title not in titles:
             titles.append(title)
     return titles
+
+
+_STOP = {"what", "which", "where", "when", "does", "this", "that", "with", "from", "paper", "they"}
+
+
+def _words(text: str) -> set[str]:
+    return {w.lower() for w in re.findall(r"[A-Za-z]{4,}", text)} - _STOP
 
 
 def _sentences(text: str) -> list[str]:

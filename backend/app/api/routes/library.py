@@ -21,6 +21,7 @@ from app.api.deps import (
     PrereqDep,
     SessionDep,
     StorageDep,
+    SummaryDep,
     load_paper,
 )
 from app.api.schemas import (
@@ -266,6 +267,7 @@ async def delete_paper(
     memory: MemoryDep,
     prep: PrepDep,
     prereqs: PrereqDep,
+    summaries: SummaryDep,
 ) -> Response:
     paper = await load_paper(session, paper_id)
     key = paper.pdf_key
@@ -275,6 +277,7 @@ async def delete_paper(
     memory.delete(paper_id)
     prep.forget(paper_id)
     prereqs.delete(paper_id)
+    summaries.delete(paper_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

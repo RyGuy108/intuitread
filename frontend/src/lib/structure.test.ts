@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { blockAt, inkBlocks, inkGrid } from "./regions";
-import { isProse, outlineFromBlocks, structurePage, type RawItem } from "./structure";
+import { isProse, numberedEquation, outlineFromBlocks, structurePage, type RawItem } from "./structure";
 
 function line(str: string, top: number, height = 10, left = 72): RawItem {
   return { str, left, top, width: str.length * height * 0.5, height };
@@ -56,5 +56,21 @@ describe("regions", () => {
     expect(blocks).toHaveLength(2);
     expect(blockAt(blocks, 5, 5, 3)).toEqual({ left: 2, top: 4, right: 12, bottom: 8 });
     expect(blockAt(blocks, 20, 20, 3)).toBeNull();
+  });
+});
+
+describe("numbered equations written with words", () => {
+  it("are split from the prose that follows and read as equations", () => {
+    const blocks = structurePage([
+      line("Each token attends to the tokens on either side of it. The output is", 100),
+      line("Attn(Q, K, V) = softmax(QK / d + M) V (1)", 114, 10, 90),
+      line("where M is a mask that is zero inside the window and minus infinity outside.", 128),
+    ]);
+    expect(blocks.map((b) => b.kind)).toEqual(["paragraph", "equation", "paragraph"]);
+  });
+
+  it("leave prose that ends in a reference alone", () => {
+    expect(numberedEquation("the loss L = 0 is reached, as in Eq. (3)")).toBe(false);
+    expect(numberedEquation("L = x + y (3)")).toBe(true);
   });
 });

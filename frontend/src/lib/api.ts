@@ -100,8 +100,9 @@ export interface Explanation {
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
-  /** "explain" for an Explain request and its answer, "chat" for a typed question. */
-  kind: "chat" | "explain";
+  /** "explain" for an Explain request and its answer, "chat" for a typed question, "cite" for a
+   * Cite search and the sentences it found. */
+  kind: "chat" | "explain" | "cite";
   content: string;
   citations: Citation[];
   extra: {
@@ -111,7 +112,24 @@ export interface ChatMessage {
     image?: boolean;
     level?: Level;
     unverified_quotes?: number;
+    /** Cite answers: whether any sentence in the paper answers the question. */
+    found?: boolean;
+    /** Questions: outside papers and knowledge were allowed for this one. */
+    outside?: boolean;
+    /** Questions: the passage the question was about. */
+    focus?: string;
   };
+  created_at: string;
+}
+
+export type SummarySection = "problem" | "method" | "results" | "limitations";
+
+/** The paper's problem, method, key results and limitations; every point cited. */
+export interface StructuredSummary {
+  level: Level;
+  points: Array<{ section: SummarySection; text: string; citations: Citation[] }>;
+  /** Points left out because their quotes could not be found in the paper. */
+  dropped: number;
   created_at: string;
 }
 
@@ -291,9 +309,17 @@ export const client = {
     },
   ) => request<Explanation>(`/papers/${paperId}/explain`, json("POST", body)),
   chat: (paperId: string) => request<ChatMessage[]>(`/papers/${paperId}/chat`),
-  ask: (paperId: string, body: { question: string; level: Level; focus_text?: string }) =>
+  ask: (paperId: string, body: { question: string; level: Level; focus_text?: string; outside?: boolean }) =>
     request<ChatMessage[]>(`/papers/${paperId}/chat`, json("POST", body)),
-  clearChat: (paperId: string) => request<void>(`/papers/${paperId}/chat`, { method: "DELETE" }),
+  /** Clear the chat (questions and explanations) or the Cite searches. */
+  clearChat: (paperId: string, scope: "chat" | "cite" = "chat") =>
+    request<void>(`/papers/${paperId}/chat?scope=${scope}`, { method: "DELETE" }),
+  cite: (paperId: string, question: string) =>
+    request<ChatMessage[]>(`/papers/${paperId}/cite`, json("POST", { question })),
+  structuredSummary: (paperId: string) =>
+    request<StructuredSummary | null>(`/papers/${paperId}/structured-summary`),
+  writeStructuredSummary: (paperId: string, level: Level) =>
+    request<StructuredSummary>(`/papers/${paperId}/structured-summary`, json("POST", { level })),
   memory: (paperId: string) => request<Memory>(`/papers/${paperId}/memory`),
   prep: (paperId: string) => request<Prep>(`/papers/${paperId}/prep`),
   updateMemory: (paperId: string, notes: string) =>

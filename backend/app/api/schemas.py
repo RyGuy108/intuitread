@@ -181,6 +181,19 @@ class ChatIn(BaseModel):
     ]
     level: Level = Level.UNDERGRAD
     focus_text: Annotated[str, StringConstraints(max_length=20_000)] | None = None
+    # Let the answer bring in other papers and outside knowledge. Off by default: answers come
+    # from the open paper only.
+    outside: bool = False
+
+
+class CiteIn(BaseModel):
+    question: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1_000)
+    ]
+
+
+class SummaryIn(BaseModel):
+    level: Level = Level.UNDERGRAD
 
 
 class MemoryOut(BaseModel):

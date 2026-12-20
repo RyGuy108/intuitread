@@ -76,6 +76,51 @@ class ChatRequest:
     focus_text: str | None = None
     # The paper's memory file: the reader's notes and every earlier explanation and answer.
     memory: str | None = None
+    # Answers come from the open paper only, unless the reader allows outside papers and
+    # background for this question.
+    outside: bool = False
+
+
+@dataclass(frozen=True)
+class CiteRequest:
+    """Cite mode: find the paper's own sentences that answer a question, and nothing else."""
+
+    question: str
+
+
+class CiteDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Sentences copied from the paper, most relevant first. Empty when nothing answers it.
+    quotes: list[str] = Field(default_factory=list)
+
+
+class SummarySection(StrEnum):
+    PROBLEM = "problem"
+    METHOD = "method"
+    RESULTS = "results"
+    LIMITATIONS = "limitations"
+
+
+class SummaryPoint(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    section: SummarySection
+    text: str
+    # Sentences from the paper that support the point. A point none of whose quotes can be
+    # found in the paper is dropped rather than shown uncited.
+    quotes: list[str] = Field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class SummaryRequest:
+    level: Level
+
+
+class SummaryDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    points: list[SummaryPoint] = Field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -184,6 +229,12 @@ class Explainer(Protocol):
     async def chat(self, paper: PaperContext, request: ChatRequest) -> ChatDraft: ...
 
     async def digest(self, paper: PaperContext, request: DigestRequest) -> str: ...
+
+    async def cite(self, paper: PaperContext, request: CiteRequest) -> CiteDraft: ...
+
+    async def structured_summary(
+        self, paper: PaperContext, request: SummaryRequest
+    ) -> SummaryDraft: ...
 
     async def prerequisites(self, paper: PaperContext, request: PrereqRequest) -> PrereqDraft: ...
 

@@ -24,7 +24,7 @@ def valid_id(paper_id: str) -> bool:
 @dataclass(frozen=True)
 class MemoryTurn:
     role: str  # "user" or "assistant"
-    kind: str  # "chat" or "explain"
+    kind: str  # "chat", "explain" or "cite"
     content: str
     label: str | None = None
     page_number: int | None = None
@@ -32,7 +32,9 @@ class MemoryTurn:
 
 def _heading(turn: MemoryTurn) -> str:
     if turn.role == "assistant":
-        return "### IntuitRead"
+        return "### Sentences from the paper" if turn.kind == "cite" else "### IntuitRead"
+    if turn.kind == "cite":
+        return "### You searched the paper (Cite)"
     if turn.kind == "explain":
         where = f", p. {turn.page_number}" if turn.page_number else ""
         return f"### You asked to explain: {turn.label or 'a passage'}{where}"
