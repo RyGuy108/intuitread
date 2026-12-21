@@ -87,7 +87,7 @@ def test_cite_returns_only_checked_sentences_with_pages(
 
     # The search is in the memory file, so the chat can follow up on it...
     memory = client.get(f"/api/v1/papers/{paper_id}/memory").json()["markdown"]
-    assert "### You searched the paper (Cite)" in memory
+    assert "### You searched the paper (Find)" in memory
     assert 'essential for question answering accuracy." (p. 2)' in memory
     client.post(
         f"/api/v1/papers/{paper_id}/chat",

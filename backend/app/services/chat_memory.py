@@ -34,7 +34,7 @@ def _heading(turn: MemoryTurn) -> str:
     if turn.role == "assistant":
         return "### Sentences from the paper" if turn.kind == "cite" else "### IntuitRead"
     if turn.kind == "cite":
-        return "### You searched the paper (Cite)"
+        return "### You searched the paper (Find)"
     if turn.kind == "explain":
         where = f", p. {turn.page_number}" if turn.page_number else ""
         return f"### You asked to explain: {turn.label or 'a passage'}{where}"

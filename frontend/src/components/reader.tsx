@@ -20,10 +20,13 @@ import {
   type Citation,
   type Paper,
   type Prep,
+  type Rect,
 } from "@/lib/api";
+import { pageLocator } from "@/lib/citation";
 import { readPageSelection, type PageSegment } from "@/lib/page-selection";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 import { openPdf, readOutline, readStructure, type OpenedPdf, type PageSize } from "@/lib/pdf";
+import { readLinks, type LinkReader, type PageLink } from "@/lib/references";
 import { outlineFromBlocks, type Block, type OutlineEntry } from "@/lib/structure";
 
 import {
@@ -37,9 +40,13 @@ import {
   MarginIcon,
   Minus,
   More,
+  Pencil,
   Plus,
+  QuoteIcon,
   SidebarRight,
 } from "./icons";
+import { CiteTools, SelectionCite } from "./cite-tools";
+import { PaperDetailsDialog } from "./paper-details";
 import { FiguresView } from "./gallery-panel";
 import { Menu } from "./menu";
 import { ThemePicker } from "./theme-picker";
@@ -155,7 +162,10 @@ export function Reader({ paperId }: { paperId: string }) {
   }
   const [pulsePage, setPulsePage] = useState<number | null>(null);
   // A sentence to flash on its page after a jump from a citation.
-  const [flash, setFlash] = useState<{ page: number; quote: string; key: number } | null>(null);
+  const [flash, setFlash] = useState<{ page: number; quote?: string; box?: Rect; key: number } | null>(null);
+  // The paper's links (citations above all), and where the reader was before following one.
+  const [links, setLinks] = useState<LinkReader | null>(null);
+  const [cameFrom, setCameFrom] = useState<{ page: number; top: number } | null>(null);
   const [citing, setCiting] = useState<string[]>([]);
   const [citeError, setCiteError] = useState<string | null>(null);
   const [provider, setProvider] = useState<string | null>(null);
@@ -178,6 +188,21 @@ export function Reader({ paperId }: { paperId: string }) {
   const [structure, setStructure] = useState<Block[][] | null>(null);
   const [outline, setOutline] = useState<OutlineEntry[] | null>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
+  // Citing: the Cite panel under its button, the Cite list on a selection, and the details screen.
+  const [citeOpen, setCiteOpen] = useState(false);
+  const [selectionCite, setSelectionCite] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const citeRef = useRef<HTMLDivElement>(null);
+  // The PDF's own page labels, when it has them: a journal's page numbers, or i, ii, iii.
+  const [pageLabels, setPageLabels] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!citeOpen) return;
+    const onDown = (event: PointerEvent) => {
+      if (!citeRef.current?.contains(event.target as Node)) setCiteOpen(false);
+    };
+    window.addEventListener("pointerdown", onDown);
+    return () => window.removeEventListener("pointerdown", onDown);
+  }, [citeOpen]);
   // A page to go to once the pages are on screen: where the reader left off last time, or the
   // page a figure is on after the Figures view closes.
   const [pendingPage, setPendingPage] = useState<number | null>(null);
@@ -225,11 +250,18 @@ export function Reader({ paperId }: { paperId: string }) {
     if (!doc) return;
     let cancelled = false;
     void (async () => {
+      void doc.pdf.getPageLabels().then(
+        (labels) => !cancelled && setPageLabels(labels),
+        () => undefined,
+      );
       const pages = await readStructure(doc.pdf, doc.sizes).catch(() => [] as Block[][]);
       if (cancelled) return;
       setStructure(pages);
       const bookmarks = await readOutline(doc.pdf).catch(() => [] as OutlineEntry[]);
       if (!cancelled) setOutline(bookmarks.length ? bookmarks : outlineFromBlocks(pages));
+      // Last, as nothing waits for it: the links light up when they are ready.
+      const found = await readLinks(doc.pdf, doc.sizes).catch(() => null);
+      if (!cancelled) setLinks(found);
     })();
     return () => {
       cancelled = true;
@@ -463,7 +495,7 @@ export function Reader({ paperId }: { paperId: string }) {
   // Explain) is about, and the search itself is already in the shared memory.
   function followUp(question: string, citations: Citation[]) {
     const text = citations.map((c) => `"${c.quote}" (p. ${c.page_number})`).join("\n");
-    setAttached({ text, page: citations[0]?.page_number ?? currentPage, label: `Cite: ${question}` });
+    setAttached({ text, page: citations[0]?.page_number ?? currentPage, label: `Found: ${question}` });
     openAsk("ask");
     setPanelOpen(true);
     setTimeout(() => document.querySelector<HTMLTextAreaElement>(".askForm textarea")?.focus(), 0);
@@ -498,9 +530,16 @@ export function Reader({ paperId }: { paperId: string }) {
       if (target.closest("input, textarea, select, [contenteditable], math-field, [role=dialog]") || event.metaKey || event.ctrlKey) return;
       if (event.key === "v" || event.key === "Escape") setMode("select");
       if (event.key === "s") setMode("snip");
-      if (event.key === "Escape") setSelection(null);
+      if (event.key === "Escape") {
+        setSelection(null);
+        setCiteOpen(false);
+      }
       if (event.key === "]") setPanelOpen((open) => !open);
       if (event.key === "c") {
+        event.preventDefault();
+        setCiteOpen((open) => !open);
+      }
+      if (event.key === "f") {
         event.preventDefault();
         openAsk("cite");
       }
@@ -508,6 +547,21 @@ export function Reader({ paperId }: { paperId: string }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [openAsk]);
+
+  // Alt+Left goes back after a citation, as it does in a PDF viewer or a browser.
+  useEffect(() => {
+    if (!cameFrom) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.altKey && event.key === "ArrowLeft") {
+        event.preventDefault();
+        pagesRef.current?.scrollTo({ top: cameFrom!.top, behavior: "auto" });
+        setCameFrom(null);
+        setFlash(null);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [cameFrom]);
 
   function captureSelection() {
     if (mode !== "select" || !pagesRef.current) return;
@@ -518,6 +572,7 @@ export function Reader({ paperId }: { paperId: string }) {
       return;
     }
     const end = read.end;
+    setSelectionCite(false);
     setSelection({
       segments: read.segments,
       text: read.text,
@@ -562,6 +617,39 @@ export function Reader({ paperId }: { paperId: string }) {
     if (!smooth) return;
     setPulsePage(page);
     setTimeout(() => setPulsePage(null), 1500);
+  }
+
+  /** Follow a link in the paper: to its reference entry, to another place, or out to the web. */
+  async function followLink(link: PageLink) {
+    if (link.url) {
+      window.open(link.url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    const container = pagesRef.current;
+    const target = await links?.target(link);
+    if (!target || !container || !doc) return;
+    const row = container.querySelector<HTMLElement>(`[data-page="${target.page}"]`);
+    const size = doc.sizes[target.page - 1];
+    if (!row || !size) return;
+    // Keep the first place the reader left, so a chain of links still leads back to the reading.
+    setCameFrom((current) => current ?? { page: currentPage, top: container.scrollTop });
+    const within = (target.top / size.height) * row.offsetHeight;
+    const top = row.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop + within;
+    container.scrollTo({ top: Math.max(0, top - 140), behavior: "auto" });
+    const box = target.box && {
+      x: (target.box.left - 3) / size.width,
+      y: (target.box.top - 2) / size.height,
+      w: (target.box.right - target.box.left + 6) / size.width,
+      h: (target.box.bottom - target.box.top + 4) / size.height,
+    };
+    setFlash(box ? { page: target.page, box, key: Date.now() } : null);
+  }
+
+  function goBack() {
+    if (!cameFrom) return;
+    pagesRef.current?.scrollTo({ top: cameFrom.top, behavior: "auto" });
+    setCameFrom(null);
+    setFlash(null);
   }
 
   const saveSummary = useCallback(
@@ -703,6 +791,30 @@ export function Reader({ paperId }: { paperId: string }) {
         </div>
         <ThemePicker compact />
         <span className="barDivider" aria-hidden />
+        <div className="citeRoot" ref={citeRef}>
+          <button
+            className={`barButton ${citeOpen ? "on" : ""}`}
+            aria-haspopup="dialog"
+            aria-expanded={citeOpen}
+            onClick={() => setCiteOpen((open) => !open)}
+            title="Cite this paper (C)"
+          >
+            <QuoteIcon />
+            <span>Cite</span>
+          </button>
+          {citeOpen && (
+            <div className="citePopover" role="dialog" aria-label="Cite this paper">
+              <h2>Cite this paper</h2>
+              <CiteTools
+                paper={paper}
+                onEdit={() => {
+                  setCiteOpen(false);
+                  setDetailsOpen(true);
+                }}
+              />
+            </div>
+          )}
+        </div>
         <button
           className={`barButton ${figuresOpen ? "on" : ""}`}
           aria-pressed={figuresOpen}
@@ -743,6 +855,12 @@ export function Reader({ paperId }: { paperId: string }) {
               onSelect: () => {
                 window.location.href = exportUrl(paper.id);
               },
+            },
+            {
+              label: "Edit citation details",
+              hint: "Authors, venue, DOI and BibTeX key",
+              icon: <Pencil />,
+              onSelect: () => setDetailsOpen(true),
             },
             "divider",
             {
@@ -847,6 +965,9 @@ export function Reader({ paperId }: { paperId: string }) {
                   mode={mode}
                   pulse={pulsePage === number}
                   flash={flash?.page === number ? flash : null}
+                  links={links?.index.pages[index]}
+                  linkTarget={links?.target}
+                  onFollow={(link) => void followLink(link)}
                   openHighlightId={openHighlight}
                   onOpenHandled={() => setOpenHighlight(null)}
                   highlights={highlights.filter((h) => h.page_number === number)}
@@ -882,6 +1003,16 @@ export function Reader({ paperId }: { paperId: string }) {
                 />
               );
             })}
+          {cameFrom && (
+            <div className="backPill">
+              <button type="button" onClick={goBack} title="Back to where you were reading (Alt+Left)">
+                <span aria-hidden>←</span> Back to page {cameFrom.page}
+              </button>
+              <button type="button" className="backPillClose" onClick={() => setCameFrom(null)} aria-label="Dismiss">
+                ×
+              </button>
+            </div>
+          )}
         </div>
         {panelOpen && (
         <SidePanel
@@ -910,7 +1041,7 @@ export function Reader({ paperId }: { paperId: string }) {
             const passage = attached;
             setAttached(null);
             if (passage.image) explainSnip({ ...passage, image: passage.image, label: passage.label ?? "Snipped region" });
-            else explainText(passage.text, passage.page, passage.label ? "Cited sentences" : "Selection");
+            else explainText(passage.text, passage.page, passage.label ? "Found sentences" : "Selection");
           }}
           onClearChat={() =>
             void Promise.all([client.clearChat(paper.id), client.clearChat(paper.id, "cite")]).then(() => {
@@ -926,6 +1057,7 @@ export function Reader({ paperId }: { paperId: string }) {
           }
           onJump={(page, quote) => jumpTo(page, true, quote)}
           onSummary={saveSummary}
+          onEditDetails={() => setDetailsOpen(true)}
           highlights={highlights}
           notes={notes}
           backlinks={backlinks}
@@ -992,6 +1124,15 @@ export function Reader({ paperId }: { paperId: string }) {
             Add note
           </button>
           <button
+            className={`menuButton ${selectionCite ? "on" : ""}`}
+            aria-haspopup="menu"
+            aria-expanded={selectionCite}
+            onClick={() => setSelectionCite((open) => !open)}
+            title="Copy a citation for this passage, with its page"
+          >
+            Cite
+          </button>
+          <button
             className="menuButton"
             onClick={() => {
               setAttached({ text: selection.text, page: selection.segments[0].page });
@@ -1002,7 +1143,41 @@ export function Reader({ paperId }: { paperId: string }) {
           >
             Ask in chat
           </button>
+          {selectionCite &&
+            (() => {
+              const locator = pageLocator(
+                selection.segments.map((segment) => segment.page),
+                { labels: pageLabels, pageRange: paper.page_range, pageCount: paper.page_count },
+              );
+              return (
+                <div className={`selectionCiteWrap ${selection.anchor.y > window.innerHeight - 280 ? "above" : ""}`}>
+                  <SelectionCite
+                    paper={paper}
+                    quote={selection.text}
+                    locator={locator}
+                    printed={locator.printed}
+                    onChangeStyle={() => {
+                      setSelection(null);
+                      setCiteOpen(true);
+                    }}
+                    onDone={() => setSelectionCite(false)}
+                  />
+                </div>
+              );
+            })()}
         </div>
+      )}
+
+      {detailsOpen && (
+        <PaperDetailsDialog
+          paper={paper}
+          onClose={() => setDetailsOpen(false)}
+          onSaved={(updated) => {
+            setDetailsOpen(false);
+            setPaper(updated);
+            if (updated.title !== paper.title) void refreshPaperTitles();
+          }}
+        />
       )}
     </div>
   );

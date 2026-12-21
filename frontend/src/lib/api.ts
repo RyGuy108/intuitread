@@ -47,7 +47,27 @@ export interface Paper extends PaperSummary {
   arxiv_id: string | null;
   source_url: string | null;
   summary: string;
+  volume: string | null;
+  issue: string | null;
+  /** The paper's pages in its journal or proceedings, e.g. "770-778". */
+  page_range: string | null;
+  publisher: string | null;
+  /** The kind of work as citation styles name it, e.g. "article-journal". */
+  entry_type: string | null;
+  /** The reader's own BibTeX key; empty means the automatic one. */
+  cite_key: string | null;
+  /** Where the details came from: "crossref", "arxiv", "pdf", "manual"... */
+  details_source: string | null;
 }
+
+/** The bibliographic details a reader can correct. */
+export type PaperDetails = Pick<
+  Paper,
+  "title" | "authors" | "year" | "venue" | "doi" | "arxiv_id" | "volume" | "issue" | "page_range" | "publisher" | "entry_type"
+>;
+
+/** A record found by a lookup, not saved until the reader says so. */
+export type FoundDetails = PaperDetails & { source: string | null };
 
 export interface Rect {
   x: number;
@@ -322,10 +342,13 @@ export const client = {
     request<Paper>("/papers/import", json("POST", { link, folder_id })),
   updatePaper: (
     id: string,
-    patch: Partial<Pick<Paper, "title" | "summary" | "authors" | "folder_id" | "reading_status">> & {
+    patch: Partial<Pick<Paper, "summary" | "folder_id" | "reading_status" | "cite_key" | "details_source"> & PaperDetails> & {
       move_to_root?: boolean;
     },
   ) => request<Paper>(`/papers/${id}`, json("PATCH", patch)),
+  /** Look a paper's record up by DOI, arXiv ID or title; with no query, from its PDF. */
+  lookupDetails: (id: string, query: string) =>
+    request<FoundDetails>(`/papers/${id}/details/lookup`, json("POST", { query })),
   /** Remember the page the reader is on, for Continue reading. Marks a new paper In progress. */
   opened: (id: string, page: number) => request<Paper>(`/papers/${id}/opened`, json("POST", { page })),
   deletePaper: (id: string) => request<void>(`/papers/${id}`, { method: "DELETE" }),

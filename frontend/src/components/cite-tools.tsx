@@ -1,0 +1,321 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+
+import type { Paper } from "@/lib/api";
+import {
+  citeKey,
+  LATEX_COMMANDS,
+  latexCite,
+  missingDetails,
+  quoteWithCitation,
+  STYLES,
+  type Locator,
+} from "@/lib/citation";
+import { loadFormatter, type Formatter } from "@/lib/citation-engine";
+import { setCitePrefs, useCitePrefs } from "@/lib/cite-prefs";
+
+import { Check, Copy, Download, Pencil } from "./icons";
+
+const SOURCES: Record<string, string> = {
+  crossref: "Details from Crossref, the publisher's record.",
+  arxiv: "Details from arXiv.",
+  openalex: "Details from OpenAlex.",
+  zotero: "Details from your Zotero library.",
+  manual: "Details as you edited them.",
+  pdf: "Details read off the PDF, so some may be missing or wrong.",
+};
+
+/** Copy text, and optionally the same thing as rich text so italics survive a paste into Word. */
+export function useCopy(): [string | null, (key: string, text: string, html?: string) => void] {
+  const [copied, setCopied] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+  return [
+    copied,
+    (key, text, html) => {
+      const done = () => {
+        setCopied(key);
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = setTimeout(() => setCopied(null), 1600);
+      };
+      const plain = () => navigator.clipboard?.writeText(text).then(done, () => undefined);
+      if (html && typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+        const item = new ClipboardItem({
+          "text/plain": new Blob([text], { type: "text/plain" }),
+          "text/html": new Blob([html], { type: "text/html" }),
+        });
+        void navigator.clipboard.write([item]).then(done, plain);
+      } else void plain();
+    },
+  ];
+}
+
+/** The formatter for a style, loaded on first use. `error` is set when it could not be loaded. */
+export function useFormatter(style: string): { format: Formatter | null; error: string | null } {
+  const [state, setState] = useState<{ style: string; format: Formatter | null; error: string | null }>({
+    style,
+    format: null,
+    error: null,
+  });
+  useEffect(() => {
+    let cancelled = false;
+    loadFormatter(style).then(
+      (format) => !cancelled && setState({ style, format, error: null }),
+      () => !cancelled && setState({ style, format: null, error: "The citation tools could not be loaded. Check your connection and try again." }),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [style]);
+  // While another style loads, the old formatter has not got it yet.
+  return state.style === style ? state : { format: null, error: null };
+}
+
+function download(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function StyleSelect({ id }: { id?: string }) {
+  const prefs = useCitePrefs();
+  return (
+    <select id={id} aria-label="Citation style" value={prefs.style} onChange={(event) => setCitePrefs({ style: event.target.value })}>
+      {STYLES.map((style) => (
+        <option key={style.id} value={style.id}>
+          {style.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+export function CommandSelect({ id }: { id?: string }) {
+  const prefs = useCitePrefs();
+  return (
+    <select id={id} aria-label="LaTeX command" value={prefs.command} onChange={(event) => setCitePrefs({ command: event.target.value })}>
+      {LATEX_COMMANDS.map((command) => (
+        <option key={command.id} value={command.id}>
+          \{command.id}
+          {command.package === "plain" ? "" : ` (${command.package})`}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function CopyButton({ copied, onCopy, label }: { copied: boolean; onCopy: () => void; label: string }) {
+  return (
+    <button type="button" className="button small" onClick={onCopy} aria-label={copied ? "Copied" : `Copy ${label}`}>
+      {copied ? <Check /> : <Copy />}
+      {copied ? "Copied" : "Copy"}
+    </button>
+  );
+}
+
+/**
+ * Everything needed to cite the open paper: the in-text citation, the full reference, the LaTeX
+ * command and the BibTeX entry, in the reader's style. Used by the Cite button and the Overview.
+ */
+export function CiteTools({ paper, onEdit }: { paper: Paper; onEdit: () => void }) {
+  const prefs = useCitePrefs();
+  const { format, error } = useFormatter(prefs.style);
+  const [copied, copy] = useCopy();
+  const style = STYLES.find((s) => s.id === prefs.style) ?? STYLES[0];
+  const key = citeKey(paper);
+  const out = useMemo(() => {
+    if (!format) return null;
+    try {
+      return {
+        inText: format.inText(paper, prefs.style),
+        reference: format.reference(paper, prefs.style),
+        bib: format.bibtex(paper, prefs.dialect),
+        failed: false,
+      };
+    } catch {
+      return { inText: "", reference: { text: "", html: "" }, bib: "", failed: true };
+    }
+  }, [format, paper, prefs.style, prefs.dialect]);
+  const latex = latexCite(prefs.command, key);
+  const missing = missingDetails(paper);
+
+  return (
+    <div className="citeTools2">
+      <div className="citeOptions">
+        <label>
+          <span>Style</span>
+          <StyleSelect />
+        </label>
+        <label>
+          <span>LaTeX command</span>
+          <CommandSelect />
+        </label>
+      </div>
+      {error || out?.failed ? (
+        <p className="error" role="alert">
+          {error ?? "This paper's details could not be formatted. Check them under Edit details."}
+        </p>
+      ) : !out ? (
+        <p className="hint" role="status">
+          <span className="spinner" aria-hidden /> Formatting…
+        </p>
+      ) : (
+        <dl className="citeRows">
+          <div className="citeRow">
+            <dt>In-text citation</dt>
+            <dd>
+              <span className="citeValue">{out.inText}</span>
+              <CopyButton copied={copied === "intext"} onCopy={() => copy("intext", out.inText)} label="in-text citation" />
+            </dd>
+            {style.numeric && (
+              <dd className="citeNote">{style.label} numbers its citations in the order you cite them, so replace the 1 with this paper&rsquo;s number in your list.</dd>
+            )}
+          </div>
+          <div className="citeRow">
+            <dt>Full reference</dt>
+            <dd>
+              <span className="citeValue reference" dangerouslySetInnerHTML={{ __html: out.reference.html }} />
+              <CopyButton
+                copied={copied === "reference"}
+                onCopy={() => copy("reference", out.reference.text, out.reference.html)}
+                label="full reference"
+              />
+            </dd>
+          </div>
+          <div className="citeRow">
+            <dt>LaTeX citation</dt>
+            <dd>
+              <code className="citeValue">{latex}</code>
+              <CopyButton copied={copied === "latex"} onCopy={() => copy("latex", latex)} label="LaTeX citation" />
+            </dd>
+          </div>
+          <div className="citeRow">
+            <dt>
+              <span className="segmented" role="group" aria-label="Entry format">
+                {(["bibtex", "biblatex"] as const).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={prefs.dialect === value ? "active" : ""}
+                    aria-pressed={prefs.dialect === value}
+                    onClick={() => setCitePrefs({ dialect: value })}
+                  >
+                    {value === "bibtex" ? "BibTeX" : "BibLaTeX"}
+                  </button>
+                ))}
+              </span>
+              <span className="citeRowActions">
+                <button type="button" className="textButton" onClick={() => download(`${key}.bib`, `${out.bib}\n`)} title="Download as a .bib file">
+                  <Download /> .bib
+                </button>
+                <button
+                  type="button"
+                  className="textButton"
+                  onClick={() => format && download(`${key}.ris`, format.ris(paper))}
+                  title="Download as RIS, for EndNote, Zotero or Mendeley"
+                >
+                  <Download /> .ris
+                </button>
+                <CopyButton copied={copied === "bib"} onCopy={() => copy("bib", out.bib)} label={prefs.dialect === "bibtex" ? "BibTeX entry" : "BibLaTeX entry"} />
+              </span>
+            </dt>
+            <dd>
+              <pre className="citationText">{out.bib}</pre>
+            </dd>
+          </div>
+        </dl>
+      )}
+      <p className={`citeSource ${missing.length ? "incomplete" : ""}`}>
+        <span>
+          {missing.length > 0 && <strong>Missing: {missing.join(", ")}. </strong>}
+          {SOURCES[paper.details_source ?? "pdf"] ?? SOURCES.pdf} Check a reference before you submit it.
+        </span>
+        <button type="button" className="button small" onClick={onEdit}>
+          <Pencil /> Edit details
+        </button>
+      </p>
+    </div>
+  );
+}
+
+/** The three ways to cite a selected passage, each copied with one click. */
+export function SelectionCite({
+  paper,
+  quote,
+  locator,
+  printed,
+  onChangeStyle,
+  onDone,
+}: {
+  paper: Paper;
+  quote: string;
+  locator: Locator;
+  /** Whether the page number is the one printed on the page, or the page of the PDF file. */
+  printed: boolean;
+  onChangeStyle: () => void;
+  onDone: () => void;
+}) {
+  const prefs = useCitePrefs();
+  const { format, error } = useFormatter(prefs.style);
+  const [copied, copy] = useCopy();
+  const style = STYLES.find((s) => s.id === prefs.style) ?? STYLES[0];
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => first.current?.focus(), [format]);
+  // Close a moment after a copy, so the "Copied" mark is seen.
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(onDone, 700);
+    return () => clearTimeout(timer);
+  }, [copied, onDone]);
+
+  let citation = "";
+  try {
+    citation = format ? format.inText(paper, prefs.style, locator) : "";
+  } catch {
+    citation = "";
+  }
+  const latex = latexCite(prefs.command, citeKey(paper), locator);
+  const items = [
+    { key: "page", label: "Copy citation with page", value: citation },
+    { key: "quote", label: "Copy quote with citation", value: citation ? quoteWithCitation(quote, citation) : "" },
+    { key: "latex", label: "Copy LaTeX citation with page", value: latex },
+  ];
+  return (
+    <div className="selectionCite" role="menu" aria-label="Cite this passage">
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {items.map((item, index) => (
+        <button
+          key={item.key}
+          ref={index === 0 ? first : undefined}
+          type="button"
+          role="menuitem"
+          className="menuItem"
+          disabled={!item.value}
+          onClick={() => copy(item.key, item.value)}
+        >
+          {copied === item.key ? <Check /> : <Copy />}
+          <span className="menuText">
+            <span>{copied === item.key ? "Copied" : item.label}</span>
+            <span className="menuHint">{item.value || "Formatting…"}</span>
+          </span>
+        </button>
+      ))}
+      <p className="selectionCiteFoot">
+        <span>
+          {style.label}, \{prefs.command}. {printed ? `Page ${locator.value} as printed.` : `Page ${locator.value} of the PDF.`}
+        </span>
+        <button type="button" className="textButton" onClick={onChangeStyle}>
+          Change
+        </button>
+      </p>
+    </div>
+  );
+}
