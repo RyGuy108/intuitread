@@ -23,9 +23,10 @@ import {
   type SummarySection,
 } from "@/lib/api";
 import { AttachmentError, MAX_ATTACHMENTS, readAttachment } from "@/lib/attachments";
-import { apa, bibtex } from "@/lib/citation";
+import { ENTRY_TYPES, entryType } from "@/lib/citation";
 
 import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, RouteIcon, Search, Trash } from "./icons";
+import { CiteTools } from "./cite-tools";
 import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
 import { NoteEditor } from "./note-editor";
@@ -72,12 +73,12 @@ interface SidePanelProps {
   onLevel: (level: Level) => void;
   onStatus: (status: ReadingStatus) => void;
   chat: ChatState;
-  /** Ask or Cite, the two modes of the Ask tab's box. */
+  /** Ask or Find (kept as "cite" in code and in saved chats), the two modes of the Ask tab's box. */
   askMode: AskMode;
   onAskMode: (mode: AskMode) => void;
   /** A passage from the paper attached to the next Explain or question. */
   attached: string | null;
-  /** Where the attached passage came from, when not a selection ("Cite: …"). */
+  /** Where the attached passage came from, when not a selection ("Found: …"). */
   attachedLabel: string | null;
   /** A snipped region attached to the next question, shown as a thumbnail. */
   attachedImage: string | null;
@@ -109,6 +110,8 @@ interface SidePanelProps {
   onDeleteNote: (note: MarginNote) => void;
   onUpdateHighlightNote: (highlight: Highlight, note: string) => void;
   onUpdateNote: (note: MarginNote, text: string) => void;
+  /** Open the screen where the paper's citation details are corrected. */
+  onEditDetails: () => void;
   /** Set right after a delete, so it can be undone. */
   undo: { label: string; run: () => void } | null;
 }
@@ -122,7 +125,7 @@ const LABELS: Record<Tab, string> = {
 const TITLES: Record<Tab, string> = {
   overview: "Details, summaries, abstract and citation",
   guide: "What to know and read before this paper",
-  ask: "Ask about the paper, or find its exact sentences (C)",
+  ask: "Ask about the paper, or find its exact sentences (F)",
   notes: "Your highlights and margin notes",
 };
 export const MIN_PANEL = 300;
@@ -350,21 +353,25 @@ function Fold({
   title,
   defaultOpen = false,
   aside,
+  lazy = false,
   children,
 }: {
   title: string;
   defaultOpen?: boolean;
   aside?: React.ReactNode;
+  /** Leave the contents out until the fold is first opened (for parts that are costly to load). */
+  lazy?: boolean;
   children: React.ReactNode;
 }) {
+  const [opened, setOpened] = useState(defaultOpen);
   return (
-    <details className="fold" open={defaultOpen}>
+    <details className="fold" open={defaultOpen} onToggle={(event) => event.currentTarget.open && setOpened(true)}>
       <summary>
         <span className="foldTitle">{title}</span>
         {aside}
         <ChevronDown className="foldChevron" />
       </summary>
-      <div className="foldBody">{children}</div>
+      <div className="foldBody">{(!lazy || opened) && children}</div>
     </details>
   );
 }
@@ -387,12 +394,10 @@ function useCopy(): [string | null, (key: string, text: string) => void] {
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-function OverviewPanel({ paper, level, onSummary, onJump, onStatus }: SidePanelProps) {
+function OverviewPanel({ paper, level, onSummary, onJump, onStatus, onEditDetails }: SidePanelProps) {
   const [text, setText] = useState(paper.summary);
   const [saveState, setSaveState] = useState<"saved" | "editing" | "failed">("saved");
   const saved = useRef(paper.summary);
-  const [style, setStyle] = useState<"bibtex" | "apa">("bibtex");
-  const [copied, copy] = useCopy();
 
   // The newest text and save function, for saving on the way out.
   const latest = useRef(text);
@@ -440,7 +445,9 @@ function OverviewPanel({ paper, level, onSummary, onJump, onStatus }: SidePanelP
   ]
     .filter(Boolean)
     .join(" · ");
-  const citation = style === "bibtex" ? bibtex(paper) : apa(paper);
+  const type = entryType(paper);
+  const kind = ENTRY_TYPES.find((option) => option.value === type);
+  const issue = [paper.volume, paper.issue ? `(${paper.issue})` : ""].filter(Boolean).join(" ");
   const link = paper.doi
     ? `https://doi.org/${paper.doi}`
     : paper.arxiv_id
@@ -473,16 +480,38 @@ function OverviewPanel({ paper, level, onSummary, onJump, onStatus }: SidePanelP
               <dd>{paper.authors.join(", ")}</dd>
             </>
           )}
+          <dt>Type</dt>
+          <dd>{kind?.label ?? "Paper"}</dd>
           {paper.venue && (
             <>
-              <dt>Venue</dt>
+              <dt>{kind?.venueLabel ?? "Venue"}</dt>
               <dd>{paper.venue}</dd>
             </>
           )}
           <dt>Year</dt>
           <dd>{paper.year ?? "—"}</dd>
-          <dt>Pages</dt>
-          <dd>{paper.page_count}</dd>
+          {issue && (
+            <>
+              <dt>Volume</dt>
+              <dd>{issue}</dd>
+            </>
+          )}
+          {paper.page_range && (
+            <>
+              <dt>Pages</dt>
+              <dd>{paper.page_range.replace("-", "–")}</dd>
+            </>
+          )}
+          {paper.publisher && (
+            <>
+              <dt>Publisher</dt>
+              <dd>{paper.publisher}</dd>
+            </>
+          )}
+          <dt>Length</dt>
+          <dd>
+            {paper.page_count} {paper.page_count === 1 ? "page" : "pages"}
+          </dd>
           {paper.arxiv_id && (
             <>
               <dt>arXiv</dt>
@@ -516,6 +545,9 @@ function OverviewPanel({ paper, level, onSummary, onJump, onStatus }: SidePanelP
           <dt>Added</dt>
           <dd>{DATE_FORMAT.format(new Date(paper.created_at))}</dd>
         </dl>
+        <button type="button" className="textButton detailsEdit" onClick={onEditDetails}>
+          <Pencil /> Edit details
+        </button>
       </Fold>
 
       <section className="card" aria-labelledby="ai-summary">
@@ -562,22 +594,8 @@ function OverviewPanel({ paper, level, onSummary, onJump, onStatus }: SidePanelP
         {paper.abstract ? <p className="abstract">{paper.abstract}</p> : <p className="hint">No abstract on record for this paper.</p>}
       </Fold>
 
-      <Fold title="Cite this paper">
-        <div className="citeTools">
-          <span className="segmented" role="group" aria-label="Citation style">
-            {(["bibtex", "apa"] as const).map((value) => (
-              <button key={value} className={style === value ? "active" : ""} aria-pressed={style === value} onClick={() => setStyle(value)}>
-                {value === "bibtex" ? "BibTeX" : "APA"}
-              </button>
-            ))}
-          </span>
-          <button className="button small" onClick={() => copy("citation", citation)}>
-            {copied === "citation" ? <Check /> : <Copy />}
-            {copied === "citation" ? "Copied" : "Copy"}
-          </button>
-        </div>
-        <pre className="citationText">{citation}</pre>
-        <p className="hint">Check the details above before you cite: they come from the PDF and the paper&apos;s record.</p>
+      <Fold title="Cite this paper" lazy>
+        <CiteTools paper={paper} onEdit={onEditDetails} />
       </Fold>
     </div>
   );
@@ -820,7 +838,7 @@ function AskPanel({
             <h2>Ask about this paper</h2>
             <p>
               <strong>Ask</strong> explains and answers in plain words, quoting the sentences it relies on.{" "}
-              <strong>Cite</strong> returns only the paper&apos;s own sentences, so you can check a claim yourself.
+              <strong>Find</strong> returns only the paper&apos;s own sentences, so you can check a claim yourself.
             </p>
             <p className="hint">
               Select text in the paper and choose Explain, or press S and click an equation or figure. Attach your own notes or
@@ -833,7 +851,7 @@ function AskPanel({
             if (message.role === "user")
               return (
                 <div key={message.id} className="message user cite">
-                  <span className="modeTag">Cite</span>
+                  <span className="modeTag">Find</span>
                   <p>{message.content}</p>
                 </div>
               );
@@ -919,7 +937,7 @@ function AskPanel({
         ))}
         {citing.map((pending, index) => (
           <div key={`cite-${index}`} className="message user cite queued active">
-            <span className="modeTag">Cite</span>
+            <span className="modeTag">Find</span>
             <p>{pending}</p>
             <p className="turnStatus" role="status">
               <span className="spinner" aria-hidden />
@@ -964,7 +982,7 @@ function AskPanel({
         )}
         <p className="modeHint">
           {cite
-            ? "Cite returns exact sentences from this paper, with their pages. No AI wording."
+            ? "Find returns exact sentences from this paper, with their pages. No AI wording."
             : outside
               ? "Answers may bring in other papers, marked as outside the paper."
               : "Answers use this paper only and quote the sentences they rely on."}
@@ -1037,9 +1055,9 @@ function AskPanel({
                   aria-checked={askMode === value}
                   className={askMode === value ? "active" : ""}
                   onClick={() => onAskMode(value)}
-                  title={value === "ask" ? "Explain and answer, citing the paper" : "Only the paper's own sentences (C)"}
+                  title={value === "ask" ? "Explain and answer, citing the paper" : "Only the paper's own sentences (F)"}
                 >
-                  {value === "ask" ? "Ask" : "Cite"}
+                  {value === "ask" ? "Ask" : "Find"}
                 </button>
               ))}
             </span>

@@ -222,6 +222,7 @@ def to_metadata(work: _Work) -> PaperMetadata:
         landing_page_url=location.landing_page_url or work.id,
         pdf_url=oa.pdf_url or location.pdf_url,
         citation_count=work.cited_by_count,
+        source="openalex",
         openalex_id=_short_id(work.id),
         references=tuple(_short_id(r) for r in work.referenced_works),
     )

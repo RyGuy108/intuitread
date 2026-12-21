@@ -11,6 +11,16 @@ from app.providers.base import ProviderResponseError
 
 PDF_LINK_MODES = {"imported_file", "imported_url"}
 SKIPPED_TYPES = {"note", "attachment", "annotation"}
+# Zotero item types, as the citation styles (CSL) name them.
+ITEM_TYPES = {
+    "journalArticle": "article-journal",
+    "conferencePaper": "paper-conference",
+    "preprint": "article",
+    "book": "book",
+    "bookSection": "chapter",
+    "thesis": "thesis",
+    "report": "report",
+}
 _ARXIV = re.compile(r"arxiv[:\s/]*(?:abs/)?(\d{4}\.\d{4,5})", re.IGNORECASE)
 _YEAR = re.compile(r"\b(1[5-9]\d\d|20\d\d)\b")
 
@@ -151,6 +161,12 @@ def item_metadata(data: dict[str, Any]) -> PaperMetadata:
         doi=doi,
         arxiv_id=arxiv_id,
         landing_page_url=str(data.get("url") or "") or None,
+        volume=str(data.get("volume") or "")[:50] or None,
+        issue=str(data.get("issue") or "")[:50] or None,
+        page_range=str(data.get("pages") or "")[:50] or None,
+        publisher=str(data.get("publisher") or "")[:300] or None,
+        entry_type=ITEM_TYPES.get(str(data.get("itemType") or "")),
+        source="zotero",
     )
 
 

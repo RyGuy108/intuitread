@@ -36,6 +36,13 @@ class FakeImporter:
         self.links: list[str] = []
         # What arXiv says about an uploaded PDF, when it carries arXiv's stamp.
         self.identified: PaperMetadata | None = None
+        # What a lookup by DOI, arXiv ID or title finds.
+        self.looked_up: PaperMetadata | None = None
+        self.queries: list[str] = []
+
+    async def lookup(self, query: str) -> PaperMetadata | None:
+        self.queries.append(query)
+        return self.looked_up
 
     async def identify(self, data: bytes) -> PaperMetadata | None:
         return self.identified

@@ -28,6 +28,8 @@ class ExtractedPdf:
     heading: str | None = None
     # From the stamp arXiv prints in the margin of page one, not from the references.
     arxiv_id: str | None = None
+    # DOIs printed on page one or kept in the file's own details, most likely the paper's first.
+    dois: tuple[str, ...] = ()
 
 
 # "arXiv:1706.03762v7 [cs.CL] 2 Aug 2023", alone on its line.
@@ -36,6 +38,8 @@ _ARXIV_STAMP = re.compile(
     r"(?:\[[\w.\-]+\][ \t]+)?\d{1,2}[ \t]+[A-Z][a-z]{2}[ \t]+\d{4}[ \t]*$",
     re.MULTILINE,
 )
+_DOI = re.compile(r"\b10\.\d{4,9}/[-._;()/:A-Za-z0-9<>]+")
+_DOI_LABEL = re.compile(r"(?i)doi(?:\.org/|:|\s)\s*$")
 _SPLIT_WORD = re.compile(r"(\w+)[\x02\ufffe]\s*(\w+)(-?)")
 _WORD = re.compile(r"\w+(?:-\w+)+|\w+")
 _ABSTRACT = re.compile(r"(?i)^abstract\b")
@@ -74,7 +78,27 @@ def extract_pdf(data: bytes) -> ExtractedPdf:
         author=_clean(metadata.get("Author")),
         heading=heading,
         arxiv_id=stamp.group(1) if stamp else None,
+        dois=find_dois(
+            " ".join(str(metadata.get(key) or "") for key in ("Subject", "Keywords", "Title")),
+            pages[0] if pages else "",
+        ),
     )
+
+
+def find_dois(details: str, first_page: str) -> tuple[str, ...]:
+    """DOIs in the file's details and on page one. One that follows the word "doi" comes first:
+    a publisher prints the paper's own DOI that way, while others may belong to cited work."""
+    labelled: list[str] = []
+    bare: list[str] = []
+    for text in (details, first_page):
+        for match in _DOI.finditer(text):
+            doi = match.group(0).rstrip(".,;:)>").lower()
+            if doi.count("(") < doi.count(")"):
+                doi = doi.rstrip(")")
+            target = labelled if _DOI_LABEL.search(text[: match.start()][-12:]) else bare
+            if doi not in labelled and doi not in bare:
+                target.append(doi)
+    return tuple([*labelled, *bare][:3])
 
 
 def clean_pages(pages: Sequence[str]) -> list[str]:

@@ -3611,6 +3611,7 @@ a.button {
   max-height: 220px;
   overflow: auto;
   font: 11.5px/1.55 var(--mono);
+  tab-size: 2;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background: var(--bg-sidebar);
@@ -4034,6 +4035,360 @@ a.button {
 .panelBody:has(> .chatPanel) {
   padding-bottom: 0;
 }
+
+/* Citing ---------------------------------------------------------------------------------- */
+.citeRoot {
+  position: relative;
+  display: inline-flex;
+}
+.citePopover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 45;
+  width: min(460px, calc(100vw - 24px));
+  max-height: calc(100vh - 80px);
+  overflow: auto;
+  padding: 14px 16px 16px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-float);
+  cursor: auto;
+}
+.citePopover h2 {
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--heading);
+}
+@media (max-width: 720px) {
+  .citePopover {
+    position: fixed;
+    top: 52px;
+    right: 12px;
+  }
+}
+.citeTools2 {
+  font-size: 13px;
+}
+.citeOptions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+.citeOptions label,
+.detailsForm label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.citeOptions select {
+  width: 100%;
+  color: var(--fg);
+}
+.citeRows {
+  margin: 0;
+}
+.citeRow {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.citeRow:last-child {
+  border-bottom: 0;
+}
+.citeRow dt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.citeRow dd {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+}
+.citeRow dd .button {
+  flex: none;
+}
+.citeRow dd.citeNote {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--fg-muted);
+}
+.citeValue {
+  min-width: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+code.citeValue {
+  padding: 2px 5px;
+  font-size: 12px;
+}
+.citeRow dd > pre {
+  flex: 1;
+  min-width: 0;
+}
+.citeRowActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.citeRowActions .textButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+}
+.citeSource {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--fg-muted);
+  background: var(--bg-sidebar);
+  border-radius: var(--radius);
+}
+.citeSource.incomplete {
+  color: var(--warn-fg);
+  background: var(--warn-tint);
+}
+.citeSource .button {
+  flex: none;
+  color: var(--fg);
+}
+.detailsEdit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 10px;
+  font-size: 12.5px;
+}
+
+/* Cite on a selection: a list under (or above) the selection toolbar */
+.menuButton.on {
+  background: var(--bg-active);
+}
+.selectionCiteWrap {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(400px, calc(100vw - 24px));
+  padding: 4px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-float);
+}
+.selectionCiteWrap.above {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+.selectionCite .menuItem {
+  white-space: normal;
+}
+.selectionCite .menuText {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.selectionCite .menuHint {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+.selectionCite .error {
+  margin: 6px 8px;
+  font-size: 12px;
+}
+.selectionCiteFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding: 6px 8px 4px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+/* Citation details dialog */
+.detailsDialog {
+  width: min(600px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  padding: 16px 18px 18px;
+  font-size: 13px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-float);
+}
+.lookupRow {
+  margin-bottom: 14px;
+  padding: 12px;
+  background: var(--bg-sidebar);
+  border-radius: var(--radius);
+}
+.lookupRow > label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+.lookupRow > div {
+  display: flex;
+  gap: 8px;
+}
+.lookupRow input {
+  flex: 1;
+  min-width: 0;
+}
+.lookupRow .hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.lookupFound {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ok-text);
+}
+.detailsForm {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 14px;
+}
+.detailsForm .wide {
+  grid-column: 1 / -1;
+}
+.detailsForm input,
+.detailsForm select,
+.detailsForm textarea {
+  width: 100%;
+  color: var(--fg);
+}
+.detailsForm small {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--fg-muted);
+}
+.detailsForm small.fieldError,
+.detailsForm [aria-invalid="true"] {
+  color: var(--danger-text);
+  border-color: var(--danger);
+}
+.detailsForm .error {
+  margin: 0;
+}
+.detailsActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+@media (max-width: 520px) {
+  .detailsForm,
+  .citeOptions {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Links in the paper: citations, cross-references, web addresses */
+.pdfPage.overLink .textLayer,
+.pdfPage.overLink .textLayer :is(span, br) {
+  cursor: pointer;
+}
+.linkHover {
+  position: absolute;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: 0 1px 0 0 var(--accent);
+  mix-blend-mode: multiply;
+}
+.linkTip {
+  position: absolute;
+  z-index: 20;
+  padding: 8px 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-float);
+  pointer-events: none;
+}
+.linkTipBody {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.linkTip.reference .linkTipBody {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 7;
+  overflow: hidden;
+}
+.linkTipHint {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--fg-faint);
+}
+.backPill {
+  position: sticky;
+  /* The pages' own bottom padding (96px) is taken off, so it sits 16px above the window's edge. */
+  bottom: -80px;
+  z-index: 25;
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  margin-top: -44px;
+  font-size: 12.5px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+}
+.backPill button {
+  padding: 6px 12px;
+  font: inherit;
+  color: var(--fg);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.backPill button:hover {
+  background: var(--bg-hover);
+}
+.backPill .backPillClose {
+  padding: 6px 10px 6px 8px;
+  color: var(--fg-faint);
+  border-left: 1px solid var(--line);
 
 /* Literature review ------------------------------------------------------------------------- */
 

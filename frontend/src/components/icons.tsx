@@ -225,3 +225,9 @@ export const DocIcon = (p: IconProps) => (
     <path d="M9 1.75V5.25h3.5M6 8.5h4.5M6 11h4.5" />
   </Icon>
 );
+
+export const QuoteIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3 9.25c0-2.4 1.1-4.1 3.25-4.75M3 9.25h2.75V12H3V9.25ZM9.25 9.25c0-2.4 1.1-4.1 3.25-4.75M9.25 9.25H12V12H9.25V9.25Z" />
+  </Icon>
+);

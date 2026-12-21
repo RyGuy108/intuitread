@@ -72,6 +72,8 @@ def test_identify_uses_arxiv_record_only_when_the_title_matches() -> None:
     found = _identify(stamped, answer("Sparse Attention for Long Documents"))
     assert found is not None and found.authors == ("Ada Researcher",)  # type: ignore[attr-defined]
     assert _identify(stamped, answer("Another Paper")) is None
-    assert _identify(plain, answer("Sparse Attention for Long Documents")) is None
+    # Without the stamp the title is searched for, and only the same title counts.
+    assert _identify(plain, answer("Sparse Attention for Long Documents")) is not None
+    assert _identify(plain, answer("Sparse Attention for Short Documents")) is None
     down = httpx.MockTransport(lambda _: httpx.Response(503))
     assert _identify(stamped, down) is None

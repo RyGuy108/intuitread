@@ -8,6 +8,7 @@ import type { Highlight, MarginNote, Rect } from "@/lib/api";
 import { textInside, toPageRects, type Box, type TextBox } from "@/lib/geometry";
 import type { PageSize } from "@/lib/pdf";
 import { loadPdfJs } from "@/lib/pdf";
+import type { LinkTarget, PageLink } from "@/lib/references";
 import { blockAt, inkBlocks, inkGrid } from "@/lib/regions";
 import type { Block } from "@/lib/structure";
 import { enhanceTextLayer } from "@/lib/text-selection";
@@ -39,7 +40,12 @@ interface PdfPageProps extends PageActions {
   showMargin: boolean;
   pulse: boolean;
   /** A sentence to find on this page, flash and scroll to (from a citation). */
-  flash?: { quote: string; key: number } | null;
+  flash?: { quote?: string; box?: Rect; key: number } | null;
+  /** What can be clicked on this page: citations, links inside the paper, web links. */
+  links?: PageLink[];
+  /** Where a link goes, and the reference entry it points at when it is a citation. */
+  linkTarget?: (link: PageLink) => Promise<LinkTarget | null>;
+  onFollow?: (link: PageLink) => void;
   /** A highlight to open with its note editor, e.g. right after "Highlight + note". */
   openHighlightId: string | null;
   onOpenHandled: () => void;
@@ -66,6 +72,23 @@ export function PdfPage(props: PdfPageProps) {
   // Bumped each time the text layer finishes rendering, so quote-only highlights get placed.
   const [textVersion, setTextVersion] = useState(0);
   const [derived, setDerived] = useState<Record<string, Rect[]>>({});
+  const [overLink, setOverLink] = useState<PageLink | null>(null);
+  const [preview, setPreview] = useState<{ link: PageLink; target: LinkTarget } | null>(null);
+  const linkTarget = props.linkTarget;
+  useEffect(() => {
+    if (!overLink || !linkTarget || overLink.url) return;
+    let cancelled = false;
+    // A short wait, so the preview does not flicker up while the pointer only passes over.
+    const timer = setTimeout(() => {
+      void linkTarget(overLink).then((target) => {
+        if (!cancelled && target) setPreview({ link: overLink, target });
+      });
+    }, 180);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [overLink, linkTarget]);
 
   const width = size.width * scale;
   const height = size.height * scale;
@@ -181,9 +204,11 @@ export function PdfPage(props: PdfPageProps) {
   useEffect(() => {
     const layer = textLayerRef.current;
     const page = surface.current?.getBoundingClientRect();
-    if (!props.flash || !textVersion || !layer || !page || flashed.current === props.flash.key) return;
+    if (!props.flash || !page || flashed.current === props.flash.key) return;
+    // A place on the page is known at once; a sentence has to wait for the page's text.
+    if (!props.flash.box && (!textVersion || !layer || !props.flash.quote)) return;
     flashed.current = props.flash.key;
-    const rects = quoteRects(layer, page, props.flash.quote);
+    const rects = props.flash.box ? [props.flash.box] : quoteRects(layer!, page, props.flash.quote!);
     setFlashRects(rects);
     const root = wrapper.current?.closest(".pages");
     if (rects.length && root) {
@@ -276,6 +301,14 @@ export function PdfPage(props: PdfPageProps) {
     );
   }
 
+  const links = mode === "select" ? (props.links ?? []) : [];
+  function linkAt(x: number, y: number): PageLink | undefined {
+    const fx = x / width;
+    const fy = y / height;
+    return links.find((l) => fx >= l.rect.x && fx <= l.rect.x + l.rect.w && fy >= l.rect.y && fy <= l.rect.y + l.rect.h);
+  }
+  const activeLink = overLink && links.includes(overLink) ? overLink : null;
+
   function showTip(id: string | null) {
     if (hideTimer.current) clearTimeout(hideTimer.current);
     if (id) setHovered(id);
@@ -294,7 +327,7 @@ export function PdfPage(props: PdfPageProps) {
     <div className="pageRow" ref={wrapper} data-page={pageNumber}>
       <div
         ref={surface}
-        className={`pdfPage mode-${mode} ${pulse ? "pulse" : ""}`}
+        className={`pdfPage mode-${mode} ${pulse ? "pulse" : ""} ${activeLink ? "overLink" : ""}`}
         style={
           {
             width,
@@ -314,8 +347,14 @@ export function PdfPage(props: PdfPageProps) {
           const hit = highlightAt(x, y);
           if (hit) showTip(hit.id);
           else if (hovered) showTip(null);
+          // Not while a selection is being dragged across a citation.
+          const link = event.buttons === 0 ? (linkAt(x, y) ?? null) : null;
+          if (link !== overLink) setOverLink(link);
         }}
-        onMouseLeave={() => showTip(null)}
+        onMouseLeave={() => {
+          showTip(null);
+          setOverLink(null);
+        }}
         onMouseDown={(event) => {
           if (mode === "snip" && event.button === 0) {
             event.preventDefault();
@@ -352,6 +391,11 @@ export function PdfPage(props: PdfPageProps) {
           if (mode === "select" && window.getSelection()?.isCollapsed) {
             const hit = highlightAt(x, y);
             setPinned(hit ? hit.id : null);
+            const link = hit ? undefined : linkAt(x, y);
+            if (link) {
+              setOverLink(null);
+              props.onFollow?.(link);
+            }
           }
         }}
       >
@@ -378,7 +422,29 @@ export function PdfPage(props: PdfPageProps) {
             ))}
           </div>
         )}
+        {activeLink && (
+          <div className="highlightLayer" aria-hidden>
+            <div
+              className="linkHover"
+              style={{
+                left: `${activeLink.rect.x * 100}%`,
+                top: `${activeLink.rect.y * 100}%`,
+                width: `${activeLink.rect.w * 100}%`,
+                height: `${activeLink.rect.h * 100}%`,
+              }}
+            />
+          </div>
+        )}
         <div ref={textLayerRef} className="textLayer" />
+        {activeLink && (activeLink.url || preview?.link === activeLink) && (
+          <LinkTip
+            link={activeLink}
+            target={preview?.link === activeLink ? preview.target : null}
+            pageNumber={pageNumber}
+            width={width}
+            height={height}
+          />
+        )}
         {snip && <div className="snipBox" style={boxStyle(normalize(snip.start, snip.end))} />}
         {flash && <div className="flashBox" style={boxStyle(flash)} />}
         {tip && (
@@ -419,6 +485,42 @@ export function PdfPage(props: PdfPageProps) {
           onDelete={props.onNoteDelete}
         />
       )}
+    </div>
+  );
+}
+
+/** What a link leads to, shown under it while the pointer rests there. */
+function LinkTip({
+  link,
+  target,
+  pageNumber,
+  width,
+  height,
+}: {
+  link: PageLink;
+  target: LinkTarget | null;
+  pageNumber: number;
+  width: number;
+  height: number;
+}) {
+  const tipWidth = Math.min(420, width - 16);
+  const left = Math.max(8, Math.min(link.rect.x * width - 12, width - tipWidth - 8));
+  // Under the link, or over it when the link is near the foot of the page.
+  const below = link.rect.y < 0.8;
+  const position = below
+    ? { top: (link.rect.y + link.rect.h) * height + 6 }
+    : { bottom: (1 - link.rect.y) * height + 6 };
+  let body: string;
+  if (link.url) body = link.url.replace(/^mailto:/, "");
+  else if (target?.text) body = target.text;
+  else if (target) body = target.page === pageNumber ? "Elsewhere on this page" : `Page ${target.page}`;
+  else return null;
+  return (
+    <div className={`linkTip ${target?.text ? "reference" : ""}`} style={{ left, maxWidth: tipWidth, ...position }} role="tooltip">
+      <p className="linkTipBody">{body}</p>
+      <p className="linkTipHint">
+        {link.url ? "Click to open in a new tab" : target?.text ? `Click to go to the reference list, page ${target.page}` : "Click to go there"}
+      </p>
     </div>
   );
 }

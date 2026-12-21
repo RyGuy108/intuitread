@@ -14,6 +14,7 @@ from app.core.config import Settings, get_settings
 from app.core.observability import RequestObservabilityMiddleware, configure_logging
 from app.db.session import create_engine, create_session_factory
 from app.providers.arxiv import ArxivProvider
+from app.providers.crossref import CrossrefProvider
 from app.providers.openalex import OpenAlexProvider
 from app.providers.semantic_scholar import SemanticScholarProvider
 from app.providers.zotero import ZoteroClient
@@ -54,6 +55,9 @@ def create_app(
     openalex_client = httpx.AsyncClient(
         base_url=resolved.openalex_base_url, timeout=timeout, headers=headers
     )
+    crossref_client = httpx.AsyncClient(
+        base_url=resolved.crossref_base_url, timeout=timeout, headers=headers
+    )
     pdf_client = httpx.AsyncClient(timeout=timeout, headers=headers)
     zotero_client = httpx.AsyncClient(
         base_url=resolved.zotero_base_url, timeout=timeout, headers=headers
@@ -69,6 +73,7 @@ def create_app(
         await application.state.reviews.aclose()
         await arxiv_client.aclose()
         await openalex_client.aclose()
+        await crossref_client.aclose()
         await pdf_client.aclose()
         await zotero_client.aclose()
         await scholar_client.aclose()
@@ -146,6 +151,7 @@ def create_app(
             allow_private_hosts=resolved.allow_private_pdf_hosts,
         ),
         arxiv_pdf_base_url=resolved.arxiv_pdf_base_url,
+        crossref=CrossrefProvider(crossref_client, mailto=resolved.crossref_mailto or None),
     )
     application.state.zotero = zotero or ZoteroClient(
         zotero_client, max_bytes=resolved.max_pdf_bytes
