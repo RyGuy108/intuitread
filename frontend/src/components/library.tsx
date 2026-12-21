@@ -30,6 +30,7 @@ import {
   Tray,
   Upload,
 } from "./icons";
+import { ThemePicker } from "./theme-picker";
 import { InlineInput } from "./inline-controls";
 import { Menu } from "./menu";
 import { ReadingMapDetail, ReadingMapsHome } from "./reading-maps";
@@ -304,6 +305,7 @@ export function Library() {
             <Download />
             Export to Obsidian
           </a>
+          <ThemePicker />
         </div>
       </aside>
 

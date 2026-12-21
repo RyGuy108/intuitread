@@ -48,8 +48,159 @@
   --hl-blue: color-mix(in srgb, var(--hl-blue-solid) 34%, transparent);
   --hl-pink: color-mix(in srgb, var(--hl-pink-solid) 34%, transparent);
 
+  /* Tokens the light theme derives from the ones above; the other themes set their own. */
+  --bg-elevated: var(--bg);
+  --accent-text: var(--accent);
+  --danger-text: var(--danger);
+  --ok: #2f8a4c;
+  --ok-text: #24713d;
+  --ok-tint: #e6f4ea;
+  --heading: var(--fg);
+  --page: #ffffff;
+  --code-bg: var(--bg-hover);
+  --selection: rgb(31 95 209 / 0.22);
+  --overlay: rgb(255 255 255 / 0.85);
+  --scrim: rgb(0 0 0 / 0.25);
+  --margin-hover: rgb(255 255 255 / 0.35);
+  --hl-mark: rgb(0 0 0 / 0.35);
+  --toast-bg: var(--fg);
+  --toast-fg: #ffffff;
+  --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.1);
+  --shadow-subtle: 0 1px 2px rgb(0 0 0 / 0.05);
+
   color-scheme: light;
   -webkit-text-size-adjust: 100%;
+}
+
+/* Parchment. Warm paper tones after vedabase.io: layered tans for the chrome, a lighter cream page,
+   sepia headings, near-black ink, deep teal for actions and muted crimson only for warnings. Link
+   teal, muted brown, crimson and the active ochre are a step off the source palette so text passes
+   WCAG AA on every parchment surface. */
+:root[data-theme="parchment"] {
+  --bg: #f3d4a5;
+  --bg-sidebar: #eebd89;
+  --bg-hover: #e8bd86;
+  --bg-active: #e2ad70;
+  --bg-row-hover: #efcb97;
+  --bg-elevated: #fbe8ca;
+  --canvas: #ebc594;
+  --page: #fbe8ca;
+
+  --fg: #241709;
+  --fg-muted: #5a4100;
+  --fg-faint: #5f4428;
+  --heading: #604500;
+
+  --line: #ddb582;
+  --line-strong: #c99b62;
+
+  --accent: #0f766e;
+  --accent-hover: #115e59;
+  --accent-text: #0b5650;
+  --accent-tint: rgb(15 118 110 / 0.14);
+  --on-accent: #ffffff;
+  --danger: #9f1a1a;
+  --danger-hover: #7f1d1d;
+  --danger-text: #9f1a1a;
+  --ok: #3f7d3a;
+  --ok-text: #2e5e2a;
+  --ok-tint: #d9d9a0;
+  --warn-fg: #5a4100;
+  --warn-tint: #f4c66b;
+  --warn-line: #d9a94f;
+
+  --code-bg: #ebc99b;
+  --selection: rgb(214 140 40 / 0.32);
+  --overlay: rgb(251 232 202 / 0.9);
+  --scrim: rgb(52 32 8 / 0.3);
+  --margin-hover: rgb(251 232 202 / 0.45);
+  --hl-mark: rgb(60 35 5 / 0.45);
+  --toast-bg: #3a2810;
+  --toast-fg: #fbe8ca;
+
+  --shadow-float: 0 1px 2px rgb(80 50 10 / 0.1), 0 6px 20px rgb(80 50 10 / 0.14);
+  --shadow-page: 0 0 0 1px rgb(96 69 0 / 0.14), 0 1px 3px rgb(80 50 10 / 0.12);
+  --shadow-raised: 0 1px 2px rgb(80 50 10 / 0.16);
+  --shadow-subtle: 0 1px 2px rgb(80 50 10 / 0.08);
+
+  --font: "Noto Sans Variable", "Noto Sans", "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
+
+  --hl-yellow-solid: #f4c66b;
+  --hl-green-solid: #7fb069;
+  --hl-blue-solid: #6aa5b4;
+  --hl-pink-solid: #d98a8a;
+  --hl-yellow: color-mix(in srgb, var(--hl-yellow-solid) 60%, transparent);
+  --hl-green: color-mix(in srgb, var(--hl-green-solid) 42%, transparent);
+  --hl-blue: color-mix(in srgb, var(--hl-blue-solid) 40%, transparent);
+  --hl-pink: color-mix(in srgb, var(--hl-pink-solid) 40%, transparent);
+
+  color-scheme: light;
+}
+
+/* Dark. Near-black grays with a slightly lighter panel for things that float; the PDF page itself
+   stays white so figures keep their original colors. */
+:root[data-theme="dark"] {
+  --bg: #1c1c1f;
+  --bg-sidebar: #161618;
+  --bg-hover: #2a2a2e;
+  --bg-active: #34343a;
+  --bg-row-hover: #222225;
+  --bg-elevated: #26262a;
+  --canvas: #111113;
+  --page: #ffffff;
+
+  --fg: #e9e9ec;
+  --fg-muted: #a3a3ab;
+  --fg-faint: #93939b;
+  --heading: #f3f3f5;
+
+  --line: #2e2e33;
+  --line-strong: #43434a;
+
+  --accent: #2f6fe0;
+  --accent-hover: #2560c8;
+  --accent-text: #79a8ff;
+  --accent-tint: rgb(121 168 255 / 0.14);
+  --on-accent: #ffffff;
+  --danger: #c93b27;
+  --danger-hover: #b03322;
+  --danger-text: #ff8f7a;
+  --ok: #3fa45f;
+  --ok-text: #7fd197;
+  --ok-tint: #1d3324;
+  --warn-fg: #ecd38a;
+  --warn-tint: #2e2712;
+  --warn-line: #4a3f1c;
+
+  --code-bg: #2c2c31;
+  --selection: rgb(121 168 255 / 0.32);
+  --overlay: rgb(28 28 31 / 0.88);
+  --scrim: rgb(0 0 0 / 0.55);
+  --margin-hover: rgb(255 255 255 / 0.04);
+  --hl-mark: rgb(0 0 0 / 0.5);
+  --toast-bg: #ececef;
+  --toast-fg: #1c1c1f;
+
+  --shadow-float: 0 0 0 1px rgb(255 255 255 / 0.06), 0 8px 24px rgb(0 0 0 / 0.5);
+  --shadow-page: 0 0 0 1px rgb(0 0 0 / 0.4), 0 1px 3px rgb(0 0 0 / 0.4);
+  --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-subtle: 0 1px 2px rgb(0 0 0 / 0.3);
+
+  color-scheme: dark;
+}
+
+::selection {
+  background: var(--selection);
+}
+
+/* Parchment tints the white of PDF pages and figure crops to cream by multiplying them with the
+   page color underneath; dark ink and the colors in figures are left as they are. */
+:root[data-theme="parchment"] .pdfPage canvas,
+:root[data-theme="parchment"] .thumbList canvas,
+:root[data-theme="parchment"] .galleryImage img,
+:root[data-theme="parchment"] .snipPreview {
+  mix-blend-mode: multiply;
 }
 
 *,
@@ -69,7 +220,7 @@ body {
 }
 
 a {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: none;
 }
 a:hover {
@@ -80,6 +231,7 @@ h1,
 h2,
 h3 {
   text-wrap: balance;
+  color: var(--heading);
 }
 p {
   text-wrap: pretty;
@@ -87,7 +239,7 @@ p {
 
 code {
   font: 0.92em var(--mono);
-  background: var(--bg-hover);
+  background: var(--code-bg);
   border-radius: 4px;
   padding: 1px 4px;
 }
@@ -117,7 +269,7 @@ svg {
   left: 12px;
   top: 8px;
   z-index: 100;
-  background: var(--bg);
+  background: var(--bg-elevated);
   padding: 6px 10px;
   border-radius: var(--radius);
   box-shadow: var(--shadow-float);
@@ -150,7 +302,7 @@ svg {
 }
 
 .error {
-  color: var(--danger);
+  color: var(--danger-text);
   font-size: 13px;
 }
 
@@ -165,13 +317,13 @@ svg {
   gap: 12px;
   margin: 0;
   padding: 8px 8px 8px 14px;
-  background: var(--fg);
-  color: var(--on-accent);
+  background: var(--toast-bg);
+  color: var(--toast-fg);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-float);
 }
 .error.floating .textButton {
-  color: var(--on-accent);
+  color: var(--toast-fg);
   font-weight: 500;
 }
 
@@ -256,7 +408,7 @@ svg {
   background: none;
   border: 0;
   padding: 2px 0;
-  color: var(--accent);
+  color: var(--accent-text);
   cursor: pointer;
   font-size: 13px;
   font-weight: 500;
@@ -265,13 +417,13 @@ svg {
   text-decoration: underline;
 }
 .textButton.danger {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 input,
 select,
 textarea {
-  background: var(--bg);
+  background: var(--bg-elevated);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   padding: 6px 9px;
@@ -453,8 +605,8 @@ textarea {
   place-items: center;
   border: 2px dashed var(--accent);
   border-radius: var(--radius-lg);
-  background: rgb(255 255 255 / 0.85);
-  color: var(--accent);
+  background: var(--overlay);
+  color: var(--accent-text);
   font-weight: 600;
   pointer-events: none;
 }
@@ -612,7 +764,7 @@ textarea {
 }
 .paperTitle {
   display: block;
-  color: var(--fg);
+  color: var(--heading);
   font-size: 14px;
   font-weight: 550;
   overflow: hidden;
@@ -620,7 +772,7 @@ textarea {
   white-space: nowrap;
 }
 .paperTitle:hover {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: none;
 }
 .authors {
@@ -745,7 +897,7 @@ textarea {
 .modeSwitch button.active {
   background: var(--bg);
   color: var(--fg);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.1);
+  box-shadow: var(--shadow-raised);
 }
 
 .levelPicker {
@@ -760,6 +912,21 @@ textarea {
 .levelPicker select {
   height: 30px;
   padding: 0 6px;
+}
+
+.themePicker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+}
+.themePicker select {
+  height: 28px;
+  padding: 0 6px;
+}
+.themePicker.compact {
+  padding: 0;
 }
 
 .zoom {
@@ -798,7 +965,7 @@ textarea {
   border-bottom: 1px solid var(--warn-line);
 }
 .demoBanner code {
-  background: rgb(0 0 0 / 0.05);
+  background: var(--code-bg);
 }
 
 .readerBody {
@@ -918,7 +1085,7 @@ textarea {
 }
 .thumbList canvas {
   display: block;
-  background: #fff;
+  background: var(--page);
   border: 1px solid var(--line);
   border-radius: 2px;
 }
@@ -956,7 +1123,7 @@ textarea {
 .pdfPage {
   position: relative;
   flex: none;
-  background: #fff;
+  background: var(--page);
   box-shadow: var(--shadow-page);
 }
 .pdfPage canvas {
@@ -1008,10 +1175,10 @@ textarea {
   background: var(--hl-pink);
 }
 .hl.hasNote {
-  box-shadow: inset 0 -2px 0 rgb(0 0 0 / 0.35);
+  box-shadow: inset 0 -2px 0 var(--hl-mark);
 }
 .hl.active {
-  outline: 1px solid rgb(0 0 0 / 0.35);
+  outline: 1px solid var(--hl-mark);
 }
 
 .snipBox,
@@ -1038,7 +1205,7 @@ textarea {
   width: 300px;
   padding: 12px;
   font-size: 13px;
-  background: var(--bg);
+  background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-float);
@@ -1067,7 +1234,7 @@ textarea {
   user-select: none;
 }
 .marginColumn:hover {
-  background: rgb(255 255 255 / 0.35);
+  background: var(--margin-hover);
 }
 .marginNote {
   position: absolute;
@@ -1079,10 +1246,10 @@ textarea {
   padding: 8px 10px;
   font-size: 13px;
   cursor: auto;
-  background: var(--bg);
+  background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  box-shadow: var(--shadow-subtle);
 }
 .marginNote.draft {
   z-index: 2;
@@ -1116,7 +1283,7 @@ textarea {
   align-items: center;
   gap: 4px;
   padding: 4px;
-  background: var(--bg);
+  background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-float);
@@ -1353,7 +1520,7 @@ body.resizing {
 .snipPreview {
   max-width: 100%;
   margin-bottom: 12px;
-  background: #fff;
+  background: var(--page);
   border: 1px solid var(--line);
   border-radius: var(--radius);
 }
@@ -1381,7 +1548,7 @@ body.resizing {
   overflow-y: hidden;
 }
 .wikiLink {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: none;
   background: var(--accent-tint);
   border-radius: 3px;
@@ -1422,7 +1589,7 @@ body.resizing {
   margin-left: 6px;
   font-size: 12px;
   font-weight: 500;
-  color: var(--accent);
+  color: var(--accent-text);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -1463,7 +1630,7 @@ body.resizing {
   border: 0;
   background: none;
   font: inherit;
-  color: var(--accent);
+  color: var(--accent-text);
   cursor: pointer;
 }
 .chatHead {
@@ -1576,7 +1743,7 @@ body.resizing {
   opacity: 1;
 }
 .noteItemActions .iconButton:last-child:hover {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 @media (pointer: coarse) {
   .noteItemActions {
@@ -1683,7 +1850,7 @@ body.resizing {
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgb(0 0 0 / 0.25);
+  background: var(--scrim);
   cursor: auto;
   user-select: text;
 }
@@ -1693,7 +1860,7 @@ body.resizing {
   overflow: auto;
   padding: 16px;
   font-size: 13px;
-  background: var(--bg);
+  background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-float);
@@ -1761,6 +1928,8 @@ body.resizing {
   min-height: 56px;
   padding: 8px 10px;
   font-size: 22px;
+  color: var(--fg);
+  background: var(--bg-elevated);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
 }
@@ -1797,7 +1966,7 @@ body.resizing {
   list-style: none;
   margin: 4px 0 0;
   padding: 4px;
-  background: var(--bg);
+  background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-float);
@@ -2116,7 +2285,7 @@ body.resizing {
   margin-left: 0;
 }
 .message.queued.active .turnStatus {
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 500;
 }
 .turnStatus .textButton {
@@ -2138,7 +2307,7 @@ body.resizing {
   margin: 0 0 8px;
   padding: 6px 10px;
   font-size: 12px;
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--accent-tint);
   border-radius: var(--radius);
 }
@@ -2152,7 +2321,7 @@ body.resizing {
   border-radius: var(--radius);
 }
 .prepLine.reading {
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--accent-tint);
 }
 .prepLine.ready {
@@ -2261,7 +2430,7 @@ body.resizing {
   text-decoration: none;
 }
 .suggestionTitle a:hover {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: underline;
 }
 .suggestionMeta,
@@ -2454,7 +2623,7 @@ a.button {
   justify-content: center;
   width: 100%;
   padding: 8px;
-  background: #fff;
+  background: var(--page);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   cursor: zoom-in;
@@ -2588,7 +2757,7 @@ a.button {
   z-index: 40;
   min-width: 200px;
   padding: 4px;
-  background: var(--bg);
+  background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-float);
@@ -2628,7 +2797,7 @@ a.button {
   cursor: default;
 }
 .menuItem.danger {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 .menuText {
   display: flex;
@@ -2640,7 +2809,7 @@ a.button {
 }
 .menuCheck {
   width: 12px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 600;
 }
 .menuSeparator {
@@ -2659,7 +2828,7 @@ a.button {
 }
 .button.selected {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .folderRow {
   position: relative;
@@ -2757,7 +2926,7 @@ a.button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 13px;
   font-weight: 550;
 }
@@ -2818,11 +2987,11 @@ a.button {
   color: var(--fg);
 }
 .status-read .statusDot {
-  border-color: #2f8a4c;
-  background: #2f8a4c;
+  border-color: var(--ok);
+  background: var(--ok);
 }
 .status-read {
-  color: #24713d;
+  color: var(--ok-text);
 }
 .statusSelect {
   position: relative;
@@ -2949,7 +3118,7 @@ a.button {
 .progressBar > span {
   display: block;
   height: 100%;
-  background: #2f8a4c;
+  background: var(--ok);
 }
 .mapSourceLine {
   margin: 0 0 14px;
@@ -3009,7 +3178,7 @@ a.button {
   color: var(--fg);
 }
 .mapPaperTitle a:hover {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .mapPaperMeta {
   color: var(--fg-muted);
@@ -3029,7 +3198,7 @@ a.button {
   padding: 0 8px;
   border-radius: 11px;
   background: var(--accent-tint);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
@@ -3039,8 +3208,8 @@ a.button {
   color: var(--fg-muted);
 }
 .pill.ok {
-  background: #e6f4ea;
-  color: #24713d;
+  background: var(--ok-tint);
+  color: var(--ok-text);
 }
 .pill svg {
   width: 12px;
@@ -3131,7 +3300,7 @@ a.button {
   font-size: 13px;
 }
 .mapTable tr.upNext .orderCol {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .mapFoot {
   margin-top: 14px;
@@ -3390,7 +3559,7 @@ a.button {
 .saveState svg {
   width: 13px;
   height: 13px;
-  color: #2f8a4c;
+  color: var(--ok);
 }
 
 /* Overview */
@@ -3536,7 +3705,7 @@ a.button {
 .mapPromo > svg:first-child {
   width: 20px;
   height: 20px;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .mapPromo > span {
   flex: 1;
@@ -3611,7 +3780,7 @@ a.button {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--accent);
+  color: var(--accent-text);
   font: inherit;
   font-size: 12px;
   font-weight: 500;
