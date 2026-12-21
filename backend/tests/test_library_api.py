@@ -1,8 +1,6 @@
-import io
-import zipfile
-
 from fastapi.testclient import TestClient
 
+from app.domain.paper import PaperMetadata
 from tests.conftest import FakeImporter
 
 
@@ -83,7 +81,7 @@ def test_delete_paper_removes_it(client: TestClient, paper_id: str) -> None:
     assert client.get(f"/api/v1/papers/{paper_id}").status_code == 404
 
 
-def test_markdown_export_and_vault(client: TestClient, paper_id: str) -> None:
+def test_markdown_export(client: TestClient, paper_id: str) -> None:
     other = client.post("/api/v1/papers/import", json={"link": "2608.00001"}).json()
     client.patch(f"/api/v1/papers/{other['id']}", json={"title": "Longformer Revisited"})
     client.patch(
@@ -101,20 +99,12 @@ def test_markdown_export_and_vault(client: TestClient, paper_id: str) -> None:
             "note": "Key ablation",
         },
     )
-    folder = client.post("/api/v1/folders", json={"name": "Attention"}).json()
-    client.patch(f"/api/v1/papers/{paper_id}", json={"folder_id": folder["id"]})
 
     markdown = client.get(f"/api/v1/papers/{paper_id}/export.md").text
     assert markdown.startswith('---\ntitle: "Sparse Attention for Long Documents"')
     assert "[[Longformer Revisited]]" in markdown
     assert "[[Longformer Revisited|it]]" in markdown
     assert "> global tokens are essential (p. 2)" in markdown
-
-    archive = zipfile.ZipFile(io.BytesIO(client.get("/api/v1/export/vault.zip").content))
-    assert sorted(archive.namelist()) == [
-        "IntuitRead/Attention/Sparse Attention for Long Documents.md",
-        "IntuitRead/Longformer Revisited.md",
-    ]
 
 
 def test_write_key_guards_changes(client: TestClient) -> None:
@@ -125,3 +115,19 @@ def test_write_key_guards_changes(client: TestClient) -> None:
     assert client.post("/api/v1/folders", json={"name": "x"}).status_code == 401
     ok = client.post("/api/v1/folders", json={"name": "x"}, headers={"X-API-Key": "s3cret"})
     assert ok.status_code == 201
+
+
+def test_upload_uses_the_arxiv_record(
+    client: TestClient, importer: FakeImporter, paper_pdf: bytes
+) -> None:
+    importer.identified = PaperMetadata(
+        title="Sparse Attention", authors=("Ada Researcher",), year=2026, arxiv_id="2608.00001"
+    )
+    files = {"file": ("sparse.pdf", paper_pdf, "application/pdf")}
+    paper = client.post("/api/v1/papers/upload", files=files).json()
+    assert (paper["title"], paper["authors"], paper["year"], paper["arxiv_id"]) == (
+        "Sparse Attention",
+        ["Ada Researcher"],
+        2026,
+        "2608.00001",
+    )

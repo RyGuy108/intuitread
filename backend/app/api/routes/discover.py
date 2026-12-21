@@ -87,8 +87,12 @@ async def find_prerequisites(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     except AIProviderError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
-    library = [e for e in await _library(session) if e.paper_id != paper_id]
+    entries = await _library(session)
+    library = [e for e in entries if e.paper_id != paper_id]
     checked = await checker.check(draft.papers, library)
+    # A paper is never its own prerequisite.
+    itself = [e for e in entries if e.paper_id == paper_id]
+    checked.papers = [p for p in checked.papers if not mark_owned([p], itself)[0].library_paper_id]
     found = Prerequisites(
         level=payload.level,
         overview=draft.overview,

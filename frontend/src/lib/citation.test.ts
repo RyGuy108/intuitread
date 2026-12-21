@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { apa, bibtex, citeKey } from "./citation";
+import { apa, bibtex, citeKey, isConference } from "./citation";
 
 const attention = {
   title: "Attention Is All You Need",
@@ -33,6 +33,21 @@ describe("bibtex", () => {
     expect(entry.startsWith("@article{")).toBe(true);
     expect(entry).toContain("eprint = {1706.03762}");
     expect(entry).toContain("title = {{Q\\&A at 100\\% scale}}");
+  });
+});
+
+describe("isConference", () => {
+  it("tells conferences from journals", () => {
+    for (const venue of ["NeurIPS", "Proceedings of the 34th ICML", "International Conference on Learning Representations"])
+      expect(isConference(venue)).toBe(true);
+    for (const venue of ["Nature", "Quantum 2, 79 (2018)", "IEEE Transactions on Robotics", "Proceedings of the National Academy of Sciences"])
+      expect(isConference(venue)).toBe(false);
+  });
+
+  it("writes a journal paper as an article", () => {
+    const entry = bibtex({ ...attention, venue: "Nature" });
+    expect(entry.startsWith("@article{")).toBe(true);
+    expect(entry).toContain("journal = {Nature}");
   });
 });
 

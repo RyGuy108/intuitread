@@ -96,7 +96,8 @@ interface SidePanelProps {
   onClearChat: () => void;
   /** Go to a page, and flash the quoted sentence on it when there is one. */
   onJump: (page: number, quote?: string) => void;
-  onSummary: (summary: string) => void;
+  /** Save the reader's summary; resolves to whether the server has it. */
+  onSummary: (summary: string) => Promise<boolean>;
   highlights: Highlight[];
   notes: MarginNote[];
   backlinks: Backlink[];
@@ -178,6 +179,9 @@ export function SidePanel(props: SidePanelProps) {
   const tabRow = useRef<HTMLDivElement>(null);
   const dragged = useRef(false);
   const noteCount = props.highlights.length + props.notes.length;
+  // Kept here so an unsent question survives a look at another tab.
+  const [question, setQuestion] = useState("");
+  const [files, setFiles] = useState<Attachment[]>([]);
   const overflow = useOverflow(tabRow, [noteCount, props.width]);
 
   // Keep the open tab in view when the row is too narrow for all of them.
@@ -316,7 +320,9 @@ export function SidePanel(props: SidePanelProps) {
             }}
           />
         )}
-        {props.tab === "ask" && <AskPanel {...props} />}
+        {props.tab === "ask" && (
+          <AskPanel {...props} question={question} setQuestion={setQuestion} files={files} setFiles={setFiles} />
+        )}
         {props.tab === "notes" && <NotesPanel {...props} />}
       </div>
     </aside>
@@ -383,21 +389,46 @@ const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "n
 
 function OverviewPanel({ paper, level, onSummary, onJump, onStatus }: SidePanelProps) {
   const [text, setText] = useState(paper.summary);
-  const [saveState, setSaveState] = useState<"saved" | "editing">("saved");
+  const [saveState, setSaveState] = useState<"saved" | "editing" | "failed">("saved");
   const saved = useRef(paper.summary);
   const [style, setStyle] = useState<"bibtex" | "apa">("bibtex");
   const [copied, copy] = useCopy();
+
+  // The newest text and save function, for saving on the way out.
+  const latest = useRef(text);
+  const save = useRef(onSummary);
+  useEffect(() => {
+    latest.current = text;
+    save.current = onSummary;
+  }, [text, onSummary]);
 
   useEffect(() => {
     if (text === saved.current) return;
     setSaveState("editing");
     const timer = setTimeout(() => {
       saved.current = text;
-      onSummary(text);
-      setSaveState("saved");
+      void onSummary(text).then((ok) => {
+        // Typing may have gone on meanwhile; only the latest text decides what is shown.
+        if (saved.current !== text || latest.current !== text) return;
+        setSaveState(ok ? "saved" : "failed");
+      });
     }, 800);
     return () => clearTimeout(timer);
   }, [text, onSummary]);
+
+  // Leaving the tab, the panel or the paper before that moment has passed saves right away.
+  useEffect(() => {
+    const flush = () => {
+      if (latest.current === saved.current) return;
+      saved.current = latest.current;
+      void save.current(latest.current);
+    };
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
 
   const byline = [
     paper.authors.length
@@ -511,6 +542,8 @@ function OverviewPanel({ paper, level, onSummary, onJump, onStatus }: SidePanelP
                   <Check /> Saved
                 </>
               ) : null
+            ) : saveState === "failed" ? (
+              "Not saved"
             ) : (
               "Saving…"
             )}
@@ -696,12 +729,19 @@ function AskPanel({
   onClearChat,
   onJump,
   prep,
-}: SidePanelProps) {
-  const [question, setQuestion] = useState("");
+  question,
+  setQuestion,
+  files,
+  setFiles,
+}: SidePanelProps & {
+  question: string;
+  setQuestion: (question: string) => void;
+  files: Attachment[];
+  setFiles: React.Dispatch<React.SetStateAction<Attachment[]>>;
+}) {
   const [showMemory, setShowMemory] = useState(false);
   // Answers come from this paper only unless the reader lets in outside papers.
   const [outside, setOutside] = useState(false);
-  const [files, setFiles] = useState<Attachment[]>([]);
   const [reading, setReading] = useState(0);
   const [fileError, setFileError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);

@@ -95,7 +95,7 @@ If you set `WRITE_API_KEY` in `.env`, add `"env": {"INTUITREAD_API_KEY": "<the s
 
 | Area | Feature |
 |---|---|
-| Add papers | Upload PDFs (or drop them), or paste an arXiv link/ID, a DOI (open-access PDFs, via OpenAlex) or a direct PDF link. |
+| Add papers | Upload PDFs (or drop them; the authors, year and abstract of an arXiv PDF are filled in from arXiv), or paste an arXiv link/ID, a DOI (open-access PDFs, via OpenAlex) or a direct PDF link. |
 | Zotero import | Copy a whole Zotero library or one collection, using a read-only Zotero API key. PDFs stored in Zotero come across as they are; other items are fetched by arXiv ID or DOI. |
 | Outline and pages | A sidebar beside the paper, collapsed to a labeled strip when a paper opens. It lists the paper's sections (from the PDF's bookmarks or, when it has none, from its headings) and page thumbnails; click either to jump. |
 | Your layout | Drag the side panel's grip to move it left or right, drag its edge to resize it, and press ] to hide it. The toolbar can hide margin notes. The reader remembers your layout. |
@@ -116,9 +116,9 @@ If you set `WRITE_API_KEY` in `.env`, add `"env": {"INTUITREAD_API_KEY": "<the s
 | Overview | The first reader tab: paper details, reading status, the cited AI summary (written when you ask), your own summary with bold, italic, lists and equations, the abstract, and BibTeX/APA citations to copy. |
 | Ask with files | Attach up to five PDFs or text/Markdown files to a question in Ask. The assistant can use them but never quotes them as the paper. Ask and Cite share one stream; Cite answers show as exact quotes with Copy and a page link. |
 | Use from Claude | An MCP server lets Claude Desktop and Claude Code search the library, add papers, read them and leave highlights and notes. See [Use IntuitRead from Claude](#use-intuitread-from-claude). |
-| Your notes, your files | Notes are Markdown. `[[Paper title]]` links notes to papers, each paper lists its backlinks, and you can export one paper as `.md` or the whole library as an Obsidian vault (.zip). |
+| Your notes, your files | Notes are Markdown. `[[Paper title]]` links notes to papers, each paper lists its backlinks, and you can export a paper's notes as a `.md` file. |
 
-Out of scope for now: open-ended search across all papers (recommendations come from the AI and are then checked), two-way Zotero and Obsidian sync, the mind-map view, accounts.
+Out of scope for now: open-ended search across all papers (recommendations come from the AI and are then checked), two-way Zotero sync, the mind-map view, accounts.
 
 ## How it works
 
@@ -171,7 +171,16 @@ npm run dev
 make check   # ruff, mypy, pytest, eslint, tsc, vitest, next build, and the MCP server's checks
 ```
 
-Tests never call the real API: they use fakes and the demo explainer.
+Tests never call the real API: they use fakes and the demo explainer. To see whether the real
+answers are good, set `ANTHROPIC_API_KEY` in `.env`, start the app and run:
+
+```bash
+docker compose exec backend python -m app.check_ai > ai-check.md
+```
+
+It tries every AI feature on *Attention Is All You Need* (about 13 Claude calls, billed to your
+key), checks known answers and that every quote is in the paper, and saves all the outputs in
+`ai-check.md` for you to read.
 
 ## Known gaps
 

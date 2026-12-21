@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.ai.base import DigestRequest, DigestStage, Explainer, PaperContext
 from app.db.models import Paper, PaperPage
 from app.services.chat_memory import valid_id
+from app.services.pdf_text import clean_pages
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +61,10 @@ async def load_context(session: AsyncSession, paper_id: str, digest: str = "") -
         .where(PaperPage.paper_id == paper_id)
         .order_by(PaperPage.page_number)
     )
-    pages = [(row.page_number, row.text) for row in rows]
+    found = [(row.page_number, row.text) for row in rows]
+    # Papers added before split words were mended on upload still have them in the database.
+    texts = clean_pages([text for _, text in found])
+    pages = [(number, text) for (number, _), text in zip(found, texts, strict=True)]
     return PaperContext(paper.id, paper.title, list(paper.authors), pages, digest)
 
 

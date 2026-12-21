@@ -3,8 +3,13 @@ import json
 from types import SimpleNamespace
 from typing import Any
 
+import anthropic
+import httpx2
+import pytest
+
 from app.ai.anthropic_explainer import FALLBACK_BETA, AnthropicExplainer
 from app.ai.base import (
+    AIProviderError,
     ChatRequest,
     DigestRequest,
     DigestStage,
@@ -20,7 +25,14 @@ PAPER = PaperContext("p1", "A Paper", ["Ada"], [(1, "First page."), (2, "Second 
 class FakeStream:
     def __init__(self, text: str, stop_reason: str = "end_turn") -> None:
         self._message = SimpleNamespace(
-            stop_reason=stop_reason, content=[SimpleNamespace(type="text", text=text)]
+            stop_reason=stop_reason,
+            content=[SimpleNamespace(type="text", text=text)],
+            usage=SimpleNamespace(
+                input_tokens=10,
+                cache_creation_input_tokens=None,
+                cache_read_input_tokens=90,
+                output_tokens=5,
+            ),
         )
 
     async def __aenter__(self) -> "FakeStream":
@@ -115,3 +127,26 @@ def test_reading_notes_follow_the_paper_with_their_own_cache_point() -> None:
     assert "<paper>" in system[1]["text"]
     assert system[2]["text"].startswith("<reading_notes>\n## Overview")
     assert system[2]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
+
+
+@pytest.mark.parametrize(
+    ("status", "message", "expected"),
+    [
+        (401, "invalid x-api-key", "did not accept the API key"),
+        (400, "Your credit balance is too low", "out of credit"),
+        (400, "something else", r"request failed \(400\)"),
+    ],
+)
+def test_says_what_is_wrong_with_the_key(status: int, message: str, expected: str) -> None:
+    def refuse(_: httpx2.Request) -> httpx2.Response:
+        body = {"type": "error", "error": {"type": "error", "message": message}}
+        return httpx2.Response(status, json=body)
+
+    client = anthropic.AsyncAnthropic(
+        api_key="test",
+        base_url="https://claude.test",
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(refuse)),
+    )
+    explainer = AnthropicExplainer(client, model="m", effort="medium", max_tokens=100)
+    with pytest.raises(AIProviderError, match=expected):
+        asyncio.run(explainer.chat(PAPER, ChatRequest("Why?", Level.GRAD)))

@@ -46,10 +46,10 @@ from app.providers.base import (
     ProviderResponseError,
 )
 from app.services.link_parser import UnsupportedLinkError
-from app.services.markdown_export import paper_markdown, vault_zip
+from app.services.markdown_export import paper_markdown
 from app.services.paper_service import create_paper
 from app.services.pdf_fetcher import PdfDownloadError
-from app.services.pdf_text import InvalidPdfError
+from app.services.pdf_text import InvalidPdfError, clean_pages
 from app.services.wikilinks import LinkResolver, excerpt_around_link, safe_filename
 
 router = APIRouter(tags=["library"])
@@ -159,6 +159,7 @@ async def upload_paper(
     request: Request,
     session: SessionDep,
     storage: StorageDep,
+    importer: ImporterDep,
     prep: PrepDep,
     file: Annotated[UploadFile, File()],
     folder_id: Annotated[str | None, Form()] = None,
@@ -170,7 +171,12 @@ async def upload_paper(
     await _check_folder(session, folder_id)
     try:
         paper = await create_paper(
-            session, storage, data, filename=file.filename or "paper.pdf", folder_id=folder_id
+            session,
+            storage,
+            data,
+            filename=file.filename or "paper.pdf",
+            metadata=await importer.identify(data),
+            folder_id=folder_id,
         )
     except InvalidPdfError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
@@ -238,7 +244,10 @@ async def get_paper_text(
     return PaperTextOut(
         paper_id=paper_id,
         page_count=paper.page_count,
-        pages=[PageTextOut(page_number=p.page_number, text=p.text) for p in pages],
+        pages=[
+            PageTextOut(page_number=p.page_number, text=text)
+            for p, text in zip(pages, clean_pages([p.text for p in pages]), strict=True)
+        ],
     )
 
 
@@ -372,23 +381,6 @@ async def export_paper(paper_id: str, session: SessionDep) -> Response:
         body,
         media_type="text/markdown; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}.md"'},
-    )
-
-
-@router.get("/export/vault.zip")
-async def export_vault(session: SessionDep) -> Response:
-    papers = list((await session.scalars(select(Paper))).all())
-    folders = list((await session.scalars(select(Folder))).all())
-    highlights: dict[str, list[Highlight]] = {}
-    for highlight in await session.scalars(select(Highlight)):
-        highlights.setdefault(highlight.paper_id, []).append(highlight)
-    notes: dict[str, list[MarginNote]] = {}
-    for note in await session.scalars(select(MarginNote)):
-        notes.setdefault(note.paper_id, []).append(note)
-    return Response(
-        vault_zip(papers, folders, highlights, notes),
-        media_type="application/zip",
-        headers={"Content-Disposition": 'attachment; filename="intuitread-vault.zip"'},
     )
 
 

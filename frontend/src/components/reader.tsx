@@ -143,6 +143,16 @@ export function Reader({ paperId }: { paperId: string }) {
     return () => window.removeEventListener("pointerup", onUp, true);
   }, []);
   const [selection, setSelection] = useState<PendingSelection | null>(null);
+  // The selection menu floats over the window, so it has to be moved along when the pages scroll.
+  const scrolledTo = useRef(0);
+  function moveSelectionMenu(top: number) {
+    const moved = top - scrolledTo.current;
+    scrolledTo.current = top;
+    if (!moved || !selection) return;
+    setSelection((current) =>
+      current ? { ...current, anchor: { ...current.anchor, y: current.anchor.y - moved } } : current,
+    );
+  }
   const [pulsePage, setPulsePage] = useState<number | null>(null);
   // A sentence to flash on its page after a jump from a citation.
   const [flash, setFlash] = useState<{ page: number; quote: string; key: number } | null>(null);
@@ -556,9 +566,15 @@ export function Reader({ paperId }: { paperId: string }) {
 
   const saveSummary = useCallback(
     (summary: string) => {
-      client.updatePaper(paperId, { summary }).then(
-        (updated) => setPaper(updated),
-        (caught: Error) => setError(caught.message),
+      // Keep it here at once: the panel reads it back when its tab is opened again, which can be
+      // before the server has answered.
+      setPaper((current) => (current ? { ...current, summary } : current));
+      return client.updatePaper(paperId, { summary }).then(
+        () => true,
+        (caught: Error) => {
+          setError(`Your summary was not saved: ${caught.message}`);
+          return false;
+        },
       );
     },
     [paperId],
@@ -804,6 +820,7 @@ export function Reader({ paperId }: { paperId: string }) {
           onMouseUp={() => setTimeout(captureSelection, 0)}
           onScroll={(event) => {
             const container = event.currentTarget;
+            moveSelectionMenu(container.scrollTop);
             const middle = container.getBoundingClientRect().top + container.clientHeight / 3;
             const rows = container.querySelectorAll<HTMLElement>("[data-page]");
             for (const row of rows) {
@@ -940,7 +957,7 @@ export function Reader({ paperId }: { paperId: string }) {
         />
       )}
 
-      {selection && (
+      {selection && mode === "select" && !figuresOpen && selection.anchor.y > 40 && selection.anchor.y < window.innerHeight && (
         <div
           className="selectionMenu"
           role="toolbar"
