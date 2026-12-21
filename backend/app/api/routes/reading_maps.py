@@ -12,6 +12,7 @@ from app.api.schemas import (
     ReadingMapPaperOut,
     ReadingMapPreviewIn,
     ReadingMapPreviewOut,
+    ReadingMapUpdate,
 )
 from app.db.models import Folder, Paper, ReadingMap
 from app.services.reading_map import NoResultsError, SearchUnavailableError
@@ -109,6 +110,31 @@ async def create_reading_map(payload: ReadingMapCreate, session: SessionDep) -> 
 @router.get("/reading-maps/{map_id}", response_model=ReadingMapOut)
 async def get_reading_map(map_id: str, session: SessionDep) -> ReadingMapOut:
     return await _out(session, await _load(session, map_id))
+
+
+@router.patch("/reading-maps/{map_id}", response_model=ReadingMapOut)
+async def update_reading_map(
+    map_id: str, payload: ReadingMapUpdate, session: SessionDep
+) -> ReadingMapOut:
+    """Rename the map or reorder its papers. Reasons stay with their papers; the new order may
+    only drop papers, never add ones that were not in the map."""
+    reading_map = await _load(session, map_id)
+    if payload.topic is not None:
+        reading_map.topic = payload.topic
+    if payload.paper_ids is not None:
+        if len(set(payload.paper_ids)) != len(payload.paper_ids):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "a paper is listed twice")
+        by_id = {item["paper_id"]: item for item in reading_map.items}
+        unknown = [paper_id for paper_id in payload.paper_ids if paper_id not in by_id]
+        if unknown:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, f"paper not in this map: {unknown[0]}"
+            )
+        # A new list, so the JSON column sees the change.
+        reading_map.items = [dict(by_id[paper_id]) for paper_id in payload.paper_ids]
+    await session.commit()
+    await session.refresh(reading_map)
+    return await _out(session, reading_map)
 
 
 @router.delete("/reading-maps/{map_id}", status_code=status.HTTP_204_NO_CONTENT)

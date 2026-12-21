@@ -1121,6 +1121,28 @@ textarea {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-float);
 }
+.explainRequest .askedQuestion {
+  margin: 8px 0 0;
+  color: var(--fg);
+}
+.snipThumb {
+  max-width: 56px;
+  max-height: 32px;
+  margin: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  object-fit: contain;
+  background: var(--bg);
+}
+.focusThumb {
+  flex: none;
+  max-width: 64px;
+  max-height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  object-fit: contain;
+  background: var(--bg);
+}
 .menuDivider {
   width: 1px;
   height: 18px;
@@ -1243,11 +1265,34 @@ body.resizing {
 }
 .tabList {
   display: flex;
+  flex: 1;
   gap: 4px;
   min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tabList::-webkit-scrollbar {
+  display: none;
+}
+/* Fade the cut-off end so a hidden tab reads as "more this way". */
+.tabs.moreAfter .tabList {
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+.tabs.moreBefore .tabList {
+  mask-image: linear-gradient(to left, #000 calc(100% - 24px), transparent);
+}
+.tabs.moreBefore.moreAfter .tabList {
+  mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent);
+}
+.tabs .tabScroll {
+  align-self: center;
+  flex: none;
+  color: var(--fg-muted);
 }
 .tabList button {
   position: relative;
+  flex: none;
+  white-space: nowrap;
   padding: 0 8px;
   border: 0;
   background: none;
@@ -3058,6 +3103,33 @@ a.button {
   color: var(--fg-muted);
   white-space: normal;
 }
+.mapTable .mapEditCol {
+  width: 96px;
+  text-align: right;
+}
+.mapEdit {
+  display: inline-flex;
+  gap: 2px;
+  opacity: 0.55;
+}
+.mapTable tr:hover .mapEdit,
+.mapEdit:focus-within {
+  opacity: 1;
+}
+.mapLink > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mapLink {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 14px 24px 0;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
 .mapTable tr.upNext .orderCol {
   color: var(--accent);
 }
@@ -3124,6 +3196,17 @@ a.button {
 .figuresHead {
   margin-bottom: 18px;
 }
+.galleryNotice {
+  max-width: 720px;
+  margin: 0 0 18px;
+  padding: 8px 12px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius);
+  background: var(--warn-tint);
+  color: var(--warn-fg);
+  font-size: 13px;
+  line-height: 1.45;
+}
 .backLink {
   display: inline-block;
   margin-bottom: 10px;
@@ -3165,9 +3248,13 @@ a.button {
   border-color: var(--line-strong);
   box-shadow: var(--shadow-page);
 }
+.figureImage {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  overflow: hidden;
+}
 .figureImage img {
-  max-width: 100%;
-  max-height: 100%;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
 }
 .figureImage .galleryPlaceholder {

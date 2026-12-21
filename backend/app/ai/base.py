@@ -67,6 +67,8 @@ class ExplainRequest:
     image_png: bytes | None = None
     # The paper's memory file (reader's notes and the conversation so far), as Markdown.
     memory: str | None = None
+    # The reader's own question about the region, in place of a general explanation.
+    question: str | None = None
 
 
 @dataclass(frozen=True)

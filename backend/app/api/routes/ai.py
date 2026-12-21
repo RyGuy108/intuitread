@@ -119,6 +119,7 @@ async def explain(
                 text=payload.text,
                 image_png=image,
                 memory=await _prompt_memory(session, memory, context, settings.chat_history_limit),
+                question=payload.question,
             ),
         )
     except AIRefusedError as error:
@@ -133,8 +134,11 @@ async def explain(
         label = payload.label or _default_label(payload.target)
         where = f" on page {payload.page_number}" if payload.page_number else ""
         source = (payload.text or "").strip()
-        asked = f"Explain this {label.lower()}{where}"
-        asked += f":\n\n> {source[:2000]}" if source else " (sent as an image)."
+        if payload.question:
+            asked = f"About this {label.lower()}{where} (sent as an image): {payload.question}"
+        else:
+            asked = f"Explain this {label.lower()}{where}"
+            asked += f":\n\n> {source[:2000]}" if source else " (sent as an image)."
         question = ChatMessage(
             paper_id=paper_id,
             role="user",
@@ -146,6 +150,7 @@ async def explain(
                 "page_number": payload.page_number,
                 "source": source[:2000],
                 "image": image is not None,
+                "question": payload.question,
                 "level": payload.level.value,
             },
         )

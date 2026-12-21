@@ -29,6 +29,7 @@ import { outlineFromBlocks, type Block, type OutlineEntry } from "@/lib/structur
 import {
   ChevronLeft,
   ChevronRight,
+  Close,
   Crop,
   Cursor,
   Download,
@@ -90,6 +91,17 @@ interface Attached {
   page: number;
   /** Where it came from when it is not a selection, e.g. a Cite answer. */
   label?: string;
+  /** A snipped region (PNG data URL): questions about it go to the model with the picture. */
+  image?: string;
+}
+
+/** A region just snipped, waiting for the reader to explain it or ask about it. */
+interface SnipChoice {
+  page: number;
+  image: string;
+  text: string;
+  label: string;
+  anchor: { x: number; y: number };
 }
 
 interface ExplainJob {
@@ -97,6 +109,7 @@ interface ExplainJob {
   page: number;
   source?: string;
   image?: string;
+  question?: string;
 }
 
 const SCALES = [0.8, 1, 1.2, 1.4, 1.7, 2];
@@ -120,6 +133,14 @@ export function Reader({ paperId }: { paperId: string }) {
   const [figuresOpen, setFiguresOpen] = useState(false);
   const [chat, setChat] = useState<ChatState>({ messages: [], queue: [], error: null, images: {} });
   const [attached, setAttached] = useState<Attached | null>(null);
+  const [snipChoice, setSnipChoice] = useState<SnipChoice | null>(null);
+  // Where the pointer was let go, so the snip menu opens next to the box just drawn.
+  const lastPointer = useRef({ x: 0, y: 0 });
+  useEffect(() => {
+    const onUp = (event: PointerEvent) => (lastPointer.current = { x: event.clientX, y: event.clientY });
+    window.addEventListener("pointerup", onUp, true);
+    return () => window.removeEventListener("pointerup", onUp, true);
+  }, []);
   const [selection, setSelection] = useState<PendingSelection | null>(null);
   const [pulsePage, setPulsePage] = useState<number | null>(null);
   // A sentence to flash on its page after a jump from a citation.
@@ -339,7 +360,14 @@ export function Reader({ paperId }: { paperId: string }) {
     (job: ExplainJob, body: Omit<Parameters<typeof client.explain>[1], "level" | "save_to_chat" | "label">) => {
       openAsk("ask");
       setPanelOpen(true);
-      const turn: PendingTurn = { kind: "explain", text: job.source ?? "", label: job.label, page: job.page, image: job.image };
+      const turn: PendingTurn = {
+        kind: "explain",
+        text: job.source ?? "",
+        label: job.label,
+        page: job.page,
+        image: job.image,
+        question: job.question,
+      };
       enqueue(turn, async () => {
         const result = await client.explain(paperId, { ...body, level, save_to_chat: true, label: job.label });
         setChat((current) => ({
@@ -358,6 +386,14 @@ export function Reader({ paperId }: { paperId: string }) {
   function ask(question: string, options: { outside?: boolean; attachments?: Attachment[] } = {}) {
     const focus = attached;
     setAttached(null);
+    if (focus?.image) {
+      // A question about a snipped picture goes with the picture, so the model can see it.
+      runExplain(
+        { label: focus.label ?? "Snipped region", image: focus.image, source: focus.text, page: focus.page, question },
+        { target: "snip", image_base64: focus.image, text: focus.text || undefined, page_number: focus.page, question },
+      );
+      return;
+    }
     const files = options.attachments ?? [];
     enqueue({ kind: "chat", text: question, focus: focus?.text, attachments: files.map((f) => f.name) }, async () => {
       const added: ChatMessage[] = await client.ask(paperId, {
@@ -417,6 +453,21 @@ export function Reader({ paperId }: { paperId: string }) {
   function followUp(question: string, citations: Citation[]) {
     const text = citations.map((c) => `"${c.quote}" (p. ${c.page_number})`).join("\n");
     setAttached({ text, page: citations[0]?.page_number ?? currentPage, label: `Cite: ${question}` });
+    openAsk("ask");
+    setPanelOpen(true);
+    setTimeout(() => document.querySelector<HTMLTextAreaElement>(".askForm textarea")?.focus(), 0);
+  }
+
+  function explainSnip(snip: { page: number; image: string; text: string; label: string }) {
+    runExplain(
+      { label: snip.label, image: snip.image, source: snip.text || undefined, page: snip.page },
+      { target: "snip", image_base64: snip.image, text: snip.text || undefined, page_number: snip.page },
+    );
+  }
+
+  /** Put a snip in the chat box, so the reader can write their own question about it. */
+  function attachSnip(snip: { page: number; image: string; text: string; label: string }) {
+    setAttached({ text: snip.text, page: snip.page, image: snip.image, label: snip.label });
     openAsk("ask");
     setPanelOpen(true);
     setTimeout(() => document.querySelector<HTMLTextAreaElement>(".askForm textarea")?.focus(), 0);
@@ -495,9 +546,9 @@ export function Reader({ paperId }: { paperId: string }) {
   function jumpTo(page: number, smooth = true, quote?: string) {
     const element = pagesRef.current?.querySelector<HTMLElement>(`[data-page="${page}"]`);
     element?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+    // A newer jump wins: an earlier citation must not scroll back once its page re-renders.
+    setFlash(quote && smooth ? { page, quote, key: Date.now() } : null);
     if (!smooth) return;
-    // The page scrolls on to the sentence once it is found in the text layer.
-    if (quote) setFlash({ page, quote, key: Date.now() });
     setPulsePage(page);
     setTimeout(() => setPulsePage(null), 1500);
   }
@@ -738,6 +789,11 @@ export function Reader({ paperId }: { paperId: string }) {
                 { target: "snip", image_base64: image, text: text || undefined, page_number: page },
               );
             }}
+            onAsk={(image, page, label, text) => {
+              setFiguresOpen(false);
+              setPendingPage(page);
+              attachSnip({ image, page, label, text });
+            }}
           />
         )}
         <div
@@ -778,12 +834,19 @@ export function Reader({ paperId }: { paperId: string }) {
                   notes={notes.filter((n) => n.page_number === number)}
                   blocks={structure?.[index]}
                   showMargin={layout.margin}
-                  onSnip={(page, image, text, _y, label) =>
-                    runExplain(
-                      { label: label ?? "Snipped region", image, source: text || undefined, page },
-                      { target: "snip", image_base64: image, text: text || undefined, page_number: page },
-                    )
-                  }
+                  onSnip={(page, image, text, _y, label) => {
+                    const { x, y } = lastPointer.current;
+                    setSnipChoice({
+                      page,
+                      image,
+                      text,
+                      label: label ?? "Snipped region",
+                      anchor: {
+                        x: Math.min(window.innerWidth - 180, Math.max(180, x)),
+                        y: y + 56 > window.innerHeight ? Math.max(8, y - 48) : y + 10,
+                      },
+                    });
+                  }}
                   onHighlightNote={updateHighlightNote}
                   onHighlightDelete={deleteHighlight}
                   onNoteCreate={async (page, y, text) => {
@@ -814,6 +877,7 @@ export function Reader({ paperId }: { paperId: string }) {
           chat={chat}
           attached={attached?.text ?? null}
           attachedLabel={attached?.label ?? null}
+          attachedImage={attached?.image ?? null}
           onClearAttached={() => setAttached(null)}
           citing={citing}
           citeError={citeError}
@@ -826,7 +890,8 @@ export function Reader({ paperId }: { paperId: string }) {
             if (!attached) return;
             const passage = attached;
             setAttached(null);
-            explainText(passage.text, passage.page, passage.label ? "Cited sentences" : "Selection");
+            if (passage.image) explainSnip({ ...passage, image: passage.image, label: passage.label ?? "Snipped region" });
+            else explainText(passage.text, passage.page, passage.label ? "Cited sentences" : "Selection");
           }}
           onClearChat={() =>
             void Promise.all([client.clearChat(paper.id), client.clearChat(paper.id, "cite")]).then(() => {
@@ -857,6 +922,21 @@ export function Reader({ paperId }: { paperId: string }) {
         />
         )}
       </div>
+
+      {snipChoice && (
+        <SnipMenu
+          choice={snipChoice}
+          onExplain={() => {
+            setSnipChoice(null);
+            explainSnip(snipChoice);
+          }}
+          onAttach={() => {
+            setSnipChoice(null);
+            attachSnip(snipChoice);
+          }}
+          onCancel={() => setSnipChoice(null)}
+        />
+      )}
 
       {selection && (
         <div
@@ -905,6 +985,50 @@ export function Reader({ paperId }: { paperId: string }) {
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** After a snip: explain it now, or attach it to a question of the reader's own. */
+function SnipMenu({
+  choice,
+  onExplain,
+  onAttach,
+  onCancel,
+}: {
+  choice: SnipChoice;
+  onExplain: () => void;
+  onAttach: () => void;
+  onCancel: () => void;
+}) {
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    first.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onCancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onCancel]);
+  return (
+    <div
+      className="selectionMenu snipMenu"
+      role="toolbar"
+      aria-label="Snipped region"
+      style={{ left: choice.anchor.x, top: choice.anchor.y }}
+      onPointerUp={(event) => event.stopPropagation()}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element -- a local data: URL */}
+      <img className="snipThumb" src={choice.image} alt="" aria-hidden />
+      <button ref={first} className="button small primary" onClick={onExplain}>
+        Explain now
+      </button>
+      <button className="menuButton" onClick={onAttach} title="Attach it to the chat box and write your own question">
+        Ask about it…
+      </button>
+      <button className="iconButton small" onClick={onCancel} aria-label="Discard snip" title="Discard (Esc)">
+        <Close />
+      </button>
     </div>
   );
 }

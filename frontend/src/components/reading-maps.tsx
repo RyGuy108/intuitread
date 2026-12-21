@@ -15,8 +15,8 @@ import {
   type ReadingStatus,
 } from "@/lib/api";
 import { authorLine } from "@/lib/format";
-import { ArrowLeft, ArrowRight, Check, FolderIcon, Minus, Plus } from "./icons";
-import { ConfirmButton } from "./inline-controls";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, Close, FolderIcon, Minus, Pencil, Plus } from "./icons";
+import { ConfirmButton, InlineInput } from "./inline-controls";
 
 export const SOURCE_NAMES: Record<string, string> = {
   semantic_scholar: "Semantic Scholar",
@@ -369,6 +369,7 @@ export function ReadingMapDetail({
   const router = useRouter();
   const [map, setMap] = useState<ReadingMap | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
 
   useEffect(() => {
     client.readingMap(mapId).then(setMap, (caught: Error) => setError(caught.message));
@@ -408,13 +409,57 @@ export function ReadingMapDetail({
     }
   }
 
+  /** Save a rename or a new order; the page shows the change at once and rolls back on failure. */
+  async function update(change: { topic?: string; paper_ids?: string[] }) {
+    if (!map) return;
+    const before = map;
+    const byId = new Map(map.papers.map((p) => [p.paper_id, p]));
+    setMap({
+      ...map,
+      topic: change.topic ?? map.topic,
+      papers: change.paper_ids ? change.paper_ids.map((id) => byId.get(id)!).filter(Boolean) : map.papers,
+    });
+    try {
+      setMap(await client.updateReadingMap(map.id, change));
+      setError(null);
+      onChanged();
+    } catch (caught) {
+      setMap(before);
+      setError((caught as Error).message);
+    }
+  }
+
+  const ids = map.papers.map((p) => p.paper_id);
+  const move = (index: number, by: -1 | 1) => {
+    const order = ids.slice();
+    [order[index], order[index + by]] = [order[index + by], order[index]];
+    void update({ paper_ids: order });
+  };
+
   return (
     <div className="mapsPage">
       <header className="pageHeader">
         <button className="iconButton" onClick={onBack} aria-label="Back to reading maps" title="Back to reading maps">
           <ArrowLeft />
         </button>
-        <h1 id="library-heading">{map.topic}</h1>
+        {renaming ? (
+          <InlineInput
+            label="Map name"
+            initial={map.topic}
+            onSubmit={(topic) => {
+              setRenaming(false);
+              if (topic !== map.topic) void update({ topic });
+            }}
+            onCancel={() => setRenaming(false)}
+          />
+        ) : (
+          <>
+            <h1 id="library-heading">{map.topic}</h1>
+            <button className="iconButton small" onClick={() => setRenaming(true)} aria-label="Rename map" title="Rename map">
+              <Pencil />
+            </button>
+          </>
+        )}
         <span className="headerSpacer" />
         <ConfirmButton
           label="Delete map"
@@ -455,6 +500,9 @@ export function ReadingMapDetail({
                 <th scope="col" className="statusCol">
                   Status
                 </th>
+                <th scope="col" className="mapEditCol">
+                  <span className="visuallyHidden">Reorder</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -483,6 +531,38 @@ export function ReadingMapDetail({
                         ))}
                       </select>
                     </label>
+                  </td>
+                  <td className="mapEditCol">
+                    <span className="mapEdit">
+                      <button
+                        className="iconButton small"
+                        disabled={index === 0}
+                        onClick={() => move(index, -1)}
+                        aria-label={`Move ${paper.title} earlier`}
+                        title="Read earlier"
+                      >
+                        <ChevronUp />
+                      </button>
+                      <button
+                        className="iconButton small"
+                        disabled={index === map.papers.length - 1}
+                        onClick={() => move(index, 1)}
+                        aria-label={`Move ${paper.title} later`}
+                        title="Read later"
+                      >
+                        <ChevronDown />
+                      </button>
+                      {map.papers.length > 1 && (
+                        <button
+                          className="iconButton small"
+                          onClick={() => void update({ paper_ids: ids.filter((id) => id !== paper.paper_id) })}
+                          aria-label={`Remove ${paper.title} from this map`}
+                          title="Remove from map (stays in your library)"
+                        >
+                          <Close />
+                        </button>
+                      )}
+                    </span>
                   </td>
                 </tr>
               ))}

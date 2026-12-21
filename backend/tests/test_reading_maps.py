@@ -18,6 +18,7 @@ from app.domain.paper import PaperMetadata
 from app.providers.base import ProviderResponseError
 from app.services.reading_map import ReadingMapFinder
 from tests.conftest import FakeTopicSearch
+from tests.pdf_factory import make_pdf
 
 
 class PickingExplainer(DemoExplainer):
@@ -210,3 +211,40 @@ def test_finder_merges_sources_without_duplicates() -> None:
     assert titles.count("Attention Is All You Need") == 1
     assert "Only In The Second" in titles
     assert used == ["one", "two"]
+
+
+def test_rename_and_reorder_a_map(client: TestClient, paper_id: str) -> None:
+    other = client.post(
+        "/api/v1/papers/upload",
+        files={
+            "file": ("b.pdf", make_pdf(["Second paper text."], title="Second"), "application/pdf")
+        },
+    ).json()["id"]
+    created = client.post(
+        "/api/v1/reading-maps",
+        json={
+            "topic": "Transformers",
+            "items": [
+                {"paper_id": paper_id, "reason": "first"},
+                {"paper_id": other, "reason": "second"},
+            ],
+        },
+    ).json()
+    url = f"/api/v1/reading-maps/{created['id']}"
+
+    renamed = client.patch(url, json={"topic": "Transformer reading group"}).json()
+    assert renamed["topic"] == "Transformer reading group"
+
+    swapped = client.patch(url, json={"paper_ids": [other, paper_id]}).json()
+    assert [(p["paper_id"], p["reason"]) for p in swapped["papers"]] == [
+        (other, "second"),
+        (paper_id, "first"),
+    ]
+    assert client.get(url).json()["papers"][0]["paper_id"] == other
+
+    dropped = client.patch(url, json={"paper_ids": [paper_id]}).json()
+    assert [p["paper_id"] for p in dropped["papers"]] == [paper_id]
+
+    assert client.patch(url, json={"paper_ids": [paper_id, other]}).status_code == 422
+    assert client.patch(url, json={"paper_ids": [paper_id, paper_id]}).status_code == 422
+    assert client.patch("/api/v1/reading-maps/nope", json={"topic": "x"}).status_code == 404

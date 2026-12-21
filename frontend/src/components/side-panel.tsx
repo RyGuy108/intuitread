@@ -25,7 +25,7 @@ import {
 import { AttachmentError, MAX_ATTACHMENTS, readAttachment } from "@/lib/attachments";
 import { apa, bibtex } from "@/lib/citation";
 
-import { ArrowRight, Check, ChevronDown, Close, Copy, Download, Grip, Paperclip, Pencil, RouteIcon, Search, Trash } from "./icons";
+import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, RouteIcon, Search, Trash } from "./icons";
 import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
 import { NoteEditor } from "./note-editor";
@@ -43,6 +43,8 @@ export interface PendingTurn {
   label?: string;
   page?: number;
   image?: string;
+  /** A question of the reader's own about a snipped region. */
+  question?: string;
   /** The passage a question was asked about. */
   focus?: string;
   /** Names of documents attached to a question. */
@@ -77,6 +79,8 @@ interface SidePanelProps {
   attached: string | null;
   /** Where the attached passage came from, when not a selection ("Cite: …"). */
   attachedLabel: string | null;
+  /** A snipped region attached to the next question, shown as a thumbnail. */
+  attachedImage: string | null;
   onClearAttached: () => void;
   onAsk: (question: string, options?: { outside?: boolean; attachments?: Attachment[] }) => void;
   /** Cite searches waiting for their sentences. */
@@ -141,10 +145,47 @@ function spareWidth(): number {
   return Math.max(0, inner - needed);
 }
 
+/**
+ * Which ends of a scrolling row have more in them, so the row can show arrows instead of quietly
+ * cutting off tabs. Rechecks when the row resizes, scrolls or gets new children.
+ */
+function useOverflow(row: React.RefObject<HTMLElement | null>, deps: unknown[]) {
+  const [ends, setEnds] = useState({ before: false, after: false });
+  useEffect(() => {
+    const element = row.current;
+    if (!element) return;
+    const check = () => {
+      const before = element.scrollLeft > 1;
+      const after = element.scrollLeft + element.clientWidth < element.scrollWidth - 1;
+      setEnds((current) => (current.before === before && current.after === after ? current : { before, after }));
+    };
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(element);
+    element.addEventListener("scroll", check, { passive: true });
+    return () => {
+      observer.disconnect();
+      element.removeEventListener("scroll", check);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- deps are what changes the row's content
+  }, deps);
+  return ends;
+}
+
 export function SidePanel(props: SidePanelProps) {
   const [moving, setMoving] = useState<{ x: number; top: number } | null>(null);
   const panel = useRef<HTMLElement>(null);
+  const tabRow = useRef<HTMLDivElement>(null);
   const dragged = useRef(false);
+  const noteCount = props.highlights.length + props.notes.length;
+  const overflow = useOverflow(tabRow, [noteCount, props.width]);
+
+  // Keep the open tab in view when the row is too narrow for all of them.
+  useEffect(() => {
+    document.getElementById(`tab-${props.tab}`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [props.tab, props.width]);
+
+  const scrollTabs = (direction: 1 | -1) => tabRow.current?.scrollBy({ left: direction * 120, behavior: "smooth" });
 
   // Drag the grip to the other half of the window to move the panel to that side.
   function startMove(event: React.PointerEvent) {
@@ -219,8 +260,13 @@ export function SidePanel(props: SidePanelProps) {
           if (event.key === shrink) props.onWidth(Math.max(MIN_PANEL, props.width - 20));
         }}
       />
-      <div className="tabs">
-        <div className="tabList" role="tablist" aria-label="Panel" onKeyDown={onTabKey}>
+      <div className={`tabs ${overflow.before ? "moreBefore" : ""} ${overflow.after ? "moreAfter" : ""}`}>
+        {overflow.before && (
+          <button className="iconButton small tabScroll" onClick={() => scrollTabs(-1)} aria-label="Show earlier tabs" title="More tabs">
+            <ChevronLeft />
+          </button>
+        )}
+        <div className="tabList" role="tablist" aria-label="Panel" onKeyDown={onTabKey} ref={tabRow}>
           {TABS.map((id) => (
             <button
               key={id}
@@ -234,12 +280,15 @@ export function SidePanel(props: SidePanelProps) {
               title={TITLES[id]}
             >
               {LABELS[id]}
-              {id === "notes" && props.highlights.length + props.notes.length > 0 && (
-                <span className="tabCount">{props.highlights.length + props.notes.length}</span>
-              )}
+              {id === "notes" && noteCount > 0 && <span className="tabCount">{noteCount}</span>}
             </button>
           ))}
         </div>
+        {overflow.after && (
+          <button className="iconButton small tabScroll" onClick={() => scrollTabs(1)} aria-label="Show more tabs" title="More tabs">
+            <ChevronRight />
+          </button>
+        )}
         <button
           className="iconButton small grip"
           onPointerDown={startMove}
@@ -529,18 +578,20 @@ function ExplainRequestCard({
   page,
   source,
   image,
+  question,
   onJump,
 }: {
   label: string;
   page?: number | null;
   source?: string;
   image?: string;
+  question?: string | null;
   onJump: (page: number) => void;
 }) {
   return (
     <div className="explainRequest">
       <p className="label">
-        Explain: {label}
+        {question ? "Asked about" : "Explain"}: {label}
         {page ? (
           <>
             {", "}
@@ -555,6 +606,7 @@ function ExplainRequestCard({
         <img className="snipPreview" src={image} alt={`The ${label.toLowerCase()} you chose`} />
       )}
       {source && !image && <blockquote className="sourceText">{source}</blockquote>}
+      {question && <p className="askedQuestion">{question}</p>}
     </div>
   );
 }
@@ -632,6 +684,7 @@ function AskPanel({
   onAskMode,
   attached,
   attachedLabel,
+  attachedImage,
   onClearAttached,
   onAsk,
   citing,
@@ -657,6 +710,7 @@ function AskPanel({
   const { queue, error, images, messages } = chat;
   const busy = queue.length > 0;
   const cite = askMode === "cite";
+  const hasAttached = attached !== null || attachedImage !== null;
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
@@ -762,6 +816,7 @@ function AskPanel({
                   page={message.extra.page_number}
                   source={message.extra.source}
                   image={images[message.id]}
+                  question={message.extra.question}
                   onJump={onJump}
                 />
               ) : message.role === "assistant" ? (
@@ -789,7 +844,14 @@ function AskPanel({
         {queue.map((turn, index) => (
           <div key={turn.id} className={`message user ${turn.kind} queued ${index === 0 ? "active" : "waiting"}`}>
             {turn.kind === "explain" ? (
-              <ExplainRequestCard label={turn.label ?? "Passage"} page={turn.page} source={turn.text} image={turn.image} onJump={onJump} />
+              <ExplainRequestCard
+                label={turn.label ?? "Passage"}
+                page={turn.page}
+                source={turn.text}
+                image={turn.image}
+                question={turn.question}
+                onJump={onJump}
+              />
             ) : (
               <>
                 {turn.focus && <blockquote className="sourceText">{clip(turn.focus, 400)}</blockquote>}
@@ -867,21 +929,25 @@ function AskPanel({
               ? "Answers may bring in other papers, marked as outside the paper."
               : "Answers use this paper only and quote the sentences they rely on."}
         </p>
-        {attached && !cite && (
+        {hasAttached && !cite && (
           <p className="focusChip">
+            {attachedImage && (
+              // eslint-disable-next-line @next/next/no-img-element -- a local data: URL
+              <img className="focusThumb" src={attachedImage} alt="The snipped region" />
+            )}
             {attachedLabel ? (
               <>
                 <span className="focusSource" title={attachedLabel}>
                   {attachedLabel}
                 </span>
-                <span className="focusText">{clip(attached, 140)}</span>
+                {attached && <span className="focusText">{clip(attached, 140)}</span>}
               </>
             ) : (
               <>
-                About: <q>{clip(attached, 140)}</q>
+                About: <q>{clip(attached ?? "", 140)}</q>
               </>
             )}
-            <button type="button" className="textButton" onClick={onClearAttached} aria-label="Remove this passage">
+            <button type="button" className="textButton" onClick={onClearAttached} aria-label={attachedImage ? "Remove this snip" : "Remove this passage"}>
               ×
             </button>
           </p>
@@ -907,7 +973,9 @@ function AskPanel({
             placeholder={
               cite
                 ? "Find a passage, e.g. “How is the loss defined?”"
-                : attached
+                : attachedImage
+                  ? "Ask about this snip, e.g. does it support the authors' claim?"
+                  : hasAttached
                   ? "Ask about this passage, or press Explain…"
                   : "Ask about this paper…"
             }
@@ -965,12 +1033,12 @@ function AskPanel({
               </>
             )}
             <span className="pushRight composerActions">
-              {!cite && attached && (
+              {!cite && hasAttached && (
                 <button
                   type="button"
                   className={`button small ${!question.trim() ? "primary" : ""}`}
                   onClick={onExplainAttached}
-                  title="Explain the attached passage"
+                  title={attachedImage ? "Explain the snip" : "Explain the attached passage"}
                 >
                   Explain
                 </button>
