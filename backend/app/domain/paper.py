@@ -18,7 +18,6 @@ class PaperMetadata(BaseModel):
     pdf_url: str | None = None
     # How often other papers cite it, when the source says (topic searches use it to rank).
     citation_count: int | None = None
-<<<<<<< HEAD
     # What a reference list needs beyond the venue. `entry_type` is the kind of work as citation
     # styles (CSL) name it: "article-journal", "paper-conference", "article" (a preprint), ...
     volume: str | None = None
@@ -28,8 +27,6 @@ class PaperMetadata(BaseModel):
     entry_type: str | None = None
     # The service the record came from: "crossref", "arxiv", "openalex" or "zotero".
     source: str | None = None
-=======
     # OpenAlex's ID ("W2741809807") and the IDs of the works it cites, for following citations.
     openalex_id: str | None = None
     references: tuple[str, ...] = ()
->>>>>>> origin/main
