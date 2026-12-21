@@ -127,6 +127,8 @@ export interface ChatMessage {
     found?: boolean;
     /** Questions: outside papers and knowledge were allowed for this one. */
     outside?: boolean;
+    /** Explain requests: the reader's own question about the region, if they asked one. */
+    question?: string | null;
     /** Questions: the passage the question was about. */
     focus?: string;
     /** Questions: names of the documents attached to it. */
@@ -356,6 +358,8 @@ export const client = {
       image_base64?: string;
       save_to_chat?: boolean;
       label?: string;
+      /** A question of the reader's own about the region, instead of a general explanation. */
+      question?: string;
     },
   ) => request<Explanation>(`/papers/${paperId}/explain`, json("POST", body)),
   chat: (paperId: string) => request<ChatMessage[]>(`/papers/${paperId}/chat`),
@@ -392,6 +396,8 @@ export const client = {
   readingMap: (id: string) => request<ReadingMap>(`/reading-maps/${id}`),
   createReadingMap: (body: { topic: string; folder_id: string | null; items: Array<{ paper_id: string; reason: string }> }) =>
     request<ReadingMap>("/reading-maps", json("POST", body)),
+  updateReadingMap: (id: string, body: { topic?: string; paper_ids?: string[] }) =>
+    request<ReadingMap>(`/reading-maps/${id}`, json("PATCH", body)),
   deleteReadingMap: (id: string) => request<void>(`/reading-maps/${id}`, { method: "DELETE" }),
 };
 

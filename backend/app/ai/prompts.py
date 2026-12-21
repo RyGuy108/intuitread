@@ -87,6 +87,14 @@ def _explain_task(request: ExplainRequest) -> str:
             if request.text
             else ""
         )
+        if request.question:
+            return (
+                f"{reader}\nThe attached image is a region the reader snipped from the paper "
+                f"(an equation, figure, table or passage).{where} Answer their question about "
+                "it, grounded in what the image shows and what the paper says. Say plainly when "
+                "the image or the paper does not settle it."
+                f"\n<question>\n{request.question}\n</question>{context}"
+            )
         return (
             f"{reader}\nThe attached image is a region the reader snipped from the paper "
             f"(an equation, figure, table or passage).{where} Explain what it shows and why it "

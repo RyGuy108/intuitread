@@ -37,8 +37,9 @@ import { ZoteroImport } from "./zotero-import";
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-type SortKey = "opened" | "added" | "title" | "year";
+type SortKey = "map" | "opened" | "added" | "title" | "year";
 const SORTS: Record<SortKey, string> = {
+  map: "Reading order",
   opened: "Last opened",
   added: "Date added",
   title: "Title",
@@ -94,7 +95,8 @@ export function Library() {
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [sort, setSort] = useState<SortKey>("opened");
+  // Null until picked: a folder saved from a reading map lists its papers in reading order.
+  const [pickedSort, setSort] = useState<SortKey | null>(null);
   const [statusFilter, setStatusFilter] = useState<ReadingStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -106,6 +108,8 @@ export function Library() {
   const fileInput = useRef<HTMLInputElement>(null);
 
   const targetFolder = view.kind === "folder" ? view.id : null;
+  const folderMap = targetFolder ? maps.find((m) => m.folder_id === targetFolder) : undefined;
+  const sort: SortKey = pickedSort === "map" && !folderMap ? "opened" : (pickedSort ?? (folderMap ? "map" : "opened"));
 
   const go = useCallback(
     (next: View) => {
@@ -157,8 +161,26 @@ export function Library() {
         return words.every((word) => haystack.includes(word));
       });
     }
+    if (sort === "map" && folderMap) {
+      // Papers in the map first, in its order; the folder's other papers after, newest first.
+      const order = new Map(folderMap.papers.map((p, index) => [p.paper_id, index]));
+      const rank = (p: PaperSummary) => order.get(p.id) ?? Number.MAX_SAFE_INTEGER;
+      return [...list].sort((a, b) => rank(a) - rank(b) || compareBy("added", a, b));
+    }
     return [...list].sort((a, b) => compareBy(sort, a, b));
-  }, [folders, papers, view, sort, statusFilter, query]);
+  }, [folders, papers, view, sort, statusFilter, query, folderMap]);
+
+  /** Save the folder's papers, in the order shown, as a reading map that tracks progress. */
+  async function saveFolderAsMap() {
+    if (view.kind !== "folder") return;
+    const name = folders.find((f) => f.id === view.id)?.name ?? "Reading map";
+    const items = visible.slice(0, 50).map((p) => ({ paper_id: p.id, reason: "" }));
+    await run("Saving reading map…", async () => {
+      const saved = await client.createReadingMap({ topic: name, folder_id: view.id, items });
+      setMaps((current) => [saved, ...current]);
+      setSort("map");
+    });
+  }
 
   const options = useMemo(() => folderOptions(folders), [folders]);
   const folderName = (id: string | null) => (id ? (folders.find((f) => f.id === id)?.name ?? "—") : "Unfiled");
@@ -481,6 +503,30 @@ export function Library() {
             </Link>
           )}
 
+          {view.kind === "folder" && !adding && (folderMap || visible.length >= 2) && (
+            <p className="mapLink">
+              {folderMap ? (
+                <>
+                  <span>
+                    <RouteIcon /> Reading map: {folderMap.papers.filter((p) => p.reading_status === "read").length} of{" "}
+                    {folderMap.papers.length} read{sort === "map" ? ", listed in reading order" : ""}
+                  </span>
+                  <button className="textButton" onClick={() => go({ kind: "map", id: folderMap.id })}>
+                    Open map
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span>Reading these in order?</span>
+                  <button className="textButton" disabled={busy !== null || !!query || !!statusFilter} onClick={() => void saveFolderAsMap()}>
+                    Save as a reading map
+                  </button>
+                  <span className="hint">Keeps this order and tracks what you&apos;ve read. Reorder it any time.</span>
+                </>
+              )}
+            </p>
+          )}
+
           <div className="listToolbar">
             <label className="searchField">
               <Search />
@@ -530,7 +576,7 @@ export function Library() {
                   Sort: {SORTS[sort]} <ChevronDown />
                 </>
               }
-              items={(Object.keys(SORTS) as SortKey[]).map((key) => ({
+              items={(Object.keys(SORTS) as SortKey[]).filter((key) => key !== "map" || folderMap).map((key) => ({
                 label: SORTS[key],
                 checked: sort === key,
                 onSelect: () => setSort(key),

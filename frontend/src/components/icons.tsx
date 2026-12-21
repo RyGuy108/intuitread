@@ -144,6 +144,12 @@ export const Sparkle = (p: IconProps) => (
   </Icon>
 );
 
+export const ChevronUp = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3.5 10 8 5.5 12.5 10" />
+  </Icon>
+);
+
 export const ChevronDown = (p: IconProps) => (
   <Icon {...p}>
     <path d="M3.5 6 8 10.5 12.5 6" />

@@ -41,7 +41,10 @@ export function toRawItems(items: unknown[], pageHeight: number): RawItem[] {
   const result: RawItem[] = [];
   for (const item of items as PdfTextItem[]) {
     if (typeof item.str !== "string" || !item.str.trim() || !item.transform) continue;
-    const [, , c, d, e, f] = item.transform;
+    const [a, b, c, d, e, f] = item.transform;
+    // Turned text (figure labels written sideways, the arXiv stamp in the margin) is not part of
+    // the reading flow, and would read as a sentence across the page if kept.
+    if (Math.abs(b) > Math.abs(a) * 0.2 || Math.abs(c) > Math.abs(d) * 0.2) continue;
     const height = item.height || Math.hypot(c, d);
     if (height <= 0) continue;
     result.push({ str: item.str, left: e, top: pageHeight - f - height * 0.8, width: item.width, height });

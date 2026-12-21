@@ -3,7 +3,7 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useEffect, useMemo, useState } from "react";
 
-import { findCaptions, trimToInk, type CaptionEntry } from "@/lib/gallery";
+import { findCaptions, missingLabels, trimToInk, type CaptionEntry } from "@/lib/gallery";
 import type { Box } from "@/lib/geometry";
 import type { PageSize } from "@/lib/pdf";
 import type { Block } from "@/lib/structure";
@@ -13,6 +13,8 @@ const CROP_SCALE = 2.5;
 
 // Crops by document and region, so switching tabs or papers back and forth renders nothing twice.
 const crops = new WeakMap<PDFDocumentProxy, Map<string, Promise<string | null>>>();
+
+const EMPTY_BOX: Box = { left: 0, top: 0, right: 0, bottom: 0 };
 
 async function renderPage(doc: PDFDocumentProxy, pageNumber: number): Promise<HTMLCanvasElement> {
   const page = await doc.getPage(pageNumber);
@@ -75,6 +77,8 @@ interface GalleryProps {
   onJump: (page: number) => void;
   /** Explain a figure from its picture, in the Ask tab. */
   onExplain: (image: string, page: number, label: string, text: string) => void;
+  /** Attach a figure to the chat box, for a question of the reader's own. */
+  onAsk: (image: string, page: number, label: string, text: string) => void;
 }
 
 /** Load crops in order, a few at a time, and show each as it arrives. */
@@ -115,10 +119,13 @@ function Reading() {
 }
 
 /** Every figure and table in the paper, as a grid that takes the place of the pages. */
-export function FiguresView({ doc, sizes, structure, onJump, onExplain, onBack }: GalleryProps & { onBack: () => void }) {
+export function FiguresView({ doc, sizes, structure, onJump, onExplain, onAsk, onBack }: GalleryProps & { onBack: () => void }) {
   const [filter, setFilter] = useState<"all" | "figure" | "table">("all");
   const entries = useMemo(() => (structure ? findCaptions(structure, sizes) : []), [structure, sizes]);
-  const images = useCrops<CaptionEntry>(doc, entries, (entry) => [entry.page, entry.box, true]);
+  // Entries without a region get no crop: the empty box comes back as null right away.
+  const images = useCrops<CaptionEntry>(doc, entries, (entry) => [entry.page, entry.box ?? EMPTY_BOX, true]);
+  const missing = useMemo(() => missingLabels(entries), [entries]);
+  const incomplete = entries.filter((e) => e.source === "mention" || !e.box).length + missing.length;
   const tables = entries.filter((e) => e.kind === "table").length;
   const figures = entries.length - tables;
   const shown = entries.map((entry, index) => ({ entry, index })).filter(({ entry }) => filter === "all" || entry.kind === filter);
@@ -160,6 +167,14 @@ export function FiguresView({ doc, sizes, structure, onJump, onExplain, onBack }
           the page instead.
         </p>
       ) : (
+        <>
+        {incomplete > 0 && (
+          <p className="galleryNotice" role="note">
+            {incomplete === 1 ? "One figure or table" : `${incomplete} figures or tables`} couldn&apos;t be cut out of the PDF
+            {missing.length > 0 && <> ({missing.join(", ")} was never found in the text)</>}. Each one still links to its page; use
+            Snip (S) there to ask about it.
+          </p>
+        )}
         <ol className="figureGrid">
           {shown.map(({ entry, index }) => (
             <li key={entry.label} className="figureCard">
@@ -167,31 +182,43 @@ export function FiguresView({ doc, sizes, structure, onJump, onExplain, onBack }
                 {images[index] ? (
                   // eslint-disable-next-line @next/next/no-img-element -- a local data: URL, nothing to optimize
                   <img src={images[index]!} alt={entry.label} />
-                ) : images[index] === null ? (
-                  <span className="hint">No picture found next to this caption.</span>
+                ) : images[index] === null || !entry.box ? (
+                  <span className="hint">
+                    {entry.source === "mention"
+                      ? `Its caption couldn't be read. First mentioned on page ${entry.page}.`
+                      : `Couldn't cut this one out. It's on page ${entry.page}.`}
+                  </span>
                 ) : (
                   <span className="galleryPlaceholder" aria-hidden />
                 )}
               </button>
               <div className="figureMeta">
                 <span className="figureLabel">{entry.label}</span>
-                <p className="figureCaption" title={entry.caption}>
-                  {withoutLabel(entry.caption, entry.label)}
-                </p>
+                {entry.caption && (
+                  <p className="figureCaption" title={entry.caption}>
+                    {withoutLabel(entry.caption, entry.label)}
+                  </p>
+                )}
                 <div className="figureActions">
                   <button className="textButton" onClick={() => onJump(entry.page)}>
-                    Go to page {entry.page}
+                    {entry.source === "mention" ? `Go to first mention, page ${entry.page}` : `Go to page ${entry.page}`}
                   </button>
                   {images[index] && (
-                    <button className="textButton quiet" onClick={() => onExplain(images[index]!, entry.page, entry.label, entry.caption)}>
-                      Explain
-                    </button>
+                    <>
+                      <button className="textButton quiet" onClick={() => onExplain(images[index]!, entry.page, entry.label, entry.caption)}>
+                        Explain
+                      </button>
+                      <button className="textButton quiet" onClick={() => onAsk(images[index]!, entry.page, entry.label, entry.caption)}>
+                        Ask about it
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
             </li>
           ))}
         </ol>
+        </>
       )}
     </section>
   );

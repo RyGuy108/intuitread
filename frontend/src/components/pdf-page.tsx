@@ -175,10 +175,14 @@ export function PdfPage(props: PdfPageProps) {
   // Flash a cited sentence once the text layer is there to find it in; fall back to the page.
   const [flashRects, setFlashRects] = useState<Rect[]>([]);
   const flashKey = props.flash?.key;
+  // Each flash runs once. The text layer is rebuilt whenever the page comes back into view, and
+  // re-running an old flash then would pull the reader back to a citation they already left.
+  const flashed = useRef<number | null>(null);
   useEffect(() => {
     const layer = textLayerRef.current;
     const page = surface.current?.getBoundingClientRect();
-    if (!props.flash || !textVersion || !layer || !page) return;
+    if (!props.flash || !textVersion || !layer || !page || flashed.current === props.flash.key) return;
+    flashed.current = props.flash.key;
     const rects = quoteRects(layer, page, props.flash.quote);
     setFlashRects(rects);
     const root = wrapper.current?.closest(".pages");

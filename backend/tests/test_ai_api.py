@@ -84,6 +84,33 @@ def test_explain_snip_sends_png(
     assert explainer.explains[0].image_png is not None
 
 
+def test_snip_with_a_question_asks_it_and_saves_it_to_chat(
+    client: TestClient, paper_id: str, explainer: RecordingExplainer
+) -> None:
+    question = "Does this attention pattern support the authors' reading?"
+    response = client.post(
+        f"/api/v1/papers/{paper_id}/explain",
+        json={
+            "target": "snip",
+            "image_base64": f"data:image/png;base64,{PNG}",
+            "page_number": 2,
+            "question": question,
+            "label": "Figure",
+            "save_to_chat": True,
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert explainer.explains[0].question == question
+    asked = response.json()["messages"][0]
+    assert question in asked["content"]
+    assert asked["extra"]["question"] == question
+
+    from app.ai.prompts import explain_instruction
+
+    prompt = explain_instruction(explainer.explains[0])
+    assert "<question>" in prompt and question in prompt
+
+
 @pytest.mark.parametrize(
     "payload",
     [

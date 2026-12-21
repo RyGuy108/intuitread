@@ -160,6 +160,11 @@ class ExplainIn(BaseModel):
     save_to_chat: bool = False
     # Shown in the chat above the request, e.g. "Selection" or "Equation".
     label: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] | None = None
+    # Ask something specific about the region instead of asking for a general explanation.
+    question: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4_000)]
+        | None
+    ) = None
 
 
 class KeyTermOut(BaseModel):
@@ -328,6 +333,16 @@ class ReadingMapCreate(BaseModel):
     topic: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
     folder_id: str | None = None
     items: list[ReadingMapItemIn] = Field(min_length=1, max_length=50)
+
+
+class ReadingMapUpdate(BaseModel):
+    """Rename a map, or give its papers a new order. Papers left out of `paper_ids` leave it."""
+
+    topic: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+        | None
+    ) = None
+    paper_ids: list[str] | None = Field(default=None, min_length=1, max_length=50)
 
 
 class ReadingMapPaperOut(BaseModel):
