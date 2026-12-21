@@ -110,6 +110,7 @@ If you set `WRITE_API_KEY` in `.env`, add `"env": {"INTUITREAD_API_KEY": "<the s
 | Memory | Explanations and questions share one memory, kept as a Markdown file per paper (`memory/<paper id>.md` in storage) that the assistant reads before every answer. Open **Memory** in the chat to add notes for the assistant or download the file. |
 | Before you read | The Guide tab in the reader, with a level picker, the concepts to know before starting, each with an Explain button, and the papers to read first in reading order, mostly from the paper's own references. Worked out once per paper and level, then saved. |
 | Reading maps | Name a topic and how many papers. IntuitRead searches Semantic Scholar, OpenAlex (with a key) and arXiv, and the AI only picks from those real records and puts them in reading order, oldest foundations first. Untick any, then save them in order, optionally into a new folder. A saved map tracks each paper as Not started, In progress (set when you open it) or Read. |
+| Literature review | For finding the papers on a question quickly. State the question; the AI words it as several searches and writes inclusion criteria (or write both yourself). Every search runs in OpenAlex, Semantic Scholar and arXiv, duplicates are merged, and the AI rates each paper against the question from its title and abstract, with a reason and a sentence from the abstract that is checked to be there. Citations of the best matches are followed to catch papers the searches missed, and the relevant papers are grouped into themes that map the field. Go through the results with Keep and Skip (J, K, Y, N on the keyboard), export BibTeX, RIS or a CSV screening log, and add the kept papers to a folder. Each search is saved with its queries and counts so it can be checked and run again. The AI never adds a paper of its own. |
 | Checked recommendations | AI recommendations are only leads. Every recommended paper is looked up by title in Semantic Scholar, OpenAlex (with a key) and arXiv, and shown only if a record matches. The record supplies the authors, year and the arXiv ID or DOI used to add it; invented or misremembered titles are left out and counted. |
 | Level | Explanations for a high-school student, undergrad, grad student or expert. |
 | Library | All papers, Unfiled and nested folders (click a selected folder again to leave it), a Continue reading card, search, status filter and sort. Each paper has a reading status and remembers its last page. Add papers from one menu: upload, arXiv/DOI/link, or Zotero. |
@@ -118,7 +119,7 @@ If you set `WRITE_API_KEY` in `.env`, add `"env": {"INTUITREAD_API_KEY": "<the s
 | Use from Claude | An MCP server lets Claude Desktop and Claude Code search the library, add papers, read them and leave highlights and notes. See [Use IntuitRead from Claude](#use-intuitread-from-claude). |
 | Your notes, your files | Notes are Markdown. `[[Paper title]]` links notes to papers, each paper lists its backlinks, and you can export a paper's notes as a `.md` file. |
 
-Out of scope for now: open-ended search across all papers (recommendations come from the AI and are then checked), two-way Zotero sync, the mind-map view, accounts.
+Out of scope for now: two-way Zotero sync, the mind-map view, accounts.
 
 ## How it works
 
@@ -178,7 +179,7 @@ answers are good, set `ANTHROPIC_API_KEY` in `.env`, start the app and run:
 docker compose exec backend python -m app.check_ai > ai-check.md
 ```
 
-It tries every AI feature on *Attention Is All You Need* (about 13 Claude calls, billed to your
+It tries every AI feature on *Attention Is All You Need* (about 16 Claude calls, billed to your
 key), checks known answers and that every quote is in the paper, and saves all the outputs in
 `ai-check.md` for you to read.
 

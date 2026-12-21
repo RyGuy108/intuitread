@@ -134,6 +134,56 @@ class LibraryMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class LiteratureReview(Base):
+    """A search of the literature for one question, and how it was done."""
+
+    __tablename__ = "literature_reviews"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    question: Mapped[str] = mapped_column(Text)
+    year_from: Mapped[int | None] = mapped_column(Integer)
+    year_to: Mapped[int | None] = mapped_column(Integer)
+    # "quick" or "thorough": how many papers are screened.
+    depth: Mapped[str] = mapped_column(String(20))
+    # "running", "done" or "failed".
+    status: Mapped[str] = mapped_column(String(20), default="running")
+    error: Mapped[str | None] = mapped_column(Text)
+    queries: Mapped[list[str]] = mapped_column(JSON, default=list)
+    criteria: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # [{"name": ..., "summary": ...}]: the strands of work the relevant papers fall into.
+    themes: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    # Counts for "How this search was done": per source, per query, duplicates, screened.
+    stats: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ReviewPaper(Base):
+    """A paper a literature review found and rated, whether or not it is in the library."""
+
+    __tablename__ = "review_papers"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    review_id: Mapped[str] = mapped_column(
+        ForeignKey("literature_reviews.id", ondelete="CASCADE"), index=True
+    )
+    # The record as the search services gave it (app.domain.paper.PaperMetadata).
+    record: Mapped[dict[str, Any]] = mapped_column(JSON)
+    sources: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # "search", or "citations" when found by following references and citing papers.
+    found_by: Mapped[str] = mapped_column(String(20))
+    # The AI's rating, 0-10; null when it could not be rated.
+    score: Mapped[int | None] = mapped_column(Integer)
+    # How well the search services ranked it: orders papers with the same rating.
+    search_score: Mapped[float] = mapped_column(Float, default=0.0)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    # A sentence checked to be in the abstract.
+    quote: Mapped[str] = mapped_column(Text, default="")
+    # The reader's own call: "keep", "skip" or null.
+    decision: Mapped[str | None] = mapped_column(String(10))
+    # The theme it was grouped under (a name from the review's themes), or "".
+    theme: Mapped[str] = mapped_column(String(120), default="")
+
+
 class ReadingMap(Base):
     """Papers on a topic in the order to read them, saved from a reading-map preview."""
 

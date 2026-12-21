@@ -9,6 +9,7 @@ from app.db.session import get_session
 from app.providers.zotero import ZoteroClient
 from app.services.chat_memory import ChatMemory
 from app.services.importer import LinkImporter
+from app.services.literature_review import ReviewRunner
 from app.services.paper_check import PaperChecker
 from app.services.paper_prep import PaperPrep
 from app.services.prerequisites import PrereqStore
@@ -69,6 +70,12 @@ def get_map_finder(request: Request) -> ReadingMapFinder:
     return finder
 
 
+def get_review_runner(request: Request) -> ReviewRunner:
+    runner: ReviewRunner = request.app.state.reviews
+    return runner
+
+
+ReviewRunnerDep = Annotated[ReviewRunner, Depends(get_review_runner)]
 MapFinderDep = Annotated[ReadingMapFinder, Depends(get_map_finder)]
 CheckerDep = Annotated[PaperChecker, Depends(get_checker)]
 PrereqDep = Annotated[PrereqStore, Depends(get_prereqs)]

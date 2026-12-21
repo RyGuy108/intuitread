@@ -9,6 +9,7 @@ import {
   READING_STATUS,
   type Folder,
   type PaperSummary,
+  type ReviewRequest,
   type ReadingMap,
   type ReadingStatus,
 } from "@/lib/api";
@@ -32,6 +33,7 @@ import {
 import { ThemePicker } from "./theme-picker";
 import { InlineInput } from "./inline-controls";
 import { Menu } from "./menu";
+import { ReviewDetail, ReviewsHome } from "./literature-review";
 import { ReadingMapDetail, ReadingMapsHome } from "./reading-maps";
 import { ZoteroImport } from "./zotero-import";
 
@@ -63,14 +65,19 @@ export type View =
   | { kind: "unfiled" }
   | { kind: "folder"; id: string }
   | { kind: "maps"; topic?: string }
-  | { kind: "map"; id: string };
+  | { kind: "map"; id: string }
+  | { kind: "reviews" }
+  | { kind: "review"; id: string };
 
 function viewFromParams(params: URLSearchParams): View {
   const folder = params.get("folder");
   if (folder) return { kind: "folder", id: folder };
   const map = params.get("map");
   if (map) return { kind: "map", id: map };
+  const review = params.get("review");
+  if (review) return { kind: "review", id: review };
   const view = params.get("view");
+  if (view === "reviews") return { kind: "reviews" };
   if (view === "unfiled") return { kind: "unfiled" };
   if (view === "maps") return { kind: "maps", topic: params.get("topic") ?? undefined };
   return { kind: "all" };
@@ -81,6 +88,8 @@ function viewToQuery(view: View): string {
   if (view.kind === "map") return `?map=${view.id}`;
   if (view.kind === "unfiled") return "?view=unfiled";
   if (view.kind === "maps") return "?view=maps";
+  if (view.kind === "reviews") return "?view=reviews";
+  if (view.kind === "review") return `?review=${view.id}`;
   return "";
 }
 
@@ -105,6 +114,8 @@ export function Library() {
   const [renaming, setRenaming] = useState(false);
   const [adding, setAdding] = useState<"link" | "zotero" | null>(null);
   const [link, setLink] = useState("");
+  // An earlier literature search, opened to change and run again.
+  const [reviewDraft, setReviewDraft] = useState<ReviewRequest | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const targetFolder = view.kind === "folder" ? view.id : null;
@@ -247,6 +258,15 @@ export function Library() {
             label="Reading maps"
             count={maps.length || undefined}
           />
+          <NavButton
+            active={view.kind === "reviews" || view.kind === "review"}
+            onClick={() => {
+              setReviewDraft(null);
+              go({ kind: "reviews" });
+            }}
+            icon={<Search />}
+            label="Literature review"
+          />
         </ul>
 
         <div className="sectionHead">
@@ -323,6 +343,37 @@ export function Library() {
             onDeleted={async () => {
               await load();
               go({ kind: "maps" });
+            }}
+          />
+        </section>
+      )}
+
+      {view.kind === "reviews" && (
+        <section className="libraryMain">
+          <ReviewsHome
+            key={reviewDraft ? JSON.stringify(reviewDraft) : "new"}
+            prefill={reviewDraft}
+            onOpen={(id) => {
+              setReviewDraft(null);
+              go({ kind: "review", id });
+            }}
+          />
+        </section>
+      )}
+      {view.kind === "review" && (
+        <section className="libraryMain">
+          <ReviewDetail
+            key={view.id}
+            reviewId={view.id}
+            onBack={() => go({ kind: "reviews" })}
+            onRunAgain={(request) => {
+              setReviewDraft(request);
+              go({ kind: "reviews" });
+            }}
+            onDeleted={() => go({ kind: "reviews" })}
+            onLibraryChanged={() => {
+              void load();
+              void refreshPaperTitles();
             }}
           />
         </section>

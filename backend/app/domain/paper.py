@@ -18,3 +18,6 @@ class PaperMetadata(BaseModel):
     pdf_url: str | None = None
     # How often other papers cite it, when the source says (topic searches use it to rank).
     citation_count: int | None = None
+    # OpenAlex's ID ("W2741809807") and the IDs of the works it cites, for following citations.
+    openalex_id: str | None = None
+    references: tuple[str, ...] = ()

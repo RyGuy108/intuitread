@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.ai.base import Level, Target
 from app.services.paper_check import CheckedPaper
@@ -322,6 +322,83 @@ class ReadingMapPreviewOut(BaseModel):
     sources: list[str]
     # How many records the search returned before the picks.
     candidates: int
+
+
+Line = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+
+
+class ReviewCreate(BaseModel):
+    question: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=8, max_length=1_000)
+    ]
+    year_from: int | None = Field(default=None, ge=1800, le=2100)
+    year_to: int | None = Field(default=None, ge=1800, le=2100)
+    # quick screens about 60 papers, thorough about 160.
+    depth: Literal["quick", "thorough"] = "quick"
+    # The searches to run and the rules for what belongs. Left empty, the AI writes them.
+    queries: list[Line] = Field(default_factory=list, max_length=8)
+    criteria: list[Line] = Field(default_factory=list, max_length=6)
+
+    @model_validator(mode="after")
+    def years_in_order(self) -> "ReviewCreate":
+        if self.year_from and self.year_to and self.year_from > self.year_to:
+            raise ValueError("the first year is after the last year")
+        return self
+
+
+class ReviewDecision(BaseModel):
+    decision: Literal["keep", "skip"] | None
+
+
+class ReviewPaperOut(BaseModel):
+    id: str
+    title: str
+    authors: list[str]
+    year: int | None
+    venue: str | None
+    abstract: str | None
+    doi: str | None
+    arxiv_id: str | None
+    url: str | None
+    citation_count: int | None
+    # The search services that returned it.
+    sources: list[str]
+    # "search", or "citations" when it was found by following the best papers' citations.
+    found_by: str
+    # 0-10 against the question; null when it could not be rated.
+    score: int | None
+    reason: str
+    # A sentence from the abstract, checked to be there word for word.
+    quote: str
+    theme: str
+    decision: str | None
+    # What to import to add it; null when there is no open copy to fetch.
+    link: str | None
+    library_paper_id: str | None
+
+
+class ReviewSummaryOut(BaseModel):
+    id: str
+    question: str
+    year_from: int | None
+    year_to: int | None
+    depth: str
+    status: str  # running, done or failed
+    error: str | None
+    # While running: planning, searching, screening, citations or themes.
+    stage: str
+    relevant: int
+    related: int
+    kept: int
+    created_at: datetime
+
+
+class ReviewOut(ReviewSummaryOut):
+    queries: list[str]
+    criteria: list[str]
+    stats: dict[str, Any]
+    themes: list[dict[str, str]]
+    papers: list[ReviewPaperOut]
 
 
 class ReadingMapItemIn(BaseModel):
