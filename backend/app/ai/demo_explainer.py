@@ -22,16 +22,24 @@ from app.ai.base import (
     LibraryContext,
     MapPick,
     PaperContext,
+    PaperRating,
     PaperSuggestion,
     PrereqDraft,
     PrereqRequest,
     ReadingMapDraft,
     ReadingMapRequest,
+    ReviewPlanDraft,
+    ReviewPlanRequest,
+    ScreenDraft,
+    ScreenRequest,
     SummaryDraft,
     SummaryPoint,
     SummaryRequest,
     SummarySection,
     Target,
+    Theme,
+    ThemeDraft,
+    ThemeRequest,
 )
 
 DEMO_NOTICE = (
@@ -170,6 +178,52 @@ class DemoExplainer:
             found = f"Your library has {len(library.papers)} papers; none match those words."
         return LibraryChatDraft(answer=f"{DEMO_NOTICE}\n\n{found}")
 
+    async def plan_review(self, request: ReviewPlanRequest) -> ReviewPlanDraft:
+        """The question's own words, then the same with one word left out at a time."""
+        words = _question_words(request.question)[:5] or request.question.split()[:5]
+        queries = [" ".join(words)]
+        if len(words) > 2:
+            queries += [" ".join(words[:i] + words[i + 1 :]) for i in reversed(range(len(words)))]
+        return ReviewPlanDraft(
+            queries=queries[:5], criteria=["(demo) Shares words with the question"]
+        )
+
+    async def screen_papers(self, request: ScreenRequest) -> ScreenDraft:
+        """Rates each paper by how many of the question's words its title and abstract share."""
+        words = _question_words(request.question) or request.question.lower().split()
+        ratings: list[PaperRating] = []
+        for number, paper in enumerate(request.candidates, 1):
+            text = f"{paper.title} {paper.abstract}".lower()
+            shared = [w for w in words if _stem(w) in text]
+            quote = max(
+                _sentences(paper.abstract),
+                key=lambda s: sum(_stem(w) in s.lower() for w in words),
+                default="",
+            )
+            ratings.append(
+                PaperRating(
+                    number=number,
+                    score=round(10 * len(shared) / len(words)) if words else 0,
+                    reason=f"(demo) Mentions {', '.join(shared)}." if shared else "(demo)",
+                    quote=quote,
+                )
+            )
+        return ScreenDraft(ratings=ratings)
+
+    async def map_themes(self, request: ThemeRequest) -> ThemeDraft:
+        """Two groups by year: enough to show how themes look without a model."""
+        years = sorted(p.year for p in request.papers if p.year)
+        if len(years) < 4:
+            return ThemeDraft()
+        middle = years[len(years) // 2]
+        early = [n for n, p in enumerate(request.papers, 1) if p.year and p.year < middle]
+        late = [n for n, p in enumerate(request.papers, 1) if p.year and p.year >= middle]
+        themes = [
+            Theme(name=f"(demo) Before {middle}", summary="Earlier work.", numbers=early),
+            Theme(name=f"(demo) {middle} and later", summary="Recent work.", numbers=late),
+        ]
+        return ThemeDraft(themes=[t for t in themes if len(t.numbers) >= 2])
+
     async def reading_map(self, request: ReadingMapRequest) -> ReadingMapDraft:
         """The most cited candidates (search order breaks ties), oldest first."""
         ranked = sorted(
@@ -189,6 +243,23 @@ class DemoExplainer:
                 for number, c in ranked
             ]
         )
+
+
+_REVIEW_STOP = {
+    "about", "affect", "affects", "between", "does", "effect", "effects", "from", "have", "into",
+    "paper", "papers", "study", "studies", "than", "that", "their", "there", "these", "this",
+    "what", "when", "where", "which", "with", "work", "would",
+}  # fmt: skip
+
+
+def _question_words(text: str) -> list[str]:
+    """The question's content words, in order, without repeats."""
+    found = (w.lower() for w in re.findall(r"[^\W\d_][\w\-]+", text))
+    return [w for w in dict.fromkeys(found) if len(w) > 3 and w not in _REVIEW_STOP]
+
+
+def _stem(word: str) -> str:
+    return word[:6]
 
 
 _QUOTED_TITLE = re.compile(r"[\u201c\"]([^\u201d\"]{20,200}?)[,.]?[\u201d\"]")

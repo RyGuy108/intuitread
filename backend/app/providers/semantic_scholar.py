@@ -69,11 +69,19 @@ class SemanticScholarProvider:
             raise ProviderResponseError("Semantic Scholar returned invalid data") from error
         return [to_metadata(paper) for paper in papers if paper.title]
 
-    async def search_topic(self, topic: str, *, limit: int = 25) -> list[PaperMetadata]:
+    async def search_topic(
+        self,
+        topic: str,
+        *,
+        limit: int = 25,
+        years: tuple[int | None, int | None] = (None, None),
+    ) -> list[PaperMetadata]:
         """Papers about ``topic``, most relevant first (Semantic Scholar's relevance search)."""
         if not topic.strip():
             return []
         params = {"query": topic.strip()[:300], "fields": SEARCH_FIELDS, "limit": str(limit)}
+        if any(years):
+            params["year"] = f"{years[0] or ''}-{years[1] or ''}"
         payload = await self._get("/graph/v1/paper/search", params)
         if payload is None:
             return []

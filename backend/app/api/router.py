@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 
-from app.api.routes import ai, annotations, discover, health, library, reading_maps, zotero
+from app.api.routes import ai, annotations, discover, health, library, reading_maps, reviews, zotero
 from app.api.security import require_write_access
 
 api_router = APIRouter()
@@ -11,3 +11,4 @@ api_router.include_router(ai.router, dependencies=[Depends(require_write_access)
 api_router.include_router(discover.router, dependencies=[Depends(require_write_access)])
 api_router.include_router(zotero.router, dependencies=[Depends(require_write_access)])
 api_router.include_router(reading_maps.router, dependencies=[Depends(require_write_access)])
+api_router.include_router(reviews.router, dependencies=[Depends(require_write_access)])

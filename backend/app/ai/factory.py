@@ -20,5 +20,6 @@ def build_explainer(settings: Settings) -> Explainer:
             effort=settings.anthropic_effort,
             max_tokens=settings.ai_max_output_tokens,
             cache_ttl=settings.anthropic_cache_ttl,
+            screen_model=settings.anthropic_screen_model,
         )
     return DemoExplainer()

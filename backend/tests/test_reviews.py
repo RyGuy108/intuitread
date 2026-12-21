@@ -1,0 +1,489 @@
+import asyncio
+import time
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.ai.base import (
+    AIProviderError,
+    PaperRating,
+    ReviewPlanDraft,
+    ReviewPlanRequest,
+    ScreenDraft,
+    ScreenRequest,
+    Theme,
+    ThemeDraft,
+    ThemeRequest,
+)
+from app.ai.demo_explainer import DemoExplainer
+from app.core.config import Settings
+from app.domain.paper import PaperMetadata
+from app.main import create_app
+from app.providers.arxiv import ArxivProvider
+from app.providers.openalex import OpenAlexProvider
+from app.providers.semantic_scholar import SemanticScholarProvider
+from app.services.literature_review import checked_quote, clean_queries
+from app.services.literature_search import CandidatePool, LiteratureSearch, merge_records
+from app.services.review_export import bibtex, ris, screening_csv
+from tests.conftest import FakeImporter, _create_schema
+
+ABSTRACT = "We show that sparse attention halves memory use. Results hold on long documents."
+
+
+def work(
+    number: int, title: str, *, year: int = 2020, cited: int = 10, refs: tuple[int, ...] = ()
+) -> dict[str, Any]:
+    words = ABSTRACT.split()
+    return {
+        "id": f"https://openalex.org/W{number}",
+        "doi": f"https://doi.org/10.1000/w{number}",
+        "title": title,
+        "publication_year": year,
+        "abstract_inverted_index": {w: [i] for i, w in enumerate(words)},
+        "authorships": [{"author": {"display_name": "Ada Researcher"}}],
+        "cited_by_count": cited,
+        "referenced_works": [f"https://openalex.org/W{r}" for r in refs],
+        "ids": {},
+    }
+
+
+SEARCH_HITS = [
+    work(1, "Sparse Attention for Long Documents", refs=(7,)),
+    work(2, "Efficient Transformers: A Survey", cited=900, refs=(7,)),
+    work(3, "A Field Guide to the Mosses of Oregon", year=1998),
+]
+# Found only by following citations: both hits cite it.
+CITED = work(7, "Attention Is All You Need", year=2017, cited=100_000)
+CITING = work(8, "Longer Documents with Sparse Attention", year=2023, refs=(1,))
+
+
+class FakeServices:
+    """OpenAlex, Semantic Scholar and arXiv behind one mock transport."""
+
+    def __init__(self) -> None:
+        self.requests: list[httpx.Request] = []
+        self.openalex_down = False
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        host, params = request.url.host, request.url.params
+        if host == "api.semanticscholar.org":
+            return httpx.Response(429)
+        if host == "export.arxiv.org":
+            return httpx.Response(200, text='<feed xmlns="http://www.w3.org/2005/Atom"></feed>')
+        if self.openalex_down:
+            return httpx.Response(503)
+        chosen = params["filter"]
+        if "search:" in chosen:
+            results = SEARCH_HITS
+        elif chosen.startswith("openalex:"):
+            results = [CITED] if "W7" in chosen else []
+        elif chosen.startswith("cites:W1,"):
+            results = [CITING]
+        else:
+            results = []
+        return httpx.Response(200, json={"results": results})
+
+    def filters(self) -> list[str]:
+        return [r.url.params["filter"] for r in self.requests if r.url.host == "api.openalex.org"]
+
+
+async def _no_sleep(_: float) -> None:
+    return None
+
+
+def make_search(services: FakeServices) -> LiteratureSearch:
+    def client(base: str) -> httpx.AsyncClient:
+        return httpx.AsyncClient(base_url=base, transport=httpx.MockTransport(services))
+
+    return LiteratureSearch(
+        openalex=OpenAlexProvider(
+            client("https://api.openalex.org"), api_key=None, sleep=_no_sleep
+        ),
+        scholar=SemanticScholarProvider(client("https://api.semanticscholar.org"), sleep=_no_sleep),
+        arxiv=ArxivProvider(client("https://export.arxiv.org"), sleep=_no_sleep),
+        sleep=_no_sleep,
+    )
+
+
+class ScriptedExplainer(DemoExplainer):
+    """Rates papers by title, the way a model would, and records what it was asked."""
+
+    def __init__(self) -> None:
+        self.plans: list[ReviewPlanRequest] = []
+        self.screens: list[ScreenRequest] = []
+        self.fail_screening = False
+
+    async def plan_review(self, request: ReviewPlanRequest) -> ReviewPlanDraft:
+        self.plans.append(request)
+        return ReviewPlanDraft(
+            queries=["sparse attention", "Sparse  Attention", "efficient transformers"],
+            criteria=["Studies attention that scales to long inputs"],
+        )
+
+    async def screen_papers(self, request: ScreenRequest) -> ScreenDraft:
+        self.screens.append(request)
+        if self.fail_screening:
+            raise AIProviderError("Claude is rate limited; try again in a moment")
+        ratings = []
+        for number, paper in enumerate(request.candidates, 1):
+            if "Mosses" in paper.title:
+                rating = PaperRating(number=number, score=0, reason="About mosses.")
+            elif "Survey" in paper.title:
+                # A quote that is not in the abstract must never reach the reader.
+                rating = PaperRating(
+                    number=number, score=5, reason="Broad survey.", quote="Invented sentence here."
+                )
+            else:
+                rating = PaperRating(
+                    number=number,
+                    score=9,
+                    reason="Sparse attention on long documents.",
+                    quote="We show that sparse attention halves memory use.",
+                )
+            ratings.append(rating)
+        # A rating for a paper that was never shown is ignored.
+        ratings.append(PaperRating(number=99, score=10, reason="not a candidate"))
+        return ScreenDraft(ratings=ratings)
+
+    async def map_themes(self, request: ThemeRequest) -> ThemeDraft:
+        return ThemeDraft(themes=[Theme(name="Sparse patterns", summary="s", numbers=[1, 2, 50])])
+
+
+@pytest.fixture
+def services() -> FakeServices:
+    return FakeServices()
+
+
+@pytest.fixture
+def scripted() -> ScriptedExplainer:
+    return ScriptedExplainer()
+
+
+@pytest.fixture
+def api(
+    settings: Settings, services: FakeServices, scripted: ScriptedExplainer, importer: FakeImporter
+) -> Any:
+    asyncio.run(_create_schema(settings.database_url))
+    app = create_app(
+        settings,
+        explainer=scripted,
+        importer=importer,  # type: ignore[arg-type]
+        literature_search=make_search(services),
+    )
+    with TestClient(app) as client:
+        yield client
+
+
+def run_review(api: TestClient, **body: Any) -> dict[str, Any]:
+    payload = {"question": "Does sparse attention scale to long documents?", **body}
+    created = api.post("/api/v1/reviews", json=payload)
+    assert created.status_code == 201, created.text
+    review = created.json()
+    for _ in range(200):
+        if review["status"] != "running":
+            return review  # type: ignore[no-any-return]
+        time.sleep(0.02)
+        review = api.get(f"/api/v1/reviews/{review['id']}").json()
+    raise AssertionError("the review never finished")
+
+
+def test_review_searches_screens_and_follows_citations(
+    api: TestClient, services: FakeServices, scripted: ScriptedExplainer
+) -> None:
+    review = run_review(api)
+    assert review["status"] == "done", review["error"]
+    # The plan's searches, without the repeat.
+    assert review["queries"] == ["sparse attention", "efficient transformers"]
+    assert review["criteria"] == ["Studies attention that scales to long inputs"]
+
+    papers = {p["title"]: p for p in review["papers"]}
+    assert set(papers) == {w["title"] for w in [*SEARCH_HITS, CITED, CITING]}
+    # Best first.
+    assert review["papers"][-1]["title"] == "A Field Guide to the Mosses of Oregon"
+    first = papers["Sparse Attention for Long Documents"]
+    assert first["score"] == 9
+    assert first["quote"] == "We show that sparse attention halves memory use."
+    assert first["found_by"] == "search"
+    assert first["doi"] == "10.1000/w1"
+    assert papers["Efficient Transformers: A Survey"]["quote"] == ""  # not in the abstract
+    # Found only through the relevant paper's references and the papers citing it.
+    assert papers["Attention Is All You Need"]["found_by"] == "citations"
+    assert papers["Longer Documents with Sparse Attention"]["found_by"] == "citations"
+    assert any(f.startswith("cites:W1,") for f in services.filters())
+    # The moss paper was not relevant, so its citations were not followed.
+    assert not any(f.startswith("cites:W3,") for f in services.filters())
+
+    stats = review["stats"]
+    # 3 hits x 2 queries x (best match, most cited, and full text because so few were found).
+    assert stats["sources"] == {"openalex": 18, "arxiv": 0}
+    assert stats["failed"] == ["semantic_scholar"]
+    assert stats["unique"] == 3
+    assert stats["from_citations"] == 2
+    assert (review["relevant"], review["related"]) == (3, 1)
+    assert stats["per_query"] == [9, 9]
+
+    # Themes only name papers that were shown, each in one theme.
+    assert review["themes"] == [{"name": "Sparse patterns", "summary": "s"}]
+    assert sum(p["theme"] == "Sparse patterns" for p in review["papers"]) == 2
+
+    # The screening saw the abstract and the criteria, never the model's memory.
+    assert scripted.screens[0].criteria == ["Studies attention that scales to long inputs"]
+    assert scripted.screens[0].candidates[0].abstract == ABSTRACT
+
+
+def test_review_with_the_readers_own_searches_skips_planning(
+    api: TestClient, services: FakeServices, scripted: ScriptedExplainer
+) -> None:
+    review = run_review(
+        api,
+        queries=["sparse attention, long: documents"],
+        criteria=["Reports memory use"],
+        year_from=2019,
+        year_to=2021,
+    )
+    assert review["status"] == "done"
+    assert scripted.plans == []
+    assert review["queries"] == ["sparse attention, long: documents"]
+    searches = [f for f in services.filters() if "search:" in f]
+    # Filter syntax in the reader's words can't break the search apart.
+    assert searches[0].startswith("title_and_abstract.search:sparse attention long documents,")
+    assert all("publication_year:2019-2021" in f for f in searches)
+    # Out of the year range: the 1998 and 2017 papers.
+    assert {p["year"] for p in review["papers"]} == {2020}
+
+
+def test_review_fails_plainly_when_nothing_can_be_searched(
+    api: TestClient, services: FakeServices
+) -> None:
+    services.openalex_down = True
+    review = run_review(api)
+    assert review["status"] == "failed"
+    assert "didn't answer" in review["error"]
+    assert review["papers"] == []
+
+
+def test_review_fails_plainly_when_nothing_can_be_rated(
+    api: TestClient, scripted: ScriptedExplainer
+) -> None:
+    scripted.fail_screening = True
+    review = run_review(api)
+    assert review["status"] == "failed"
+    assert "rate limited" in review["error"]
+
+
+def test_decisions_exports_and_delete(api: TestClient) -> None:
+    review = run_review(api)
+    rid = review["id"]
+    relevant = [p for p in review["papers"] if (p["score"] or 0) >= 7]
+    keep, skip = relevant[0], relevant[1]
+
+    # Before any decision, "kept" means the relevant papers.
+    bib = api.get(f"/api/v1/reviews/{rid}/export.bib").text
+    assert bib.count("@article{") == 3
+
+    assert (
+        api.patch(f"/api/v1/reviews/{rid}/papers/{keep['id']}", json={"decision": "keep"}).json()[
+            "decision"
+        ]
+        == "keep"
+    )
+    api.patch(f"/api/v1/reviews/{rid}/papers/{skip['id']}", json={"decision": "skip"})
+    assert (
+        api.patch(
+            f"/api/v1/reviews/other/papers/{keep['id']}", json={"decision": "keep"}
+        ).status_code
+        == 404
+    )
+    assert (
+        api.patch(
+            f"/api/v1/reviews/{rid}/papers/{keep['id']}", json={"decision": "maybe"}
+        ).status_code
+        == 422
+    )
+
+    listed = api.get("/api/v1/reviews").json()
+    assert [(r["id"], r["relevant"], r["related"], r["kept"]) for r in listed] == [(rid, 3, 1, 1)]
+
+    bib = api.get(f"/api/v1/reviews/{rid}/export.bib")
+    assert bib.text.count("@article{") == 1 and keep["title"] in bib.text
+    assert "attachment" in bib.headers["content-disposition"]
+    ris_text = api.get(f"/api/v1/reviews/{rid}/export.ris?papers=relevant").text
+    assert ris_text.count("TY  - JOUR") == 2 and skip["title"] not in ris_text
+    sheet = api.get(f"/api/v1/reviews/{rid}/export.csv?papers=all").text
+    assert len(sheet.strip().splitlines()) == 6 and "Mosses" in sheet
+
+    # Undo a decision.
+    assert (
+        api.patch(f"/api/v1/reviews/{rid}/papers/{keep['id']}", json={"decision": None}).json()[
+            "decision"
+        ]
+        is None
+    )
+
+    assert api.delete(f"/api/v1/reviews/{rid}").status_code == 204
+    assert api.get(f"/api/v1/reviews/{rid}").status_code == 404
+    assert api.get("/api/v1/reviews").json() == []
+
+
+def test_a_paper_added_to_the_library_is_marked(api: TestClient, importer: FakeImporter) -> None:
+    review = run_review(api)
+    target = next(
+        p for p in review["papers"] if p["title"] == "Sparse Attention for Long Documents"
+    )
+    assert target["library_paper_id"] is None
+    assert target["link"] is None  # a DOI with no open copy, and DOI import is off
+    added = api.post("/api/v1/papers/import", json={"link": "2608.00001"}).json()
+    again = api.get(f"/api/v1/reviews/{review['id']}").json()
+    marked = next(p for p in again["papers"] if p["id"] == target["id"])
+    assert marked["library_paper_id"] == added["id"]
+
+
+def test_review_rejects_bad_input(api: TestClient) -> None:
+    assert api.post("/api/v1/reviews", json={"question": "short"}).status_code == 422
+    backwards = {"question": "Does sparse attention scale?", "year_from": 2024, "year_to": 2020}
+    assert api.post("/api/v1/reviews", json=backwards).status_code == 422
+    assert api.get("/api/v1/reviews/nope").status_code == 404
+
+
+def test_demo_mode_runs_a_review_without_a_model(
+    settings: Settings, services: FakeServices
+) -> None:
+    asyncio.run(_create_schema(settings.database_url))
+    app = create_app(settings, explainer=DemoExplainer(), literature_search=make_search(services))
+    with TestClient(app) as client:
+        review = run_review(client)
+    assert review["status"] == "done", review["error"]
+    top = review["papers"][0]
+    assert top["reason"].startswith("(demo)")
+    assert top["quote"] in ABSTRACT
+
+
+def test_pool_merges_a_preprint_with_its_published_version() -> None:
+    pool = CandidatePool()
+    preprint = PaperMetadata(
+        title="Attention Is All You Need",
+        year=2017,
+        doi="10.48550/arxiv.1706.03762",
+        abstract="The dominant sequence transduction models...",
+        citation_count=5,
+    )
+    published = PaperMetadata(
+        title="Attention is all you need",
+        year=2017,
+        venue="NeurIPS",
+        doi="10.5555/3295222",
+        openalex_id="W1",
+        citation_count=100,
+    )
+    pool.add(preprint, "arxiv", 1.0)
+    merged = pool.add(published, "openalex", 0.5)
+    assert len(pool) == 1
+    assert merged.sources == {"arxiv", "openalex"} and merged.score == 1.5
+    record = merged.record
+    assert (record.venue, record.doi, record.arxiv_id) == (
+        "NeurIPS",
+        "10.5555/3295222",
+        "1706.03762",
+    )
+    assert record.abstract and record.citation_count == 100
+    # Same title, a decade apart: a different work.
+    pool.add(PaperMetadata(title="Attention Is All You Need", year=2030), "openalex")
+    assert len(pool) == 2
+    # A short generic title never merges on the title alone.
+    pool.add(PaperMetadata(title="Introduction", year=2020, doi="10.1/a"), "openalex")
+    pool.add(PaperMetadata(title="Introduction", year=2020, doi="10.1/b"), "openalex")
+    assert len(pool) == 4
+
+
+def test_pool_joins_two_candidates_a_third_record_links() -> None:
+    pool = CandidatePool()
+    pool.add(PaperMetadata(title="One Paper Title Here", arxiv_id="2001.00001"), "arxiv", 1.0)
+    pool.add(PaperMetadata(title="A Renamed Paper Title", doi="10.1/x"), "openalex", 1.0)
+    pool.add(
+        PaperMetadata(title="A Renamed Paper Title", arxiv_id="2001.00001", doi="10.1/x"), "s2"
+    )
+    assert len(pool) == 1
+    assert pool.ranked()[0].sources == {"arxiv", "openalex", "s2"}
+
+
+def test_central_papers_rank_higher() -> None:
+    pool = CandidatePool()
+    pool.add(PaperMetadata(title="A Peripheral Paper Here", openalex_id="W1"), "openalex", 1.0)
+    pool.add(PaperMetadata(title="The Paper Everyone Cites", openalex_id="W2"), "openalex", 0.9)
+    for n in range(3, 9):
+        pool.add(
+            PaperMetadata(
+                title=f"Follow-up Study Number {n}", openalex_id=f"W{n}", references=("W2",)
+            ),
+            "openalex",
+            0.1,
+        )
+    assert pool.ranked()[0].record.openalex_id == "W2"
+
+
+def test_merge_keeps_the_better_linked_record() -> None:
+    a = PaperMetadata(title="T", openalex_id="W1", citation_count=3, references=("W9",))
+    b = PaperMetadata(title="T", openalex_id="W2", citation_count=50, references=("W8",))
+    merged = merge_records(a, b)
+    assert merged.openalex_id == "W2" and set(merged.references) == {"W8", "W9"}
+
+
+def test_helpers() -> None:
+    assert clean_queries(["  a  b ", "A B", ""], "the question") == ["a b"]
+    assert clean_queries([], " the   question ") == ["the question"]
+    assert checked_quote(ABSTRACT, "sparse attention halves memory use") != ""
+    assert checked_quote(ABSTRACT, "sparse attention doubles memory use") == ""
+    assert checked_quote(None, "anything at all here") == ""
+
+
+def test_export_formats() -> None:
+    records = [
+        {
+            "title": "The 50% Rule & Other_Stories",
+            "authors": ["Ashish Vaswani", "Noam Shazeer"],
+            "year": 2017,
+            "arxiv_id": "1706.03762",
+            "doi": "10.48550/arxiv.1706.03762",
+        },
+        {"title": "The 50% Rule Revisited", "authors": ["Ana Vaswani"], "year": 2017, "venue": "J"},
+        {"title": "=cmd()", "authors": [], "year": None},
+    ]
+    text = bibtex(records)
+    assert "@article{vaswani201750," in text and "@article{vaswani201750b," in text
+    assert r"The 50\% Rule \& Other\_Stories" in text
+    assert "author = {Ashish Vaswani and Noam Shazeer}" in text
+    assert "journal = {arXiv preprint arXiv:1706.03762}" in text
+    assert "@article{unknowncmd," in text
+    assert ris(records).count("ER  - ") == 3 and "AU  - Noam Shazeer" in ris(records)
+    sheet = screening_csv([{"record": r, "score": 8, "reason": "-1 reason"} for r in records])
+    lines = sheet.splitlines()
+    assert lines[0].startswith("title,authors,year")
+    assert "'=cmd()" in lines[3] and "'-1 reason" in lines[1]
+
+
+def test_openalex_works_without_a_key_and_reads_old_arxiv_ids() -> None:
+    seen: list[httpx.URL] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url)
+        old = work(5, "An Old Paper")
+        old["ids"] = {"arxiv": "https://arxiv.org/abs/hep-th/9901001v2"}
+        return httpx.Response(200, json={"results": [old]})
+
+    async def run() -> list[PaperMetadata]:
+        client = httpx.AsyncClient(
+            base_url="https://api.openalex.org", transport=httpx.MockTransport(handler)
+        )
+        provider = OpenAlexProvider(client, api_key=None, sleep=_no_sleep)
+        return await provider.search_papers("AND graphs (OR) trees", most_cited=True)
+
+    found = asyncio.run(run())
+    assert found[0].arxiv_id == "hep-th/9901001"
+    assert (found[0].openalex_id, found[0].citation_count) == ("W5", 10)
+    assert "api_key" not in seen[0].params
+    assert seen[0].params["sort"] == "cited_by_count:desc"
+    # Operators in the reader's words are searched as words.
+    assert "search:and graphs or trees," in seen[0].params["filter"]

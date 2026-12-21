@@ -1,0 +1,257 @@
+"""Literature reviews: search the literature for a question, screen it, keep what matters."""
+
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Request, Response, status
+from sqlalchemy import case, func, select
+
+from app.api.deps import ReviewRunnerDep, SessionDep
+from app.api.routes.discover import _library
+from app.api.schemas import (
+    ReviewCreate,
+    ReviewDecision,
+    ReviewOut,
+    ReviewPaperOut,
+    ReviewSummaryOut,
+)
+from app.db.models import LiteratureReview, ReviewPaper
+from app.domain.paper import PaperMetadata
+from app.services.literature_review import RELATED, RELEVANT
+from app.services.paper_check import LibraryEntry, library_owner
+from app.services.review_export import bibtex, ris, screening_csv
+from app.services.wikilinks import safe_filename
+
+router = APIRouter(tags=["literature reviews"])
+
+INTERRUPTED = "The search was interrupted (the app restarted). Run it again."
+
+
+def _paper_out(paper: ReviewPaper, library: list[LibraryEntry], doi_import: bool) -> ReviewPaperOut:
+    record = PaperMetadata.model_validate(paper.record)
+    link = record.arxiv_id or (
+        f"https://doi.org/{record.doi}" if record.doi and doi_import else record.pdf_url
+    )
+    return ReviewPaperOut(
+        id=paper.id,
+        title=record.title,
+        authors=list(record.authors),
+        year=record.year,
+        venue=record.venue,
+        abstract=record.abstract,
+        doi=record.doi,
+        arxiv_id=record.arxiv_id,
+        url=(f"https://doi.org/{record.doi}" if record.doi else None)
+        or (f"https://arxiv.org/abs/{record.arxiv_id}" if record.arxiv_id else None)
+        or record.landing_page_url,
+        citation_count=record.citation_count,
+        sources=paper.sources,
+        found_by=paper.found_by,
+        score=paper.score,
+        reason=paper.reason,
+        quote=paper.quote,
+        theme=paper.theme,
+        decision=paper.decision,
+        link=link,
+        library_paper_id=library_owner(library, record),
+    )
+
+
+async def _load(session: SessionDep, runner: ReviewRunnerDep, review_id: str) -> LiteratureReview:
+    review = await session.get(LiteratureReview, review_id)
+    if review is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "review not found")
+    if review.status == "running" and not runner.running(review_id):
+        # Nothing is working on it any more. Read it again first: it may have just finished.
+        await session.refresh(review)
+        if review.status == "running":
+            review.status, review.error = "failed", INTERRUPTED
+            await session.commit()
+    return review
+
+
+def _summary(review: LiteratureReview, counts: tuple[int, int, int]) -> ReviewSummaryOut:
+    return ReviewSummaryOut(
+        id=review.id,
+        question=review.question,
+        year_from=review.year_from,
+        year_to=review.year_to,
+        depth=review.depth,
+        status=review.status,
+        error=review.error,
+        stage=str(review.stats.get("stage", "planning")),
+        relevant=counts[0],
+        related=counts[1],
+        kept=counts[2],
+        created_at=review.created_at,
+    )
+
+
+async def _papers(session: SessionDep, review_id: str) -> list[ReviewPaper]:
+    rows = await session.scalars(
+        select(ReviewPaper)
+        .where(ReviewPaper.review_id == review_id)
+        .order_by(ReviewPaper.score.desc().nulls_last(), ReviewPaper.search_score.desc())
+    )
+    return list(rows.all())
+
+
+async def _out(request: Request, session: SessionDep, review: LiteratureReview) -> ReviewOut:
+    papers = await _papers(session, review.id)
+    library = await _library(session)
+    doi_import: bool = request.app.state.doi_import
+    scores = [p.score for p in papers]
+    counts = (
+        sum(s is not None and s >= RELEVANT for s in scores),
+        sum(s is not None and RELATED <= s < RELEVANT for s in scores),
+        sum(p.decision == "keep" for p in papers),
+    )
+    return ReviewOut(
+        **_summary(review, counts).model_dump(),
+        queries=review.queries,
+        criteria=review.criteria,
+        stats=review.stats,
+        themes=review.themes,
+        papers=[_paper_out(p, library, doi_import) for p in papers],
+    )
+
+
+@router.get("/reviews", response_model=list[ReviewSummaryOut])
+async def list_reviews(session: SessionDep, runner: ReviewRunnerDep) -> list[ReviewSummaryOut]:
+    reviews = await session.scalars(
+        select(LiteratureReview).order_by(LiteratureReview.created_at.desc())
+    )
+    score = ReviewPaper.score
+    rows = await session.execute(
+        select(
+            ReviewPaper.review_id,
+            func.sum(case((score >= RELEVANT, 1), else_=0)),
+            func.sum(case(((score >= RELATED) & (score < RELEVANT), 1), else_=0)),
+            func.sum(case((ReviewPaper.decision == "keep", 1), else_=0)),
+        ).group_by(ReviewPaper.review_id)
+    )
+    counts = {row[0]: (int(row[1] or 0), int(row[2] or 0), int(row[3] or 0)) for row in rows}
+    out: list[ReviewSummaryOut] = []
+    for review in reviews.all():
+        summary = _summary(review, counts.get(review.id, (0, 0, 0)))
+        if review.status == "running" and not runner.running(review.id):
+            summary.status, summary.error = "failed", INTERRUPTED
+        out.append(summary)
+    return out
+
+
+@router.post("/reviews", response_model=ReviewOut, status_code=status.HTTP_201_CREATED)
+async def start_review(
+    payload: ReviewCreate, request: Request, session: SessionDep, runner: ReviewRunnerDep
+) -> ReviewOut:
+    """Start a review. It runs in the background: read it again until its status is "done".
+
+    A quick review makes about 5 AI calls, a thorough one about 10. Give ``queries`` and
+    ``criteria`` to repeat an earlier review's search exactly, or to run your own.
+    """
+    review = LiteratureReview(
+        question=payload.question,
+        year_from=payload.year_from,
+        year_to=payload.year_to,
+        depth=payload.depth,
+        status="running",
+        queries=payload.queries,
+        criteria=payload.criteria,
+        themes=[],
+        stats={"stage": "planning"},
+    )
+    session.add(review)
+    await session.commit()
+    runner.start(review.id)
+    return await _out(request, session, review)
+
+
+@router.get("/reviews/{review_id}", response_model=ReviewOut)
+async def get_review(
+    review_id: str, request: Request, session: SessionDep, runner: ReviewRunnerDep
+) -> ReviewOut:
+    return await _out(request, session, await _load(session, runner, review_id))
+
+
+@router.delete("/reviews/{review_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_review(review_id: str, session: SessionDep, runner: ReviewRunnerDep) -> Response:
+    """Delete the review and its screening. Papers added to the library stay there."""
+    review = await _load(session, runner, review_id)
+    runner.cancel(review_id)
+    for paper in await _papers(session, review_id):
+        await session.delete(paper)
+    await session.delete(review)
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.patch("/reviews/{review_id}/papers/{paper_id}", response_model=ReviewPaperOut)
+async def decide(
+    review_id: str,
+    paper_id: str,
+    payload: ReviewDecision,
+    request: Request,
+    session: SessionDep,
+) -> ReviewPaperOut:
+    """Record the reader's own call on a paper: keep it, skip it, or undecided (null)."""
+    paper = await session.get(ReviewPaper, paper_id)
+    if paper is None or paper.review_id != review_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "paper not found in this review")
+    paper.decision = payload.decision
+    await session.commit()
+    return _paper_out(paper, await _library(session), request.app.state.doi_import)
+
+
+EXPORTS = {
+    "bib": ("application/x-bibtex", bibtex),
+    "ris": ("application/x-research-info-systems", ris),
+}
+
+
+@router.get("/reviews/{review_id}/export.{kind}")
+async def export_review(
+    review_id: str,
+    kind: Literal["bib", "ris", "csv"],
+    session: SessionDep,
+    runner: ReviewRunnerDep,
+    papers: Literal["kept", "relevant", "all"] = "kept",
+) -> Response:
+    """Download the review's papers. ``kept`` falls back to the relevant ones when nothing has
+    been kept yet; ``all`` is everything screened, for a record of the screening."""
+    review = await _load(session, runner, review_id)
+    rows = await _papers(session, review_id)
+    kept = [p for p in rows if p.decision == "keep"]
+    if papers == "all":
+        chosen = rows
+    elif papers == "kept" and kept:
+        chosen = kept
+    else:
+        chosen = [
+            p for p in rows if p.score is not None and p.score >= RELEVANT and p.decision != "skip"
+        ]
+    if kind == "csv":
+        media, body = (
+            "text/csv",
+            screening_csv(
+                [
+                    {
+                        "record": p.record,
+                        "score": p.score,
+                        "theme": p.theme,
+                        "decision": p.decision,
+                        "found_by": p.found_by,
+                        "reason": p.reason,
+                        "quote": p.quote,
+                    }
+                    for p in chosen
+                ]
+            ),
+        )
+    else:
+        media, render = EXPORTS[kind]
+        body = render([p.record for p in chosen])
+    name = safe_filename(review.question)[:60] or "review"
+    return Response(
+        body,
+        media_type=f"{media}; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{name}.{kind}"'},
+    )
