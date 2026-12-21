@@ -153,6 +153,8 @@ def _parse_entry(entry: ElementTree.Element) -> PaperMetadata:
         venue=_optional_text(entry, "arxiv:journal_ref"),
         landing_page_url=landing_url,
         pdf_url=pdf_url,
+        entry_type="article",
+        source="arxiv",
     )
 
 

@@ -9,16 +9,22 @@ from app.providers.base import (
     ProviderConfigurationError,
     ProviderResponseError,
 )
+from app.providers.crossref import CrossrefProvider
 from app.providers.openalex import OpenAlexProvider
-from app.services.link_parser import LinkKind, parse_link
-from app.services.paper_check import normalize_title
+from app.services.link_parser import LinkKind, UnsupportedLinkError, parse_link
+from app.services.paper_check import normalize_title, title_match
 from app.services.pdf_fetcher import PdfDownloadError, PdfFetcher
-from app.services.pdf_text import extract_pdf
+from app.services.pdf_text import ExtractedPdf, extract_pdf, guess_title
 
 logger = logging.getLogger(__name__)
 
-# An upload waits this long at most for arXiv to supply the paper's details.
-IDENTIFY_SECONDS = 8.0
+# An upload waits this long at most for arXiv and Crossref to supply the paper's details.
+IDENTIFY_SECONDS = 12.0
+# A record found by title alone counts as the published paper only when the PDF names its venue,
+# or when enough papers cite it. Crossref also holds reposts and copies under the same title.
+WELL_CITED = 20
+PUBLISHED = {"article-journal", "paper-conference", "chapter", "book"}
+_FAILED = (PaperNotFoundError, ProviderResponseError, ProviderConfigurationError)
 
 
 @dataclass(frozen=True)
@@ -30,7 +36,8 @@ class ImportedPdf:
 
 
 class LinkImporter:
-    """Turns a pasted arXiv link, DOI or PDF URL into PDF bytes plus whatever metadata exists."""
+    """Turns a pasted arXiv link, DOI or PDF URL into PDF bytes plus whatever metadata exists,
+    and works out the bibliographic details of a PDF that came with none."""
 
     def __init__(
         self,
@@ -39,9 +46,11 @@ class LinkImporter:
         openalex: OpenAlexProvider | None,
         fetcher: PdfFetcher,
         arxiv_pdf_base_url: str,
+        crossref: CrossrefProvider | None = None,
     ) -> None:
         self._arxiv = arxiv
         self._openalex = openalex
+        self._crossref = crossref
         self._fetcher = fetcher
         self._arxiv_pdf_base_url = arxiv_pdf_base_url.rstrip("/")
 
@@ -52,7 +61,10 @@ class LinkImporter:
             pdf_url = f"{self._arxiv_pdf_base_url}/pdf/{parsed.value}"
             data = await self._fetcher.fetch(pdf_url)
             return ImportedPdf(
-                data, metadata, metadata.landing_page_url or pdf_url, f"{parsed.value}.pdf"
+                data,
+                await self._published(metadata),
+                metadata.landing_page_url or pdf_url,
+                f"{parsed.value}.pdf",
             )
         if parsed.kind is LinkKind.DOI:
             if self._openalex is None:
@@ -71,27 +83,153 @@ class LinkImporter:
                     "publisher and upload the file"
                 )
             data = await self._fetcher.fetch(pdf_url)
+            # The publisher's record has the volume, issue and pages that OpenAlex leaves out.
+            record = await self._crossref_doi(parsed.value)
+            if record is not None:
+                metadata = _merge(record, metadata)
             return ImportedPdf(data, metadata, f"https://doi.org/{parsed.value}", "paper.pdf")
         data = await self._fetcher.fetch(parsed.value)
         name = parsed.value.rstrip("/").rsplit("/", 1)[-1] or "paper.pdf"
         return ImportedPdf(data, await self.identify(data), parsed.value, name)
 
     async def identify(self, data: bytes) -> PaperMetadata | None:
-        """The arXiv record of a PDF that carries arXiv's stamp, or None.
+        """The bibliographic record of a PDF, or None when no record can be tied to it.
 
-        A PDF rarely names its authors or year, so without this an uploaded paper had neither,
-        and its citation was unusable. The record counts only when its title is on page one.
+        A PDF rarely names its authors, year or venue in a form a program can read, so without
+        this an uploaded paper had none, and its citation was unusable. Tried in order: the
+        arXiv stamp in the margin, a DOI printed on page one, then the title. A record counts
+        only when its title is on page one, so a DOI or stamp that belongs to another paper
+        (one it cites, say) is never taken for this one.
         """
         extracted = extract_pdf(data)
-        if extracted.arxiv_id is None:
-            return None
         try:
             async with asyncio.timeout(IDENTIFY_SECONDS):
-                found = await self._arxiv.lookup(extracted.arxiv_id)
-        except (PaperNotFoundError, ProviderResponseError, TimeoutError) as error:
-            logger.info("identify.failed", extra={"reason": str(error) or "timeout"})
+                return await self._identify(extracted)
+        except TimeoutError:
+            logger.info("identify.failed", extra={"reason": "timeout"})
             return None
-        # Compared without spaces: a title may be split over lines or set in small capitals.
-        title = normalize_title(found.title).replace(" ", "")
-        page = normalize_title(extracted.pages[0]).replace(" ", "")
-        return found if title and title in page else None
+
+    async def lookup(self, query: str) -> PaperMetadata | None:
+        """The record for a DOI, an arXiv ID or link, or a title that a reader typed in."""
+        try:
+            parsed = parse_link(query)
+        except UnsupportedLinkError:
+            parsed = None
+        if parsed is not None and parsed.kind is LinkKind.ARXIV:
+            return await self._published(await self._arxiv.lookup(parsed.value))
+        if parsed is not None and parsed.kind is LinkKind.DOI:
+            if self._crossref is not None:
+                try:
+                    return await self._crossref.lookup_doi(parsed.value)
+                except PaperNotFoundError:
+                    if self._openalex is None:
+                        raise
+            if self._openalex is not None:
+                return await self._openalex.lookup_doi(parsed.value)
+            raise PaperNotFoundError("no service is set up to look up DOIs")
+        return await self._by_title(query, None)
+
+    async def _identify(self, extracted: ExtractedPdf) -> PaperMetadata | None:
+        page_one = normalize_title(extracted.pages[0]).replace(" ", "") if extracted.pages else ""
+
+        def on_page(record: PaperMetadata) -> bool:
+            # Compared without spaces: a title may be split over lines or set in small capitals.
+            title = normalize_title(record.title).replace(" ", "")
+            return bool(title) and title in page_one
+
+        if extracted.arxiv_id is not None:
+            try:
+                found = await self._arxiv.lookup(extracted.arxiv_id)
+            except _FAILED as error:
+                logger.info("identify.failed", extra={"reason": str(error)})
+                return None
+            return await self._published(found) if on_page(found) else None
+        for doi in extracted.dois:
+            record = await self._crossref_doi(doi)
+            if record is not None and on_page(record):
+                return record
+        title = guess_title(extracted, "")
+        if len(normalize_title(title)) < 12:
+            return None
+        return await self._by_title(title, extracted)
+
+    async def _by_title(self, title: str, extracted: ExtractedPdf | None) -> PaperMetadata | None:
+        """The best record with this title. With the PDF (``extracted``) the match must be exact
+        and on page one; a title typed by the reader, who will check the result, may be looser."""
+        strict = extracted is not None
+        page_one = normalize_title(extracted.pages[0]) if extracted and extracted.pages else ""
+        squeezed = page_one.replace(" ", "")
+
+        def matches(record: PaperMetadata) -> bool:
+            score = title_match(record.title, title)
+            if not strict:
+                return score >= 0.9
+            return score >= 0.97 and normalize_title(record.title).replace(" ", "") in squeezed
+
+        async def search(source: CrossrefProvider | ArxivProvider | None) -> list[PaperMetadata]:
+            if source is None:
+                return []
+            try:
+                return [r for r in await source.search_title(title) if matches(r)]
+            except _FAILED:
+                return []
+
+        registered, preprints = await asyncio.gather(search(self._crossref), search(self._arxiv))
+        if not strict:
+            # The closest title wins; between equals, a published record, then the most cited.
+            ranked = sorted(
+                [*registered, *preprints],
+                key=lambda r: (
+                    -round(title_match(r.title, title), 2),
+                    r.entry_type not in PUBLISHED,
+                    -(r.citation_count or 0),
+                ),
+            )
+            return ranked[0] if ranked else None
+        preprint = preprints[0] if preprints else None
+
+        def trusted(record: PaperMetadata) -> bool:
+            if record.entry_type not in PUBLISHED:
+                return False
+            if (record.citation_count or 0) >= WELL_CITED:
+                return True
+            venue = [w for w in normalize_title(record.venue or "").split() if len(w) > 3]
+            return bool(venue) and sum(w in page_one for w in venue) >= 0.6 * len(venue)
+
+        published = sorted(
+            (r for r in registered if trusted(r)), key=lambda r: -(r.citation_count or 0)
+        )
+        if published:
+            return _merge(published[0], preprint) if preprint else published[0]
+        return await self._published(preprint) if preprint else None
+
+    async def _published(self, preprint: PaperMetadata) -> PaperMetadata:
+        """An arXiv record, with the published version's details when arXiv knows its DOI."""
+        if not preprint.doi:
+            return preprint
+        record = await self._crossref_doi(preprint.doi)
+        if record is None or title_match(record.title, preprint.title) < 0.85:
+            return preprint
+        return _merge(record, preprint)
+
+    async def _crossref_doi(self, doi: str) -> PaperMetadata | None:
+        if self._crossref is None:
+            return None
+        try:
+            return await self._crossref.lookup_doi(doi)
+        except _FAILED as error:
+            logger.info("identify.failed", extra={"reason": str(error)})
+            return None
+
+
+def _merge(published: PaperMetadata, other: PaperMetadata) -> PaperMetadata:
+    """The published record, keeping what only the other record knows (arXiv ID, abstract, PDF)."""
+    return published.model_copy(
+        update={
+            "arxiv_id": published.arxiv_id or other.arxiv_id,
+            "abstract": other.abstract or published.abstract,
+            "pdf_url": published.pdf_url or other.pdf_url,
+            "authors": published.authors or other.authors,
+            "year": published.year or other.year,
+        }
+    )

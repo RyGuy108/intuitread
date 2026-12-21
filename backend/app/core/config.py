@@ -52,6 +52,10 @@ class Settings(BaseSettings):
     arxiv_base_url: str = "https://export.arxiv.org"
     arxiv_pdf_base_url: str = "https://arxiv.org"
     openalex_base_url: str = "https://api.openalex.org"
+    # Crossref gives the published details of a paper (venue, volume, pages) by DOI or title.
+    # It needs no key. CROSSREF_MAILTO, a contact address, moves requests to its faster pool.
+    crossref_base_url: str = "https://api.crossref.org"
+    crossref_mailto: str | None = None
     zotero_base_url: str = "https://api.zotero.org"
     openalex_api_key: SecretStr | None = None
     # Used to check that papers the AI recommends exist. Works without a key; a free key from

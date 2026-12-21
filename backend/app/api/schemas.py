@@ -42,6 +42,13 @@ class PaperSummaryOut(ORM):
     doi: str | None
     arxiv_id: str | None
     source_url: str | None
+    volume: str | None
+    issue: str | None
+    page_range: str | None
+    publisher: str | None
+    entry_type: str | None
+    cite_key: str | None
+    details_source: str | None
     reading_status: str
     last_opened_at: datetime | None
     last_page: int | None
@@ -73,16 +80,88 @@ class PaperImport(BaseModel):
 ReadingStatus = Literal["not_started", "in_progress", "read"]
 
 
+EntryType = Literal[
+    "article-journal",
+    "paper-conference",
+    "article",
+    "chapter",
+    "book",
+    "thesis",
+    "report",
+    "dataset",
+]
+DetailsSource = Literal["crossref", "arxiv", "openalex", "zotero", "pdf", "manual"]
+Short = Annotated[str, StringConstraints(strip_whitespace=True, max_length=50)]
+Long = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
+# Fields a reader may clear: sent as null or "" they are emptied, left out they stay as they are.
+DETAIL_FIELDS = (
+    "year",
+    "venue",
+    "doi",
+    "arxiv_id",
+    "volume",
+    "issue",
+    "page_range",
+    "publisher",
+    "entry_type",
+    "cite_key",
+)
+
+
 class PaperUpdate(BaseModel):
     title: (
         Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
         | None
     ) = None
-    authors: list[str] | None = None
+    authors: list[Long] | None = Field(default=None, max_length=5000)
+    year: int | None = Field(default=None, ge=1000, le=2200)
+    venue: Long | None = None
+    doi: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
+    arxiv_id: Short | None = None
+    volume: Short | None = None
+    issue: Short | None = None
+    page_range: Short | None = None
+    publisher: Long | None = None
+    entry_type: EntryType | None = None
+    # A BibTeX key of the reader's own, e.g. "vaswani2017attention".
+    cite_key: (
+        Annotated[
+            str,
+            StringConstraints(
+                strip_whitespace=True, max_length=120, pattern=r"^[A-Za-z0-9_:.+/\-]*$"
+            ),
+        ]
+        | None
+    ) = None
+    # Where the details being saved came from; "manual" when the reader typed or changed them.
+    details_source: DetailsSource | None = None
     summary: Annotated[str, StringConstraints(max_length=100_000)] | None = None
     folder_id: str | None = None
     move_to_root: bool = False
     reading_status: ReadingStatus | None = None
+
+
+class DetailsLookupIn(BaseModel):
+    """A DOI, an arXiv ID or link, or a title to look up. Empty: work it out from the PDF."""
+
+    query: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
+
+
+class PaperDetailsOut(BaseModel):
+    """A record found for a paper, for the reader to check before it replaces the saved one."""
+
+    title: str
+    authors: list[str]
+    year: int | None
+    venue: str | None
+    doi: str | None
+    arxiv_id: str | None
+    volume: str | None
+    issue: str | None
+    page_range: str | None
+    publisher: str | None
+    entry_type: str | None
+    source: str | None
 
 
 class PaperOpened(BaseModel):

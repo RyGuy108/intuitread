@@ -39,6 +39,18 @@ class Paper(Base):
     doi: Mapped[str | None] = mapped_column(String(200), index=True)
     arxiv_id: Mapped[str | None] = mapped_column(String(50), index=True)
     source_url: Mapped[str | None] = mapped_column(String(1000))
+    # The rest of what a reference needs. `entry_type` is the kind of work as citation styles
+    # (CSL) name it, e.g. "article-journal", "paper-conference" or "article" for a preprint.
+    volume: Mapped[str | None] = mapped_column(String(50))
+    issue: Mapped[str | None] = mapped_column(String(50))
+    page_range: Mapped[str | None] = mapped_column(String(50))
+    publisher: Mapped[str | None] = mapped_column(String(300))
+    entry_type: Mapped[str | None] = mapped_column(String(40))
+    # The reader's own BibTeX key; when empty the key is made from author, year and title.
+    cite_key: Mapped[str | None] = mapped_column(String(120))
+    # Where the details came from: "crossref", "arxiv", "openalex", "zotero", "pdf" (read off
+    # the file, so likely incomplete) or "manual" once the reader has corrected them.
+    details_source: Mapped[str | None] = mapped_column(String(20))
     pdf_key: Mapped[str] = mapped_column(String(200))
     page_count: Mapped[int] = mapped_column(Integer, default=0)
     folder_id: Mapped[str | None] = mapped_column(

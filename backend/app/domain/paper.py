@@ -18,3 +18,12 @@ class PaperMetadata(BaseModel):
     pdf_url: str | None = None
     # How often other papers cite it, when the source says (topic searches use it to rank).
     citation_count: int | None = None
+    # What a reference list needs beyond the venue. `entry_type` is the kind of work as citation
+    # styles (CSL) name it: "article-journal", "paper-conference", "article" (a preprint), ...
+    volume: str | None = None
+    issue: str | None = None
+    page_range: str | None = None
+    publisher: str | None = None
+    entry_type: str | None = None
+    # The service the record came from: "crossref", "arxiv", "openalex" or "zotero".
+    source: str | None = None

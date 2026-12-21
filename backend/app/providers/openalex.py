@@ -151,6 +151,7 @@ def to_metadata(work: _Work) -> PaperMetadata:
         landing_page_url=location.landing_page_url or work.id,
         pdf_url=oa.pdf_url or location.pdf_url,
         citation_count=work.cited_by_count,
+        source="openalex",
     )
 
 
