@@ -4389,6 +4389,7 @@ code.citeValue {
   padding: 6px 10px 6px 8px;
   color: var(--fg-faint);
   border-left: 1px solid var(--line);
+}
 
 /* Literature review ------------------------------------------------------------------------- */
 
@@ -4823,5 +4824,126 @@ kbd {
   .reviewActions .textButton,
   .reviewActions .hint {
     flex-basis: auto;
+  }
+}
+
+/* Selecting several papers in the library ----------------------------------- */
+
+.paperTable .selectCol {
+  width: 1%;
+  padding-right: 0;
+  /* A finger dragged down the checkboxes selects instead of scrolling. */
+  touch-action: none;
+}
+.selectCol input {
+  display: block;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+  opacity: 0.5;
+}
+.selectCol input:checked,
+.selectCol input:indeterminate,
+.selectCol input:focus-visible,
+.hasSelection .selectCol input,
+.paperTable tr:hover .selectCol input {
+  opacity: 1;
+}
+.paperTable td.selectCol {
+  cursor: pointer;
+}
+.paperTable td.selectCol input {
+  pointer-events: none;
+}
+/* The title is only as wide as its text, so the space after it can start a selection. */
+.paperTable tr[data-paper-id] .paperTitle {
+  width: fit-content;
+  max-width: 100%;
+}
+.paperTable tbody tr.selected,
+.paperTable tbody tr.selected:hover {
+  background: var(--accent-tint);
+}
+.selectionBox {
+  position: fixed;
+  z-index: 20;
+  border: 1px solid var(--accent);
+  border-radius: 2px;
+  background: var(--accent-tint);
+  pointer-events: none;
+}
+/* A column, so the bar keeps to the bottom of the window even under a short list. */
+.libraryMain.hasSelection {
+  display: flex;
+  flex-direction: column;
+}
+.selectionBar {
+  position: sticky;
+  bottom: 20px;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: calc(100% - 32px);
+  margin: auto auto 20px;
+  padding: 8px 8px 8px 14px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-float);
+}
+.hasSelection .paperTable {
+  margin-bottom: 20px;
+}
+.selectionBar.passive {
+  pointer-events: none;
+}
+.selectionBar .confirm {
+  flex-wrap: wrap;
+  color: var(--fg);
+}
+.selectionCount {
+  margin-right: 4px;
+  font-size: 13px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+.button.dangerText {
+  color: var(--danger-text);
+}
+.selectionBar .menuList {
+  top: auto;
+  bottom: calc(100% + 6px);
+  max-width: min(320px, calc(100vw - 32px));
+  max-height: min(320px, 50vh);
+  overflow-y: auto;
+}
+.selectionBar .menuText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dragCount {
+  position: fixed;
+  top: -100px;
+  left: 0;
+  padding: 5px 10px;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 13px;
+  font-weight: 550;
+}
+@media (pointer: coarse) {
+  .selectionBar .button {
+    min-height: 40px;
+  }
+  .selectCol input {
+    width: 20px;
+    height: 20px;
+    opacity: 1;
   }
 }
