@@ -89,6 +89,24 @@ def test_preview_reports_search_outage(client: TestClient, topic_search: FakeTop
     client.app.state.map_finder = ReadingMapFinder([("broken", broken)], doi_import=False)  # type: ignore[attr-defined]
     response = client.post("/api/v1/reading-maps/preview", json={"topic": "anything"})
     assert response.status_code == 502
+    assert "Try again" in response.json()["detail"]
+
+
+def test_preview_survives_one_source_failing(
+    client: TestClient, topic_search: FakeTopicSearch
+) -> None:
+    """arXiv rate-limits often; the other services' results should still make a map."""
+
+    async def rate_limited(topic: str, limit: int) -> list[PaperMetadata]:
+        raise ProviderResponseError("429")
+
+    client.app.state.map_finder = ReadingMapFinder(  # type: ignore[attr-defined]
+        [("arxiv", rate_limited), ("semantic_scholar", topic_search)], doi_import=False
+    )
+    response = client.post("/api/v1/reading-maps/preview", json={"topic": "anything"})
+    assert response.status_code == 200
+    assert response.json()["sources"] == ["semantic_scholar"]
+    assert response.json()["papers"]
 
 
 def test_demo_explainer_takes_most_cited_oldest_first() -> None:
