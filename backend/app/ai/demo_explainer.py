@@ -20,10 +20,13 @@ from app.ai.base import (
     LibraryChatDraft,
     LibraryChatRequest,
     LibraryContext,
+    MapPick,
     PaperContext,
     PaperSuggestion,
     PrereqDraft,
     PrereqRequest,
+    ReadingMapDraft,
+    ReadingMapRequest,
     SummaryDraft,
     SummaryPoint,
     SummaryRequest,
@@ -166,6 +169,26 @@ class DemoExplainer:
         else:
             found = f"Your library has {len(library.papers)} papers; none match those words."
         return LibraryChatDraft(answer=f"{DEMO_NOTICE}\n\n{found}")
+
+    async def reading_map(self, request: ReadingMapRequest) -> ReadingMapDraft:
+        """The most cited candidates (search order breaks ties), oldest first."""
+        ranked = sorted(
+            enumerate(request.candidates, 1),
+            key=lambda item: (-(item[1].citation_count or 0), item[0]),
+        )[: request.count]
+        ranked.sort(key=lambda item: (item[1].year or 9999, item[0]))
+        return ReadingMapDraft(
+            picks=[
+                MapPick(
+                    number=number,
+                    reason=(
+                        f"(demo) Published {c.year or 'n.d.'}"
+                        + (f", cited {c.citation_count:,} times." if c.citation_count else ".")
+                    ),
+                )
+                for number, c in ranked
+            ]
+        )
 
 
 _QUOTED_TITLE = re.compile(r"[\u201c\"]([^\u201d\"]{20,200}?)[,.]?[\u201d\"]")

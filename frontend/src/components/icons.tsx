@@ -143,3 +143,79 @@ export const Sparkle = (p: IconProps) => (
     <path d="M8 5.5 9 7l1.5 1L9 9l-1 1.5L7 9 5.5 8 7 7z" />
   </Icon>
 );
+
+export const ChevronDown = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3.5 6 8 10.5 12.5 6" />
+  </Icon>
+);
+
+export const More = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="3.5" cy="8" r="0.9" fill="currentColor" stroke="none" />
+    <circle cx="8" cy="8" r="0.9" fill="currentColor" stroke="none" />
+    <circle cx="12.5" cy="8" r="0.9" fill="currentColor" stroke="none" />
+  </Icon>
+);
+
+/** A path through two stops: reading maps. */
+export const RouteIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="3.5" cy="12.5" r="1.75" />
+    <circle cx="12.5" cy="3.5" r="1.75" />
+    <path d="M5 11.5c1.5-1 1.2-3.2 3-3.8s3.2-1.2 3.6-2.6" />
+  </Icon>
+);
+
+export const GridIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="2.5" y="2.5" width="4.25" height="4.25" rx="0.75" />
+    <rect x="9.25" y="2.5" width="4.25" height="4.25" rx="0.75" />
+    <rect x="2.5" y="9.25" width="4.25" height="4.25" rx="0.75" />
+    <rect x="9.25" y="9.25" width="4.25" height="4.25" rx="0.75" />
+  </Icon>
+);
+
+export const Copy = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="5.5" y="5.5" width="8" height="8" rx="1.25" />
+    <path d="M10.5 5.5V3.75c0-.7-.55-1.25-1.25-1.25h-5.5c-.7 0-1.25.55-1.25 1.25v5.5c0 .7.55 1.25 1.25 1.25H5.5" />
+  </Icon>
+);
+
+export const Check = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m3.5 8.5 3 3 6-7" />
+  </Icon>
+);
+
+export const Paperclip = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m13 7.5-5.2 5.2a3 3 0 0 1-4.25-4.25l5.6-5.6a2 2 0 0 1 2.83 2.83L6.4 11.3a1 1 0 0 1-1.42-1.42L10 4.9" />
+  </Icon>
+);
+
+export const Close = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 4l8 8M12 4l-8 8" />
+  </Icon>
+);
+
+export const ArrowRight = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3 8h10M9 4l4 4-4 4" />
+  </Icon>
+);
+
+export const ArrowLeft = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M13 8H3M7 4 3 8l4 4" />
+  </Icon>
+);
+
+export const DocIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 1.75h5.25L12.5 5v9.25H4z" />
+    <path d="M9 1.75V5.25h3.5M6 8.5h4.5M6 11h4.5" />
+  </Icon>
+);

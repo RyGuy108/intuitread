@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import (
@@ -31,6 +32,7 @@ from app.api.schemas import (
     FolderUpdate,
     PageTextOut,
     PaperImport,
+    PaperOpened,
     PaperOut,
     PaperSummaryOut,
     PaperTextOut,
@@ -249,11 +251,27 @@ async def update_paper(paper_id: str, payload: PaperUpdate, session: SessionDep)
         paper.authors = [a.strip() for a in payload.authors if a.strip()][:100]
     if payload.summary is not None:
         paper.summary = payload.summary
+    if payload.reading_status is not None:
+        paper.reading_status = payload.reading_status
     if payload.move_to_root:
         paper.folder_id = None
     elif payload.folder_id is not None:
         await _check_folder(session, payload.folder_id)
         paper.folder_id = payload.folder_id
+    await session.commit()
+    await session.refresh(paper)
+    return paper
+
+
+@router.post("/papers/{paper_id}/opened", response_model=PaperOut)
+async def paper_opened(paper_id: str, payload: PaperOpened, session: SessionDep) -> Paper:
+    """Remember when and where the reader last was, for Continue reading. Opening a paper that
+    was not started marks it in progress."""
+    paper = await load_paper(session, paper_id)
+    paper.last_opened_at = datetime.now(UTC)
+    paper.last_page = min(payload.page, max(1, paper.page_count))
+    if paper.reading_status == "not_started":
+        paper.reading_status = "in_progress"
     await session.commit()
     await session.refresh(paper)
     return paper

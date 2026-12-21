@@ -207,6 +207,7 @@ async def chat(
                 focus_text=payload.focus_text,
                 memory=remembered,
                 outside=payload.outside,
+                attachments=[(a.name, a.text) for a in payload.attachments],
             ),
         )
     except AIRefusedError as error:
@@ -217,6 +218,8 @@ async def chat(
     extra: dict[str, object] = {"outside": True} if payload.outside else {}
     if payload.focus_text:
         extra["focus"] = payload.focus_text[:2000]
+    if payload.attachments:
+        extra["attachments"] = [a.name for a in payload.attachments]
     question = ChatMessage(
         paper_id=paper_id, role="user", content=payload.question, citations=[], extra=extra
     )

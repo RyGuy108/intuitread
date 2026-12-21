@@ -16,3 +16,5 @@ class PaperMetadata(BaseModel):
     arxiv_id: str | None = None
     landing_page_url: str | None = None
     pdf_url: str | None = None
+    # How often other papers cite it, when the source says (topic searches use it to rank).
+    citation_count: int | None = None

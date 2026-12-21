@@ -12,6 +12,7 @@ from app.services.importer import LinkImporter
 from app.services.paper_check import PaperChecker
 from app.services.paper_prep import PaperPrep
 from app.services.prerequisites import PrereqStore
+from app.services.reading_map import ReadingMapFinder
 from app.services.storage import PdfStorage
 from app.services.structured_summary import SummaryStore
 
@@ -63,6 +64,12 @@ def get_summaries(request: Request) -> SummaryStore:
     return summaries
 
 
+def get_map_finder(request: Request) -> ReadingMapFinder:
+    finder: ReadingMapFinder = request.app.state.map_finder
+    return finder
+
+
+MapFinderDep = Annotated[ReadingMapFinder, Depends(get_map_finder)]
 CheckerDep = Annotated[PaperChecker, Depends(get_checker)]
 PrereqDep = Annotated[PrereqStore, Depends(get_prereqs)]
 SummaryDep = Annotated[SummaryStore, Depends(get_summaries)]

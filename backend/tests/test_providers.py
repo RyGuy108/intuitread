@@ -77,3 +77,59 @@ def test_openalex_lookup_doi() -> None:
     assert paper.pdf_url == "https://example.org/paper.pdf"  # type: ignore[attr-defined]
     assert paper.abstract  # type: ignore[attr-defined]
     assert paper.year  # type: ignore[attr-defined]
+
+
+def test_semantic_scholar_topic_search_returns_citation_counts() -> None:
+    from app.providers.semantic_scholar import SemanticScholarProvider
+
+    seen: list[httpx.URL] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url)
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    {
+                        "title": "Attention Is All You Need",
+                        "year": 2017,
+                        "authors": [{"name": "Ashish Vaswani"}],
+                        "externalIds": {"ArXiv": "1706.03762"},
+                        "citationCount": 120000,
+                    },
+                    {"title": None},
+                ]
+            },
+        )
+
+    async def run() -> list[str | int | None]:
+        client = httpx.AsyncClient(
+            base_url="https://api.semanticscholar.org", transport=httpx.MockTransport(handler)
+        )
+        found = await SemanticScholarProvider(client, sleep=_no_sleep).search_topic(
+            "transformers", limit=10
+        )
+        return [found[0].arxiv_id, found[0].citation_count, len(found)]
+
+    assert asyncio.run(run()) == ["1706.03762", 120000, 1]
+    assert seen[0].path == "/graph/v1/paper/search"
+    assert seen[0].params["limit"] == "10"
+    assert "citationCount" in seen[0].params["fields"]
+
+
+def test_arxiv_topic_search_needs_every_word() -> None:
+    seen: list[httpx.URL] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url)
+        return httpx.Response(200, text=(FIXTURES / "arxiv_feed.xml").read_text())
+
+    async def run() -> int:
+        client = httpx.AsyncClient(
+            base_url="https://export.arxiv.org", transport=httpx.MockTransport(handler)
+        )
+        provider = ArxivProvider(client, sleep=_no_sleep)
+        return len(await provider.search_topic("reasoning in LLM agents!"))
+
+    assert asyncio.run(run()) == 1
+    assert seen[0].params["search_query"] == "all:reasoning AND all:LLM AND all:agents"

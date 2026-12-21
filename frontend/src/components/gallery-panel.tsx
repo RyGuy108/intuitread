@@ -3,7 +3,7 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useEffect, useMemo, useState } from "react";
 
-import { findCaptions, findEquations, trimToInk, type CaptionEntry, type EquationEntry } from "@/lib/gallery";
+import { findCaptions, trimToInk, type CaptionEntry } from "@/lib/gallery";
 import type { Box } from "@/lib/geometry";
 import type { PageSize } from "@/lib/pdf";
 import type { Block } from "@/lib/structure";
@@ -73,7 +73,7 @@ interface GalleryProps {
   sizes: PageSize[];
   structure: Block[][] | null;
   onJump: (page: number) => void;
-  /** Explain a figure or equation from its picture, in the chat. */
+  /** Explain a figure from its picture, in the Ask tab. */
   onExplain: (image: string, page: number, label: string, text: string) => void;
 }
 
@@ -114,118 +114,91 @@ function Reading() {
   );
 }
 
-export function FiguresPanel({ doc, sizes, structure, onJump, onExplain }: GalleryProps) {
+/** Every figure and table in the paper, as a grid that takes the place of the pages. */
+export function FiguresView({ doc, sizes, structure, onJump, onExplain, onBack }: GalleryProps & { onBack: () => void }) {
   const [filter, setFilter] = useState<"all" | "figure" | "table">("all");
   const entries = useMemo(() => (structure ? findCaptions(structure, sizes) : []), [structure, sizes]);
   const images = useCrops<CaptionEntry>(doc, entries, (entry) => [entry.page, entry.box, true]);
-  if (!structure || !doc) return <Reading />;
   const tables = entries.filter((e) => e.kind === "table").length;
+  const figures = entries.length - tables;
   const shown = entries.map((entry, index) => ({ entry, index })).filter(({ entry }) => filter === "all" || entry.kind === filter);
 
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !(event.target as HTMLElement).closest("input, textarea, select")) onBack();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onBack]);
+
   return (
-    <div className="galleryPanel">
-      <div className="chatHead">
-        <span className="hint">
-          {entries.length - tables} figure{entries.length - tables === 1 ? "" : "s"}, {tables} table{tables === 1 ? "" : "s"}.
-          Click one to go to it.
-        </span>
-        {tables > 0 && entries.length > tables && (
-          <span className="segmented" role="group" aria-label="Show">
-            {(["all", "figure", "table"] as const).map((value) => (
-              <button key={value} className={filter === value ? "active" : ""} aria-pressed={filter === value} onClick={() => setFilter(value)}>
-                {value === "all" ? "All" : value === "figure" ? "Figures" : "Tables"}
-              </button>
-            ))}
-          </span>
-        )}
-      </div>
-      {entries.length === 0 && (
-        <p className="hint">
-          No figure or table captions were found in this paper&apos;s text. Scanned PDFs have no text to read; use Snip (S)
-          on the page instead.
-        </p>
-      )}
-      <ol className="galleryList">
-        {shown.map(({ entry, index }) => (
-          <li key={entry.label} className="galleryItem">
-            <button className="galleryImage" onClick={() => onJump(entry.page)} title={`Go to ${entry.label} on page ${entry.page}`}>
-              {images[index] ? (
-                // eslint-disable-next-line @next/next/no-img-element -- a local data: URL, nothing to optimize
-                <img src={images[index]!} alt={entry.label} />
-              ) : images[index] === null ? (
-                <span className="hint">No picture found next to this caption.</span>
-              ) : (
-                <span className="galleryPlaceholder" aria-hidden />
-              )}
-            </button>
-            <div className="galleryMeta">
-              <strong>{entry.label}</strong>
-              <button className="pageRef" onClick={() => onJump(entry.page)}>
-                p. {entry.page}
-              </button>
-              {images[index] && (
-                <button
-                  className="button small pushRight"
-                  onClick={() => onExplain(images[index]!, entry.page, entry.label, entry.caption)}
-                  title="Explain this in the chat"
-                >
-                  Explain
+    <section className="figuresView" aria-labelledby="figures-heading">
+      <div className="figuresHead">
+        <button className="textButton quiet backLink" onClick={onBack}>
+          ← Back to paper
+        </button>
+        <div className="figuresTitle">
+          <h2 id="figures-heading">
+            Figures and tables <span className="headingCount">{entries.length || ""}</span>
+          </h2>
+          {tables > 0 && figures > 0 && (
+            <span className="segmented" role="group" aria-label="Show">
+              {(["all", "figure", "table"] as const).map((value) => (
+                <button key={value} className={filter === value ? "active" : ""} aria-pressed={filter === value} onClick={() => setFilter(value)}>
+                  {value === "all" ? `All ${entries.length}` : value === "figure" ? `Figures ${figures}` : `Tables ${tables}`}
                 </button>
-              )}
-            </div>
-            <p className="galleryCaption">{entry.caption}</p>
-          </li>
-        ))}
-      </ol>
-    </div>
+              ))}
+            </span>
+          )}
+        </div>
+      </div>
+      {!structure || !doc ? (
+        <Reading />
+      ) : entries.length === 0 ? (
+        <p className="hint">
+          No figure or table captions were found in this paper&apos;s text. Scanned PDFs have no text to read; use Snip (S) on
+          the page instead.
+        </p>
+      ) : (
+        <ol className="figureGrid">
+          {shown.map(({ entry, index }) => (
+            <li key={entry.label} className="figureCard">
+              <button className="figureImage" onClick={() => onJump(entry.page)} title={`Go to ${entry.label} on page ${entry.page}`}>
+                {images[index] ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- a local data: URL, nothing to optimize
+                  <img src={images[index]!} alt={entry.label} />
+                ) : images[index] === null ? (
+                  <span className="hint">No picture found next to this caption.</span>
+                ) : (
+                  <span className="galleryPlaceholder" aria-hidden />
+                )}
+              </button>
+              <div className="figureMeta">
+                <span className="figureLabel">{entry.label}</span>
+                <p className="figureCaption" title={entry.caption}>
+                  {withoutLabel(entry.caption, entry.label)}
+                </p>
+                <div className="figureActions">
+                  <button className="textButton" onClick={() => onJump(entry.page)}>
+                    Go to page {entry.page}
+                  </button>
+                  {images[index] && (
+                    <button className="textButton quiet" onClick={() => onExplain(images[index]!, entry.page, entry.label, entry.caption)}>
+                      Explain
+                    </button>
+                  )}
+                </div>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
   );
 }
 
-export function EquationsPanel({ doc, structure, onJump, onExplain }: GalleryProps) {
-  const entries = useMemo(() => (structure ? findEquations(structure) : []), [structure]);
-  const images = useCrops<EquationEntry>(doc, entries, (entry) => [entry.page, entry.box, false]);
-  if (!structure || !doc) return <Reading />;
-  const numbered = entries.some((e) => e.number);
-
-  return (
-    <div className="galleryPanel">
-      <p className="hint">
-        {entries.length
-          ? `${entries.length} ${numbered ? "numbered " : ""}equation${entries.length === 1 ? "" : "s"}. Click one to go to it.`
-          : "No display equations were found in this paper's text."}
-      </p>
-      <ol className="galleryList equations">
-        {entries.map((entry, index) => {
-          const label = entry.number ? `Equation (${entry.number})` : `Equation on p. ${entry.page}`;
-          return (
-            <li key={`${entry.page}-${index}`} className="galleryItem">
-              <div className="galleryMeta">
-                <strong>{entry.number ? `(${entry.number})` : "Unnumbered"}</strong>
-                <button className="pageRef" onClick={() => onJump(entry.page)}>
-                  p. {entry.page}
-                </button>
-                {images[index] && (
-                  <button
-                    className="button small pushRight"
-                    onClick={() => onExplain(images[index]!, entry.page, label, entry.text)}
-                    title="Explain this equation in the chat"
-                  >
-                    Explain
-                  </button>
-                )}
-              </div>
-              <button className="galleryImage" onClick={() => onJump(entry.page)} title={`Go to ${label}`}>
-                {images[index] ? (
-                  // eslint-disable-next-line @next/next/no-img-element -- a local data: URL, nothing to optimize
-                  <img src={images[index]!} alt={`${label}: ${entry.text}`} />
-                ) : (
-                  <span className="galleryPlaceholder small" aria-hidden />
-                )}
-              </button>
-            </li>
-          );
-        })}
-      </ol>
-    </div>
-  );
+/** "Figure 2: (left) Scaled…" under a "Figure 2" label reads as "(left) Scaled…". */
+export function withoutLabel(caption: string, label: string): string {
+  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return caption.replace(new RegExp(`^\\s*${escaped}\\s*[:.]?\\s*`, "i"), "") || caption;
 }

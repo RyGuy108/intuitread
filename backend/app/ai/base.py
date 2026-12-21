@@ -76,6 +76,8 @@ class ChatRequest:
     focus_text: str | None = None
     # The paper's memory file: the reader's notes and every earlier explanation and answer.
     memory: str | None = None
+    # Documents the reader attached to this question, as (file name, extracted text).
+    attachments: Sequence[tuple[str, str]] = ()
     # Answers come from the open paper only, unless the reader allows outside papers and
     # background for this question.
     outside: bool = False
@@ -213,6 +215,41 @@ class LibraryChatDraft(BaseModel):
     papers: list[PaperSuggestion] = Field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class MapCandidate:
+    """A paper a search service returned for a reading-map topic."""
+
+    title: str
+    authors: Sequence[str]
+    year: int | None
+    abstract: str
+    citation_count: int | None = None
+
+
+@dataclass(frozen=True)
+class ReadingMapRequest:
+    topic: str
+    # Real records from Semantic Scholar, OpenAlex or arXiv. The model may only pick from these.
+    candidates: Sequence[MapCandidate]
+    count: int
+    level: Level
+
+
+class MapPick(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # The candidate's number in the list the model was shown (1-based).
+    number: int
+    reason: str = ""
+
+
+class ReadingMapDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Picked candidates, in the order to read them.
+    picks: list[MapPick] = Field(default_factory=list)
+
+
 class AIProviderError(RuntimeError):
     """The model call failed or returned something unusable."""
 
@@ -241,3 +278,5 @@ class Explainer(Protocol):
     async def library_chat(
         self, library: LibraryContext, request: LibraryChatRequest
     ) -> LibraryChatDraft: ...
+
+    async def reading_map(self, request: ReadingMapRequest) -> ReadingMapDraft: ...

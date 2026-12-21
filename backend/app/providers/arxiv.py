@@ -15,6 +15,35 @@ ARXIV = "http://arxiv.org/schemas/atom"
 NAMESPACES = {"atom": ATOM, "arxiv": ARXIV}
 
 
+STOP_WORDS = frozenset(
+    [
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "by",
+        "for",
+        "from",
+        "how",
+        "in",
+        "into",
+        "is",
+        "it",
+        "of",
+        "on",
+        "or",
+        "the",
+        "to",
+        "via",
+        "what",
+        "why",
+        "with",
+    ]
+)
+
+
 class ArxivProvider:
     def __init__(
         self,
@@ -50,6 +79,21 @@ class ArxivProvider:
             return []
         query = " AND ".join(f"ti:{word}" for word in long_words)
         return await self._query({"search_query": query, "max_results": max_results})
+
+    async def search_topic(self, topic: str, *, limit: int = 25) -> list[PaperMetadata]:
+        """Papers whose title or abstract mention every word of ``topic``, most relevant first."""
+        # arXiv matches stop words literally, so "chain of thought" with "all:of" finds nothing.
+        words = [
+            w
+            for w in re.findall(r"[A-Za-z0-9]+", topic)
+            if len(w) > 1 and w.lower() not in STOP_WORDS
+        ][:12]
+        if not words:
+            return []
+        query = " AND ".join(f"all:{word}" for word in words)
+        return await self._query(
+            {"search_query": query, "max_results": limit, "sortBy": "relevance"}
+        )
 
     async def _query(self, params: dict[str, str | int]) -> list[PaperMetadata]:
         for attempt in range(self._max_attempts):

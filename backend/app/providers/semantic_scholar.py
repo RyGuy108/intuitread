@@ -12,6 +12,7 @@ from app.providers.base import ProviderResponseError
 from app.providers.openalex import normalize_doi
 
 FIELDS = "title,authors,year,venue,abstract,externalIds,openAccessPdf,url"
+SEARCH_FIELDS = f"{FIELDS},citationCount"
 
 
 class _Author(BaseModel):
@@ -33,6 +34,7 @@ class _Paper(BaseModel):
     authors: list[_Author] = Field(default_factory=list)
     external_ids: dict[str, str | int | None] | None = Field(default=None, alias="externalIds")
     open_access_pdf: _Pdf | None = Field(default=None, alias="openAccessPdf")
+    citation_count: int | None = Field(default=None, alias="citationCount")
 
 
 class _Match(BaseModel):
@@ -58,16 +60,38 @@ class SemanticScholarProvider:
         if not title.strip():
             return []
         params = {"query": title.strip()[:300], "fields": FIELDS}
+        payload = await self._get("/graph/v1/paper/search/match", params)
+        if payload is None:  # "Title match not found"
+            return []
+        try:
+            papers = _Match.model_validate(payload).data
+        except ValidationError as error:
+            raise ProviderResponseError("Semantic Scholar returned invalid data") from error
+        return [to_metadata(paper) for paper in papers if paper.title]
+
+    async def search_topic(self, topic: str, *, limit: int = 25) -> list[PaperMetadata]:
+        """Papers about ``topic``, most relevant first (Semantic Scholar's relevance search)."""
+        if not topic.strip():
+            return []
+        params = {"query": topic.strip()[:300], "fields": SEARCH_FIELDS, "limit": str(limit)}
+        payload = await self._get("/graph/v1/paper/search", params)
+        if payload is None:
+            return []
+        try:
+            papers = _Match.model_validate(payload).data
+        except ValidationError as error:
+            raise ProviderResponseError("Semantic Scholar returned invalid data") from error
+        return [to_metadata(paper) for paper in papers if paper.title]
+
+    async def _get(self, path: str, params: dict[str, str]) -> object | None:
         for attempt in range(self._max_attempts):
             try:
-                response = await self._client.get(
-                    "/graph/v1/paper/search/match", params=params, headers=self._headers
-                )
-                if response.status_code == 404:  # "Title match not found"
-                    return []
+                response = await self._client.get(path, params=params, headers=self._headers)
+                if response.status_code == 404:
+                    return None
                 response.raise_for_status()
-                payload = response.json()
-                break
+                payload: object = response.json()
+                return payload
             except (httpx.TimeoutException, httpx.TransportError, httpx.HTTPStatusError) as error:
                 retryable = not isinstance(
                     error, httpx.HTTPStatusError
@@ -77,11 +101,7 @@ class SemanticScholarProvider:
                 await self._sleep(float(2**attempt))
             except ValueError as error:
                 raise ProviderResponseError("Semantic Scholar returned invalid JSON") from error
-        try:
-            papers = _Match.model_validate(payload).data
-        except ValidationError as error:
-            raise ProviderResponseError("Semantic Scholar returned invalid data") from error
-        return [to_metadata(paper) for paper in papers if paper.title]
+        raise ProviderResponseError("Semantic Scholar request failed")
 
 
 def to_metadata(paper: _Paper) -> PaperMetadata:
@@ -98,4 +118,5 @@ def to_metadata(paper: _Paper) -> PaperMetadata:
         arxiv_id=str(arxiv) if arxiv else None,
         landing_page_url=paper.url,
         pdf_url=paper.open_access_pdf.url if paper.open_access_pdf else None,
+        citation_count=paper.citation_count,
     )
