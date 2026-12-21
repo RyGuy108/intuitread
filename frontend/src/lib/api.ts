@@ -26,9 +26,20 @@ export interface PaperSummary {
   venue: string | null;
   folder_id: string | null;
   page_count: number;
+  reading_status: ReadingStatus;
+  last_opened_at: string | null;
+  last_page: number | null;
   created_at: string;
   updated_at: string;
 }
+
+export type ReadingStatus = "not_started" | "in_progress" | "read";
+
+export const READING_STATUS: Record<ReadingStatus, string> = {
+  not_started: "Not started",
+  in_progress: "In progress",
+  read: "Read",
+};
 
 export interface Paper extends PaperSummary {
   abstract: string | null;
@@ -118,6 +129,8 @@ export interface ChatMessage {
     outside?: boolean;
     /** Questions: the passage the question was about. */
     focus?: string;
+    /** Questions: names of the documents attached to it. */
+    attachments?: string[];
   };
   created_at: string;
 }
@@ -195,6 +208,39 @@ export interface LibraryMessage {
   papers: CheckedPaper[];
   extra: { not_found?: string[]; unchecked?: string[]; level?: Level };
   created_at: string;
+}
+
+export interface ReadingMapPreview {
+  topic: string;
+  papers: CheckedPaper[];
+  /** The search services the papers came from. */
+  sources: string[];
+  /** How many papers the search returned before the AI picked and ordered them. */
+  candidates: number;
+}
+
+export interface ReadingMapPaper {
+  paper_id: string;
+  title: string;
+  authors: string[];
+  year: number | null;
+  reason: string;
+  reading_status: ReadingStatus;
+  last_page: number | null;
+  page_count: number;
+}
+
+export interface ReadingMap {
+  id: string;
+  topic: string;
+  folder_id: string | null;
+  created_at: string;
+  papers: ReadingMapPaper[];
+}
+
+export interface Attachment {
+  name: string;
+  text: string;
 }
 
 export class ApiError extends Error {
@@ -275,8 +321,12 @@ export const client = {
     request<Paper>("/papers/import", json("POST", { link, folder_id })),
   updatePaper: (
     id: string,
-    patch: Partial<Pick<Paper, "title" | "summary" | "authors" | "folder_id">> & { move_to_root?: boolean },
+    patch: Partial<Pick<Paper, "title" | "summary" | "authors" | "folder_id" | "reading_status">> & {
+      move_to_root?: boolean;
+    },
   ) => request<Paper>(`/papers/${id}`, json("PATCH", patch)),
+  /** Remember the page the reader is on, for Continue reading. Marks a new paper In progress. */
+  opened: (id: string, page: number) => request<Paper>(`/papers/${id}/opened`, json("POST", { page })),
   deletePaper: (id: string) => request<void>(`/papers/${id}`, { method: "DELETE" }),
   backlinks: (id: string) => request<Backlink[]>(`/papers/${id}/backlinks`),
 
@@ -309,7 +359,10 @@ export const client = {
     },
   ) => request<Explanation>(`/papers/${paperId}/explain`, json("POST", body)),
   chat: (paperId: string) => request<ChatMessage[]>(`/papers/${paperId}/chat`),
-  ask: (paperId: string, body: { question: string; level: Level; focus_text?: string; outside?: boolean }) =>
+  ask: (
+    paperId: string,
+    body: { question: string; level: Level; focus_text?: string; outside?: boolean; attachments?: Attachment[] },
+  ) =>
     request<ChatMessage[]>(`/papers/${paperId}/chat`, json("POST", body)),
   /** Clear the chat (questions and explanations) or the Cite searches. */
   clearChat: (paperId: string, scope: "chat" | "cite" = "chat") =>
@@ -332,6 +385,14 @@ export const client = {
   askLibrary: (question: string, level: Level) =>
     request<LibraryMessage[]>("/library/chat", json("POST", { question, level })),
   clearLibraryChat: () => request<void>("/library/chat", { method: "DELETE" }),
+
+  previewReadingMap: (topic: string, count: number, level: Level) =>
+    request<ReadingMapPreview>("/reading-maps/preview", json("POST", { topic, count, level })),
+  readingMaps: () => request<ReadingMap[]>("/reading-maps"),
+  readingMap: (id: string) => request<ReadingMap>(`/reading-maps/${id}`),
+  createReadingMap: (body: { topic: string; folder_id: string | null; items: Array<{ paper_id: string; reason: string }> }) =>
+    request<ReadingMap>("/reading-maps", json("POST", body)),
+  deleteReadingMap: (id: string) => request<void>(`/reading-maps/${id}`, { method: "DELETE" }),
 };
 
 export const memoryUrl = (paperId: string) => `${api}/papers/${paperId}/memory.md`;

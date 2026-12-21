@@ -1,0 +1,496 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+
+import {
+  client,
+  LEVELS,
+  READING_STATUS,
+  type CheckedPaper,
+  type Level,
+  type ReadingMap,
+  type ReadingMapPreview,
+  type ReadingStatus,
+} from "@/lib/api";
+import { authorLine } from "@/lib/format";
+import { ArrowLeft, ArrowRight, Check, FolderIcon, Minus, Plus } from "./icons";
+import { ConfirmButton } from "./inline-controls";
+
+export const SOURCE_NAMES: Record<string, string> = {
+  semantic_scholar: "Semantic Scholar",
+  openalex: "OpenAlex",
+  arxiv: "arXiv",
+  library: "your library",
+};
+
+const listNames = (names: string[]) =>
+  names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+
+function storedLevel(): Level {
+  if (typeof window === "undefined") return "undergrad";
+  const stored = window.localStorage.getItem("intuitread.level");
+  return LEVELS.find((l) => l.value === stored)?.value ?? "undergrad";
+}
+
+/** Reading maps: start a new one from a topic, or open a saved one. */
+export function ReadingMapsHome({
+  maps,
+  initialTopic,
+  onOpen,
+  onSaved,
+}: {
+  maps: ReadingMap[];
+  initialTopic?: string;
+  onOpen: (id: string) => void;
+  onSaved: (id: string) => void | Promise<void>;
+}) {
+  const [topic, setTopic] = useState(initialTopic ?? "");
+  const [count, setCount] = useState(5);
+  const [state, setState] = useState<"idle" | "working">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<ReadingMapPreview | null>(null);
+
+  async function generate() {
+    if (topic.trim().length < 2) return;
+    setState("working");
+    setError(null);
+    try {
+      setPreview(await client.previewReadingMap(topic.trim(), count, storedLevel()));
+    } catch (caught) {
+      setError((caught as Error).message);
+    } finally {
+      setState("idle");
+    }
+  }
+
+  if (preview) {
+    return (
+      <MapPreviewView
+        preview={preview}
+        onBack={() => setPreview(null)}
+        onRetry={() => {
+          setPreview(null);
+          void generate();
+        }}
+        onSaved={onSaved}
+      />
+    );
+  }
+
+  return (
+    <div className="mapsPage">
+      <header className="pageHeader">
+        <h1 id="library-heading">Reading maps</h1>
+      </header>
+      <div className="mapsBody">
+        <form
+          className="mapCreate"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void generate();
+          }}
+        >
+          <h2>New reading map</h2>
+          <p className="hint">
+            Name a topic. IntuitRead searches Semantic Scholar, OpenAlex and arXiv for papers on it, then puts the
+            ones that matter most in a sensible reading order. Every paper is a real record you can open; nothing is
+            saved until you choose.
+          </p>
+          <div className="mapFields">
+            <label className="mapTopic">
+              <span>Topic</span>
+              <input
+                autoFocus
+                value={topic}
+                maxLength={300}
+                placeholder="For example: chain-of-thought reasoning in language models"
+                onChange={(event) => setTopic(event.target.value)}
+              />
+            </label>
+            <div className="mapCount">
+              <span id="map-count-label">Papers</span>
+              <div className="stepper" role="group" aria-labelledby="map-count-label">
+                <button
+                  type="button"
+                  className="iconButton small"
+                  aria-label="Fewer papers"
+                  disabled={count <= 2}
+                  onClick={() => setCount((n) => Math.max(2, n - 1))}
+                >
+                  <Minus />
+                </button>
+                <output aria-live="polite">{count}</output>
+                <button
+                  type="button"
+                  className="iconButton small"
+                  aria-label="More papers"
+                  disabled={count >= 12}
+                  onClick={() => setCount((n) => Math.min(12, n + 1))}
+                >
+                  <Plus />
+                </button>
+              </div>
+            </div>
+            <button className="button primary" type="submit" disabled={state === "working" || topic.trim().length < 2}>
+              {state === "working" ? "Searching…" : "Find papers"}
+            </button>
+          </div>
+          {state === "working" && (
+            <p className="turnStatus" role="status">
+              <span className="spinner" aria-hidden />
+              Searching the literature, then ordering what it finds…
+            </p>
+          )}
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+        </form>
+
+        <section className="mapList" aria-label="Saved reading maps">
+          <h2 className="sectionLabel">Saved maps</h2>
+          {maps.length === 0 ? (
+            <p className="hint">No reading maps yet. Saved maps keep their order and track what you have read.</p>
+          ) : (
+            <ul>
+              {maps.map((map) => {
+                const read = map.papers.filter((p) => p.reading_status === "read").length;
+                return (
+                  <li key={map.id}>
+                    <button onClick={() => onOpen(map.id)}>
+                      <span className="mapListTitle">{map.topic}</span>
+                      <span className="mapListMeta">
+                        {map.papers.length} papers · {read} read
+                      </span>
+                      <Progress done={read} total={map.papers.length} />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function Progress({ done, total }: { done: number; total: number }) {
+  return (
+    <span className="progressBar" aria-hidden>
+      <span style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
+    </span>
+  );
+}
+
+type SaveState = { kind: "adding" } | { kind: "added"; id: string } | { kind: "failed"; message: string };
+
+function MapPreviewView({
+  preview,
+  onBack,
+  onRetry,
+  onSaved,
+}: {
+  preview: ReadingMapPreview;
+  onBack: () => void;
+  onRetry: () => void;
+  onSaved: (id: string) => void | Promise<void>;
+}) {
+  const canAdd = (paper: CheckedPaper) => !!(paper.library_paper_id || paper.link);
+  const [chosen, setChosen] = useState<boolean[]>(() => preview.papers.map(canAdd));
+  const [makeFolder, setMakeFolder] = useState(true);
+  const [saving, setSaving] = useState<Record<number, SaveState>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const picked = preview.papers.map((paper, index) => ({ paper, index })).filter(({ index }) => chosen[index]);
+  const owned = picked.filter(({ paper }) => paper.library_paper_id).length;
+  const fresh = picked.length - owned;
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      // The folder is made only once a paper needs it, and removed again if nothing landed in it.
+      let folder: { id: string } | null = null;
+      let filed = 0;
+      const items: Array<{ paper_id: string; reason: string }> = [];
+      // One at a time, in order: each add downloads a PDF, and arXiv asks for gentle traffic.
+      for (const { paper, index } of picked) {
+        const done = saving[index];
+        let id = paper.library_paper_id ?? (done?.kind === "added" ? done.id : null);
+        if (!id && paper.link) {
+          setSaving((s) => ({ ...s, [index]: { kind: "adding" } }));
+          try {
+            if (makeFolder && !folder) folder = await client.createFolder(preview.topic.slice(0, 120), null);
+            id = (await client.importLink(paper.link, folder?.id ?? null)).id;
+            filed += 1;
+            setSaving((s) => ({ ...s, [index]: { kind: "added", id: id! } }));
+          } catch (caught) {
+            setSaving((s) => ({ ...s, [index]: { kind: "failed", message: (caught as Error).message } }));
+          }
+        }
+        if (id) items.push({ paper_id: id, reason: paper.reason });
+      }
+      if (folder && !filed) {
+        await client.deleteFolder(folder.id).catch(() => undefined);
+        folder = null;
+      }
+      if (!items.length) {
+        setError("None of the papers could be added, so the map was not saved.");
+        return;
+      }
+      const saved = await client.createReadingMap({ topic: preview.topic, folder_id: folder?.id ?? null, items });
+      await onSaved(saved.id);
+    } catch (caught) {
+      setError((caught as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mapsPage">
+      <header className="pageHeader">
+        <button className="iconButton" onClick={onBack} aria-label="Back to reading maps" title="Back to reading maps">
+          <ArrowLeft />
+        </button>
+        <h1 id="library-heading">{preview.topic}</h1>
+        <span className="headerSpacer" />
+        <button className="button" onClick={onRetry} disabled={busy}>
+          Search again
+        </button>
+      </header>
+      <div className="mapsBody">
+        <p className="mapSourceLine">
+          Preview · {preview.papers.length} papers in reading order, picked from {preview.candidates} found in{" "}
+          {listNames(preview.sources.map((s) => SOURCE_NAMES[s] ?? s))}. Untick any you don&apos;t want.
+        </p>
+        {preview.papers.length === 0 ? (
+          <p className="emptyState small">The search found papers, but none fit a reading path. Try a more specific topic.</p>
+        ) : (
+          <ol className="mapPath">
+            {preview.papers.map((paper, index) => {
+              const status = saving[index];
+              const addable = canAdd(paper);
+              return (
+                <li key={index} className={chosen[index] ? "" : "unpicked"}>
+                  <input
+                    type="checkbox"
+                    aria-label={`Include ${paper.title}`}
+                    checked={chosen[index]}
+                    disabled={!addable || busy}
+                    onChange={(event) => setChosen((c) => c.map((v, i) => (i === index ? event.target.checked : v)))}
+                  />
+                  <span className="mapStep" aria-hidden>
+                    {String(index + 1).padStart(2, "0")}
+                  </span>
+                  <div className="mapPaper">
+                    <span className="mapPaperTitle">
+                      {paper.url ? (
+                        <a href={paper.url} target="_blank" rel="noreferrer" title="Open the paper's record">
+                          {paper.title}
+                        </a>
+                      ) : (
+                        paper.title
+                      )}
+                    </span>
+                    <span className="mapPaperMeta">
+                      {authorLine(paper.authors, paper.year)}
+                      {paper.venue ? ` · ${paper.venue}` : ""}
+                    </span>
+                    {paper.reason && <span className="mapReason">{paper.reason}</span>}
+                    {status?.kind === "failed" && <span className="error">Couldn&apos;t add: {status.message}</span>}
+                    {!addable && <span className="hint">No open PDF to fetch. Open the record to get it.</span>}
+                  </div>
+                  <span className="mapBadge">
+                    {paper.library_paper_id ? (
+                      <span className="pill">In library</span>
+                    ) : status?.kind === "adding" ? (
+                      <span className="pill">
+                        <span className="spinner" aria-hidden /> Adding
+                      </span>
+                    ) : status?.kind === "added" ? (
+                      <span className="pill ok">
+                        <Check /> Added
+                      </span>
+                    ) : (
+                      <span className="pill quiet">{SOURCE_NAMES[paper.source] ?? paper.source}</span>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        {preview.papers.length > 0 && (
+          <div className="mapSaveBar">
+            <FolderIcon />
+            <div className="mapSaveText">
+              <label className="checkLine">
+                <input type="checkbox" checked={makeFolder} disabled={busy} onChange={(e) => setMakeFolder(e.target.checked)} />
+                New folder · {preview.topic}
+              </label>
+              <span className="hint">
+                {fresh} new {fresh === 1 ? "paper" : "papers"}
+                {owned ? ` · ${owned} already in your library` : ""}
+              </span>
+            </div>
+            <button className="button primary" disabled={busy || picked.length === 0} onClick={() => void save()}>
+              {busy ? "Saving…" : `Save ${picked.length} ${picked.length === 1 ? "paper" : "papers"} in order`}
+            </button>
+          </div>
+        )}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A saved map: the papers in order, each with its reading status. */
+export function ReadingMapDetail({
+  mapId,
+  onBack,
+  onChanged,
+  onDeleted,
+}: {
+  mapId: string;
+  onBack: () => void;
+  onChanged: () => void;
+  onDeleted: () => void | Promise<void>;
+}) {
+  const router = useRouter();
+  const [map, setMap] = useState<ReadingMap | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    client.readingMap(mapId).then(setMap, (caught: Error) => setError(caught.message));
+  }, [mapId]);
+
+  if (error && !map)
+    return (
+      <div className="mapsPage">
+        <header className="pageHeader">
+          <button className="iconButton" onClick={onBack} aria-label="Back to reading maps">
+            <ArrowLeft />
+          </button>
+          <h1 id="library-heading">Reading map</h1>
+        </header>
+        <p className="emptyState small" role="alert">
+          {error}
+        </p>
+      </div>
+    );
+  if (!map) return <p className="emptyState small">Loading…</p>;
+
+  const read = map.papers.filter((p) => p.reading_status === "read").length;
+  const next = map.papers.find((p) => p.reading_status === "in_progress") ?? map.papers.find((p) => p.reading_status !== "read");
+
+  async function setStatus(paperId: string, status: ReadingStatus) {
+    setMap((current) =>
+      current && {
+        ...current,
+        papers: current.papers.map((p) => (p.paper_id === paperId ? { ...p, reading_status: status } : p)),
+      },
+    );
+    try {
+      await client.updatePaper(paperId, { reading_status: status });
+      onChanged();
+    } catch (caught) {
+      setError((caught as Error).message);
+    }
+  }
+
+  return (
+    <div className="mapsPage">
+      <header className="pageHeader">
+        <button className="iconButton" onClick={onBack} aria-label="Back to reading maps" title="Back to reading maps">
+          <ArrowLeft />
+        </button>
+        <h1 id="library-heading">{map.topic}</h1>
+        <span className="headerSpacer" />
+        <ConfirmButton
+          label="Delete map"
+          question="Delete this map? Its papers stay in your library."
+          onConfirm={() =>
+            void client.deleteReadingMap(map.id).then(onDeleted, (caught: Error) => setError(caught.message))
+          }
+        />
+        {next && (
+          <button className="button primary" onClick={() => router.push(`/papers/${next.paper_id}`)}>
+            {read === 0 && next.reading_status === "not_started" ? "Start reading" : "Continue reading"} <ArrowRight />
+          </button>
+        )}
+      </header>
+      <div className="mapsBody">
+        <div className="mapSummary">
+          <span>
+            {read} of {map.papers.length} read
+          </span>
+          <Progress done={read} total={map.papers.length} />
+          {map.papers.length > 0 && read === map.papers.length && <span className="pill ok">Finished</span>}
+        </div>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        {map.papers.length === 0 ? (
+          <p className="emptyState small">Every paper in this map has been deleted from your library.</p>
+        ) : (
+          <table className="paperTable mapTable">
+            <thead>
+              <tr>
+                <th scope="col" className="orderCol">
+                  Order
+                </th>
+                <th scope="col">Paper</th>
+                <th scope="col" className="statusCol">
+                  Status
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {map.papers.map((paper, index) => (
+                <tr key={paper.paper_id} className={next?.paper_id === paper.paper_id ? "upNext" : ""}>
+                  <td className="orderCol">{String(index + 1).padStart(2, "0")}</td>
+                  <td className="titleCell">
+                    <Link className="paperTitle" href={`/papers/${paper.paper_id}`}>
+                      {paper.title}
+                    </Link>
+                    <span className="authors">{authorLine(paper.authors, paper.year)}</span>
+                    {paper.reason && <span className="mapReason">{paper.reason}</span>}
+                  </td>
+                  <td className="statusCol">
+                    <label className={`statusSelect status-${paper.reading_status}`}>
+                      <span className="visuallyHidden">Status of {paper.title}</span>
+                      <span className="statusDot" aria-hidden />
+                      <select
+                        value={paper.reading_status}
+                        onChange={(event) => void setStatus(paper.paper_id, event.target.value as ReadingStatus)}
+                      >
+                        {(Object.keys(READING_STATUS) as ReadingStatus[]).map((status) => (
+                          <option key={status} value={status}>
+                            {READING_STATUS[status]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <p className="hint mapFoot">Opening a paper marks it in progress. Mark it read when you&apos;re done, here or from the paper.</p>
+      </div>
+    </div>
+  );
+}

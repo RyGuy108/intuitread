@@ -23,6 +23,7 @@ from app.services.paper_check import PaperChecker, TitleSearch
 from app.services.paper_prep import PaperPrep
 from app.services.pdf_fetcher import PdfFetcher
 from app.services.prerequisites import PrereqStore
+from app.services.reading_map import ReadingMapFinder, TopicSearch
 from app.services.storage import PdfStorage
 from app.services.structured_summary import SummaryStore
 
@@ -36,6 +37,7 @@ def create_app(
     importer: LinkImporter | None = None,
     zotero: ZoteroClient | None = None,
     checker: PaperChecker | None = None,
+    map_finder: ReadingMapFinder | None = None,
 ) -> FastAPI:
     """Assemble the API in one place so tests can swap the AI and network pieces."""
     resolved = settings or get_settings()
@@ -105,6 +107,18 @@ def create_app(
         sources.append(("openalex", openalex.search_title))
     sources.append(("arxiv", arxiv.search_title))
     application.state.checker = checker or PaperChecker(sources, doi_import=openalex is not None)
+    # Reading maps search the literature; the AI only orders what these services return.
+    topic_sources: list[tuple[str, TopicSearch]] = [
+        ("semantic_scholar", lambda topic, limit: scholar.search_topic(topic, limit=limit))
+    ]
+    if openalex is not None:
+        topic_sources.append(
+            ("openalex", lambda topic, limit: openalex.search_topic(topic, limit=limit))
+        )
+    topic_sources.append(("arxiv", lambda topic, limit: arxiv.search_topic(topic, limit=limit)))
+    application.state.map_finder = map_finder or ReadingMapFinder(
+        topic_sources, doi_import=openalex is not None
+    )
     application.state.prereqs = PrereqStore(resolved.storage_dir)
     application.state.summaries = SummaryStore(resolved.storage_dir)
     application.state.importer = importer or LinkImporter(
