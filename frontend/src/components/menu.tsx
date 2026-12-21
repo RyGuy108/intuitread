@@ -1,0 +1,117 @@
+"use client";
+
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+
+export interface MenuItem {
+  label: string;
+  /** A second line under the label. */
+  hint?: string;
+  icon?: ReactNode;
+  onSelect: () => void;
+  danger?: boolean;
+  disabled?: boolean;
+  /** Shows a check before the label (for pick-one menus). */
+  checked?: boolean;
+}
+
+/**
+ * A button that opens a small list of actions. Closes on Escape, on a click outside, and after an
+ * item is chosen. Arrow keys move between items.
+ */
+export function Menu({
+  label,
+  button,
+  buttonClassName = "button",
+  items,
+  align = "start",
+  title,
+}: {
+  /** The accessible name of the button. */
+  label: string;
+  /** What the button shows; defaults to the label. */
+  button?: ReactNode;
+  buttonClassName?: string;
+  items: Array<MenuItem | "divider">;
+  align?: "start" | "end";
+  title?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const id = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    window.addEventListener("pointerdown", onDown);
+    list.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    return () => window.removeEventListener("pointerdown", onDown);
+  }, [open]);
+
+  function onKeyDown(event: React.KeyboardEvent) {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      setOpen(false);
+      root.current?.querySelector<HTMLButtonElement>(":scope > button")?.focus();
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
+    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const next = event.key === "ArrowDown" ? index + 1 : index - 1;
+    buttons[(next + buttons.length) % buttons.length]?.focus();
+  }
+
+  return (
+    <div className="menuRoot" ref={root} onKeyDown={onKeyDown}>
+      <button
+        type="button"
+        className={buttonClassName}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        aria-label={button ? label : undefined}
+        title={title}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {button ?? label}
+      </button>
+      {open && (
+        <div className={`menuList align-${align}`} role="menu" id={id} ref={list}>
+          {items.map((item, index) =>
+            item === "divider" ? (
+              <div key={`d${index}`} className="menuSeparator" role="separator" />
+            ) : (
+              <button
+                key={item.label}
+                type="button"
+                role={item.checked === undefined ? "menuitem" : "menuitemradio"}
+                aria-checked={item.checked}
+                className={`menuItem ${item.danger ? "danger" : ""}`}
+                disabled={item.disabled}
+                onClick={() => {
+                  setOpen(false);
+                  item.onSelect();
+                }}
+              >
+                {item.checked !== undefined && (
+                  <span className="menuCheck" aria-hidden>
+                    {item.checked ? "✓" : ""}
+                  </span>
+                )}
+                {item.icon}
+                <span className="menuText">
+                  <span>{item.label}</span>
+                  {item.hint && <span className="menuHint">{item.hint}</span>}
+                </span>
+              </button>
+            ),
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

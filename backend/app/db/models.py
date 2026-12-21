@@ -45,6 +45,12 @@ class Paper(Base):
         ForeignKey("folders.id", ondelete="SET NULL"), index=True
     )
     summary: Mapped[str] = mapped_column(Text, default="")
+    # "not_started", "in_progress" (set when the paper is first opened) or "read".
+    reading_status: Mapped[str] = mapped_column(
+        String(20), default="not_started", server_default="not_started"
+    )
+    last_opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_page: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_now, onupdate=_now
@@ -125,4 +131,20 @@ class LibraryMessage(Base):
     papers: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     # Titles the AI suggested that could not be found or checked, and so were left out.
     extra: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ReadingMap(Base):
+    """Papers on a topic in the order to read them, saved from a reading-map preview."""
+
+    __tablename__ = "reading_maps"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    topic: Mapped[str] = mapped_column(String(300))
+    # The folder the map's papers were saved into, when one was made.
+    folder_id: Mapped[str | None] = mapped_column(
+        ForeignKey("folders.id", ondelete="SET NULL"), index=True
+    )
+    # [{"paper_id": ..., "reason": ...}] in reading order. A deleted paper drops out on read.
+    items: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

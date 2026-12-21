@@ -20,10 +20,13 @@ from app.ai.base import (
     LibraryChatDraft,
     LibraryChatRequest,
     LibraryContext,
+    MapPick,
     PaperContext,
     PaperSuggestion,
     PrereqDraft,
     PrereqRequest,
+    ReadingMapDraft,
+    ReadingMapRequest,
     SummaryDraft,
     SummaryPoint,
     SummaryRequest,
@@ -31,6 +34,7 @@ from app.ai.base import (
 )
 from app.ai.prompts import (
     LIBRARY_SYSTEM_PROMPT,
+    READING_MAP_SYSTEM_PROMPT,
     SYSTEM_PROMPT,
     chat_instruction,
     cite_instruction,
@@ -41,6 +45,7 @@ from app.ai.prompts import (
     library_chat_instruction,
     paper_block,
     prerequisites_instruction,
+    reading_map_instruction,
     summary_instruction,
 )
 
@@ -179,6 +184,12 @@ class AnthropicExplainer:
         out = await self._send(system, messages)
         return LibraryChatDraft(answer=out.answer, papers=out.papers)
 
+    async def reading_map(self, request: ReadingMapRequest) -> ReadingMapDraft:
+        system: list[dict[str, Any]] = [{"type": "text", "text": READING_MAP_SYSTEM_PROMPT}]
+        messages = [{"role": "user", "content": reading_map_instruction(request)}]
+        out = await self._send(system, messages)
+        return ReadingMapDraft(picks=picks_from_titles(out.papers, request))
+
     async def _call(self, paper: PaperContext, messages: list[dict[str, Any]]) -> _Output:
         # The instructions and the paper text form a stable prefix shared by every call on the
         # same paper, so the first cache breakpoint sits right after the paper. The digest call
@@ -230,3 +241,29 @@ class AnthropicExplainer:
             return _Output.model_validate(json.loads(text))
         except (json.JSONDecodeError, ValidationError) as error:
             raise AIProviderError("Claude returned an answer in the wrong shape") from error
+
+
+def picks_from_titles(papers: list[PaperSuggestion], request: ReadingMapRequest) -> list[MapPick]:
+    """The model's picks as candidate numbers. A pick counts only when it names a candidate, by
+    its number or its exact title, so a paper the model made up can never reach the map."""
+    by_title = {_plain(c.title): n for n, c in enumerate(request.candidates, 1)}
+    picks: list[MapPick] = []
+    seen: set[int] = set()
+    for paper in papers:
+        number = by_title.get(_plain(paper.title))
+        if number is None and paper.year.strip().isdigit():
+            listed = int(paper.year.strip())
+            candidate = (
+                request.candidates[listed - 1] if 1 <= listed <= len(request.candidates) else None
+            )
+            # The number alone is not enough: the title must still be close to that candidate's.
+            if candidate is not None and _plain(candidate.title)[:40] == _plain(paper.title)[:40]:
+                number = listed
+        if number is not None and number not in seen:
+            seen.add(number)
+            picks.append(MapPick(number=number, reason=paper.reason))
+    return picks[: request.count]
+
+
+def _plain(title: str) -> str:
+    return " ".join("".join(c.lower() if c.isalnum() else " " for c in title).split())

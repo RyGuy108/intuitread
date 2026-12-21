@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { usePaperTitles } from "@/lib/paper-titles";
 import { openWikiQuery } from "@/lib/wikilinks";
 
 import { EquationBuilder } from "./equation-builder";
+import { ListIcon } from "./icons";
 
 interface NoteEditorProps {
   value: string;
@@ -35,6 +36,17 @@ export function NoteEditor({
   const [active, setActive] = useState(0);
   const [equationAt, setEquationAt] = useState<[number, number] | null>(null);
   const listId = useId();
+  // Where the caret goes once a toolbar edit reaches the textarea. Applied after the new value
+  // renders, so typing straight after Ctrl+B lands between the markers.
+  const pendingSelection = useRef<[number, number] | null>(null);
+  useLayoutEffect(() => {
+    const area = ref.current;
+    const range = pendingSelection.current;
+    if (!area || !range) return;
+    pendingSelection.current = null;
+    area.focus();
+    area.setSelectionRange(range[0], range[1]);
+  }, [value]);
   const query = openWikiQuery(value, caret);
 
   // When editing an existing note, start typing at its end rather than its start.
@@ -72,6 +84,34 @@ export function NoteEditor({
       ref.current?.setSelectionRange(position, position);
       setCaret(position);
     });
+  }
+
+  /** Bold or italic around the selection (or an empty pair at the caret), Markdown style. */
+  function wrap(mark: string) {
+    const area = ref.current;
+    if (!area) return;
+    const { selectionStart: start, selectionEnd: end } = area;
+    const picked = value.slice(start, end);
+    const next = `${value.slice(0, start)}${mark}${picked}${mark}${value.slice(end)}`;
+    pendingSelection.current = [start + mark.length, end + mark.length];
+    setCaret(end + mark.length);
+    onChange(next);
+  }
+
+  /** Turn the selected lines (or the caret's line) into a bulleted list, or back. */
+  function bullets() {
+    const area = ref.current;
+    if (!area) return;
+    const lineStart = value.lastIndexOf("\n", area.selectionStart - 1) + 1;
+    const nextBreak = value.indexOf("\n", area.selectionEnd);
+    const lineEnd = nextBreak === -1 ? value.length : nextBreak;
+    const lines = value.slice(lineStart, lineEnd).split("\n");
+    const listed = lines.every((line) => line.startsWith("- "));
+    const changed = lines.map((line) => (listed ? line.slice(2) : `- ${line}`)).join("\n");
+    const position = lineStart + changed.length;
+    pendingSelection.current = [position, position];
+    setCaret(position);
+    onChange(value.slice(0, lineStart) + changed + value.slice(lineEnd));
   }
 
   function openEquation() {
@@ -118,6 +158,11 @@ export function NoteEditor({
               return;
             }
           }
+          if ((event.metaKey || event.ctrlKey) && !event.shiftKey && (event.key === "b" || event.key === "i")) {
+            event.preventDefault();
+            wrap(event.key === "b" ? "**" : "_");
+            return;
+          }
           if (event.key.toLowerCase() === "e" && (event.metaKey || event.ctrlKey) && event.shiftKey) {
             event.preventDefault();
             openEquation();
@@ -133,7 +178,38 @@ export function NoteEditor({
           }
         }}
       />
-      <div className="editorTools">
+      <div className="editorTools" role="toolbar" aria-label="Formatting">
+        <button
+          type="button"
+          className="toolButton icon"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => wrap("**")}
+          aria-label="Bold"
+          title="Bold (Ctrl+B)"
+        >
+          <strong>B</strong>
+        </button>
+        <button
+          type="button"
+          className="toolButton icon"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => wrap("_")}
+          aria-label="Italic"
+          title="Italic (Ctrl+I)"
+        >
+          <em>I</em>
+        </button>
+        <button
+          type="button"
+          className="toolButton icon"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={bullets}
+          aria-label="Bulleted list"
+          title="Bulleted list"
+        >
+          <ListIcon />
+        </button>
+        <span className="toolDivider" aria-hidden />
         <button
           type="button"
           className="toolButton"

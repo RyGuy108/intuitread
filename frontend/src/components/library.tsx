@@ -1,62 +1,136 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { client, vaultUrl, type Folder, type PaperSummary } from "@/lib/api";
-import { ConfirmButton, InlineInput } from "./inline-controls";
+import {
+  client,
+  READING_STATUS,
+  vaultUrl,
+  type Folder,
+  type PaperSummary,
+  type ReadingMap,
+  type ReadingStatus,
+} from "@/lib/api";
+import { authorLine } from "@/lib/format";
 import { refreshPaperTitles } from "@/lib/paper-titles";
-import { Download, FolderIcon, Pencil, Plus, Search, Sparkle, Stack, Tray, Upload } from "./icons";
+import {
+  ArrowRight,
+  ChevronDown,
+  DocIcon,
+  Download,
+  FolderIcon,
+  More,
+  Pencil,
+  Plus,
+  RouteIcon,
+  Search,
+  Stack,
+  Tray,
+  Upload,
+} from "./icons";
 import { ThemePicker } from "./theme-picker";
-import { LibraryAssistant } from "./library-assistant";
+import { InlineInput } from "./inline-controls";
+import { Menu } from "./menu";
+import { ReadingMapDetail, ReadingMapsHome } from "./reading-maps";
 import { ZoteroImport } from "./zotero-import";
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-type SortKey = "title" | "year" | "added";
+type SortKey = "map" | "opened" | "added" | "title" | "year";
+const SORTS: Record<SortKey, string> = {
+  map: "Reading order",
+  opened: "Last opened",
+  added: "Date added",
+  title: "Title",
+  year: "Year",
+};
 
 function compareBy(key: SortKey, a: PaperSummary, b: PaperSummary): number {
   if (key === "title") return a.title.localeCompare(b.title);
-  if (key === "year") return (a.year ?? 0) - (b.year ?? 0);
-  return a.created_at.localeCompare(b.created_at);
+  if (key === "year") return (b.year ?? 0) - (a.year ?? 0);
+  if (key === "opened") {
+    // Never-opened papers go last, newest first among them.
+    const left = a.last_opened_at ?? "";
+    const right = b.last_opened_at ?? "";
+    if (left !== right) return right.localeCompare(left);
+  }
+  return b.created_at.localeCompare(a.created_at);
 }
 
-type Selection = { kind: "all" } | { kind: "unfiled" } | { kind: "folder"; id: string };
+export type View =
+  | { kind: "all" }
+  | { kind: "unfiled" }
+  | { kind: "folder"; id: string }
+  | { kind: "maps"; topic?: string }
+  | { kind: "map"; id: string };
+
+function viewFromParams(params: URLSearchParams): View {
+  const folder = params.get("folder");
+  if (folder) return { kind: "folder", id: folder };
+  const map = params.get("map");
+  if (map) return { kind: "map", id: map };
+  const view = params.get("view");
+  if (view === "unfiled") return { kind: "unfiled" };
+  if (view === "maps") return { kind: "maps", topic: params.get("topic") ?? undefined };
+  return { kind: "all" };
+}
+
+function viewToQuery(view: View): string {
+  if (view.kind === "folder") return `?folder=${view.id}`;
+  if (view.kind === "map") return `?map=${view.id}`;
+  if (view.kind === "unfiled") return "?view=unfiled";
+  if (view.kind === "maps") return "?view=maps";
+  return "";
+}
 
 export function Library() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const view = viewFromParams(params);
   const [folders, setFolders] = useState<Folder[]>([]);
   const [papers, setPapers] = useState<PaperSummary[]>([]);
-  const [selection, setSelection] = useState<Selection>({ kind: "all" });
+  const [maps, setMaps] = useState<ReadingMap[]>([]);
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "added", dir: -1 });
+  // Null until picked: a folder saved from a reading map lists its papers in reading order.
+  const [pickedSort, setSort] = useState<SortKey | null>(null);
+  const [statusFilter, setStatusFilter] = useState<ReadingStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [link, setLink] = useState("");
   const [dragging, setDragging] = useState(false);
-  const [creatingFolder, setCreatingFolder] = useState(false);
+  // Where a new folder goes: the top level, or inside the folder whose + was clicked.
+  const [creatingFolder, setCreatingFolder] = useState<{ parent: string | null } | null>(null);
   const [renaming, setRenaming] = useState(false);
-  const [zotero, setZotero] = useState(false);
-  const [assistant, setAssistant] = useState(false);
+  const [adding, setAdding] = useState<"link" | "zotero" | null>(null);
+  const [link, setLink] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const targetFolder = selection.kind === "folder" ? selection.id : null;
+  const targetFolder = view.kind === "folder" ? view.id : null;
+  const folderMap = targetFolder ? maps.find((m) => m.folder_id === targetFolder) : undefined;
+  const sort: SortKey = pickedSort === "map" && !folderMap ? "opened" : (pickedSort ?? (folderMap ? "map" : "opened"));
 
-  // Switching folders closes any rename in progress, so a rename can never land on the wrong folder.
-  function select(next: Selection) {
-    setSelection(next);
-    setRenaming(false);
-  }
+  const go = useCallback(
+    (next: View) => {
+      setRenaming(false);
+      setQuery("");
+      router.push(`/${viewToQuery(next)}`, { scroll: false });
+    },
+    [router],
+  );
 
   const load = useCallback(async () => {
     try {
-      const [folderList, paperList] = await Promise.all([
+      const [folderList, paperList, mapList] = await Promise.all([
         client.folders(),
-        client.papers({ q: query.trim() || undefined }),
+        client.papers(),
+        client.readingMaps(),
       ]);
       setFolders(folderList);
       setPapers(paperList);
+      setMaps(mapList);
       setError(null);
       setLoadFailed(false);
     } catch (caught) {
@@ -65,43 +139,60 @@ export function Library() {
     } finally {
       setLoaded(true);
     }
-  }, [query]);
+  }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => void load(), query ? 250 : 0);
+    const timer = setTimeout(() => void load(), 0);
     return () => clearTimeout(timer);
-  }, [load, query]);
+  }, [load]);
 
+  // Search matches titles, authors and venue as you type; no round trip needed.
   const visible = useMemo(() => {
     let list = papers;
-    if (selection.kind === "unfiled") list = papers.filter((p) => !p.folder_id);
-    if (selection.kind === "folder") {
-      const inside = new Set([selection.id, ...descendants(folders, selection.id)]);
+    if (view.kind === "unfiled") list = papers.filter((p) => !p.folder_id);
+    if (view.kind === "folder") {
+      const inside = new Set([view.id, ...descendants(folders, view.id)]);
       list = papers.filter((p) => p.folder_id && inside.has(p.folder_id));
     }
-    return [...list].sort((a, b) => compareBy(sort.key, a, b) * sort.dir);
-  }, [folders, papers, selection, sort]);
+    if (statusFilter) list = list.filter((p) => p.reading_status === statusFilter);
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length) {
+      list = list.filter((p) => {
+        const haystack = `${p.title} ${p.authors.join(" ")} ${p.venue ?? ""} ${p.year ?? ""}`.toLowerCase();
+        return words.every((word) => haystack.includes(word));
+      });
+    }
+    if (sort === "map" && folderMap) {
+      // Papers in the map first, in its order; the folder's other papers after, newest first.
+      const order = new Map(folderMap.papers.map((p, index) => [p.paper_id, index]));
+      const rank = (p: PaperSummary) => order.get(p.id) ?? Number.MAX_SAFE_INTEGER;
+      return [...list].sort((a, b) => rank(a) - rank(b) || compareBy("added", a, b));
+    }
+    return [...list].sort((a, b) => compareBy(sort, a, b));
+  }, [folders, papers, view, sort, statusFilter, query, folderMap]);
+
+  /** Save the folder's papers, in the order shown, as a reading map that tracks progress. */
+  async function saveFolderAsMap() {
+    if (view.kind !== "folder") return;
+    const name = folders.find((f) => f.id === view.id)?.name ?? "Reading map";
+    const items = visible.slice(0, 50).map((p) => ({ paper_id: p.id, reason: "" }));
+    await run("Saving reading map…", async () => {
+      const saved = await client.createReadingMap({ topic: name, folder_id: view.id, items });
+      setMaps((current) => [saved, ...current]);
+      setSort("map");
+    });
+  }
 
   const options = useMemo(() => folderOptions(folders), [folders]);
+  const folderName = (id: string | null) => (id ? (folders.find((f) => f.id === id)?.name ?? "—") : "Unfiled");
 
-  function sortHeader(key: SortKey, label: string, className?: string) {
-    const active = sort.key === key;
-    return (
-      <th scope="col" className={className} aria-sort={active ? (sort.dir === 1 ? "ascending" : "descending") : "none"}>
-        <button
-          className={`sortButton ${active ? "active" : ""}`}
-          onClick={() =>
-            setSort(active ? { key, dir: sort.dir === 1 ? -1 : 1 } : { key, dir: key === "title" ? 1 : -1 })
-          }
-        >
-          {label}
-          <span className="sortArrow" aria-hidden="true">
-            {active ? (sort.dir === 1 ? "↑" : "↓") : ""}
-          </span>
-        </button>
-      </th>
-    );
-  }
+  const resume = useMemo(
+    () =>
+      papers
+        .filter((p) => p.last_opened_at && p.reading_status !== "read")
+        .sort((a, b) => (b.last_opened_at ?? "").localeCompare(a.last_opened_at ?? ""))[0],
+    [papers],
+  );
 
   async function run(label: string, action: () => Promise<unknown>) {
     setBusy(label);
@@ -130,96 +221,81 @@ export function Library() {
     });
   }
 
+  const folderView = view.kind === "folder" ? folders.find((f) => f.id === view.id) : undefined;
   const heading =
-    selection.kind === "all"
-      ? "All papers"
-      : selection.kind === "unfiled"
-        ? "Unfiled"
-        : (folders.find((f) => f.id === selection.id)?.name ?? "Folder");
-
-  const count = visible.length;
+    view.kind === "all" ? "All papers" : view.kind === "unfiled" ? "Unfiled" : (folderView?.name ?? "Folder");
+  const showsPapers = view.kind === "all" || view.kind === "unfiled" || view.kind === "folder";
 
   return (
-    <div className={`library ${assistant ? "withAssistant" : ""}`}>
+    <div className="library">
       <aside className="libSidebar" aria-label="Library">
         <Link className="brand" href="/">
           IntuitRead
         </Link>
         <ul className="navList">
-          <li>
-            <button
-              className={selection.kind === "all" ? "active" : ""}
-              aria-current={selection.kind === "all" ? "page" : undefined}
-              onClick={() => select({ kind: "all" })}
-            >
-              <Stack />
-              <span className="navLabel">All papers</span>
-              <span className="count">{papers.length}</span>
-            </button>
-          </li>
-          <li>
-            <button
-              className={selection.kind === "unfiled" ? "active" : ""}
-              aria-current={selection.kind === "unfiled" ? "page" : undefined}
-              onClick={() => select({ kind: "unfiled" })}
-            >
-              <Tray />
-              <span className="navLabel">Unfiled</span>
-              <span className="count">{papers.filter((p) => !p.folder_id).length}</span>
-            </button>
-          </li>
-          <li>
-            <button
-              className={assistant ? "active" : ""}
-              aria-expanded={assistant}
-              onClick={() => setAssistant((open) => !open)}
-              title="Chat with an AI that sees every paper here, and get reading paths"
-            >
-              <Sparkle />
-              <span className="navLabel">Ask your library</span>
-            </button>
-          </li>
+          <NavButton active={view.kind === "all"} onClick={() => go({ kind: "all" })} icon={<Stack />} label="All papers" count={papers.length} />
+          <NavButton
+            active={view.kind === "unfiled"}
+            onClick={() => go({ kind: "unfiled" })}
+            icon={<Tray />}
+            label="Unfiled"
+            count={papers.filter((p) => !p.folder_id).length}
+          />
+          <NavButton
+            active={view.kind === "maps" || view.kind === "map"}
+            onClick={() => go({ kind: "maps" })}
+            icon={<RouteIcon />}
+            label="Reading maps"
+            count={maps.length || undefined}
+          />
         </ul>
 
         <div className="sectionHead">
           <h2>Folders</h2>
           <button
             className="iconButton"
-            onClick={() => setCreatingFolder(true)}
-            aria-label={targetFolder ? "New folder inside this one" : "New folder"}
-            title={targetFolder ? "New folder inside this one" : "New folder"}
+            onClick={() => setCreatingFolder({ parent: null })}
+            aria-label="New folder"
+            title="New folder"
           >
             <Plus />
           </button>
         </div>
+        {creatingFolder?.parent === null && (
+          <NewFolderInput
+            parentName={null}
+            onCancel={() => setCreatingFolder(null)}
+            onSubmit={(name) => {
+              setCreatingFolder(null);
+              void run("Creating folder…", () => client.createFolder(name, null));
+            }}
+          />
+        )}
         <FolderTree
           folders={folders}
           parentId={null}
-          selected={selection.kind === "folder" ? selection.id : null}
-          onSelect={(id) => select({ kind: "folder", id })}
+          selected={view.kind === "folder" ? view.id : null}
+          // Clicking the open folder again closes it, back to All papers.
+          onSelect={(id) => go(view.kind === "folder" && view.id === id ? { kind: "all" } : { kind: "folder", id })}
+          onNewSubfolder={(id) => setCreatingFolder({ parent: id })}
+          creatingIn={creatingFolder?.parent ?? null}
+          renderNewFolder={(parent) => (
+            <NewFolderInput
+              parentName={folderName(parent)}
+              onCancel={() => setCreatingFolder(null)}
+              onSubmit={(name) => {
+                setCreatingFolder(null);
+                void run("Creating folder…", () => client.createFolder(name, parent));
+              }}
+            />
+          )}
           onDropPaper={(paperId, folderId) =>
             void run("Moving…", () => client.updatePaper(paperId, { folder_id: folderId }))
           }
         />
-        {creatingFolder && (
-          <InlineInput
-            label="New folder name"
-            placeholder={targetFolder ? "Folder inside this one" : "Folder name"}
-            submitLabel="Add"
-            onCancel={() => setCreatingFolder(false)}
-            onSubmit={(name) => {
-              setCreatingFolder(false);
-              void run("Creating folder…", () => client.createFolder(name, targetFolder));
-            }}
-          />
-        )}
         {!folders.length && !creatingFolder && <p className="sidebarHint">Drag papers onto a folder to file them.</p>}
 
         <div className="sidebarFoot">
-          <button className="navLink" onClick={() => setZotero(true)} aria-expanded={zotero}>
-            <Upload />
-            Import from Zotero
-          </button>
           <a
             className="navLink"
             href={vaultUrl()}
@@ -227,246 +303,509 @@ export function Library() {
             title="Every highlight, margin note and summary as Markdown files, ready to open in Obsidian"
           >
             <Download />
-            Export Obsidian vault
+            Export to Obsidian
           </a>
           <ThemePicker />
         </div>
       </aside>
 
-      <section
-        className={`libraryMain ${dragging ? "dragging" : ""}`}
-        aria-labelledby="library-heading"
-        onDragOver={(event) => {
-          if (event.dataTransfer.types.includes("Files")) {
+      {view.kind === "maps" && (
+        <section className="libraryMain">
+          <ReadingMapsHome
+            maps={maps}
+            initialTopic={view.topic}
+            onOpen={(id) => go({ kind: "map", id })}
+            onSaved={async (id) => {
+              await load();
+              void refreshPaperTitles();
+              go({ kind: "map", id });
+            }}
+          />
+        </section>
+      )}
+      {view.kind === "map" && (
+        <section className="libraryMain">
+          <ReadingMapDetail
+            key={view.id}
+            mapId={view.id}
+            onBack={() => go({ kind: "maps" })}
+            onChanged={() => void load()}
+            onDeleted={async () => {
+              await load();
+              go({ kind: "maps" });
+            }}
+          />
+        </section>
+      )}
+
+      {showsPapers && (
+        <section
+          className={`libraryMain ${dragging ? "dragging" : ""}`}
+          aria-labelledby="library-heading"
+          onDragOver={(event) => {
+            if (event.dataTransfer.types.includes("Files")) {
+              event.preventDefault();
+              setDragging(true);
+            }
+          }}
+          onDragLeave={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+          }}
+          onDrop={(event) => {
+            if (!event.dataTransfer.files.length) return;
             event.preventDefault();
-            setDragging(true);
-          }
-        }}
-        onDragLeave={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
-        }}
-        onDrop={(event) => {
-          if (!event.dataTransfer.files.length) return;
-          event.preventDefault();
-          setDragging(false);
-          void uploadFiles(event.dataTransfer.files);
-        }}
-      >
-        <header className="pageHeader">
-          {renaming && selection.kind === "folder" ? (
-            <InlineInput
-              label="Folder name"
-              initial={heading}
-              onCancel={() => setRenaming(false)}
-              onSubmit={(name) => {
-                setRenaming(false);
-                void run("Renaming…", () => client.renameFolder(selection.id, name));
+            setDragging(false);
+            void uploadFiles(event.dataTransfer.files);
+          }}
+        >
+          <header className="pageHeader">
+            {renaming && view.kind === "folder" ? (
+              <InlineInput
+                label="Folder name"
+                initial={heading}
+                onCancel={() => setRenaming(false)}
+                onSubmit={(name) => {
+                  setRenaming(false);
+                  void run("Renaming…", () => client.renameFolder(view.id, name));
+                }}
+              />
+            ) : (
+              <h1 id="library-heading">
+                {heading} <span className="headingCount">{visible.length}</span>
+              </h1>
+            )}
+            {view.kind === "folder" && !renaming && (
+              <Menu
+                label="Folder actions"
+                buttonClassName="iconButton"
+                button={<More />}
+                items={[
+                  { label: "Rename", icon: <Pencil />, onSelect: () => setRenaming(true) },
+                  { label: "New folder inside", icon: <Plus />, onSelect: () => setCreatingFolder({ parent: view.id }) },
+                  "divider",
+                  {
+                    label: "Delete folder",
+                    hint: "Its papers move up a level",
+                    danger: true,
+                    onSelect: () =>
+                      void run("Deleting folder…", async () => {
+                        await client.deleteFolder(view.id);
+                        go({ kind: "all" });
+                      }),
+                  },
+                ]}
+              />
+            )}
+            <span className="headerSpacer" />
+            <Menu
+              label="Add paper"
+              buttonClassName="button primary"
+              align="end"
+              button={
+                <>
+                  <Plus /> Add paper <ChevronDown />
+                </>
+              }
+              items={[
+                {
+                  label: "Upload PDF",
+                  hint: "Or drop PDFs anywhere on this page",
+                  icon: <Upload />,
+                  onSelect: () => fileInput.current?.click(),
+                },
+                {
+                  label: "From arXiv, DOI or link",
+                  hint: "Fetches the PDF and its details",
+                  icon: <DocIcon />,
+                  onSelect: () => setAdding("link"),
+                },
+                {
+                  label: "Import from Zotero",
+                  hint: "A collection or your whole library",
+                  icon: <Download />,
+                  onSelect: () => setAdding("zotero"),
+                },
+              ]}
+            />
+            <input
+              ref={fileInput}
+              type="file"
+              accept="application/pdf,.pdf"
+              multiple
+              hidden
+              onChange={(event) => {
+                if (event.target.files) void uploadFiles(event.target.files);
+                event.target.value = "";
               }}
             />
-          ) : (
-            <h1 id="library-heading">
-              {heading} <span className="headingCount">{count}</span>
-            </h1>
+          </header>
+
+          {adding === "link" && (
+            <form
+              className="addPanel"
+              aria-label="Add from a link"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!link.trim()) return;
+                void run("Importing…", async () => {
+                  await client.importLink(link.trim(), targetFolder);
+                  setLink("");
+                  setAdding(null);
+                });
+              }}
+            >
+              <label htmlFor="import-link">Add from arXiv, DOI or PDF link</label>
+              <div className="addPanelRow">
+                <input
+                  id="import-link"
+                  autoFocus
+                  value={link}
+                  onChange={(event) => setLink(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") setAdding(null);
+                  }}
+                  placeholder="1706.03762, 10.48550/arXiv.1706.03762 or https://…/paper.pdf"
+                />
+                <button className="button primary" type="submit" disabled={!!busy || !link.trim()}>
+                  Add
+                </button>
+                <button className="button" type="button" onClick={() => setAdding(null)}>
+                  Cancel
+                </button>
+              </div>
+              <p className="hint">{targetFolder ? `It goes into ${heading}.` : "It goes to Unfiled."}</p>
+            </form>
           )}
-          {selection.kind === "folder" && !renaming && (
-            <span className="folderActions">
-              <button className="iconButton" onClick={() => setRenaming(true)} aria-label="Rename folder" title="Rename folder">
-                <Pencil />
-              </button>
-              <ConfirmButton
-                label="Delete folder"
-                question="Delete this folder? Its papers move up a level."
-                onConfirm={() =>
-                  void run("Deleting folder…", async () => {
-                    await client.deleteFolder(selection.id);
-                    select({ kind: "all" });
-                  })
-                }
-              />
-            </span>
-          )}
-          <form
-            className="importForm"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!link.trim()) return;
-              void run("Importing…", async () => {
-                await client.importLink(link.trim(), targetFolder);
-                setLink("");
-              });
-            }}
-          >
-            <label className="visuallyHidden" htmlFor="import-link">
-              Import by arXiv ID, DOI or PDF link
-            </label>
-            <input
-              id="import-link"
-              value={link}
-              onChange={(event) => setLink(event.target.value)}
-              placeholder="arXiv ID, DOI or PDF link"
+          {adding === "zotero" && (
+            <ZoteroImport
+              onClose={() => setAdding(null)}
+              onImported={(folderId) => {
+                void load();
+                go({ kind: "folder", id: folderId });
+              }}
             />
-            <button className="button" type="submit" disabled={!!busy || !link.trim()}>
-              Import
-            </button>
-          </form>
-          <button type="button" className="button primary" onClick={() => fileInput.current?.click()}>
-            <Upload />
-            Upload PDF
-          </button>
-          <input
-            ref={fileInput}
-            type="file"
-            accept="application/pdf,.pdf"
-            multiple
-            hidden
-            onChange={(event) => {
-              if (event.target.files) void uploadFiles(event.target.files);
-              event.target.value = "";
-            }}
-          />
-        </header>
-
-        {zotero && (
-          <ZoteroImport
-            onClose={() => setZotero(false)}
-            onImported={(folderId) => {
-              void load();
-              select({ kind: "folder", id: folderId });
-            }}
-          />
-        )}
-
-        <div className="listToolbar">
-          <label className="searchField">
-            <Search />
-            <span className="visuallyHidden">Search titles and summaries</span>
-            <input
-              type="search"
-              placeholder="Search titles and summaries"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </label>
-          {busy && (
-            <span className="status" role="status">
-              {busy}
-            </span>
           )}
-          {error && !(loadFailed && papers.length === 0) && (
-            <span className="error" role="alert">
-              {error}
-            </span>
-          )}
-          <span className="toolbarHint">
-            {targetFolder ? `New papers go into ${heading}.` : "New papers go to Unfiled."} You can also drop PDFs here.
-          </span>
-        </div>
 
-        {!loaded ? (
-          <p className="emptyState small" role="status">
-            Loading your library…
-          </p>
-        ) : loadFailed && papers.length === 0 ? (
-          <div className="emptyState" role="alert">
-            <h2>Couldn’t reach the IntuitRead server</h2>
-            <p>Check that the API is running, then try again.</p>
-            <button className="button" onClick={() => void load()}>
-              Try again
-            </button>
-          </div>
-        ) : visible.length === 0 ? (
-          papers.length === 0 && !query ? (
-            <div className="emptyState">
-              <h2>No papers yet</h2>
-              <p>
-                Paste an arXiv ID or DOI into the import field, upload a PDF, or drop PDFs on this page.
-              </p>
-              <p>Open a paper, then select text or click a paragraph to have it explained.</p>
-            </div>
-          ) : (
-            <p className="emptyState small">
-              {query ? `No papers match “${query}”.` : "This folder is empty. Drag papers here from the list, or upload into it."}
+          {view.kind === "all" && resume && !query && !adding && (
+            <Link className="resumeCard" href={`/papers/${resume.id}`}>
+              <span className="resumeIcon" aria-hidden>
+                <DocIcon />
+              </span>
+              <span className="resumeText">
+                <span className="resumeLabel">Continue reading</span>
+                <span className="resumeTitle">{resume.title}</span>
+                <span className="resumeMeta">
+                  {resume.last_page ? `Page ${resume.last_page} of ${resume.page_count}` : `${resume.page_count} pages`}
+                  {resume.last_opened_at && ` · opened ${relativeDay(resume.last_opened_at)}`}
+                </span>
+              </span>
+              <span className="resumeAction">
+                Resume <ArrowRight />
+              </span>
+            </Link>
+          )}
+
+          {view.kind === "folder" && !adding && (folderMap || visible.length >= 2) && (
+            <p className="mapLink">
+              {folderMap ? (
+                <>
+                  <span>
+                    <RouteIcon /> Reading map: {folderMap.papers.filter((p) => p.reading_status === "read").length} of{" "}
+                    {folderMap.papers.length} read{sort === "map" ? ", listed in reading order" : ""}
+                  </span>
+                  <button className="textButton" onClick={() => go({ kind: "map", id: folderMap.id })}>
+                    Open map
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span>Reading these in order?</span>
+                  <button className="textButton" disabled={busy !== null || !!query || !!statusFilter} onClick={() => void saveFolderAsMap()}>
+                    Save as a reading map
+                  </button>
+                  <span className="hint">Keeps this order and tracks what you&apos;ve read. Reorder it any time.</span>
+                </>
+              )}
             </p>
-          )
-        ) : (
-          <table className="paperTable">
-            <thead>
-              <tr>
-                {sortHeader("title", "Title")}
-                {sortHeader("year", "Year", "num year")}
-                <th scope="col" className="num pageCount">
-                  Pages
-                </th>
-                {sortHeader("added", "Added", "date")}
-                <th scope="col">
-                  <span className="visuallyHidden">Folder and actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((paper) => (
-                <tr
-                  key={paper.id}
-                  draggable
-                  onDragStart={(event) => event.dataTransfer.setData("text/x-paper", paper.id)}
-                >
-                  <td className="titleCell">
-                    <Link className="paperTitle" href={`/papers/${paper.id}`}>
-                      {paper.title}
-                    </Link>
-                    <span className="authors">
-                      {paper.authors.length
-                        ? paper.authors.slice(0, 3).join(", ") + (paper.authors.length > 3 ? " et al." : "")
-                        : "Unknown authors"}
-                      {paper.venue && <span className="venue">{paper.venue}</span>}
-                    </span>
-                  </td>
-                  <td className="num year">{paper.year ?? "—"}</td>
-                  <td className="num pageCount">{paper.page_count}</td>
-                  <td className="date">{DATE_FORMAT.format(new Date(paper.created_at))}</td>
-                  <td className="rowActions">
-                    <label>
-                      <span className="visuallyHidden">Folder for {paper.title}</span>
-                      <select
-                        value={paper.folder_id ?? ""}
-                        onChange={(event) =>
-                          void run("Moving…", () =>
-                            event.target.value
-                              ? client.updatePaper(paper.id, { folder_id: event.target.value })
-                              : client.updatePaper(paper.id, { move_to_root: true }),
-                          )
-                        }
-                      >
-                        <option value="">Unfiled</option>
-                        {options.map(({ folder, depth }) => (
-                          <option key={folder.id} value={folder.id}>
-                            {"\u2003".repeat(depth)}
-                            {folder.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <ConfirmButton
-                      label="Delete"
-                      question="Delete this paper and its notes?"
-                      onConfirm={() => void run("Deleting…", () => client.deletePaper(paper.id))}
-                    />
-                  </td>
+          )}
+
+          <div className="listToolbar">
+            <label className="searchField">
+              <Search />
+              <span className="visuallyHidden">Search papers</span>
+              <input
+                type="search"
+                placeholder="Search titles, authors, venues"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </label>
+            {busy && (
+              <span className="status" role="status">
+                {busy}
+              </span>
+            )}
+            {error && !(loadFailed && papers.length === 0) && (
+              <span className="error" role="alert">
+                {error}
+              </span>
+            )}
+            <span className="headerSpacer" />
+            <Menu
+              label="Filter by status"
+              buttonClassName={`button ${statusFilter ? "selected" : ""}`}
+              align="end"
+              button={
+                <>
+                  {statusFilter ? READING_STATUS[statusFilter] : "All statuses"} <ChevronDown />
+                </>
+              }
+              items={[
+                { label: "All statuses", checked: statusFilter === null, onSelect: () => setStatusFilter(null) },
+                ...(Object.keys(READING_STATUS) as ReadingStatus[]).map((status) => ({
+                  label: READING_STATUS[status],
+                  checked: statusFilter === status,
+                  onSelect: () => setStatusFilter(status),
+                })),
+              ]}
+            />
+            <Menu
+              label="Sort papers"
+              buttonClassName="button"
+              align="end"
+              button={
+                <>
+                  Sort: {SORTS[sort]} <ChevronDown />
+                </>
+              }
+              items={(Object.keys(SORTS) as SortKey[]).filter((key) => key !== "map" || folderMap).map((key) => ({
+                label: SORTS[key],
+                checked: sort === key,
+                onSelect: () => setSort(key),
+              }))}
+            />
+          </div>
+
+          {!loaded ? (
+            <p className="emptyState small" role="status">
+              Loading your library…
+            </p>
+          ) : loadFailed && papers.length === 0 ? (
+            <div className="emptyState" role="alert">
+              <h2>Couldn’t reach the IntuitRead server</h2>
+              <p>Check that the API is running, then try again.</p>
+              <button className="button" onClick={() => void load()}>
+                Try again
+              </button>
+            </div>
+          ) : visible.length === 0 ? (
+            papers.length === 0 ? (
+              <div className="emptyState">
+                <h2>No papers yet</h2>
+                <p>Use Add paper to upload a PDF, paste an arXiv ID or DOI, or import from Zotero. You can also drop PDFs on this page.</p>
+              </div>
+            ) : (
+              <p className="emptyState small">
+                {query
+                  ? `No papers match “${query}”.`
+                  : statusFilter
+                    ? `No papers marked ${READING_STATUS[statusFilter].toLowerCase()} here.`
+                    : "This folder is empty. Drag papers onto it in the sidebar, or add papers while it is open."}
+              </p>
+            )
+          ) : (
+            <table className="paperTable">
+              <thead>
+                <tr>
+                  <th scope="col">Paper</th>
+                  <th scope="col" className="folderCol">
+                    Folder
+                  </th>
+                  <th scope="col" className="statusCol">
+                    Status
+                  </th>
+                  <th scope="col" className="date">
+                    Last opened
+                  </th>
+                  <th scope="col" className="actionsCol">
+                    <span className="visuallyHidden">Actions</span>
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
-      {assistant && (
-        <LibraryAssistant
-          folderId={targetFolder}
-          folderName={targetFolder ? heading : null}
-          onClose={() => setAssistant(false)}
-          onAdded={() => void load()}
-        />
+              </thead>
+              <tbody>
+                {visible.map((paper) => (
+                  <PaperRow
+                    key={paper.id}
+                    paper={paper}
+                    folderName={folderName(paper.folder_id)}
+                    options={options}
+                    onMove={(folderId) =>
+                      void run("Moving…", () =>
+                        folderId
+                          ? client.updatePaper(paper.id, { folder_id: folderId })
+                          : client.updatePaper(paper.id, { move_to_root: true }),
+                      )
+                    }
+                    onStatus={(status) => void run("Saving…", () => client.updatePaper(paper.id, { reading_status: status }))}
+                    onDelete={() => void run("Deleting…", () => client.deletePaper(paper.id))}
+                  />
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
       )}
     </div>
+  );
+}
+
+function NavButton({
+  active,
+  onClick,
+  icon,
+  label,
+  count,
+}: {
+  active: boolean;
+  onClick: () => void;
+  icon: React.ReactNode;
+  label: string;
+  count?: number;
+}) {
+  return (
+    <li>
+      <button className={active ? "active" : ""} aria-current={active ? "page" : undefined} onClick={onClick}>
+        {icon}
+        <span className="navLabel">{label}</span>
+        {count !== undefined && <span className="count">{count}</span>}
+      </button>
+    </li>
+  );
+}
+
+function NewFolderInput({
+  parentName,
+  onSubmit,
+  onCancel,
+}: {
+  parentName: string | null;
+  onSubmit: (name: string) => void;
+  onCancel: () => void;
+}) {
+  return (
+    <InlineInput
+      label={parentName ? `New folder inside ${parentName}` : "New folder name"}
+      placeholder={parentName ? `Inside ${parentName}` : "Folder name"}
+      submitLabel="Add"
+      onCancel={onCancel}
+      onSubmit={onSubmit}
+    />
+  );
+}
+
+const STATUS_ORDER: ReadingStatus[] = ["not_started", "in_progress", "read"];
+
+export function StatusBadge({ status }: { status: ReadingStatus }) {
+  return (
+    <span className={`statusBadge status-${status}`}>
+      <span className="statusDot" aria-hidden />
+      {READING_STATUS[status]}
+    </span>
+  );
+}
+
+function PaperRow({
+  paper,
+  folderName,
+  options,
+  onMove,
+  onStatus,
+  onDelete,
+}: {
+  paper: PaperSummary;
+  folderName: string;
+  options: Array<{ folder: Folder; depth: number }>;
+  onMove: (folderId: string | null) => void;
+  onStatus: (status: ReadingStatus) => void;
+  onDelete: () => void;
+}) {
+  const [mode, setMode] = useState<"move" | "delete" | null>(null);
+  return (
+    <tr draggable onDragStart={(event) => event.dataTransfer.setData("text/x-paper", paper.id)}>
+      <td className="titleCell">
+        <Link className="paperTitle" href={`/papers/${paper.id}`}>
+          {paper.title}
+        </Link>
+        <span className="authors">
+          {authorLine(paper.authors, paper.year)}
+          {paper.venue && <span className="venue">{paper.venue}</span>}
+        </span>
+      </td>
+      <td className="folderCol">
+        {mode === "move" ? (
+          <label>
+            <span className="visuallyHidden">Folder for {paper.title}</span>
+            <select
+              autoFocus
+              value={paper.folder_id ?? ""}
+              onBlur={() => setMode(null)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setMode(null);
+              }}
+              onChange={(event) => {
+                setMode(null);
+                onMove(event.target.value || null);
+              }}
+            >
+              <option value="">Unfiled</option>
+              {options.map(({ folder, depth }) => (
+                <option key={folder.id} value={folder.id}>
+                  {"\u2003".repeat(depth)}
+                  {folder.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <span className={paper.folder_id ? "" : "muted"}>{folderName}</span>
+        )}
+      </td>
+      <td className="statusCol">
+        <StatusBadge status={paper.reading_status} />
+      </td>
+      <td className="date">{paper.last_opened_at ? DATE_FORMAT.format(new Date(paper.last_opened_at)) : "—"}</td>
+      <td className="actionsCol">
+        {mode === "delete" ? (
+          <span className="confirm" role="group" aria-label="Delete this paper and its notes?">
+            <span>Delete with its notes?</span>
+            <button className="button small danger" autoFocus onClick={onDelete}>
+              Delete
+            </button>
+            <button className="button small" onClick={() => setMode(null)}>
+              Cancel
+            </button>
+          </span>
+        ) : (
+          <Menu
+            label={`Actions for ${paper.title}`}
+            buttonClassName="iconButton small"
+            button={<More />}
+            align="end"
+            items={[
+              { label: "Move to folder…", onSelect: () => setMode("move") },
+              "divider",
+              ...STATUS_ORDER.map((status) => ({
+                label: `Mark ${READING_STATUS[status].toLowerCase()}`,
+                checked: paper.reading_status === status,
+                onSelect: () => onStatus(status),
+              })),
+              "divider",
+              { label: "Delete paper", danger: true, onSelect: () => setMode("delete") },
+            ]}
+          />
+        )}
+      </td>
+    </tr>
   );
 }
 
@@ -475,24 +814,31 @@ function FolderTree({
   parentId,
   selected,
   onSelect,
+  onNewSubfolder,
+  creatingIn,
+  renderNewFolder,
   onDropPaper,
 }: {
   folders: Folder[];
   parentId: string | null;
   selected: string | null;
   onSelect: (id: string) => void;
+  onNewSubfolder: (id: string) => void;
+  creatingIn: string | null;
+  renderNewFolder: (parent: string) => React.ReactNode;
   onDropPaper: (paperId: string, folderId: string) => void;
 }) {
-  const children = folders.filter((f) => f.parent_id === parentId);
+  const children = folders.filter((f) => f.parent_id === parentId).sort((a, b) => a.name.localeCompare(b.name));
   const [over, setOver] = useState<string | null>(null);
   if (!children.length) return null;
   return (
     <ul className="navList folderTree">
       {children.map((folder) => (
-        <li key={folder.id}>
+        <li key={folder.id} className="folderRow">
           <button
             className={`${selected === folder.id ? "active" : ""} ${over === folder.id ? "dropTarget" : ""}`}
             aria-current={selected === folder.id ? "page" : undefined}
+            title={selected === folder.id ? "Click again to close this folder" : undefined}
             onClick={() => onSelect(folder.id)}
             onDragOver={(event) => {
               if (event.dataTransfer.types.includes("text/x-paper")) {
@@ -510,17 +856,37 @@ function FolderTree({
             <FolderIcon />
             <span className="navLabel">{folder.name}</span>
           </button>
+          <button
+            className="iconButton small rowAdd"
+            aria-label={`New folder inside ${folder.name}`}
+            title="New folder inside"
+            onClick={() => onNewSubfolder(folder.id)}
+          >
+            <Plus />
+          </button>
+          {creatingIn === folder.id && <div className="nestedInput">{renderNewFolder(folder.id)}</div>}
           <FolderTree
             folders={folders}
             parentId={folder.id}
             selected={selected}
             onSelect={onSelect}
+            onNewSubfolder={onNewSubfolder}
+            creatingIn={creatingIn}
+            renderNewFolder={renderNewFolder}
             onDropPaper={onDropPaper}
           />
         </li>
       ))}
     </ul>
   );
+}
+
+function relativeDay(iso: string): string {
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
+  if (days <= 0) return "today";
+  if (days === 1) return "yesterday";
+  if (days < 7) return `${days} days ago`;
+  return DATE_FORMAT.format(new Date(iso));
 }
 
 function descendants(folders: Folder[], id: string): string[] {

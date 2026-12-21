@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -42,6 +42,9 @@ class PaperSummaryOut(ORM):
     doi: str | None
     arxiv_id: str | None
     source_url: str | None
+    reading_status: str
+    last_opened_at: datetime | None
+    last_page: int | None
     created_at: datetime
     updated_at: datetime
 
@@ -67,6 +70,9 @@ class PaperImport(BaseModel):
     folder_id: str | None = None
 
 
+ReadingStatus = Literal["not_started", "in_progress", "read"]
+
+
 class PaperUpdate(BaseModel):
     title: (
         Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
@@ -76,6 +82,13 @@ class PaperUpdate(BaseModel):
     summary: Annotated[str, StringConstraints(max_length=100_000)] | None = None
     folder_id: str | None = None
     move_to_root: bool = False
+    reading_status: ReadingStatus | None = None
+
+
+class PaperOpened(BaseModel):
+    """The reader opened the paper, or scrolled to another page of it."""
+
+    page: int = Field(default=1, ge=1, le=100_000)
 
 
 class Rect(BaseModel):
@@ -147,6 +160,11 @@ class ExplainIn(BaseModel):
     save_to_chat: bool = False
     # Shown in the chat above the request, e.g. "Selection" or "Equation".
     label: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] | None = None
+    # Ask something specific about the region instead of asking for a general explanation.
+    question: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4_000)]
+        | None
+    ) = None
 
 
 class KeyTermOut(BaseModel):
@@ -175,6 +193,11 @@ class ExplainOut(BaseModel):
     messages: list[ChatMessageOut] = Field(default_factory=list)
 
 
+class Attachment(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    text: Annotated[str, StringConstraints(max_length=60_000)]
+
+
 class ChatIn(BaseModel):
     question: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4_000)
@@ -184,6 +207,8 @@ class ChatIn(BaseModel):
     # Let the answer bring in other papers and outside knowledge. Off by default: answers come
     # from the open paper only.
     outside: bool = False
+    # Documents attached to this question (their text, extracted in the browser).
+    attachments: list[Attachment] = Field(default_factory=list, max_length=5)
 
 
 class CiteIn(BaseModel):
@@ -282,3 +307,58 @@ class LibraryMessageOut(ORM):
     papers: list[CheckedPaper]
     extra: dict[str, Any]
     created_at: datetime
+
+
+class ReadingMapPreviewIn(BaseModel):
+    topic: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=300)]
+    count: int = Field(default=5, ge=2, le=12)
+    level: Level = Level.UNDERGRAD
+
+
+class ReadingMapPreviewOut(BaseModel):
+    topic: str
+    papers: list[CheckedPaper]
+    # The search services the candidates came from ("semantic_scholar", "openalex", "arxiv").
+    sources: list[str]
+    # How many records the search returned before the picks.
+    candidates: int
+
+
+class ReadingMapItemIn(BaseModel):
+    paper_id: str
+    reason: Annotated[str, StringConstraints(max_length=500)] = ""
+
+
+class ReadingMapCreate(BaseModel):
+    topic: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+    folder_id: str | None = None
+    items: list[ReadingMapItemIn] = Field(min_length=1, max_length=50)
+
+
+class ReadingMapUpdate(BaseModel):
+    """Rename a map, or give its papers a new order. Papers left out of `paper_ids` leave it."""
+
+    topic: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+        | None
+    ) = None
+    paper_ids: list[str] | None = Field(default=None, min_length=1, max_length=50)
+
+
+class ReadingMapPaperOut(BaseModel):
+    paper_id: str
+    title: str
+    authors: list[str]
+    year: int | None
+    reason: str
+    reading_status: str
+    last_page: int | None
+    page_count: int
+
+
+class ReadingMapOut(BaseModel):
+    id: str
+    topic: str
+    folder_id: str | None
+    created_at: datetime
+    papers: list[ReadingMapPaperOut]

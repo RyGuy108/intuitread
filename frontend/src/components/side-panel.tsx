@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import type { PDFDocumentProxy } from "pdfjs-dist";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   client,
   LEVELS,
   memoryUrl,
+  READING_STATUS,
+  type Attachment,
   type Backlink,
   type ChatMessage,
   type Citation,
@@ -17,21 +18,22 @@ import {
   type Paper,
   type Prep,
   type Prerequisites,
+  type ReadingStatus,
   type StructuredSummary,
   type SummarySection,
 } from "@/lib/api";
-import type { PageSize } from "@/lib/pdf";
-import type { Block } from "@/lib/structure";
+import { AttachmentError, MAX_ATTACHMENTS, readAttachment } from "@/lib/attachments";
+import { apa, bibtex } from "@/lib/citation";
 
-import { EquationsPanel, FiguresPanel } from "./gallery-panel";
-import { Download, Grip, Pencil, Trash } from "./icons";
+import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, RouteIcon, Search, Trash } from "./icons";
 import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
 import { NoteEditor } from "./note-editor";
 import { SuggestedPapers } from "./paper-suggestions";
 
-export type Tab = "prereqs" | "chat" | "cite" | "summary" | "figures" | "equations" | "notes";
-export const DEFAULT_TABS: Tab[] = ["prereqs", "chat", "cite", "summary", "figures", "equations", "notes"];
+export type Tab = "overview" | "guide" | "ask" | "notes";
+export const TABS: Tab[] = ["overview", "guide", "ask", "notes"];
+export type AskMode = "ask" | "cite";
 export type Dock = "left" | "right";
 
 /** A request that has no answer yet: shown at the end of the chat until it arrives. */
@@ -41,8 +43,12 @@ export interface PendingTurn {
   label?: string;
   page?: number;
   image?: string;
+  /** A question of the reader's own about a snipped region. */
+  question?: string;
   /** The passage a question was asked about. */
   focus?: string;
+  /** Names of documents attached to a question. */
+  attachments?: string[];
 }
 
 export interface QueuedTurn extends PendingTurn {
@@ -63,23 +69,26 @@ interface SidePanelProps {
   onTab: (tab: Tab) => void;
   paper: Paper;
   level: Level;
+  onLevel: (level: Level) => void;
+  onStatus: (status: ReadingStatus) => void;
   chat: ChatState;
+  /** Ask or Cite, the two modes of the Ask tab's box. */
+  askMode: AskMode;
+  onAskMode: (mode: AskMode) => void;
   /** A passage from the paper attached to the next Explain or question. */
   attached: string | null;
   /** Where the attached passage came from, when not a selection ("Cite: …"). */
   attachedLabel: string | null;
+  /** A snipped region attached to the next question, shown as a thumbnail. */
+  attachedImage: string | null;
   onClearAttached: () => void;
-  onAsk: (question: string, options?: { outside?: boolean }) => void;
+  onAsk: (question: string, options?: { outside?: boolean; attachments?: Attachment[] }) => void;
   /** Cite searches waiting for their sentences. */
   citing: string[];
   citeError: string | null;
   onCite: (question: string) => void;
-  /** Take a Cite answer to the chat, attached to the next question or Explain. */
+  /** Take a Cite answer into a question, attached to the next question or Explain. */
   onFollowUp: (question: string, citations: Citation[]) => void;
-  onClearCite: () => void;
-  pdf: { doc: PDFDocumentProxy; sizes: PageSize[] } | null;
-  structure: Block[][] | null;
-  onExplainImage: (image: string, page: number, label: string, text: string) => void;
   onCancelQueued: (id: string) => void;
   /** How far IntuitRead has read the paper ahead of questions. */
   prep: Prep | null;
@@ -91,8 +100,6 @@ interface SidePanelProps {
   highlights: Highlight[];
   notes: MarginNote[];
   backlinks: Backlink[];
-  tabOrder: Tab[];
-  onTabOrder: (order: Tab[]) => void;
   dock: Dock;
   onDock: (dock: Dock) => void;
   width: number;
@@ -106,18 +113,16 @@ interface SidePanelProps {
 }
 
 const LABELS: Record<Tab, string> = {
-  prereqs: "Before you read",
-  chat: "Chat",
-  cite: "Cite",
-  summary: "Summary",
-  figures: "Figures",
-  equations: "Equations",
+  overview: "Overview",
+  guide: "Guide",
+  ask: "Ask",
   notes: "Notes",
 };
-const TITLES: Partial<Record<Tab, string>> = {
-  cite: "Find the paper's own sentences that answer a question (C)",
-  figures: "Every figure and table with its caption",
-  equations: "Every numbered equation with its page",
+const TITLES: Record<Tab, string> = {
+  overview: "Details, summaries, abstract and citation",
+  guide: "What to know and read before this paper",
+  ask: "Ask about the paper, or find its exact sentences (C)",
+  notes: "Your highlights and margin notes",
 };
 export const MIN_PANEL = 300;
 export const MAX_PANEL = 640;
@@ -140,11 +145,47 @@ function spareWidth(): number {
   return Math.max(0, inner - needed);
 }
 
+/**
+ * Which ends of a scrolling row have more in them, so the row can show arrows instead of quietly
+ * cutting off tabs. Rechecks when the row resizes, scrolls or gets new children.
+ */
+function useOverflow(row: React.RefObject<HTMLElement | null>, deps: unknown[]) {
+  const [ends, setEnds] = useState({ before: false, after: false });
+  useEffect(() => {
+    const element = row.current;
+    if (!element) return;
+    const check = () => {
+      const before = element.scrollLeft > 1;
+      const after = element.scrollLeft + element.clientWidth < element.scrollWidth - 1;
+      setEnds((current) => (current.before === before && current.after === after ? current : { before, after }));
+    };
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(element);
+    element.addEventListener("scroll", check, { passive: true });
+    return () => {
+      observer.disconnect();
+      element.removeEventListener("scroll", check);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- deps are what changes the row's content
+  }, deps);
+  return ends;
+}
+
 export function SidePanel(props: SidePanelProps) {
-  const [dragTab, setDragTab] = useState<Tab | null>(null);
   const [moving, setMoving] = useState<{ x: number; top: number } | null>(null);
   const panel = useRef<HTMLElement>(null);
+  const tabRow = useRef<HTMLDivElement>(null);
   const dragged = useRef(false);
+  const noteCount = props.highlights.length + props.notes.length;
+  const overflow = useOverflow(tabRow, [noteCount, props.width]);
+
+  // Keep the open tab in view when the row is too narrow for all of them.
+  useEffect(() => {
+    document.getElementById(`tab-${props.tab}`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [props.tab, props.width]);
+
+  const scrollTabs = (direction: 1 | -1) => tabRow.current?.scrollBy({ left: direction * 120, behavior: "smooth" });
 
   // Drag the grip to the other half of the window to move the panel to that side.
   function startMove(event: React.PointerEvent) {
@@ -185,17 +226,13 @@ export function SidePanel(props: SidePanelProps) {
     window.addEventListener("pointerup", onUp);
   }
 
-  function dropOn(target: Tab) {
-    if (!dragTab || dragTab === target) return;
-    const order = props.tabOrder.filter((t) => t !== dragTab);
-    order.splice(order.indexOf(target) + (props.tabOrder.indexOf(dragTab) < props.tabOrder.indexOf(target) ? 1 : 0), 0, dragTab);
-    props.onTabOrder(order);
+  function onTabKey(event: React.KeyboardEvent) {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    const index = TABS.indexOf(props.tab);
+    const next = TABS[(index + (event.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length];
+    props.onTab(next);
+    document.getElementById(`tab-${next}`)?.focus();
   }
-
-  // The tab row scrolls when the panel is narrow: keep the open tab in view.
-  useEffect(() => {
-    document.getElementById(`tab-${props.tab}`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [props.tab]);
 
   const side = moving ? (moving.x < window.innerWidth / 2 ? "left" : "right") : null;
   return (
@@ -205,13 +242,7 @@ export function SidePanel(props: SidePanelProps) {
       style={{ "--panel-width": `${props.width}px` } as React.CSSProperties}
       aria-label="Reading companion"
     >
-      {side && (
-        <div
-          className={`dockPreview ${side}`}
-          style={{ top: moving!.top }}
-          aria-hidden
-        />
-      )}
+      {side && <div className={`dockPreview ${side}`} style={{ top: moving!.top }} aria-hidden />}
       <div
         className="resizeHandle"
         role="separator"
@@ -229,7 +260,35 @@ export function SidePanel(props: SidePanelProps) {
           if (event.key === shrink) props.onWidth(Math.max(MIN_PANEL, props.width - 20));
         }}
       />
-      <div className="tabs">
+      <div className={`tabs ${overflow.before ? "moreBefore" : ""} ${overflow.after ? "moreAfter" : ""}`}>
+        {overflow.before && (
+          <button className="iconButton small tabScroll" onClick={() => scrollTabs(-1)} aria-label="Show earlier tabs" title="More tabs">
+            <ChevronLeft />
+          </button>
+        )}
+        <div className="tabList" role="tablist" aria-label="Panel" onKeyDown={onTabKey} ref={tabRow}>
+          {TABS.map((id) => (
+            <button
+              key={id}
+              role="tab"
+              id={`tab-${id}`}
+              aria-selected={props.tab === id}
+              aria-controls={`panel-${id}`}
+              tabIndex={props.tab === id ? 0 : -1}
+              className={props.tab === id ? "active" : ""}
+              onClick={() => props.onTab(id)}
+              title={TITLES[id]}
+            >
+              {LABELS[id]}
+              {id === "notes" && noteCount > 0 && <span className="tabCount">{noteCount}</span>}
+            </button>
+          ))}
+        </div>
+        {overflow.after && (
+          <button className="iconButton small tabScroll" onClick={() => scrollTabs(1)} aria-label="Show more tabs" title="More tabs">
+            <ChevronRight />
+          </button>
+        )}
         <button
           className="iconButton small grip"
           onPointerDown={startMove}
@@ -242,71 +301,254 @@ export function SidePanel(props: SidePanelProps) {
         >
           <Grip />
         </button>
-        <div className="tabList" role="tablist">
-          {props.tabOrder.map((id) => (
-            <button
-              key={id}
-              role="tab"
-              id={`tab-${id}`}
-              aria-selected={props.tab === id}
-              aria-controls={`panel-${id}`}
-              className={`${props.tab === id ? "active" : ""} ${dragTab === id ? "dragging" : ""}`}
-              onClick={() => props.onTab(id)}
-              draggable
-              title={TITLES[id] ? `${TITLES[id]}. Drag to reorder.` : "Drag to reorder"}
-              onDragStart={(event) => {
-                setDragTab(id);
-                event.dataTransfer.effectAllowed = "move";
-              }}
-              onDragOver={(event) => {
-                if (dragTab) event.preventDefault();
-              }}
-              onDrop={(event) => {
-                event.preventDefault();
-                dropOn(id);
-              }}
-              onDragEnd={() => setDragTab(null)}
-            >
-              {LABELS[id]}
-            </button>
-          ))}
-        </div>
       </div>
       <div className="panelBody" role="tabpanel" id={`panel-${props.tab}`} aria-labelledby={`tab-${props.tab}`}>
-        {props.tab === "prereqs" && (
-          <PrereqPanel
-            paperId={props.paper.id}
+        {props.tab === "overview" && <OverviewPanel {...props} />}
+        {props.tab === "guide" && (
+          <GuidePanel
+            paper={props.paper}
             level={props.level}
+            onLevel={props.onLevel}
             onExplain={(concept) => {
-              props.onTab("chat");
-              props.onAsk(
-                `Before I read this paper: explain "${concept}" and how this paper relies on it.`,
-              );
+              props.onTab("ask");
+              props.onAskMode("ask");
+              props.onAsk(`Before I read this paper: explain "${concept}" and how this paper relies on it.`);
             }}
           />
         )}
-        {props.tab === "chat" && <ChatPanel {...props} />}
-        {props.tab === "cite" && <CitePanel {...props} />}
-        {props.tab === "summary" && <SummaryPanel {...props} />}
-        {(props.tab === "figures" || props.tab === "equations") &&
-          (() => {
-            const Gallery = props.tab === "figures" ? FiguresPanel : EquationsPanel;
-            return (
-              <Gallery
-                doc={props.pdf?.doc ?? null}
-                sizes={props.pdf?.sizes ?? []}
-                structure={props.structure}
-                onJump={(page) => props.onJump(page)}
-                onExplain={props.onExplainImage}
-              />
-            );
-          })()}
+        {props.tab === "ask" && <AskPanel {...props} />}
         {props.tab === "notes" && <NotesPanel {...props} />}
       </div>
     </aside>
   );
 }
 
+/** The reader's level, shared by explanations, answers, the guide and summaries. */
+function LevelSelect({ level, onLevel, compact }: { level: Level; onLevel: (level: Level) => void; compact?: boolean }) {
+  return (
+    <label className={`levelSelect ${compact ? "compact" : ""}`} title="Explanations and answers are written for this level">
+      <span className={compact ? "" : "visuallyHidden"}>Level</span>
+      <select value={level} onChange={(event) => onLevel(event.target.value as Level)}>
+        {LEVELS.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** A section that opens and closes, styled as a bordered card. */
+function Fold({
+  title,
+  defaultOpen = false,
+  aside,
+  children,
+}: {
+  title: string;
+  defaultOpen?: boolean;
+  aside?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <details className="fold" open={defaultOpen}>
+      <summary>
+        <span className="foldTitle">{title}</span>
+        {aside}
+        <ChevronDown className="foldChevron" />
+      </summary>
+      <div className="foldBody">{children}</div>
+    </details>
+  );
+}
+
+function useCopy(): [string | null, (key: string, text: string) => void] {
+  const [copied, setCopied] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+  return [
+    copied,
+    (key, text) => {
+      void navigator.clipboard?.writeText(text).then(() => {
+        setCopied(key);
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = setTimeout(() => setCopied(null), 1600);
+      });
+    },
+  ];
+}
+
+const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
+
+function OverviewPanel({ paper, level, onSummary, onJump, onStatus }: SidePanelProps) {
+  const [text, setText] = useState(paper.summary);
+  const [saveState, setSaveState] = useState<"saved" | "editing">("saved");
+  const saved = useRef(paper.summary);
+  const [style, setStyle] = useState<"bibtex" | "apa">("bibtex");
+  const [copied, copy] = useCopy();
+
+  useEffect(() => {
+    if (text === saved.current) return;
+    setSaveState("editing");
+    const timer = setTimeout(() => {
+      saved.current = text;
+      onSummary(text);
+      setSaveState("saved");
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [text, onSummary]);
+
+  const byline = [
+    paper.authors.length
+      ? paper.authors.length > 3
+        ? `${paper.authors.slice(0, 3).join(", ")} et al.`
+        : paper.authors.join(", ")
+      : "Unknown authors",
+    [paper.venue, paper.year].filter(Boolean).join(" "),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const citation = style === "bibtex" ? bibtex(paper) : apa(paper);
+  const link = paper.doi
+    ? `https://doi.org/${paper.doi}`
+    : paper.arxiv_id
+      ? `https://arxiv.org/abs/${paper.arxiv_id}`
+      : paper.source_url;
+
+  return (
+    <div className="overviewPanel">
+      <header className="overviewHead">
+        <h2>{paper.title}</h2>
+        <p className="byline">{byline}</p>
+        <label className={`statusSelect status-${paper.reading_status}`}>
+          <span className="visuallyHidden">Reading status</span>
+          <span className="statusDot" aria-hidden />
+          <select value={paper.reading_status} onChange={(event) => onStatus(event.target.value as ReadingStatus)}>
+            {(Object.keys(READING_STATUS) as ReadingStatus[]).map((status) => (
+              <option key={status} value={status}>
+                {READING_STATUS[status]}
+              </option>
+            ))}
+          </select>
+        </label>
+      </header>
+
+      <Fold title="Paper details">
+        <dl className="details">
+          {paper.authors.length > 0 && (
+            <>
+              <dt>Authors</dt>
+              <dd>{paper.authors.join(", ")}</dd>
+            </>
+          )}
+          {paper.venue && (
+            <>
+              <dt>Venue</dt>
+              <dd>{paper.venue}</dd>
+            </>
+          )}
+          <dt>Year</dt>
+          <dd>{paper.year ?? "—"}</dd>
+          <dt>Pages</dt>
+          <dd>{paper.page_count}</dd>
+          {paper.arxiv_id && (
+            <>
+              <dt>arXiv</dt>
+              <dd>
+                <a href={`https://arxiv.org/abs/${paper.arxiv_id}`} target="_blank" rel="noreferrer">
+                  {paper.arxiv_id}
+                </a>
+              </dd>
+            </>
+          )}
+          {paper.doi && (
+            <>
+              <dt>DOI</dt>
+              <dd>
+                <a href={`https://doi.org/${paper.doi}`} target="_blank" rel="noreferrer">
+                  {paper.doi}
+                </a>
+              </dd>
+            </>
+          )}
+          {!paper.arxiv_id && !paper.doi && link && (
+            <>
+              <dt>Source</dt>
+              <dd>
+                <a href={link} target="_blank" rel="noreferrer">
+                  {new URL(link).hostname}
+                </a>
+              </dd>
+            </>
+          )}
+          <dt>Added</dt>
+          <dd>{DATE_FORMAT.format(new Date(paper.created_at))}</dd>
+        </dl>
+      </Fold>
+
+      <section className="card" aria-labelledby="ai-summary">
+        <h3 id="ai-summary" className="cardTitle">
+          AI summary
+        </h3>
+        <StructuredSummaryView
+          paperId={paper.id}
+          level={level}
+          onJump={onJump}
+          onCopy={(markdown) => setText((current) => (current.trim() ? `${current.trim()}\n\n---\n\n${markdown}` : markdown))}
+        />
+      </section>
+
+      <section className="card" aria-labelledby="my-summary">
+        <div className="cardHead">
+          <h3 id="my-summary" className="cardTitle">
+            My summary
+          </h3>
+          <span className="saveState" role="status">
+            {saveState === "saved" ? (
+              text.trim() ? (
+                <>
+                  <Check /> Saved
+                </>
+              ) : null
+            ) : (
+              "Saving…"
+            )}
+          </span>
+        </div>
+        <NoteEditor
+          label="My summary"
+          value={text}
+          onChange={setText}
+          rows={6}
+          placeholder="Summarize the paper in your own words. Markdown, equations and [[links]] to other papers work here."
+        />
+      </section>
+
+      <Fold title="Abstract" defaultOpen={!paper.summary.trim()}>
+        {paper.abstract ? <p className="abstract">{paper.abstract}</p> : <p className="hint">No abstract on record for this paper.</p>}
+      </Fold>
+
+      <Fold title="Cite this paper">
+        <div className="citeTools">
+          <span className="segmented" role="group" aria-label="Citation style">
+            {(["bibtex", "apa"] as const).map((value) => (
+              <button key={value} className={style === value ? "active" : ""} aria-pressed={style === value} onClick={() => setStyle(value)}>
+                {value === "bibtex" ? "BibTeX" : "APA"}
+              </button>
+            ))}
+          </span>
+          <button className="button small" onClick={() => copy("citation", citation)}>
+            {copied === "citation" ? <Check /> : <Copy />}
+            {copied === "citation" ? "Copied" : "Copy"}
+          </button>
+        </div>
+        <pre className="citationText">{citation}</pre>
+        <p className="hint">Check the details above before you cite: they come from the PDF and the paper&apos;s record.</p>
+      </Fold>
+    </div>
+  );
+}
 function Citations({
   citations,
   onJump,
@@ -336,18 +578,20 @@ function ExplainRequestCard({
   page,
   source,
   image,
+  question,
   onJump,
 }: {
   label: string;
   page?: number | null;
   source?: string;
   image?: string;
+  question?: string | null;
   onJump: (page: number) => void;
 }) {
   return (
     <div className="explainRequest">
       <p className="label">
-        Explain: {label}
+        {question ? "Asked about" : "Explain"}: {label}
         {page ? (
           <>
             {", "}
@@ -362,18 +606,91 @@ function ExplainRequestCard({
         <img className="snipPreview" src={image} alt={`The ${label.toLowerCase()} you chose`} />
       )}
       {source && !image && <blockquote className="sourceText">{source}</blockquote>}
+      {question && <p className="askedQuestion">{question}</p>}
     </div>
   );
 }
 
-function ChatPanel({
+function QuoteCards({
+  citations,
+  onJump,
+  onFollowUp,
+}: {
+  citations: Citation[];
+  onJump: (page: number, quote?: string) => void;
+  onFollowUp?: () => void;
+}) {
+  const [copied, copy] = useCopy();
+  if (!citations.length) return <p className="nothingFound">Nothing in this paper answers this.</p>;
+  return (
+    <div className="quoteCards">
+      {citations.map((citation, index) => (
+        <figure key={index} className="quoteCard">
+          <div className="quoteHead">
+            <span>{citations.length > 1 ? `Exact quote ${index + 1} of ${citations.length}` : "Exact quote"}</span>
+            <button
+              className="textButton quiet"
+              onClick={() => copy(`q${index}`, `“${citation.quote}” (p. ${citation.page_number})`)}
+              aria-label={`Copy quote ${index + 1}`}
+            >
+              {copied === `q${index}` ? <Check /> : <Copy />}
+              {copied === `q${index}` ? "Copied" : "Copy"}
+            </button>
+          </div>
+          <blockquote>“{citation.quote}”</blockquote>
+          <figcaption>
+            <button className="pageLink" onClick={() => onJump(citation.page_number, citation.quote)}>
+              Page {citation.page_number} <ArrowRight />
+            </button>
+          </figcaption>
+        </figure>
+      ))}
+      {onFollowUp && (
+        <button className="textButton" onClick={onFollowUp} title="Ask a question about these sentences">
+          Ask about these sentences
+        </button>
+      )}
+    </div>
+  );
+}
+
+function AttachmentChips({ names, onRemove }: { names: string[]; onRemove?: (index: number) => void }) {
+  if (!names.length) return null;
+  return (
+    <ul className="attachmentChips" aria-label="Attached documents">
+      {names.map((name, index) => (
+        <li key={`${name}-${index}`}>
+          <Paperclip />
+          <span className="chipName" title={name}>
+            {name}
+          </span>
+          {onRemove && (
+            <button type="button" className="chipRemove" aria-label={`Remove ${name}`} onClick={() => onRemove(index)}>
+              <Close />
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function AskPanel({
   paper,
   level,
+  onLevel,
   chat,
+  askMode,
+  onAskMode,
   attached,
   attachedLabel,
+  attachedImage,
   onClearAttached,
   onAsk,
+  citing,
+  citeError,
+  onCite,
+  onFollowUp,
   onCancelQueued,
   onExplainAttached,
   onClearChat,
@@ -384,77 +701,146 @@ function ChatPanel({
   const [showMemory, setShowMemory] = useState(false);
   // Answers come from this paper only unless the reader lets in outside papers.
   const [outside, setOutside] = useState(false);
+  const [files, setFiles] = useState<Attachment[]>([]);
+  const [reading, setReading] = useState(0);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
-  const { queue, error, images } = chat;
-  const messages = chat.messages.filter((m) => m.kind !== "cite");
+  const { queue, error, images, messages } = chat;
   const busy = queue.length > 0;
+  const cite = askMode === "cite";
+  const hasAttached = attached !== null || attachedImage !== null;
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [messages, queue.length]);
+  }, [messages.length, queue.length, citing.length]);
+
+  useEffect(() => {
+    box.current?.focus();
+  }, [askMode]);
+
+  async function attach(list: FileList | null) {
+    if (!list?.length) return;
+    setFileError(null);
+    const room = MAX_ATTACHMENTS - files.length;
+    const picked = Array.from(list).slice(0, Math.max(0, room));
+    if (list.length > room) setFileError(`Up to ${MAX_ATTACHMENTS} documents per question.`);
+    setReading((n) => n + picked.length);
+    for (const file of picked) {
+      try {
+        const read = await readAttachment(file);
+        setFiles((current) => [...current, read]);
+      } catch (caught) {
+        setFileError(caught instanceof AttachmentError ? caught.message : `${file.name} could not be read.`);
+      } finally {
+        setReading((n) => n - 1);
+      }
+    }
+  }
 
   function send() {
     const text = question.trim();
     if (!text) return;
     setQuestion("");
-    onAsk(text, { outside });
+    if (cite) {
+      onCite(text);
+      return;
+    }
+    onAsk(text, { outside, attachments: files.length ? files : undefined });
+    setFiles([]);
+    setFileError(null);
   }
 
   if (showMemory) return <MemoryView paper={paper} onBack={() => setShowMemory(false)} />;
 
+  // Each cite answer follows its question; pair them for "Ask about these sentences".
+  const citeQuestion = (index: number) => {
+    for (let i = index - 1; i >= 0; i -= 1) if (messages[i].kind === "cite" && messages[i].role === "user") return messages[i];
+    return null;
+  };
+
   return (
     <div className="chatPanel">
       <div className="chatHead">
-        <span className="hint">
-          Explanations, questions and Cite share this chat&apos;s memory. Level: {levelLabel(level)}.
+        <LevelSelect level={level} onLevel={onLevel} compact />
+        <span className="pushRight chatHeadActions">
+          <button className="textButton quiet" onClick={() => setShowMemory(true)} title="What the assistant remembers about this paper">
+            Memory
+          </button>
+          {messages.length > 0 && (
+            <ConfirmButton label="Clear" question="Clear this conversation?" confirmLabel="Clear" onConfirm={onClearChat} />
+          )}
         </span>
-        <button className="textButton" onClick={() => setShowMemory(true)} title="What the assistant remembers about this paper">
-          Memory
-        </button>
       </div>
       <PrepLine prep={prep} />
-      <div className="messages">
-        {messages.length === 0 && !busy && (
+      <div className="messages" aria-live="polite">
+        {messages.length === 0 && !busy && citing.length === 0 && (
           <div className="emptyPanel">
-            <h2>Ask or explain</h2>
+            <h2>Ask about this paper</h2>
             <p>
-              Select text in the paper and choose Explain, or use Snip (S) and drag a box or click an equation or
-              figure. Ask anything about the method, a result or a term below.
+              <strong>Ask</strong> explains and answers in plain words, quoting the sentences it relies on.{" "}
+              <strong>Cite</strong> returns only the paper&apos;s own sentences, so you can check a claim yourself.
             </p>
-            <p className="hint">Answers are written for the level in the toolbar and quote the sentences they rely on.</p>
+            <p className="hint">
+              Select text in the paper and choose Explain, or press S and click an equation or figure. Attach your own notes or
+              PDFs to compare them with the paper.
+            </p>
           </div>
         )}
-        {messages.map((message) => (
-          <div key={message.id} className={`message ${message.role} ${message.kind}`}>
-            {message.role === "user" && message.kind === "explain" ? (
-              <ExplainRequestCard
-                label={message.extra.label ?? "Passage"}
-                page={message.extra.page_number}
-                source={message.extra.source}
-                image={images[message.id]}
-                onJump={onJump}
-              />
-            ) : message.role === "assistant" ? (
-              <>
-                <Markdown text={message.content} />
-                <Citations citations={message.citations} onJump={onJump} />
-                {!!message.extra.unverified_quotes && (
-                  <p className="hint">
-                    {message.extra.unverified_quotes} quote{message.extra.unverified_quotes > 1 ? "s" : ""} the AI
-                    gave could not be found word for word in the paper and{" "}
-                    {message.extra.unverified_quotes > 1 ? "were" : "was"} removed.
-                  </p>
-                )}
-              </>
-            ) : (
-              <>
-                {message.extra.focus && <blockquote className="sourceText">{clip(message.extra.focus, 400)}</blockquote>}
-                <p>{message.content}</p>
-                {message.extra.outside && <p className="scopeTag">Outside papers allowed</p>}
-              </>
-            )}
-          </div>
-        ))}
+        {messages.map((message, index) => {
+          if (message.kind === "cite") {
+            if (message.role === "user")
+              return (
+                <div key={message.id} className="message user cite">
+                  <span className="modeTag">Cite</span>
+                  <p>{message.content}</p>
+                </div>
+              );
+            const asked = citeQuestion(index);
+            return (
+              <div key={message.id} className="message assistant cite">
+                <QuoteCards
+                  citations={message.citations}
+                  onJump={onJump}
+                  onFollowUp={asked && message.citations.length ? () => onFollowUp(asked.content, message.citations) : undefined}
+                />
+              </div>
+            );
+          }
+          return (
+            <div key={message.id} className={`message ${message.role} ${message.kind}`}>
+              {message.role === "user" && message.kind === "explain" ? (
+                <ExplainRequestCard
+                  label={message.extra.label ?? "Passage"}
+                  page={message.extra.page_number}
+                  source={message.extra.source}
+                  image={images[message.id]}
+                  question={message.extra.question}
+                  onJump={onJump}
+                />
+              ) : message.role === "assistant" ? (
+                <>
+                  <Markdown text={message.content} />
+                  <Citations citations={message.citations} onJump={onJump} />
+                  {!!message.extra.unverified_quotes && (
+                    <p className="hint">
+                      {message.extra.unverified_quotes} quote{message.extra.unverified_quotes > 1 ? "s" : ""} the AI gave could
+                      not be found word for word in the paper and {message.extra.unverified_quotes > 1 ? "were" : "was"} removed.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <>
+                  {message.extra.focus && <blockquote className="sourceText">{clip(message.extra.focus, 400)}</blockquote>}
+                  <p>{message.content}</p>
+                  <AttachmentChips names={message.extra.attachments ?? []} />
+                  {message.extra.outside && <p className="scopeTag">Outside papers allowed</p>}
+                </>
+              )}
+            </div>
+          );
+        })}
         {queue.map((turn, index) => (
           <div key={turn.id} className={`message user ${turn.kind} queued ${index === 0 ? "active" : "waiting"}`}>
             {turn.kind === "explain" ? (
@@ -463,12 +849,14 @@ function ChatPanel({
                 page={turn.page}
                 source={turn.text}
                 image={turn.image}
+                question={turn.question}
                 onJump={onJump}
               />
             ) : (
               <>
                 {turn.focus && <blockquote className="sourceText">{clip(turn.focus, 400)}</blockquote>}
                 <p>{turn.text}</p>
+                <AttachmentChips names={turn.attachments ?? []} />
               </>
             )}
             <p className="turnStatus" role="status">
@@ -489,17 +877,44 @@ function ChatPanel({
             </p>
           </div>
         ))}
-        {error && <p className="error" role="alert">{error}</p>}
+        {citing.map((pending, index) => (
+          <div key={`cite-${index}`} className="message user cite queued active">
+            <span className="modeTag">Cite</span>
+            <p>{pending}</p>
+            <p className="turnStatus" role="status">
+              <span className="spinner" aria-hidden />
+              Finding the sentences that answer this…
+            </p>
+          </div>
+        ))}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        {citeError && (
+          <p className="error" role="alert">
+            {citeError}
+          </p>
+        )}
         <div ref={end} />
       </div>
       <form
-        className="askForm"
+        className={`askForm ${cite ? "citeMode" : ""}`}
         onSubmit={(event) => {
           event.preventDefault();
           send();
         }}
+        onDragOver={(event) => {
+          if (!cite && event.dataTransfer.types.includes("Files")) event.preventDefault();
+        }}
+        onDrop={(event) => {
+          if (cite || !event.dataTransfer.files.length) return;
+          event.preventDefault();
+          void attach(event.dataTransfer.files);
+        }}
       >
-        {busy && (
+        {busy && !cite && (
           <p className="queueBar" role="status">
             <span className="spinner" aria-hidden />
             {queue.length === 1
@@ -507,73 +922,138 @@ function ChatPanel({
               : `Working on 1 request, ${queue.length - 1} waiting. They run in order.`}
           </p>
         )}
-        {attached && (
+        <p className="modeHint">
+          {cite
+            ? "Cite returns exact sentences from this paper, with their pages. No AI wording."
+            : outside
+              ? "Answers may bring in other papers, marked as outside the paper."
+              : "Answers use this paper only and quote the sentences they rely on."}
+        </p>
+        {hasAttached && !cite && (
           <p className="focusChip">
+            {attachedImage && (
+              // eslint-disable-next-line @next/next/no-img-element -- a local data: URL
+              <img className="focusThumb" src={attachedImage} alt="The snipped region" />
+            )}
             {attachedLabel ? (
               <>
                 <span className="focusSource" title={attachedLabel}>
                   {attachedLabel}
                 </span>
-                <span className="focusText">{clip(attached, 140)}</span>
+                {attached && <span className="focusText">{clip(attached, 140)}</span>}
               </>
             ) : (
               <>
-                About: <q>{clip(attached, 140)}</q>
+                About: <q>{clip(attached ?? "", 140)}</q>
               </>
             )}
-            <button type="button" className="textButton" onClick={onClearAttached} aria-label="Remove this passage">
+            <button type="button" className="textButton" onClick={onClearAttached} aria-label={attachedImage ? "Remove this snip" : "Remove this passage"}>
               ×
             </button>
           </p>
         )}
-        <textarea
-          aria-label="Ask about this paper"
-          rows={3}
-          value={question}
-          placeholder={attached ? "Ask about this passage, or press Explain…" : "Ask about this paper…"}
-          onChange={(event) => setQuestion(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              send();
+        {!cite && <AttachmentChips names={files.map((f) => f.name)} onRemove={(index) => setFiles((current) => current.filter((_, i) => i !== index))} />}
+        {reading > 0 && (
+          <p className="hint" role="status">
+            <span className="spinner" aria-hidden /> Reading {reading === 1 ? "the file" : `${reading} files`}…
+          </p>
+        )}
+        {fileError && (
+          <p className="error" role="alert">
+            {fileError}
+          </p>
+        )}
+        <div className="composer">
+          <textarea
+            ref={box}
+            aria-label={cite ? "Find a passage in this paper" : "Ask about this paper"}
+            rows={2}
+            value={question}
+            maxLength={cite ? 1000 : 4000}
+            placeholder={
+              cite
+                ? "Find a passage, e.g. “How is the loss defined?”"
+                : attachedImage
+                  ? "Ask about this snip, e.g. does it support the authors' claim?"
+                  : hasAttached
+                  ? "Ask about this passage, or press Explain…"
+                  : "Ask about this paper…"
             }
-          }}
-        />
-        <div className="panelActions">
-          <button
-            type="button"
-            className={`button ${attached && !question.trim() ? "primary" : ""}`}
-            disabled={!attached}
-            onClick={onExplainAttached}
-            title={attached ? "Explain the attached passage" : "Select text in the paper first, then choose Explain"}
-          >
-            Explain
-          </button>
-          <button
-            className={`button ${!attached || question.trim() ? "primary" : ""}`}
-            type="submit"
-            disabled={!question.trim()}
-            title={busy ? "Adds your question to the queue; it is answered after the ones before it" : undefined}
-          >
-            {busy ? "Ask next" : "Ask"}
-          </button>
-          <label
-            className="scopeToggle"
-            title="Answers use only this paper. Tick to let this question bring in other papers and outside knowledge."
-          >
-            <input type="checkbox" checked={outside} onChange={(event) => setOutside(event.target.checked)} />
-            Outside papers
-          </label>
-          {messages.length > 0 && (
-            <span className="pushRight">
-              <ConfirmButton
-                label="Clear chat"
-                question="Clear this conversation?"
-                confirmLabel="Clear"
-                onConfirm={onClearChat}
-              />
+            onChange={(event) => setQuestion(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                send();
+              }
+            }}
+          />
+          <div className="composerBar">
+            <span className="segmented" role="radiogroup" aria-label="Mode">
+              {(["ask", "cite"] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={askMode === value}
+                  className={askMode === value ? "active" : ""}
+                  onClick={() => onAskMode(value)}
+                  title={value === "ask" ? "Explain and answer, citing the paper" : "Only the paper's own sentences (C)"}
+                >
+                  {value === "ask" ? "Ask" : "Cite"}
+                </button>
+              ))}
             </span>
-          )}
+            {!cite && (
+              <>
+                <button
+                  type="button"
+                  className="iconButton small"
+                  onClick={() => fileInput.current?.click()}
+                  disabled={files.length >= MAX_ATTACHMENTS}
+                  aria-label="Attach a document"
+                  title="Attach a PDF or text file to this question"
+                >
+                  <Paperclip />
+                </button>
+                <input
+                  ref={fileInput}
+                  type="file"
+                  hidden
+                  multiple
+                  accept="application/pdf,.pdf,.txt,.md,.markdown,.tex,.bib,.csv,.tsv,.json,text/*"
+                  onChange={(event) => {
+                    void attach(event.target.files);
+                    event.target.value = "";
+                  }}
+                />
+                <label className="scopeToggle" title="Answers use only this paper. Tick to let this question bring in other papers and outside knowledge.">
+                  <input type="checkbox" checked={outside} onChange={(event) => setOutside(event.target.checked)} />
+                  Outside papers
+                </label>
+              </>
+            )}
+            <span className="pushRight composerActions">
+              {!cite && hasAttached && (
+                <button
+                  type="button"
+                  className={`button small ${!question.trim() ? "primary" : ""}`}
+                  onClick={onExplainAttached}
+                  title={attachedImage ? "Explain the snip" : "Explain the attached passage"}
+                >
+                  Explain
+                </button>
+              )}
+              <button
+                className="iconButton small send"
+                type="submit"
+                disabled={!question.trim() || reading > 0}
+                aria-label={cite ? "Find sentences" : busy ? "Ask next" : "Send"}
+                title={cite ? "Find sentences (Enter)" : busy ? "Adds your question to the queue" : "Send (Enter)"}
+              >
+                <ArrowRight />
+              </button>
+            </span>
+          </div>
         </div>
       </form>
     </div>
@@ -581,120 +1061,6 @@ function ChatPanel({
 }
 
 const clip = (text: string, limit: number) => (text.length > limit ? `${text.slice(0, limit)}…` : text);
-
-/** Cite mode: the paper's own sentences that answer a question, and nothing else. */
-function CitePanel({ chat, citing, citeError, onCite, onFollowUp, onClearCite, onJump, attached }: SidePanelProps) {
-  const [question, setQuestion] = useState("");
-  const input = useRef<HTMLInputElement>(null);
-  // Newest search first, like a search box.
-  const pairs: Array<{ question: ChatMessage; answer: ChatMessage }> = [];
-  const cites = chat.messages.filter((m) => m.kind === "cite");
-  for (let index = 0; index + 1 < cites.length; index += 2) {
-    if (cites[index].role === "user") pairs.push({ question: cites[index], answer: cites[index + 1] });
-  }
-  pairs.reverse();
-
-  useEffect(() => {
-    input.current?.focus();
-  }, []);
-
-  function send() {
-    const text = question.trim();
-    if (!text) return;
-    setQuestion("");
-    onCite(text);
-  }
-
-  return (
-    <div className="citePanel">
-      <form
-        className="citeForm"
-        onSubmit={(event) => {
-          event.preventDefault();
-          send();
-        }}
-      >
-        <input
-          ref={input}
-          type="search"
-          aria-label="Find sentences that answer"
-          placeholder={attached ? "Ask about the paper…" : "What does the paper say about…"}
-          value={question}
-          maxLength={1000}
-          onChange={(event) => setQuestion(event.target.value)}
-        />
-        <button className="button primary" type="submit" disabled={!question.trim()}>
-          Cite
-        </button>
-      </form>
-      <p className="hint">
-        Returns only the paper&apos;s own sentences that answer your question, with their pages. No explanation, no
-        other papers. Click a sentence to see it in the paper.
-      </p>
-      {citeError && <p className="error" role="alert">{citeError}</p>}
-      <div className="citeResults">
-        {citing
-          .slice()
-          .reverse()
-          .map((pending, index) => (
-            <section key={`pending-${index}`} className="citeResult">
-              <h3>{pending}</h3>
-              <p className="turnStatus" role="status">
-                <span className="spinner" aria-hidden />
-                Finding the sentences that answer this…
-              </p>
-            </section>
-          ))}
-        {pairs.length === 0 && citing.length === 0 && (
-          <div className="emptyPanel">
-            <h2>Search by meaning</h2>
-            <p>
-              Like Ctrl+F, but for questions: &ldquo;What dataset do they train on?&rdquo; or &ldquo;How is the loss
-              defined?&rdquo;. If nothing in the paper answers it, Cite says so.
-            </p>
-          </div>
-        )}
-        {pairs.map(({ question: asked, answer }) => (
-          <section key={asked.id} className="citeResult">
-            <h3>{asked.content}</h3>
-            {answer.citations.length ? (
-              <>
-                <ol className="citeSentences">
-                  {answer.citations.map((citation, index) => (
-                    <li key={index}>
-                      <button onClick={() => onJump(citation.page_number, citation.quote)} title="Show this sentence in the paper">
-                        <span className="sentence">{citation.quote}</span>
-                        <span className="pageRef">p. {citation.page_number}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ol>
-                <div className="panelActions">
-                  <button
-                    className="button small"
-                    onClick={() => onFollowUp(asked.content, answer.citations)}
-                    title="Open these sentences in the chat to ask about them or explain them"
-                  >
-                    Follow up in chat
-                  </button>
-                </div>
-              </>
-            ) : (
-              <p className="nothingFound">Nothing in this paper answers this.</p>
-            )}
-          </section>
-        ))}
-      </div>
-      {pairs.length > 0 && (
-        <div className="panelActions">
-          <span className="pushRight">
-            <ConfirmButton label="Clear searches" question="Clear every Cite search?" confirmLabel="Clear" onConfirm={onClearCite} />
-          </span>
-        </div>
-      )}
-    </div>
-  );
-}
 
 function ordinal(index: number): string {
   if (index === 1) return "Next";
@@ -803,6 +1169,7 @@ function MemoryView({ paper, onBack }: { paper: Paper; onBack: () => void }) {
   );
 }
 
+
 const SECTIONS: Array<{ id: SummarySection; title: string }> = [
   { id: "problem", title: "Problem" },
   { id: "method", title: "Method" },
@@ -822,54 +1189,6 @@ function summaryMarkdown(found: StructuredSummary): string {
     .join("\n\n");
 }
 
-function SummaryPanel({ paper, level, onSummary, onJump }: SidePanelProps) {
-  const [text, setText] = useState(paper.summary);
-  const [editing, setEditing] = useState(!paper.summary);
-  const saved = useRef(paper.summary);
-
-  useEffect(() => {
-    if (text === saved.current) return;
-    const timer = setTimeout(() => {
-      saved.current = text;
-      onSummary(text);
-    }, 800);
-    return () => clearTimeout(timer);
-  }, [text, onSummary]);
-
-  return (
-    <div className="summaryPanel">
-      <StructuredSummaryView
-        paperId={paper.id}
-        level={level}
-        onJump={onJump}
-        onCopy={(markdown) => {
-          setText((current) => (current.trim() ? `${current.trim()}\n\n---\n\n${markdown}` : markdown));
-          setEditing(true);
-        }}
-      />
-      <div className="chatHead">
-        <h2 className="panelHeading">Your summary</h2>
-        <button className="textButton" onClick={() => setEditing(!editing)}>
-          {editing ? "Preview" : "Edit"}
-        </button>
-      </div>
-      {editing ? (
-        <NoteEditor
-          label="Paper summary"
-          value={text}
-          onChange={setText}
-          rows={12}
-          placeholder="Summarize the paper in your own words. Markdown and [[links]] to other papers work here."
-        />
-      ) : text.trim() ? (
-        <Markdown text={text} />
-      ) : (
-        <p className="hint">No summary yet.</p>
-      )}
-      <p className="hint">Saved automatically.</p>
-    </div>
-  );
-}
 
 /** Problem, method, key results and limitations: written once per paper (one AI call) and
  * saved. Every point carries the paper's own sentences; uncited points never reach the page. */
@@ -885,7 +1204,7 @@ function StructuredSummaryView({
   onCopy: (markdown: string) => void;
 }) {
   const [found, setFound] = useState<StructuredSummary | null>(null);
-  const [state, setState] = useState<"loading" | "working" | "ready" | "error">("loading");
+  const [state, setState] = useState<"loading" | "none" | "working" | "ready" | "error">("loading");
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const started = useRef(false);
@@ -910,7 +1229,7 @@ function StructuredSummaryView({
         if (saved) {
           setFound(saved);
           setState("ready");
-        } else void work(level);
+        } else setState("none");
       },
       (caught: Error) => {
         setError(caught.message);
@@ -918,10 +1237,21 @@ function StructuredSummaryView({
       },
     );
     // Runs once per paper; a level change offers a redo instead of spending a call by itself.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paperId]);
 
+
   if (state === "loading") return <p className="hint">Loading…</p>;
+  if (state === "none")
+    return (
+      <div className="summaryStart">
+        <p className="hint">
+          Problem, method, key results and limitations, with every point tied to the paper&apos;s own sentences.
+        </p>
+        <button className="button small" onClick={() => void work(level)}>
+          Write the summary
+        </button>
+      </div>
+    );
   if (state === "working")
     return (
       <p className="turnStatus" role="status">
@@ -1013,6 +1343,8 @@ function StructuredSummaryView({
   );
 }
 
+type NoteFilter = "all" | "margin" | "highlights";
+
 function NotesPanel({
   highlights,
   notes,
@@ -1025,10 +1357,23 @@ function NotesPanel({
   undo,
 }: SidePanelProps) {
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
-  const items = [
-    ...highlights.map((h) => ({ kind: "highlight" as const, id: h.id, page: h.page_number, y: h.rects[0]?.y ?? 0, h })),
-    ...notes.map((n) => ({ kind: "note" as const, id: n.id, page: n.page_number, y: n.y, n })),
-  ].sort((a, b) => a.page - b.page || a.y - b.y);
+  const [filter, setFilter] = useState<NoteFilter>("all");
+  const [query, setQuery] = useState("");
+  const items = useMemo(
+    () =>
+      [
+        ...highlights.map((h) => ({ kind: "highlight" as const, id: h.id, page: h.page_number, y: h.rects[0]?.y ?? 0, h })),
+        ...notes.map((n) => ({ kind: "note" as const, id: n.id, page: n.page_number, y: n.y, n })),
+      ].sort((a, b) => a.page - b.page || a.y - b.y),
+    [highlights, notes],
+  );
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = items.filter((item) => {
+    if (filter === "margin" && item.kind !== "note") return false;
+    if (filter === "highlights" && item.kind !== "highlight") return false;
+    const text = (item.kind === "highlight" ? `${item.h.quote} ${item.h.note}` : item.n.text).toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
 
   function save(item: (typeof items)[number]) {
     if (!editing) return;
@@ -1036,6 +1381,8 @@ function NotesPanel({
     else if (editing.text.trim()) onUpdateNote(item.n, editing.text);
     setEditing(null);
   }
+
+  const counts: Record<NoteFilter, number> = { all: items.length, margin: notes.length, highlights: highlights.length };
 
   return (
     <div className="notesPanel">
@@ -1047,71 +1394,95 @@ function NotesPanel({
           </button>
         </p>
       )}
-      {items.length === 0 && <p className="hint">Your highlights and margin notes will appear here.</p>}
-      <ol className="noteList">
-        {items.map((item) => {
+      {items.length === 0 ? (
+        <div className="emptyPanel">
+          <h2>No notes yet</h2>
+          <p>Select text in the paper to highlight it or add a note. Click beside a page to write a margin note.</p>
+        </div>
+      ) : (
+        <>
+          <label className="searchField notesSearch">
+            <Search />
+            <span className="visuallyHidden">Search notes</span>
+            <input type="search" placeholder="Search notes" value={query} onChange={(event) => setQuery(event.target.value)} />
+          </label>
+          <div className="filterChips" role="group" aria-label="Show">
+            {(["all", "margin", "highlights"] as const).map((value) => (
+              <button key={value} className={filter === value ? "active" : ""} aria-pressed={filter === value} onClick={() => setFilter(value)}>
+                {value === "all" ? "All" : value === "margin" ? "Margin notes" : "Highlights"}
+                <span className="chipCount">{counts[value]}</span>
+              </button>
+            ))}
+          </div>
+          {shown.length === 0 && <p className="hint">No notes match.</p>}
+        </>
+      )}
+      <ol className="noteCards">
+        {shown.map((item) => {
           const isEditing = editing?.id === item.id;
           const original = item.kind === "highlight" ? item.h.note : item.n.text;
           return (
-            <li key={item.id} className={isEditing ? "editing" : ""}>
-              <button className="pageRef" onClick={() => onJump(item.page)}>
-                p. {item.page}
-              </button>
-              <div className="noteItemBody">
-                {item.kind === "highlight" && <q className={`quote hl-text-${item.h.color}`}>{item.h.quote}</q>}
-                {isEditing ? (
-                  <>
-                    <NoteEditor
-                      label={item.kind === "highlight" ? "Note on this highlight" : "Margin note"}
-                      value={editing.text}
-                      onChange={(text) => setEditing({ id: item.id, text })}
-                      autoFocus
-                      rows={4}
-                      onSubmit={() => save(item)}
-                      onCancel={() => setEditing(null)}
-                    />
-                    <div className="tipActions">
-                      <button
-                        className="button small primary"
-                        disabled={item.kind === "note" && !editing.text.trim()}
-                        onClick={() => save(item)}
-                      >
-                        Save
-                      </button>
-                      <button className="button small" onClick={() => setEditing(null)}>
-                        Cancel
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  original && <Markdown text={original} />
+            <li key={item.id} className={`noteCard ${isEditing ? "editing" : ""}`}>
+              <div className="noteCardHead">
+                <span className="noteKind">{item.kind === "highlight" ? "Highlight" : "Margin note"}</span>
+                <span aria-hidden>·</span>
+                <button className="pageLink" onClick={() => onJump(item.page, item.kind === "highlight" ? item.h.quote : undefined)}>
+                  p. {item.page}
+                </button>
+                {!isEditing && (
+                  <span className="noteItemActions">
+                    <button
+                      className="iconButton small"
+                      aria-label={item.kind === "highlight" && !original ? "Add a note" : "Edit note"}
+                      title={item.kind === "highlight" && !original ? "Add a note" : "Edit note"}
+                      onClick={() => setEditing({ id: item.id, text: original })}
+                    >
+                      <Pencil />
+                    </button>
+                    <button
+                      className="iconButton small"
+                      aria-label={item.kind === "highlight" ? "Delete highlight" : "Delete note"}
+                      title={item.kind === "highlight" ? "Delete highlight" : "Delete note"}
+                      onClick={() => (item.kind === "highlight" ? onDeleteHighlight(item.h) : onDeleteNote(item.n))}
+                    >
+                      <Trash />
+                    </button>
+                  </span>
                 )}
               </div>
-              {!isEditing && (
-                <span className="noteItemActions">
-                  <button
-                    className="iconButton small"
-                    aria-label={item.kind === "highlight" ? (original ? "Edit note" : "Add a note") : "Edit note"}
-                    title={item.kind === "highlight" ? (original ? "Edit note" : "Add a note") : "Edit note"}
-                    onClick={() => setEditing({ id: item.id, text: original })}
-                  >
-                    <Pencil />
-                  </button>
-                  <button
-                    className="iconButton small"
-                    aria-label={item.kind === "highlight" ? "Delete highlight" : "Delete note"}
-                    title={item.kind === "highlight" ? "Delete highlight" : "Delete note"}
-                    onClick={() => (item.kind === "highlight" ? onDeleteHighlight(item.h) : onDeleteNote(item.n))}
-                  >
-                    <Trash />
-                  </button>
-                </span>
+              {item.kind === "highlight" && <q className={`quote hl-text-${item.h.color}`}>{item.h.quote}</q>}
+              {isEditing ? (
+                <>
+                  <NoteEditor
+                    label={item.kind === "highlight" ? "Note on this highlight" : "Margin note"}
+                    value={editing.text}
+                    onChange={(text) => setEditing({ id: item.id, text })}
+                    autoFocus
+                    rows={4}
+                    onSubmit={() => save(item)}
+                    onCancel={() => setEditing(null)}
+                  />
+                  <div className="tipActions">
+                    <button className="button small primary" disabled={item.kind === "note" && !editing.text.trim()} onClick={() => save(item)}>
+                      Save
+                    </button>
+                    <button className="button small" onClick={() => setEditing(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                </>
+              ) : (
+                original && (
+                  <div className="noteText">
+                    <Markdown text={original} />
+                  </div>
+                )
               )}
             </li>
           );
         })}
       </ol>
-      <p className="label">Linked from</p>
+      <h3 className="sectionLabel">Linked from other papers</h3>
       {backlinks.length === 0 ? (
         <p className="hint">No other notes link here yet. Link to this paper from any note with [[its title]].</p>
       ) : (
@@ -1133,13 +1504,15 @@ function NotesPanel({
 }
 
 /** What to know and read before this paper: worked out once per paper (one AI call) and saved. */
-function PrereqPanel({
-  paperId,
+function GuidePanel({
+  paper,
   level,
+  onLevel,
   onExplain,
 }: {
-  paperId: string;
+  paper: Paper;
   level: Level;
+  onLevel: (level: Level) => void;
   onExplain: (concept: string) => void;
 }) {
   const [found, setFound] = useState<Prerequisites | null>(null);
@@ -1151,7 +1524,7 @@ function PrereqPanel({
     setState("working");
     setError(null);
     try {
-      setFound(await client.findPrerequisites(paperId, forLevel));
+      setFound(await client.findPrerequisites(paper.id, forLevel));
       setState("ready");
     } catch (caught) {
       setError((caught as Error).message);
@@ -1163,7 +1536,7 @@ function PrereqPanel({
     if (started.current) return;
     started.current = true;
     client
-      .prerequisites(paperId)
+      .prerequisites(paper.id)
       .then((saved) => {
         if (saved) {
           setFound(saved);
@@ -1179,70 +1552,85 @@ function PrereqPanel({
       });
     // Runs once per paper; a level change offers a redo instead of spending a call by itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paperId]);
+  }, [paper.id]);
 
-  if (state === "loading") return <p className="hint">Loading…</p>;
-  if (state === "working")
-    return (
-      <div className="prereqPanel">
+  const mapHref = `/?view=maps&topic=${encodeURIComponent(paper.title)}`;
+
+  return (
+    <div className="guidePanel">
+      <div className="guideHead">
+        <h2>Before you read</h2>
+        <LevelSelect level={level} onLevel={onLevel} />
+      </div>
+      {state === "loading" && <p className="hint">Loading…</p>}
+      {state === "working" && (
         <p className="turnStatus" role="status">
           <span className="spinner" aria-hidden />
           Working out what to know first, then checking each recommended paper exists…
         </p>
-      </div>
-    );
-  if (state === "error" || !found)
-    return (
-      <div className="prereqPanel">
-        <p className="error" role="alert">
-          {error ?? "Something went wrong."}
-        </p>
-        <button className="button" onClick={() => void work(level)}>
-          Try again
-        </button>
-      </div>
-    );
-
-  return (
-    <div className="prereqPanel">
-      <div className="chatHead">
-        <span className="hint">Written for: {levelLabel(found.level)}.</span>
-        <button
-          className="textButton"
-          onClick={() => void work(level)}
-          title={found.level === level ? "Work it out again" : `Redo for ${levelLabel(level)}, the level in the toolbar`}
-        >
-          {found.level === level ? "Refresh" : `Redo for ${levelLabel(level)}`}
-        </button>
-      </div>
-      <Markdown text={found.overview} />
-      <h2 className="panelHeading">Concepts to know first</h2>
-      {found.concepts.length ? (
-        <ul className="conceptList">
-          {found.concepts.map((concept) => (
-            <li key={concept.term}>
-              <div>
-                <strong>{concept.term}</strong>
-                <Markdown text={concept.meaning} />
-              </div>
-              <button
-                className="button small"
-                onClick={() => onExplain(concept.term)}
-                title="Ask the chat to explain this concept"
-              >
-                Explain
+      )}
+      {state === "error" && (
+        <div>
+          <p className="error" role="alert">
+            {error ?? "Something went wrong."}
+          </p>
+          <button className="button" onClick={() => void work(level)}>
+            Try again
+          </button>
+        </div>
+      )}
+      {state === "ready" && found && (
+        <>
+          {found.level !== level && (
+            <p className="levelNote">
+              Written for {levelLabel(found.level)}.{" "}
+              <button className="textButton" onClick={() => void work(level)}>
+                Redo for {levelLabel(level)}
               </button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="hint">Nothing beyond what this level already knows.</p>
+            </p>
+          )}
+          {found.overview && <Markdown text={found.overview} />}
+          <h3 className="guideSection">Key concepts</h3>
+          {found.concepts.length ? (
+            <div className="conceptFolds">
+              {found.concepts.map((concept, index) => (
+                <details key={concept.term} className="fold" open={index === 0}>
+                  <summary>
+                    <span className="foldTitle">{concept.term}</span>
+                    <ChevronDown className="foldChevron" />
+                  </summary>
+                  <div className="foldBody">
+                    <Markdown text={concept.meaning} />
+                    <button className="textButton" onClick={() => onExplain(concept.term)}>
+                      Explain more <ArrowRight />
+                    </button>
+                  </div>
+                </details>
+              ))}
+            </div>
+          ) : (
+            <p className="hint">Nothing beyond what this level already knows.</p>
+          )}
+          <h3 className="guideSection">Recommended to read first</h3>
+          {found.papers.length === 0 && (
+            <p className="hint">No earlier papers to recommend that could be found in arXiv, OpenAlex or Semantic Scholar.</p>
+          )}
+          <SuggestedPapers papers={found.papers} notFound={found.not_found} unchecked={found.unchecked} />
+          <p className="refreshLine">
+            <button className="textButton quiet" onClick={() => void work(level)}>
+              Refresh the guide
+            </button>
+          </p>
+        </>
       )}
-      <h2 className="panelHeading">Read these first</h2>
-      {found.papers.length === 0 && (
-        <p className="hint">No earlier papers to recommend that could be found in arXiv, OpenAlex or Semantic Scholar.</p>
-      )}
-      <SuggestedPapers papers={found.papers} notFound={found.not_found} unchecked={found.unchecked} />
+      <Link className="mapPromo" href={mapHref}>
+        <RouteIcon />
+        <span>
+          <strong>Reading map</strong>
+          <span>Papers on this topic in reading order, from a real literature search.</span>
+        </span>
+        <ArrowRight />
+      </Link>
     </div>
   );
 }

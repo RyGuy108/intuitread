@@ -84,6 +84,33 @@ def test_explain_snip_sends_png(
     assert explainer.explains[0].image_png is not None
 
 
+def test_snip_with_a_question_asks_it_and_saves_it_to_chat(
+    client: TestClient, paper_id: str, explainer: RecordingExplainer
+) -> None:
+    question = "Does this attention pattern support the authors' reading?"
+    response = client.post(
+        f"/api/v1/papers/{paper_id}/explain",
+        json={
+            "target": "snip",
+            "image_base64": f"data:image/png;base64,{PNG}",
+            "page_number": 2,
+            "question": question,
+            "label": "Figure",
+            "save_to_chat": True,
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert explainer.explains[0].question == question
+    asked = response.json()["messages"][0]
+    assert question in asked["content"]
+    assert asked["extra"]["question"] == question
+
+    from app.ai.prompts import explain_instruction
+
+    prompt = explain_instruction(explainer.explains[0])
+    assert "<question>" in prompt and question in prompt
+
+
 @pytest.mark.parametrize(
     "payload",
     [
@@ -243,3 +270,40 @@ def test_failed_read_is_reported_and_not_retried_at_once(
     assert response.status_code == 200
     assert explainer.chat_digests[-1] == ""
     assert client.get(f"/api/v1/papers/{paper_id}/prep").json()["state"] == "failed"
+
+
+def test_chat_passes_attached_documents_and_cites_only_the_paper(
+    client: TestClient, paper_id: str, explainer: RecordingExplainer
+) -> None:
+    response = client.post(
+        f"/api/v1/papers/{paper_id}/chat",
+        json={
+            "question": "How does my draft compare?",
+            "attachments": [{"name": "draft.pdf", "text": "My draft uses dense attention."}],
+        },
+    )
+    assert response.status_code == 200, response.text
+    question, answer = response.json()
+    assert question["extra"]["attachments"] == ["draft.pdf"]
+    assert explainer.chats[0].attachments == [("draft.pdf", "My draft uses dense attention.")]
+    # Quotes are still checked against the paper alone.
+    assert answer["citations"] == [{"quote": "global tokens are essential", "page_number": 2}]
+
+
+def test_chat_limits_attachments(client: TestClient, paper_id: str) -> None:
+    files = [{"name": f"{n}.txt", "text": "x"} for n in range(6)]
+    response = client.post(
+        f"/api/v1/papers/{paper_id}/chat", json={"question": "Hi", "attachments": files}
+    )
+    assert response.status_code == 422
+
+
+def test_chat_prompt_keeps_attachments_apart_from_the_paper() -> None:
+    from app.ai.base import Level
+    from app.ai.prompts import chat_instruction
+
+    text = chat_instruction(
+        ChatRequest(question="Compare", level=Level.GRAD, attachments=[("notes.md", "Mine")])
+    )
+    assert '<attachment name="notes.md">\nMine\n</attachment>' in text
+    assert "never quote them as the paper" in text

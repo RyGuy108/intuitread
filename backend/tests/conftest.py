@@ -15,6 +15,7 @@ from app.domain.paper import PaperMetadata
 from app.main import create_app
 from app.services.importer import ImportedPdf
 from app.services.paper_check import PaperChecker
+from app.services.reading_map import ReadingMapFinder
 from tests.pdf_factory import make_pdf
 
 PAPER_PAGES = [
@@ -115,12 +116,75 @@ def checker(lookup: FakeLookup) -> PaperChecker:
     return PaperChecker([("fake", lookup)], doi_import=False)
 
 
+# What the fake literature search returns for any topic, most relevant first.
+TOPIC_RESULTS = [
+    PaperMetadata(
+        title="Longformer: The Long-Document Transformer",
+        authors=("Iz Beltagy",),
+        year=2020,
+        arxiv_id="2004.05150",
+        citation_count=4000,
+    ),
+    PaperMetadata(
+        title="Attention Is All You Need",
+        authors=("Ashish Vaswani",),
+        year=2017,
+        arxiv_id="1706.03762",
+        citation_count=100000,
+    ),
+    PaperMetadata(
+        title="Sparse Attention for Long Documents",
+        authors=("Ada Researcher",),
+        year=2026,
+        arxiv_id="2608.00001",
+        citation_count=3,
+    ),
+    PaperMetadata(
+        title="A Paywalled Survey",
+        authors=("Bo Author",),
+        year=2021,
+        doi="10.1000/survey",
+        citation_count=50,
+    ),
+]
+
+
+class FakeTopicSearch:
+    def __init__(self, results: list[PaperMetadata] | None = None) -> None:
+        self.topics: list[tuple[str, int]] = []
+        self.results = TOPIC_RESULTS if results is None else results
+
+    async def __call__(self, topic: str, limit: int) -> list[PaperMetadata]:
+        self.topics.append((topic, limit))
+        return self.results[:limit]
+
+
+@pytest.fixture
+def topic_search() -> FakeTopicSearch:
+    return FakeTopicSearch()
+
+
+@pytest.fixture
+def map_finder(topic_search: FakeTopicSearch) -> ReadingMapFinder:
+    return ReadingMapFinder([("fake", topic_search)], doi_import=False)
+
+
 @pytest.fixture
 def client(
-    settings: Settings, explainer: Explainer, importer: FakeImporter, checker: PaperChecker
+    settings: Settings,
+    explainer: Explainer,
+    importer: FakeImporter,
+    checker: PaperChecker,
+    map_finder: ReadingMapFinder,
 ) -> Iterator[TestClient]:
     asyncio.run(_create_schema(settings.database_url))
-    app = create_app(settings, explainer=explainer, importer=importer, checker=checker)  # type: ignore[arg-type]
+    app = create_app(
+        settings,
+        explainer=explainer,
+        importer=importer,  # type: ignore[arg-type]
+        checker=checker,
+        map_finder=map_finder,
+    )
     with TestClient(app) as test_client:
         yield test_client
 

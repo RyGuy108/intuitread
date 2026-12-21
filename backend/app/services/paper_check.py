@@ -173,7 +173,7 @@ class PaperChecker:
             source=source,
             reason=suggestion.reason,
             link=self._link(record),
-            library_paper_id=_owner(library, record),
+            library_paper_id=library_owner(library, record),
         )
 
     async def _lookup(self, suggestion: PaperSuggestion) -> tuple[str, PaperMetadata] | str | None:
@@ -217,7 +217,7 @@ def _in_library(library: Sequence[LibraryEntry], *, title: str) -> LibraryEntry 
     return next((e for e in library if title_match(e.title, title) >= SURE_TITLE_MATCH), None)
 
 
-def _owner(library: Sequence[LibraryEntry], record: PaperMetadata) -> str | None:
+def library_owner(library: Sequence[LibraryEntry], record: PaperMetadata) -> str | None:
     for entry in library:
         if record.arxiv_id and entry.arxiv_id == record.arxiv_id:
             return entry.paper_id
@@ -233,7 +233,7 @@ def mark_owned(
     """Saved recommendations with "already in your library" brought up to date."""
     marked: list[CheckedPaper] = []
     for paper in papers:
-        owner = _owner(
+        owner = library_owner(
             library,
             PaperMetadata(title=paper.title, arxiv_id=paper.arxiv_id, doi=paper.doi),
         )

@@ -50,6 +50,7 @@ class _Work(BaseModel):
     primary_location: _Location | None = None
     best_oa_location: _Location | None = None
     ids: _ExternalIds = Field(default_factory=_ExternalIds)
+    cited_by_count: int | None = None
 
 
 class _WorkList(BaseModel):
@@ -100,6 +101,22 @@ class OpenAlexProvider:
             raise ProviderResponseError("OpenAlex returned invalid search data") from error
         return [to_metadata(work) for work in works if work.title]
 
+    async def search_topic(self, topic: str, *, limit: int = 25) -> list[PaperMetadata]:
+        """Works about ``topic``, most relevant first (OpenAlex full-text search)."""
+        cleaned = " ".join(re.findall(r"[^\s,:|]+", topic))
+        if not cleaned:
+            return []
+        payload = await self._get(
+            "/works",
+            {"search": cleaned, "per-page": limit, "filter": "type:article|preprint"},
+            missing="OpenAlex search failed",
+        )
+        try:
+            works = _WorkList.model_validate(payload).results
+        except ValidationError as error:
+            raise ProviderResponseError("OpenAlex returned invalid search data") from error
+        return [to_metadata(work) for work in works if work.title]
+
     async def _get(self, path: str, params: dict[str, str | int], *, missing: str) -> object:
         for attempt in range(self._max_attempts):
             try:
@@ -133,6 +150,7 @@ def to_metadata(work: _Work) -> PaperMetadata:
         venue=location.source.display_name[:300] if location.source else None,
         landing_page_url=location.landing_page_url or work.id,
         pdf_url=oa.pdf_url or location.pdf_url,
+        citation_count=work.cited_by_count,
     )
 
 

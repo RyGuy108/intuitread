@@ -9,6 +9,8 @@ import {
   exportUrl,
   LEVELS,
   pdfUrl,
+  type Attachment,
+  type ReadingStatus,
   type Backlink,
   type Highlight,
   type HighlightColor,
@@ -26,22 +28,28 @@ import { outlineFromBlocks, type Block, type OutlineEntry } from "@/lib/structur
 
 import {
   ChevronLeft,
+  ChevronRight,
+  Close,
   Crop,
   Cursor,
   Download,
-  Minus,
-  Plus,
+  GridIcon,
   MarginIcon,
+  Minus,
+  More,
+  Plus,
   SidebarRight,
 } from "./icons";
+import { FiguresView } from "./gallery-panel";
+import { Menu } from "./menu";
 import { ThemePicker } from "./theme-picker";
 import { ContentsPanel } from "./contents-panel";
 import { PdfPage, type Mode } from "./pdf-page";
 import {
-  DEFAULT_TABS,
   MAX_PANEL,
   MIN_PANEL,
   SidePanel,
+  type AskMode,
   type ChatState,
   type Dock,
   type PendingTurn,
@@ -51,28 +59,20 @@ import {
 interface Layout {
   dock: Dock;
   width: number;
-  tabs: Tab[];
   margin: boolean;
 }
 
 const LAYOUT_KEY = "intuitread.layout";
-const DEFAULT_LAYOUT: Layout = { dock: "right", width: 380, tabs: DEFAULT_TABS, margin: true };
+const DEFAULT_LAYOUT: Layout = { dock: "right", width: 380, margin: true };
 
-/** Panel side, width, tab order and margin notes are remembered in this browser. */
+/** Panel side, width and margin notes are remembered in this browser. */
 function loadLayout(): Layout {
   if (typeof window === "undefined") return DEFAULT_LAYOUT;
   try {
     const saved = JSON.parse(window.localStorage.getItem(LAYOUT_KEY) ?? "{}") as Partial<Layout>;
-    // Keep the reader's tab order; tabs added since it was saved go where they are by default.
-    const kept = Array.isArray(saved.tabs) ? saved.tabs.filter((t, i, all) => DEFAULT_TABS.includes(t) && all.indexOf(t) === i) : [];
-    const tabs = [...kept];
-    DEFAULT_TABS.forEach((t, index) => {
-      if (!tabs.includes(t)) tabs.splice(Math.min(index, tabs.length), 0, t);
-    });
     return {
       dock: saved.dock === "left" ? "left" : "right",
       width: Math.min(MAX_PANEL, Math.max(MIN_PANEL, Number(saved.width) || DEFAULT_LAYOUT.width)),
-      tabs,
       margin: saved.margin !== false,
     };
   } catch {
@@ -92,6 +92,17 @@ interface Attached {
   page: number;
   /** Where it came from when it is not a selection, e.g. a Cite answer. */
   label?: string;
+  /** A snipped region (PNG data URL): questions about it go to the model with the picture. */
+  image?: string;
+}
+
+/** A region just snipped, waiting for the reader to explain it or ask about it. */
+interface SnipChoice {
+  page: number;
+  image: string;
+  text: string;
+  label: string;
+  anchor: { x: number; y: number };
 }
 
 interface ExplainJob {
@@ -99,6 +110,7 @@ interface ExplainJob {
   page: number;
   source?: string;
   image?: string;
+  question?: string;
 }
 
 const SCALES = [0.8, 1, 1.2, 1.4, 1.7, 2];
@@ -117,9 +129,19 @@ export function Reader({ paperId }: { paperId: string }) {
     const stored = window.localStorage.getItem("intuitread.level");
     return LEVELS.find((l) => l.value === stored)?.value ?? "undergrad";
   });
-  const [tab, setTab] = useState<Tab>("chat");
+  const [tab, setTab] = useState<Tab>("overview");
+  const [askMode, setAskMode] = useState<AskMode>("ask");
+  const [figuresOpen, setFiguresOpen] = useState(false);
   const [chat, setChat] = useState<ChatState>({ messages: [], queue: [], error: null, images: {} });
   const [attached, setAttached] = useState<Attached | null>(null);
+  const [snipChoice, setSnipChoice] = useState<SnipChoice | null>(null);
+  // Where the pointer was let go, so the snip menu opens next to the box just drawn.
+  const lastPointer = useRef({ x: 0, y: 0 });
+  useEffect(() => {
+    const onUp = (event: PointerEvent) => (lastPointer.current = { x: event.clientX, y: event.clientY });
+    window.addEventListener("pointerup", onUp, true);
+    return () => window.removeEventListener("pointerup", onUp, true);
+  }, []);
   const [selection, setSelection] = useState<PendingSelection | null>(null);
   const [pulsePage, setPulsePage] = useState<number | null>(null);
   // A sentence to flash on its page after a jump from a citation.
@@ -146,6 +168,9 @@ export function Reader({ paperId }: { paperId: string }) {
   const [structure, setStructure] = useState<Block[][] | null>(null);
   const [outline, setOutline] = useState<OutlineEntry[] | null>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
+  // A page to go to once the pages are on screen: where the reader left off last time, or the
+  // page a figure is on after the Figures view closes.
+  const [pendingPage, setPendingPage] = useState<number | null>(null);
 
   useEffect(() => {
     client.aiStatus().then((status) => setProvider(status.provider), () => undefined);
@@ -168,8 +193,12 @@ export function Reader({ paperId }: { paperId: string }) {
         setNotes(noteData);
         setBacklinks(backlinkData);
         setChat({ messages: chatData, queue: [], error: null, images: {} });
-        // A paper not yet discussed opens on what to know before reading it.
-        if (!highlightData.length && !noteData.length && !chatData.length) setTab("prereqs");
+        // Mark it opened (In progress, for Continue reading) at the page it was left on.
+        if (paperData.last_page && paperData.last_page > 1) setPendingPage(paperData.last_page);
+        client.opened(paperId, paperData.last_page ?? 1).then(
+          (updated) => !cancelled && setPaper((current) => (current ? { ...current, reading_status: updated.reading_status } : updated)),
+          () => undefined,
+        );
         const loaded = await openPdf(pdfUrl(paperId));
         opened = loaded;
         if (!cancelled) setDoc({ pdf: loaded.doc, sizes: loaded.sizes });
@@ -198,6 +227,41 @@ export function Reader({ paperId }: { paperId: string }) {
   }, [doc]);
 
   const reportError = (caught: unknown) => setError((caught as Error).message);
+
+  /** Open the Ask tab in a mode: a question or explanation, or Cite. */
+  const openAsk = useCallback((mode: AskMode) => {
+    setTab("ask");
+    setAskMode(mode);
+    setPanelOpen(true);
+  }, []);
+
+  function setLevelEverywhere(next: Level) {
+    setLevel(next);
+    window.localStorage.setItem("intuitread.level", next);
+  }
+
+  function setStatus(status: ReadingStatus) {
+    client.updatePaper(paperId, { reading_status: status }).then(
+      (updated) => setPaper((current) => (current ? { ...current, reading_status: updated.reading_status } : updated)),
+      reportError,
+    );
+  }
+
+  // Remember the page the reader is on, a moment after they stop scrolling.
+  useEffect(() => {
+    if (!doc) return;
+    const timer = setTimeout(() => void client.opened(paperId, currentPage).catch(() => undefined), 1500);
+    return () => clearTimeout(timer);
+  }, [paperId, currentPage, doc]);
+
+  useEffect(() => {
+    if (!doc || !pendingPage || figuresOpen) return;
+    const frame = requestAnimationFrame(() => {
+      jumpTo(pendingPage, false);
+      setPendingPage(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [doc, pendingPage, figuresOpen]);
 
   // Deleting shows an Undo in the Notes tab for a few seconds, which re-creates the item.
   const [undo, setUndo] = useState<{ label: string; run: () => void } | null>(null);
@@ -295,9 +359,16 @@ export function Reader({ paperId }: { paperId: string }) {
 
   const runExplain = useCallback(
     (job: ExplainJob, body: Omit<Parameters<typeof client.explain>[1], "level" | "save_to_chat" | "label">) => {
-      setTab("chat");
+      openAsk("ask");
       setPanelOpen(true);
-      const turn: PendingTurn = { kind: "explain", text: job.source ?? "", label: job.label, page: job.page, image: job.image };
+      const turn: PendingTurn = {
+        kind: "explain",
+        text: job.source ?? "",
+        label: job.label,
+        page: job.page,
+        image: job.image,
+        question: job.question,
+      };
       enqueue(turn, async () => {
         const result = await client.explain(paperId, { ...body, level, save_to_chat: true, label: job.label });
         setChat((current) => ({
@@ -310,18 +381,28 @@ export function Reader({ paperId }: { paperId: string }) {
         }));
       });
     },
-    [paperId, level, enqueue],
+    [paperId, level, enqueue, openAsk],
   );
 
-  function ask(question: string, options: { outside?: boolean } = {}) {
+  function ask(question: string, options: { outside?: boolean; attachments?: Attachment[] } = {}) {
     const focus = attached;
     setAttached(null);
-    enqueue({ kind: "chat", text: question, focus: focus?.text }, async () => {
+    if (focus?.image) {
+      // A question about a snipped picture goes with the picture, so the model can see it.
+      runExplain(
+        { label: focus.label ?? "Snipped region", image: focus.image, source: focus.text, page: focus.page, question },
+        { target: "snip", image_base64: focus.image, text: focus.text || undefined, page_number: focus.page, question },
+      );
+      return;
+    }
+    const files = options.attachments ?? [];
+    enqueue({ kind: "chat", text: question, focus: focus?.text, attachments: files.map((f) => f.name) }, async () => {
       const added: ChatMessage[] = await client.ask(paperId, {
         question,
         level,
         focus_text: focus?.text,
         outside: options.outside || undefined,
+        attachments: files.length ? files : undefined,
       });
       setChat((current) => ({ ...current, messages: [...current.messages, ...added] }));
     });
@@ -373,7 +454,22 @@ export function Reader({ paperId }: { paperId: string }) {
   function followUp(question: string, citations: Citation[]) {
     const text = citations.map((c) => `"${c.quote}" (p. ${c.page_number})`).join("\n");
     setAttached({ text, page: citations[0]?.page_number ?? currentPage, label: `Cite: ${question}` });
-    setTab("chat");
+    openAsk("ask");
+    setPanelOpen(true);
+    setTimeout(() => document.querySelector<HTMLTextAreaElement>(".askForm textarea")?.focus(), 0);
+  }
+
+  function explainSnip(snip: { page: number; image: string; text: string; label: string }) {
+    runExplain(
+      { label: snip.label, image: snip.image, source: snip.text || undefined, page: snip.page },
+      { target: "snip", image_base64: snip.image, text: snip.text || undefined, page_number: snip.page },
+    );
+  }
+
+  /** Put a snip in the chat box, so the reader can write their own question about it. */
+  function attachSnip(snip: { page: number; image: string; text: string; label: string }) {
+    setAttached({ text: snip.text, page: snip.page, image: snip.image, label: snip.label });
+    openAsk("ask");
     setPanelOpen(true);
     setTimeout(() => document.querySelector<HTMLTextAreaElement>(".askForm textarea")?.focus(), 0);
   }
@@ -396,13 +492,12 @@ export function Reader({ paperId }: { paperId: string }) {
       if (event.key === "]") setPanelOpen((open) => !open);
       if (event.key === "c") {
         event.preventDefault();
-        setTab("cite");
-        setPanelOpen(true);
+        openAsk("cite");
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [openAsk]);
 
   function captureSelection() {
     if (mode !== "select" || !pagesRef.current) return;
@@ -452,9 +547,9 @@ export function Reader({ paperId }: { paperId: string }) {
   function jumpTo(page: number, smooth = true, quote?: string) {
     const element = pagesRef.current?.querySelector<HTMLElement>(`[data-page="${page}"]`);
     element?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+    // A newer jump wins: an earlier citation must not scroll back once its page re-renders.
+    setFlash(quote && smooth ? { page, quote, key: Date.now() } : null);
     if (!smooth) return;
-    // The page scrolls on to the sentence once it is found in the text layer.
-    if (quote) setFlash({ page, quote, key: Date.now() });
     setPulsePage(page);
     setTimeout(() => setPulsePage(null), 1500);
   }
@@ -533,23 +628,44 @@ export function Reader({ paperId }: { paperId: string }) {
             </button>
           ))}
         </div>
-        <label className="levelPicker">
-          <span className="toolbarLabel">Level</span>
-          <select
-            value={level}
-            onChange={(event) => {
-              const next = event.target.value as Level;
-              setLevel(next);
-              window.localStorage.setItem("intuitread.level", next);
-            }}
-          >
-            {LEVELS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        {doc && (
+          <div className="pageNav">
+            <button
+              className="iconButton small"
+              onClick={() => jumpTo(Math.max(1, currentPage - 1), false)}
+              disabled={currentPage <= 1}
+              aria-label="Previous page"
+              title="Previous page"
+            >
+              <ChevronLeft />
+            </button>
+            <form
+              className="pageCounter"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const input = event.currentTarget.elements.namedItem("page") as HTMLInputElement;
+                const target = Math.min(doc.sizes.length, Math.max(1, Number(input.value) || 1));
+                jumpTo(target);
+                input.blur();
+              }}
+            >
+              <label className="visuallyHidden" htmlFor="page-input">
+                Go to page
+              </label>
+              <input id="page-input" name="page" key={currentPage} defaultValue={currentPage} inputMode="numeric" />
+              <span>/ {doc.sizes.length}</span>
+            </form>
+            <button
+              className="iconButton small"
+              onClick={() => jumpTo(Math.min(doc.sizes.length, currentPage + 1), false)}
+              disabled={currentPage >= doc.sizes.length}
+              aria-label="Next page"
+              title="Next page"
+            >
+              <ChevronRight />
+            </button>
+          </div>
+        )}
         <div className="zoom" aria-label="Zoom">
           <button
             className="iconButton small"
@@ -569,43 +685,56 @@ export function Reader({ paperId }: { paperId: string }) {
             <Plus />
           </button>
         </div>
-        {doc && (
-          <form
-            className="pageCounter"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const input = event.currentTarget.elements.namedItem("page") as HTMLInputElement;
-              const target = Math.min(doc.sizes.length, Math.max(1, Number(input.value) || 1));
-              jumpTo(target);
-              input.blur();
-            }}
-          >
-            <label className="visuallyHidden" htmlFor="page-input">
-              Go to page
-            </label>
-            <input id="page-input" name="page" key={currentPage} defaultValue={currentPage} inputMode="numeric" />
-            <span>of {doc.sizes.length}</span>
-          </form>
-        )}
         <ThemePicker compact />
-        <a
-          className="iconButton"
-          href={exportUrl(paper.id)}
-          download
-          aria-label="Export notes as Markdown"
-          title="Export notes as Markdown"
-        >
-          <Download />
-        </a>
+        <span className="barDivider" aria-hidden />
         <button
-          className={`iconButton ${layout.margin ? "on" : ""}`}
+          className={`barButton ${figuresOpen ? "on" : ""}`}
+          aria-pressed={figuresOpen}
+          onClick={() => {
+            if (figuresOpen) {
+              setFiguresOpen(false);
+              setPendingPage(currentPage);
+            } else setFiguresOpen(true);
+          }}
+          title="Every figure and table in the paper"
+        >
+          <GridIcon />
+          <span>Figures</span>
+        </button>
+        <button
+          className={`barButton ${layout.margin ? "on" : ""}`}
           aria-pressed={layout.margin}
-          aria-label={layout.margin ? "Hide margin notes" : "Show margin notes"}
-          title={layout.margin ? "Hide margin notes" : "Show margin notes"}
           onClick={() => setLayout({ margin: !layout.margin })}
+          title={layout.margin ? "Hide margin notes" : "Show margin notes"}
         >
           <MarginIcon />
+          <span>Margin notes</span>
         </button>
+        <Menu
+          label="More"
+          buttonClassName="iconButton"
+          button={<More />}
+          align="end"
+          items={[
+            {
+              label: paper.reading_status === "read" ? "Mark as in progress" : "Mark as read",
+              onSelect: () => setStatus(paper.reading_status === "read" ? "in_progress" : "read"),
+            },
+            {
+              label: "Export notes as Markdown",
+              hint: "Highlights, margin notes and your summary",
+              icon: <Download />,
+              onSelect: () => {
+                window.location.href = exportUrl(paper.id);
+              },
+            },
+            "divider",
+            {
+              label: `Move panel to the ${layout.dock === "right" ? "left" : "right"}`,
+              onSelect: () => setLayout({ dock: layout.dock === "right" ? "left" : "right" }),
+            },
+          ]}
+        />
         <button
           className={`iconButton ${panelOpen ? "on" : ""}`}
           aria-pressed={panelOpen}
@@ -641,8 +770,36 @@ export function Reader({ paperId }: { paperId: string }) {
           onToggle={() => setContentsOpen((open) => !open)}
           onJump={jumpTo}
         />
+        {figuresOpen && (
+          <FiguresView
+            doc={doc?.pdf ?? null}
+            sizes={doc?.sizes ?? []}
+            structure={structure}
+            onBack={() => {
+              setFiguresOpen(false);
+              setPendingPage(currentPage);
+            }}
+            onJump={(page) => {
+              setFiguresOpen(false);
+              setPendingPage(page);
+            }}
+            onExplain={(image, page, label, text) => {
+              setFiguresOpen(false);
+              setPendingPage(page);
+              runExplain(
+                { label, image, source: text || undefined, page },
+                { target: "snip", image_base64: image, text: text || undefined, page_number: page },
+              );
+            }}
+            onAsk={(image, page, label, text) => {
+              setFiguresOpen(false);
+              setPendingPage(page);
+              attachSnip({ image, page, label, text });
+            }}
+          />
+        )}
         <div
-          className="pages"
+          className={`pages ${figuresOpen ? "hiddenPages" : ""}`}
           ref={pagesRef}
           onMouseUp={() => setTimeout(captureSelection, 0)}
           onScroll={(event) => {
@@ -679,12 +836,19 @@ export function Reader({ paperId }: { paperId: string }) {
                   notes={notes.filter((n) => n.page_number === number)}
                   blocks={structure?.[index]}
                   showMargin={layout.margin}
-                  onSnip={(page, image, text, _y, label) =>
-                    runExplain(
-                      { label: label ?? "Snipped region", image, source: text || undefined, page },
-                      { target: "snip", image_base64: image, text: text || undefined, page_number: page },
-                    )
-                  }
+                  onSnip={(page, image, text, _y, label) => {
+                    const { x, y } = lastPointer.current;
+                    setSnipChoice({
+                      page,
+                      image,
+                      text,
+                      label: label ?? "Snipped region",
+                      anchor: {
+                        x: Math.min(window.innerWidth - 180, Math.max(180, x)),
+                        y: y + 56 > window.innerHeight ? Math.max(8, y - 48) : y + 10,
+                      },
+                    });
+                  }}
                   onHighlightNote={updateHighlightNote}
                   onHighlightDelete={deleteHighlight}
                   onNoteCreate={async (page, y, text) => {
@@ -708,28 +872,19 @@ export function Reader({ paperId }: { paperId: string }) {
           onTab={setTab}
           paper={paper}
           level={level}
+          onLevel={setLevelEverywhere}
+          onStatus={setStatus}
+          askMode={askMode}
+          onAskMode={setAskMode}
           chat={chat}
           attached={attached?.text ?? null}
           attachedLabel={attached?.label ?? null}
+          attachedImage={attached?.image ?? null}
           onClearAttached={() => setAttached(null)}
           citing={citing}
           citeError={citeError}
           onCite={cite}
           onFollowUp={followUp}
-          onClearCite={() =>
-            void client.clearChat(paper.id, "cite").then(
-              () => setChat((current) => ({ ...current, messages: current.messages.filter((m) => m.kind !== "cite") })),
-              reportError,
-            )
-          }
-          pdf={doc ? { doc: doc.pdf, sizes: doc.sizes } : null}
-          structure={structure}
-          onExplainImage={(image, page, label, text) =>
-            runExplain(
-              { label, image, source: text || undefined, page },
-              { target: "snip", image_base64: image, text: text || undefined, page_number: page },
-            )
-          }
           onAsk={ask}
           onCancelQueued={cancelQueued}
           prep={prep}
@@ -737,14 +892,15 @@ export function Reader({ paperId }: { paperId: string }) {
             if (!attached) return;
             const passage = attached;
             setAttached(null);
-            explainText(passage.text, passage.page, passage.label ? "Cited sentences" : "Selection");
+            if (passage.image) explainSnip({ ...passage, image: passage.image, label: passage.label ?? "Snipped region" });
+            else explainText(passage.text, passage.page, passage.label ? "Cited sentences" : "Selection");
           }}
           onClearChat={() =>
-            void client.clearChat(paper.id).then(() => {
+            void Promise.all([client.clearChat(paper.id), client.clearChat(paper.id, "cite")]).then(() => {
               // Waiting questions go too; the one already on its way still lands.
               jobs.current = jobs.current.slice(0, 1);
               setChat((current) => ({
-                messages: current.messages.filter((m) => m.kind === "cite"),
+                messages: [],
                 queue: current.queue.slice(0, 1),
                 error: null,
                 images: {},
@@ -761,8 +917,6 @@ export function Reader({ paperId }: { paperId: string }) {
           onUpdateHighlightNote={updateHighlightNote}
           onUpdateNote={updateNote}
           undo={undo}
-          tabOrder={layout.tabs}
-          onTabOrder={(tabs) => setLayout({ tabs })}
           dock={layout.dock}
           onDock={(dock) => setLayout({ dock })}
           width={layout.width}
@@ -770,6 +924,21 @@ export function Reader({ paperId }: { paperId: string }) {
         />
         )}
       </div>
+
+      {snipChoice && (
+        <SnipMenu
+          choice={snipChoice}
+          onExplain={() => {
+            setSnipChoice(null);
+            explainSnip(snipChoice);
+          }}
+          onAttach={() => {
+            setSnipChoice(null);
+            attachSnip(snipChoice);
+          }}
+          onCancel={() => setSnipChoice(null)}
+        />
+      )}
 
       {selection && (
         <div
@@ -810,7 +979,7 @@ export function Reader({ paperId }: { paperId: string }) {
             onClick={() => {
               setAttached({ text: selection.text, page: selection.segments[0].page });
               setSelection(null);
-              setTab("chat");
+              openAsk("ask");
               setPanelOpen(true);
             }}
           >
@@ -818,6 +987,50 @@ export function Reader({ paperId }: { paperId: string }) {
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** After a snip: explain it now, or attach it to a question of the reader's own. */
+function SnipMenu({
+  choice,
+  onExplain,
+  onAttach,
+  onCancel,
+}: {
+  choice: SnipChoice;
+  onExplain: () => void;
+  onAttach: () => void;
+  onCancel: () => void;
+}) {
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    first.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onCancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onCancel]);
+  return (
+    <div
+      className="selectionMenu snipMenu"
+      role="toolbar"
+      aria-label="Snipped region"
+      style={{ left: choice.anchor.x, top: choice.anchor.y }}
+      onPointerUp={(event) => event.stopPropagation()}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element -- a local data: URL */}
+      <img className="snipThumb" src={choice.image} alt="" aria-hidden />
+      <button ref={first} className="button small primary" onClick={onExplain}>
+        Explain now
+      </button>
+      <button className="menuButton" onClick={onAttach} title="Attach it to the chat box and write your own question">
+        Ask about it…
+      </button>
+      <button className="iconButton small" onClick={onCancel} aria-label="Discard snip" title="Discard (Esc)">
+        <Close />
+      </button>
     </div>
   );
 }
