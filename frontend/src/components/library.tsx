@@ -33,6 +33,7 @@ import {
 import { ThemePicker } from "./theme-picker";
 import { InlineInput } from "./inline-controls";
 import { Menu } from "./menu";
+import { paperCount, SelectAll, SelectionBar, usePaperSelection } from "./paper-selection";
 import { ReviewDetail, ReviewsHome } from "./literature-review";
 import { ReadingMapDetail, ReadingMapsHome } from "./reading-maps";
 import { ZoteroImport } from "./zotero-import";
@@ -193,6 +194,14 @@ export function Library() {
     });
   }
 
+  const showsPapers = view.kind === "all" || view.kind === "unfiled" || view.kind === "folder";
+  const visibleIds = useMemo(() => visible.map((p) => p.id), [visible]);
+  const selection = usePaperSelection(
+    visibleIds,
+    JSON.stringify([viewToQuery(view), query, statusFilter]),
+    showsPapers,
+  );
+
   const options = useMemo(() => folderOptions(folders), [folders]);
   const folderName = (id: string | null) => (id ? (folders.find((f) => f.id === id)?.name ?? "—") : "Unfiled");
 
@@ -218,6 +227,28 @@ export function Library() {
     }
   }
 
+  /** Do one thing to several papers. One that fails doesn't stop the rest, and the reader is told. */
+  async function runForEach(ids: string[], label: string, failed: string, action: (id: string) => Promise<unknown>) {
+    setBusy(label);
+    const errors: string[] = [];
+    for (const id of ids) {
+      try {
+        await action(id);
+      } catch (caught) {
+        errors.push((caught as Error).message);
+      }
+    }
+    await load();
+    void refreshPaperTitles();
+    if (errors.length) setError(`${errors.length} of ${paperCount(ids.length)} couldn’t be ${failed}: ${errors[0]}`);
+    setBusy(null);
+  }
+
+  const movePapers = (ids: string[], folderId: string | null) =>
+    runForEach(ids, `Moving ${paperCount(ids.length)}…`, "moved", (id) =>
+      client.updatePaper(id, folderId ? { folder_id: folderId } : { move_to_root: true }),
+    );
+
   async function uploadFiles(files: FileList | File[]) {
     const pdfs = Array.from(files).filter(
       (file) => file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf"),
@@ -234,7 +265,6 @@ export function Library() {
   const folderView = view.kind === "folder" ? folders.find((f) => f.id === view.id) : undefined;
   const heading =
     view.kind === "all" ? "All papers" : view.kind === "unfiled" ? "Unfiled" : (folderView?.name ?? "Folder");
-  const showsPapers = view.kind === "all" || view.kind === "unfiled" || view.kind === "folder";
 
   return (
     <div className="library">
@@ -308,11 +338,9 @@ export function Library() {
               }}
             />
           )}
-          onDropPaper={(paperId, folderId) =>
-            void run("Moving…", () => client.updatePaper(paperId, { folder_id: folderId }))
-          }
+          onDropPapers={(ids, folderId) => void movePapers(ids, folderId)}
         />
-        {!folders.length && !creatingFolder && <p className="sidebarHint">Drag papers onto a folder to file them.</p>}
+        {!folders.length && !creatingFolder && <p className="sidebarHint">Drag a paper’s title onto a folder to file it.</p>}
 
         <div className="sidebarFoot">
           <ThemePicker />
@@ -381,8 +409,9 @@ export function Library() {
 
       {showsPapers && (
         <section
-          className={`libraryMain ${dragging ? "dragging" : ""}`}
+          className={`libraryMain ${dragging ? "dragging" : ""} ${selection.ids.size ? "hasSelection" : ""}`}
           aria-labelledby="library-heading"
+          {...selection.areaProps}
           onDragOver={(event) => {
             if (event.dataTransfer.types.includes("Files")) {
               event.preventDefault();
@@ -658,6 +687,9 @@ export function Library() {
             <table className="paperTable">
               <thead>
                 <tr>
+                  <th scope="col" className="selectCol">
+                    <SelectAll selection={selection} total={visible.length} />
+                  </th>
                   <th scope="col">Paper</th>
                   <th scope="col" className="folderCol">
                     Folder
@@ -678,6 +710,9 @@ export function Library() {
                   <PaperRow
                     key={paper.id}
                     paper={paper}
+                    selected={selection.ids.has(paper.id)}
+                    onToggle={() => selection.toggle(paper.id)}
+                    dragIds={selection.ids.has(paper.id) ? [...selection.ids] : [paper.id]}
                     folderName={folderName(paper.folder_id)}
                     options={options}
                     onMove={(folderId) =>
@@ -694,6 +729,24 @@ export function Library() {
               </tbody>
             </table>
           )}
+          {selection.box && <div className="selectionBox" style={selection.box} aria-hidden />}
+          <SelectionBar
+            selection={selection}
+            options={options}
+            disabled={busy !== null}
+            onMove={(folderId) => void movePapers([...selection.ids], folderId)}
+            onStatus={(status) =>
+              void runForEach([...selection.ids], `Updating ${paperCount(selection.ids.size)}…`, "updated", (id) =>
+                client.updatePaper(id, { reading_status: status }),
+              )
+            }
+            onDelete={() => {
+              selection.setConfirming(false);
+              void runForEach([...selection.ids], `Deleting ${paperCount(selection.ids.size)}…`, "deleted", (id) =>
+                client.deletePaper(id),
+              );
+            }}
+          />
         </section>
       )}
     </div>
@@ -755,8 +808,25 @@ export function StatusBadge({ status }: { status: ReadingStatus }) {
   );
 }
 
+const PAPER_DRAG = "text/x-paper";
+
+/** Dragging several papers shows how many are being carried, not just the row under the pointer. */
+function startPaperDrag(event: React.DragEvent, ids: string[]) {
+  event.dataTransfer.setData(PAPER_DRAG, ids.join("\n"));
+  if (ids.length < 2) return;
+  const label = document.createElement("div");
+  label.className = "dragCount";
+  label.textContent = paperCount(ids.length);
+  document.body.append(label);
+  event.dataTransfer.setDragImage(label, -10, -10);
+  setTimeout(() => label.remove(), 0);
+}
+
 function PaperRow({
   paper,
+  selected,
+  onToggle,
+  dragIds,
   folderName,
   options,
   onMove,
@@ -764,6 +834,10 @@ function PaperRow({
   onDelete,
 }: {
   paper: PaperSummary;
+  selected: boolean;
+  onToggle: () => void;
+  /** What dragging this row carries: the whole selection when the row is part of it. */
+  dragIds: string[];
   folderName: string;
   options: Array<{ folder: Folder; depth: number }>;
   onMove: (folderId: string | null) => void;
@@ -772,7 +846,18 @@ function PaperRow({
 }) {
   const [mode, setMode] = useState<"move" | "delete" | null>(null);
   return (
-    <tr draggable onDragStart={(event) => event.dataTransfer.setData("text/x-paper", paper.id)}>
+    // A selected row can be dragged from anywhere. Otherwise only its title drags, and the rest of
+    // the row starts a selection.
+    <tr
+      data-paper-id={paper.id}
+      className={selected ? "selected" : ""}
+      draggable={selected}
+      onDragStart={(event) => startPaperDrag(event, dragIds)}
+    >
+      <td className="selectCol">
+        {/* The cell handles the pointer, so a drag can run down the column; this handles the keyboard. */}
+        <input type="checkbox" aria-label={`Select ${paper.title}`} checked={selected} onChange={onToggle} />
+      </td>
       <td className="titleCell">
         <Link className="paperTitle" href={`/papers/${paper.id}`}>
           {paper.title}
@@ -858,7 +943,7 @@ function FolderTree({
   onNewSubfolder,
   creatingIn,
   renderNewFolder,
-  onDropPaper,
+  onDropPapers,
 }: {
   folders: Folder[];
   parentId: string | null;
@@ -867,7 +952,7 @@ function FolderTree({
   onNewSubfolder: (id: string) => void;
   creatingIn: string | null;
   renderNewFolder: (parent: string) => React.ReactNode;
-  onDropPaper: (paperId: string, folderId: string) => void;
+  onDropPapers: (paperIds: string[], folderId: string) => void;
 }) {
   const children = folders.filter((f) => f.parent_id === parentId).sort((a, b) => a.name.localeCompare(b.name));
   const [over, setOver] = useState<string | null>(null);
@@ -882,16 +967,16 @@ function FolderTree({
             title={selected === folder.id ? "Click again to close this folder" : undefined}
             onClick={() => onSelect(folder.id)}
             onDragOver={(event) => {
-              if (event.dataTransfer.types.includes("text/x-paper")) {
+              if (event.dataTransfer.types.includes(PAPER_DRAG)) {
                 event.preventDefault();
                 setOver(folder.id);
               }
             }}
             onDragLeave={() => setOver(null)}
             onDrop={(event) => {
-              const paperId = event.dataTransfer.getData("text/x-paper");
+              const ids = event.dataTransfer.getData(PAPER_DRAG).split("\n").filter(Boolean);
               setOver(null);
-              if (paperId) onDropPaper(paperId, folder.id);
+              if (ids.length) onDropPapers(ids, folder.id);
             }}
           >
             <FolderIcon />
@@ -914,7 +999,7 @@ function FolderTree({
             onNewSubfolder={onNewSubfolder}
             creatingIn={creatingIn}
             renderNewFolder={renderNewFolder}
-            onDropPaper={onDropPaper}
+            onDropPapers={onDropPapers}
           />
         </li>
       ))}

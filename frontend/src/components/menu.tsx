@@ -3,6 +3,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 export interface MenuItem {
+  /** Tells items with the same label apart; defaults to the label. */
+  key?: string;
   label: string;
   /** A second line under the label. */
   hint?: string;
@@ -25,6 +27,7 @@ export function Menu({
   items,
   align = "start",
   title,
+  disabled,
 }: {
   /** The accessible name of the button. */
   label: string;
@@ -34,6 +37,7 @@ export function Menu({
   items: Array<MenuItem | "divider">;
   align?: "start" | "end";
   title?: string;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -75,6 +79,7 @@ export function Menu({
         aria-controls={open ? id : undefined}
         aria-label={button ? label : undefined}
         title={title}
+        disabled={disabled}
         onClick={() => setOpen((value) => !value)}
       >
         {button ?? label}
@@ -86,7 +91,7 @@ export function Menu({
               <div key={`d${index}`} className="menuSeparator" role="separator" />
             ) : (
               <button
-                key={item.label}
+                key={item.key ?? item.label}
                 type="button"
                 role={item.checked === undefined ? "menuitem" : "menuitemradio"}
                 aria-checked={item.checked}
