@@ -34,6 +34,7 @@ import {
   MarginIcon,
   SidebarRight,
 } from "./icons";
+import { ThemePicker } from "./theme-picker";
 import { ContentsPanel } from "./contents-panel";
 import { PdfPage, type Mode } from "./pdf-page";
 import {
@@ -586,6 +587,7 @@ export function Reader({ paperId }: { paperId: string }) {
             <span>of {doc.sizes.length}</span>
           </form>
         )}
+        <ThemePicker compact />
         <a
           className="iconButton"
           href={exportUrl(paper.id)}

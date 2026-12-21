@@ -7,6 +7,7 @@ import { client, vaultUrl, type Folder, type PaperSummary } from "@/lib/api";
 import { ConfirmButton, InlineInput } from "./inline-controls";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 import { Download, FolderIcon, Pencil, Plus, Search, Sparkle, Stack, Tray, Upload } from "./icons";
+import { ThemePicker } from "./theme-picker";
 import { LibraryAssistant } from "./library-assistant";
 import { ZoteroImport } from "./zotero-import";
 
@@ -228,6 +229,7 @@ export function Library() {
             <Download />
             Export Obsidian vault
           </a>
+          <ThemePicker />
         </div>
       </aside>
 
