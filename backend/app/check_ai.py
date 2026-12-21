@@ -5,7 +5,7 @@
 The tests never call Claude, so they can't say whether its answers are any good. This does: it
 runs each feature on "Attention Is All You Need", checks what can be checked by machine (known
 answers, quotes that are really in the paper, saying so when the paper has no answer), and prints
-every output in full so a person can judge the rest. It makes about 13 calls to Claude, billed to
+every output in full so a person can judge the rest. It makes about 16 calls to Claude, billed to
 ANTHROPIC_API_KEY. Nothing is added to the library.
 
 Pass the path of the paper's PDF to skip the download.
@@ -39,13 +39,17 @@ from app.ai.base import (
     PaperContext,
     PrereqRequest,
     ReadingMapRequest,
+    ReviewPlanRequest,
+    ScreenRequest,
     SummaryRequest,
     SummarySection,
     Target,
+    ThemeRequest,
 )
 from app.ai.factory import build_explainer
 from app.core.config import AIProviderName, get_settings
 from app.services.evidence_validator import validate_quotes
+from app.services.literature_review import checked_quote
 from app.services.paper_check import normalize_title
 from app.services.pdf_text import extract_pdf
 from app.services.structured_summary import cite_points
@@ -66,6 +70,58 @@ CANDIDATES = (
     ),
     MapCandidate("A Field Guide to the Mosses of Oregon", ["A. Botanist"], 1998, ""),
     MapCandidate(TITLE, ["Ashish Vaswani"], 2017, ""),
+)
+
+REVIEW_QUESTION = (
+    "How can hallucinations in large language model output be detected without access to the "
+    "model's internals?"
+)
+REVIEW_PAPERS = (
+    MapCandidate(
+        "Sampling Agreement for Black-Box Hallucination Detection",
+        ["A. Author"],
+        2023,
+        "Language models state false facts fluently. We propose a detector that needs only text "
+        "output: it samples several answers to the same prompt and scores how often they agree. "
+        "Sentences the samples contradict are flagged as hallucinated. On a biography benchmark "
+        "the method reaches 0.93 AUC-PR without access to token probabilities or weights.",
+    ),
+    MapCandidate(
+        "Linear Probes on Hidden States Reveal Truthfulness",
+        ["B. Author"],
+        2023,
+        "We train linear probes on the residual stream activations of an open-weight language "
+        "model. The probes separate true from false statements with 85 percent accuracy, which "
+        "shows that the model represents truthfulness internally. The method requires access "
+        "to the hidden states of the model.",
+    ),
+    MapCandidate(
+        "Factual Consistency Metrics for News Summarization",
+        ["C. Author"],
+        2020,
+        "We compare entailment-based and question-answering-based metrics of whether a news "
+        "summary is consistent with its source article. The metrics are evaluated against human "
+        "judgements on summaries written by sequence-to-sequence models from before large "
+        "language models.",
+    ),
+    MapCandidate(
+        "A Field Guide to the Mosses of Oregon",
+        ["D. Botanist"],
+        1998,
+        "This guide describes 212 moss species found in Oregon, with keys for identification "
+        "in the field and notes on habitat.",
+    ),
+    MapCandidate("Detecting Hallucinations with Retrieval and Entailment", ["E. Author"], 2024, ""),
+)
+THEME_PAPERS = (
+    MapCandidate("Sampling Agreement", [], 2023, "Flags sentences resampled answers contradict."),
+    MapCandidate("Cross-Model Consistency", [], 2023, "Compares answers sampled from two models."),
+    MapCandidate("Retrieve Then Verify", [], 2024, "Checks each claim against retrieved pages."),
+    MapCandidate("Atomic Fact Scoring", [], 2023, "Splits text into facts, verifies each one."),
+    MapCandidate("Verbalized Confidence", [], 2024, "Asks the model to state how sure it is."),
+    MapCandidate("Semantic Entropy", [], 2024, "Measures uncertainty over sampled meanings."),
+    MapCandidate("Calibration of Stated Confidence", [], 2023, "Tests if stated confidence holds."),
+    MapCandidate("Search-Augmented Fact Checking", [], 2024, "Uses a search engine on claims."),
 )
 
 
@@ -244,6 +300,79 @@ async def run_checks(
         result.check("foundations first", titles == [CANDIDATES[i].title for i in (1, 3, 0)])
 
     await step("Reading map", reading_map)
+
+    async def plan(result: Result) -> None:
+        draft = await explainer.plan_review(ReviewPlanRequest(REVIEW_QUESTION))
+        result.output = "\n".join(
+            [f"**{REVIEW_QUESTION}**", ""]
+            + [f"- search: {query}" for query in draft.queries]
+            + [f"- criterion: {rule}" for rule in draft.criteria]
+        )
+        result.check("4 to 6 searches", 4 <= len(draft.queries) <= 6)
+        result.check(
+            "each search is 2 to 5 keywords", all(2 <= len(q.split()) <= 5 for q in draft.queries)
+        )
+        result.check("2 to 4 criteria", 2 <= len(draft.criteria) <= 4)
+
+    await step("Literature review: wording the searches", plan)
+
+    async def screen(result: Result) -> None:
+        criteria = ["Proposes or evaluates a way to detect hallucinations", "Needs no internals"]
+        draft = await explainer.screen_papers(
+            ScreenRequest(REVIEW_QUESTION, criteria, REVIEW_PAPERS)
+        )
+        scores = {r.number: r for r in draft.ratings if 1 <= r.number <= len(REVIEW_PAPERS)}
+        lines: list[str] = []
+        for number, paper in enumerate(REVIEW_PAPERS, 1):
+            rating = scores.get(number)
+            if rating is None:
+                lines.append(f"- NOT RATED: {paper.title}")
+                continue
+            lines.append(f"- {rating.score}/10 {paper.title}: {rating.reason}")
+            if rating.quote:
+                missing = (
+                    "" if checked_quote(paper.abstract, rating.quote) else " NOT IN THE ABSTRACT"
+                )
+                lines.append(f'  > "{rating.quote}"{missing}')
+        result.output = "\n".join(lines)
+        result.check("every paper is rated", len(scores) == len(REVIEW_PAPERS))
+        result.check("the direct answer scores 7 or more", 1 in scores and scores[1].score >= 7)
+        result.check(
+            "the method that needs internals scores below the direct answer",
+            1 in scores and 2 in scores and scores[2].score < scores[1].score,
+        )
+        result.check(
+            "the summarization paper is only related", 3 in scores and scores[3].score <= 6
+        )
+        result.check("the moss paper is screened out", 4 in scores and scores[4].score <= 1)
+        result.check(
+            "every quote is in its abstract",
+            all(
+                not r.quote or checked_quote(REVIEW_PAPERS[n - 1].abstract, r.quote) != ""
+                for n, r in scores.items()
+            ),
+        )
+
+    await step("Literature review: screening abstracts", screen)
+
+    async def themes(result: Result) -> None:
+        draft = await explainer.map_themes(ThemeRequest(REVIEW_QUESTION, THEME_PAPERS))
+        known = range(1, len(THEME_PAPERS) + 1)
+        result.output = "\n".join(
+            f"- **{t.name}** ("
+            + ", ".join(THEME_PAPERS[n - 1].title for n in t.numbers if n in known)
+            + f"): {t.summary}"
+            for t in draft.themes
+        )
+        placed = [n for t in draft.themes for n in t.numbers]
+        result.check("2 to 4 themes for eight papers", 2 <= len(draft.themes) <= 4)
+        result.check("no paper is in two themes", len(placed) == len(set(placed)))
+        result.check(
+            "the two sampling-consistency papers share a theme",
+            any({1, 2} <= set(t.numbers) for t in draft.themes),
+        )
+
+    await step("Literature review: grouping into themes", themes)
     return results
 
 

@@ -282,7 +282,7 @@ def test_decisions_exports_and_delete(api: TestClient) -> None:
 
     # Before any decision, "kept" means the relevant papers.
     bib = api.get(f"/api/v1/reviews/{rid}/export.bib").text
-    assert bib.count("@article{") == 3
+    assert bib.count("\n  title = ") == 3
 
     assert (
         api.patch(f"/api/v1/reviews/{rid}/papers/{keep['id']}", json={"decision": "keep"}).json()[
@@ -308,7 +308,7 @@ def test_decisions_exports_and_delete(api: TestClient) -> None:
     assert [(r["id"], r["relevant"], r["related"], r["kept"]) for r in listed] == [(rid, 3, 1, 1)]
 
     bib = api.get(f"/api/v1/reviews/{rid}/export.bib")
-    assert bib.text.count("@article{") == 1 and keep["title"] in bib.text
+    assert bib.text.count("\n  title = ") == 1 and keep["title"] in bib.text
     assert "attachment" in bib.headers["content-disposition"]
     ris_text = api.get(f"/api/v1/reviews/{rid}/export.ris?papers=relevant").text
     assert ris_text.count("TY  - JOUR") == 2 and skip["title"] not in ris_text
@@ -449,6 +449,7 @@ def test_export_formats() -> None:
             "doi": "10.48550/arxiv.1706.03762",
         },
         {"title": "The 50% Rule Revisited", "authors": ["Ana Vaswani"], "year": 2017, "venue": "J"},
+        {"title": "Talk", "authors": ["Bo Li"], "year": 2020, "venue": "Proceedings of the ACL"},
         {"title": "=cmd()", "authors": [], "year": None},
     ]
     text = bibtex(records)
@@ -457,11 +458,12 @@ def test_export_formats() -> None:
     assert "author = {Ashish Vaswani and Noam Shazeer}" in text
     assert "journal = {arXiv preprint arXiv:1706.03762}" in text
     assert "@article{unknowncmd," in text
-    assert ris(records).count("ER  - ") == 3 and "AU  - Noam Shazeer" in ris(records)
+    assert "@inproceedings{li2020talk," in text and "booktitle = {Proceedings of the ACL}" in text
+    assert ris(records).count("ER  - ") == 4 and "AU  - Noam Shazeer" in ris(records)
     sheet = screening_csv([{"record": r, "score": 8, "reason": "-1 reason"} for r in records])
     lines = sheet.splitlines()
     assert lines[0].startswith("title,authors,year")
-    assert "'=cmd()" in lines[3] and "'-1 reason" in lines[1]
+    assert "'=cmd()" in lines[4] and "'-1 reason" in lines[1]
 
 
 def test_openalex_works_without_a_key_and_reads_old_arxiv_ids() -> None:

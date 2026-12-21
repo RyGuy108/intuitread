@@ -41,6 +41,18 @@ def escape(text: str) -> str:
     return re.sub(r"([{}&%$#_])", r"\\\1", text)
 
 
+_CONFERENCE = re.compile(
+    r"\b(proceedings|proc\.|conference|workshop|symposium|neurips|nips|icml|iclr|cvpr|iccv|eccv|acl"
+    r"|emnlp|naacl|aaai|ijcai|kdd|sigir|chi|interspeech|icassp|icra|iros|usenix)\b",
+    re.IGNORECASE,
+)
+_JOURNAL = re.compile(r"\b(journal|transactions|proceedings of the (national|royal|ieee$))", re.I)
+
+
+def is_conference(venue: str) -> bool:
+    return bool(_CONFERENCE.search(venue)) and not _JOURNAL.search(venue)
+
+
 def bibtex(records: Sequence[dict[str, Any]]) -> str:
     entries: list[str] = []
     used: dict[str, int] = {}
@@ -61,13 +73,15 @@ def bibtex(records: Sequence[dict[str, Any]]) -> str:
                 ("archivePrefix", "arXiv"),
             ]
         elif record.get("venue"):
-            fields.append(("journal", escape(record["venue"])))
+            conference = is_conference(record["venue"])
+            fields.append(("booktitle" if conference else "journal", escape(record["venue"])))
         if record.get("doi"):
             fields.append(("doi", record["doi"]))
         if _url(record):
             fields.append(("url", _url(record)))
         body = ",\n".join(f"  {name} = {{{value}}}" for name, value in fields)
-        entries.append(f"@article{{{key},\n{body}\n}}")
+        kind = "inproceedings" if any(name == "booktitle" for name, _ in fields) else "article"
+        entries.append(f"@{kind}{{{key},\n{body}\n}}")
     return "\n\n".join(entries) + "\n"
 
 

@@ -240,6 +240,78 @@ export interface ReadingMap {
   papers: ReadingMapPaper[];
 }
 
+export type ReviewDepth = "quick" | "thorough";
+export type ReviewDecision = "keep" | "skip" | null;
+
+/** A paper a literature review found, with the AI's rating and the reader's own call. */
+export interface ReviewPaper {
+  id: string;
+  title: string;
+  authors: string[];
+  year: number | null;
+  venue: string | null;
+  abstract: string | null;
+  doi: string | null;
+  arxiv_id: string | null;
+  url: string | null;
+  citation_count: number | null;
+  sources: string[];
+  /** "citations" when it was found by following the best papers' references and citing papers. */
+  found_by: "search" | "citations" | string;
+  /** 0-10 against the question; null when it could not be rated. */
+  score: number | null;
+  reason: string;
+  /** A sentence from the abstract, checked to be there word for word. */
+  quote: string;
+  theme: string;
+  decision: ReviewDecision;
+  link: string | null;
+  library_paper_id: string | null;
+}
+
+export interface ReviewSummary {
+  id: string;
+  question: string;
+  year_from: number | null;
+  year_to: number | null;
+  depth: ReviewDepth;
+  status: "running" | "done" | "failed";
+  error: string | null;
+  stage: "planning" | "searching" | "screening" | "citations" | "themes" | "done" | string;
+  relevant: number;
+  related: number;
+  kept: number;
+  created_at: string;
+}
+
+export interface Review extends ReviewSummary {
+  queries: string[];
+  criteria: string[];
+  stats: {
+    sources?: Record<string, number>;
+    failed?: string[];
+    per_query?: number[];
+    found?: number;
+    unique?: number;
+    screening?: number;
+    screened?: number;
+    from_citations?: number;
+    unrated?: number;
+    not_screened?: number;
+  };
+  themes: Array<{ name: string; summary: string }>;
+  papers: ReviewPaper[];
+}
+
+export interface ReviewRequest {
+  question: string;
+  year_from: number | null;
+  year_to: number | null;
+  depth: ReviewDepth;
+  queries: string[];
+  criteria: string[];
+}
+
 export interface Attachment {
   name: string;
   text: string;
@@ -398,6 +470,15 @@ export const client = {
   updateReadingMap: (id: string, body: { topic?: string; paper_ids?: string[] }) =>
     request<ReadingMap>(`/reading-maps/${id}`, json("PATCH", body)),
   deleteReadingMap: (id: string) => request<void>(`/reading-maps/${id}`, { method: "DELETE" }),
+
+  reviews: () => request<ReviewSummary[]>("/reviews"),
+  review: (id: string) => request<Review>(`/reviews/${id}`),
+  startReview: (body: ReviewRequest) => request<Review>("/reviews", json("POST", body)),
+  deleteReview: (id: string) => request<void>(`/reviews/${id}`, { method: "DELETE" }),
+  decideReviewPaper: (reviewId: string, paperId: string, decision: ReviewDecision) =>
+    request<ReviewPaper>(`/reviews/${reviewId}/papers/${paperId}`, json("PATCH", { decision })),
 };
 
+export const reviewExportUrl = (id: string, kind: "bib" | "ris" | "csv", papers: "kept" | "relevant" | "all") =>
+  `${api}/reviews/${id}/export.${kind}?papers=${papers}`;
 export const memoryUrl = (paperId: string) => `${api}/papers/${paperId}/memory.md`;

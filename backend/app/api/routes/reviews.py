@@ -145,7 +145,7 @@ async def start_review(
 ) -> ReviewOut:
     """Start a review. It runs in the background: read it again until its status is "done".
 
-    A quick review makes about 5 AI calls, a thorough one about 10. Give ``queries`` and
+    A quick review makes about 7 AI calls, a thorough one about 11. Give ``queries`` and
     ``criteria`` to repeat an earlier review's search exactly, or to run your own.
     """
     review = LiteratureReview(

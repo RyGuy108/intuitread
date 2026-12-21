@@ -4034,3 +4034,439 @@ a.button {
 .panelBody:has(> .chatPanel) {
   padding-bottom: 0;
 }
+
+/* Literature review ------------------------------------------------------------------------- */
+
+.reviewBody {
+  max-width: 980px;
+}
+.reviewForm .hint {
+  max-width: 720px;
+}
+.reviewField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.reviewField > span:first-child,
+.reviewField > legend {
+  padding: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.reviewField textarea {
+  width: 100%;
+  resize: vertical;
+  line-height: 1.5;
+}
+.reviewForm .reviewField .hint {
+  margin: 0;
+  font-size: 12px;
+}
+.reviewOptions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 20px;
+  margin-top: 14px;
+}
+.yearField input {
+  width: 84px;
+}
+.depthField {
+  gap: 2px;
+}
+.depthField legend {
+  margin-bottom: 4px;
+}
+.radioLine {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-weight: 550;
+}
+.radioLine input {
+  height: auto;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.radioLine .hint {
+  font-weight: 400;
+}
+.reviewOwn {
+  margin-top: 14px;
+  font-weight: 400;
+}
+.reviewAdvanced {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 12px;
+}
+.reviewAdvanced textarea {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.reviewSubmit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+.mapList li button.reviewListRow {
+  grid-template-columns: 1fr auto 96px;
+}
+.reviewListRow .mapListTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reviewListRow .mapListMeta:last-child {
+  text-align: right;
+}
+
+.reviewHeader h1 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reviewSummary {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.reviewNote {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius);
+  background: var(--warn-tint);
+  color: var(--warn-fg);
+  font-size: 13px;
+}
+.reviewToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.bandTabs {
+  display: inline-flex;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 2px;
+  border-radius: var(--radius);
+  background: var(--bg-hover);
+}
+.bandTabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.bandTabs button {
+  white-space: nowrap;
+}
+.bandTabs button:hover {
+  color: var(--fg);
+}
+.bandTabs button.active {
+  background: var(--bg-elevated);
+  color: var(--fg);
+  box-shadow: var(--shadow-raised);
+}
+.bandTabs .count,
+.reviewGroup h2 .count {
+  color: var(--fg-faint);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.reviewFilter {
+  width: 180px;
+}
+.reviewThemes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 0;
+}
+.themeChip {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.themeChip:hover {
+  background: var(--bg-hover);
+}
+
+.reviewGroup > header {
+  margin: 22px 0 2px;
+}
+.reviewGroup h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--heading);
+}
+.reviewGroup > header p {
+  margin: 2px 0 0;
+  max-width: 760px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.reviewList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.reviewPaper {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 12px 8px 12px 6px;
+  border-bottom: 1px solid var(--line);
+  border-left: 2px solid transparent;
+}
+.reviewPaper.current {
+  border-left-color: var(--accent);
+  background: var(--bg-row-hover);
+}
+.reviewPaper.skipped .reviewPaperBody,
+.reviewPaper.skipped .relScore {
+  opacity: 0.5;
+}
+.relScore {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 22px;
+  border-radius: 4px;
+  background: var(--bg-hover);
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.relScore.relevant {
+  background: var(--ok-tint);
+  color: var(--ok-text);
+}
+.relScore.related {
+  background: var(--accent-tint);
+  color: var(--accent-text);
+}
+.reviewPaperBody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.reviewReason {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.reviewQuote {
+  margin-top: 4px;
+  padding-left: 10px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.reviewTags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 6px;
+  min-height: 22px;
+}
+.reviewAbstract {
+  margin: 6px 0 0;
+  max-width: 760px;
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.reviewActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  width: 132px;
+}
+.reviewActions .textButton,
+.reviewActions .hint {
+  flex-basis: 100%;
+  text-align: right;
+  font-size: 12px;
+}
+.reviewActions .button svg {
+  width: 12px;
+  height: 12px;
+}
+.reviewActions .button.kept {
+  border-color: var(--ok);
+  background: var(--ok-tint);
+  color: var(--ok-text);
+}
+.reviewKeys {
+  margin: 12px 0 0;
+  font-size: 12px;
+}
+kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--bg-sidebar);
+  font-family: var(--font);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.reviewProgress {
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+.reviewProgress ol {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+.reviewProgress li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+  color: var(--fg-faint);
+}
+.reviewProgress li.now {
+  color: var(--fg);
+  font-weight: 550;
+}
+.reviewProgress li.done {
+  color: var(--fg-muted);
+}
+.reviewProgress li .hint {
+  font-weight: 400;
+}
+.stageMark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--ok-text);
+}
+.reviewProgress > .hint {
+  margin: 4px 0 0;
+}
+
+.searchRecord {
+  margin-top: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+.searchRecord summary {
+  padding: 10px 14px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.searchRecordBody {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 32px;
+  padding: 4px 16px 16px;
+  border-top: 1px solid var(--line);
+}
+.searchRecordBody > div:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.searchRecordBody h3 {
+  margin: 12px 0 6px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 550;
+}
+.searchRecordBody ol,
+.searchRecordBody ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.searchRecordBody .mono {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.searchRecordBody .hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.countTable {
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.countTable td {
+  padding: 3px 0;
+}
+.countTable td:last-child {
+  padding-left: 24px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 760px) {
+  .reviewAdvanced,
+  .searchRecordBody {
+    grid-template-columns: 1fr;
+  }
+  .reviewPaper {
+    grid-template-columns: 30px minmax(0, 1fr);
+  }
+  .reviewActions {
+    grid-column: 2;
+    justify-content: flex-start;
+    width: auto;
+  }
+  .reviewActions .textButton,
+  .reviewActions .hint {
+    flex-basis: auto;
+  }
+}
