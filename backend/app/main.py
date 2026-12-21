@@ -20,6 +20,8 @@ from app.providers.semantic_scholar import SemanticScholarProvider
 from app.providers.zotero import ZoteroClient
 from app.services.chat_memory import ChatMemory
 from app.services.importer import LinkImporter
+from app.services.literature_review import ReviewRunner
+from app.services.literature_search import LiteratureSearch
 from app.services.paper_check import PaperChecker, TitleSearch
 from app.services.paper_prep import PaperPrep
 from app.services.pdf_fetcher import PdfFetcher
@@ -39,6 +41,7 @@ def create_app(
     zotero: ZoteroClient | None = None,
     checker: PaperChecker | None = None,
     map_finder: ReadingMapFinder | None = None,
+    literature_search: LiteratureSearch | None = None,
 ) -> FastAPI:
     """Assemble the API in one place so tests can swap the AI and network pieces."""
     resolved = settings or get_settings()
@@ -67,6 +70,7 @@ def create_app(
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
         await application.state.prep.aclose()
+        await application.state.reviews.aclose()
         await arxiv_client.aclose()
         await openalex_client.aclose()
         await crossref_client.aclose()
@@ -123,6 +127,18 @@ def create_app(
     topic_sources.append(("arxiv", lambda topic, limit: arxiv.search_topic(topic, limit=limit)))
     application.state.map_finder = map_finder or ReadingMapFinder(
         topic_sources, doi_import=openalex is not None
+    )
+    application.state.doi_import = openalex is not None
+    # Literature reviews search OpenAlex even without a key (a small daily allowance).
+    application.state.reviews = ReviewRunner(
+        literature_search
+        or LiteratureSearch(
+            openalex=openalex or OpenAlexProvider(openalex_client, api_key=None),
+            scholar=scholar,
+            arxiv=arxiv,
+        ),
+        application.state.explainer,
+        application.state.session_factory,
     )
     application.state.prereqs = PrereqStore(resolved.storage_dir)
     application.state.summaries = SummaryStore(resolved.storage_dir)

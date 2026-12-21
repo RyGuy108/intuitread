@@ -80,7 +80,13 @@ class ArxivProvider:
         query = " AND ".join(f"ti:{word}" for word in long_words)
         return await self._query({"search_query": query, "max_results": max_results})
 
-    async def search_topic(self, topic: str, *, limit: int = 25) -> list[PaperMetadata]:
+    async def search_topic(
+        self,
+        topic: str,
+        *,
+        limit: int = 25,
+        years: tuple[int | None, int | None] = (None, None),
+    ) -> list[PaperMetadata]:
         """Papers whose title or abstract mention every word of ``topic``, most relevant first."""
         # arXiv matches stop words literally, so "chain of thought" with "all:of" finds nothing.
         words = [
@@ -91,6 +97,9 @@ class ArxivProvider:
         if not words:
             return []
         query = " AND ".join(f"all:{word}" for word in words)
+        if any(years):
+            start, end = years[0] or 1991, years[1] or 2100
+            query += f" AND submittedDate:[{start}01010000 TO {end}12312359]"
         return await self._query(
             {"search_query": query, "max_results": limit, "sortBy": "relevance"}
         )

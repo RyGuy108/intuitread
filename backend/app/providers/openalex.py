@@ -1,8 +1,10 @@
-"""OpenAlex lookup by DOI. Work parsing and abstract restoration come from Research Atlas."""
+"""OpenAlex: DOI lookup, topic search and citation links. Work parsing and abstract restoration
+come from Research Atlas. Works without a key on a small daily allowance (about 100 searches); a
+free key from openalex.org/settings/api raises it tenfold."""
 
 import asyncio
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -10,7 +12,6 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from app.domain.paper import PaperMetadata
 from app.providers.base import (
     PaperNotFoundError,
-    ProviderConfigurationError,
     ProviderResponseError,
 )
 
@@ -33,6 +34,16 @@ class _Location(BaseModel):
     source: _Source | None = None
 
 
+# What counts as a paper: leaves out datasets, peer-review reports, errata and the like.
+PAPER_TYPES = "article|preprint|review|conference-paper|book-chapter|dissertation"
+SEARCH_FIELDS = (
+    "id,doi,title,publication_year,publication_date,abstract_inverted_index,authorships,"
+    "primary_location,best_oa_location,ids,cited_by_count,referenced_works"
+)
+# The most IDs OpenAlex takes in one filter.
+MAX_IDS = 100
+
+
 class _ExternalIds(BaseModel):
     arxiv: str | None = None
 
@@ -51,6 +62,7 @@ class _Work(BaseModel):
     best_oa_location: _Location | None = None
     ids: _ExternalIds = Field(default_factory=_ExternalIds)
     cited_by_count: int | None = None
+    referenced_works: list[str] = Field(default_factory=list)
 
 
 class _WorkList(BaseModel):
@@ -66,10 +78,6 @@ class OpenAlexProvider:
         max_attempts: int = 3,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
-        if not api_key:
-            raise ProviderConfigurationError(
-                "DOI import needs OPENALEX_API_KEY; create a free key at openalex.org/settings/api"
-            )
         self._client = client
         self._api_key = api_key
         self._max_attempts = max_attempts
@@ -108,7 +116,7 @@ class OpenAlexProvider:
             return []
         payload = await self._get(
             "/works",
-            {"search": cleaned, "per-page": limit, "filter": "type:article|preprint"},
+            {"search": cleaned, "per-page": limit, "filter": f"type:{PAPER_TYPES}"},
             missing="OpenAlex search failed",
         )
         try:
@@ -117,10 +125,73 @@ class OpenAlexProvider:
             raise ProviderResponseError("OpenAlex returned invalid search data") from error
         return [to_metadata(work) for work in works if work.title]
 
+    async def search_papers(
+        self,
+        query: str,
+        *,
+        limit: int = 50,
+        years: tuple[int | None, int | None] = (None, None),
+        most_cited: bool = False,
+        full_text: bool = False,
+    ) -> list[PaperMetadata]:
+        """Papers whose title or abstract has every word of ``query`` (or, with ``full_text``,
+        anywhere in the paper), best match first or most cited first."""
+        # Commas, colons, pipes and brackets are filter syntax, and so are capitalised operators.
+        words = re.findall(r"[^\W_][\w\-./+']*", query)
+        cleaned = " ".join(w.lower() if w in {"AND", "OR", "NOT"} else w for w in words)
+        if not cleaned:
+            return []
+        scope = "fulltext" if full_text else "title_and_abstract"
+        filters = [f"{scope}.search:{cleaned}", f"type:{PAPER_TYPES}"]
+        if any(years):
+            filters.append(f"publication_year:{years[0] or ''}-{years[1] or ''}")
+        params: dict[str, str | int] = {"filter": ",".join(filters), "per_page": limit}
+        if most_cited:
+            params["sort"] = "cited_by_count:desc"
+        return await self._list(params)
+
+    async def by_ids(self, ids: Sequence[str]) -> list[PaperMetadata]:
+        """The papers among up to 100 OpenAlex IDs, in no particular order."""
+        if not ids:
+            return []
+        wanted = "|".join(ids[:MAX_IDS])
+        return await self._list(
+            {"filter": f"openalex:{wanted},type:{PAPER_TYPES}", "per_page": MAX_IDS}
+        )
+
+    async def by_dois(self, dois: Sequence[str]) -> list[PaperMetadata]:
+        # A comma or pipe inside a DOI would break the filter apart.
+        safe = [doi for doi in dois if not re.search(r"[,|\s]", doi)][:MAX_IDS]
+        if not safe:
+            return []
+        return await self._list({"filter": f"doi:{'|'.join(safe)}", "per_page": MAX_IDS})
+
+    async def citing(self, openalex_id: str, *, limit: int = 50) -> list[PaperMetadata]:
+        """The most cited papers that cite this one."""
+        return await self._list(
+            {
+                "filter": f"cites:{openalex_id},type:{PAPER_TYPES}",
+                "sort": "cited_by_count:desc",
+                "per_page": limit,
+            }
+        )
+
+    async def _list(self, params: dict[str, str | int]) -> list[PaperMetadata]:
+        payload = await self._get(
+            "/works", {**params, "select": SEARCH_FIELDS}, missing="OpenAlex search failed"
+        )
+        try:
+            works = _WorkList.model_validate(payload).results
+        except ValidationError as error:
+            raise ProviderResponseError("OpenAlex returned invalid search data") from error
+        return [to_metadata(work) for work in works if work.title]
+
     async def _get(self, path: str, params: dict[str, str | int], *, missing: str) -> object:
+        if self._api_key:
+            params = {**params, "api_key": self._api_key}
         for attempt in range(self._max_attempts):
             try:
-                response = await self._client.get(path, params={**params, "api_key": self._api_key})
+                response = await self._client.get(path, params=params)
                 if response.status_code == 404:
                     raise PaperNotFoundError(missing)
                 response.raise_for_status()
@@ -152,7 +223,13 @@ def to_metadata(work: _Work) -> PaperMetadata:
         pdf_url=oa.pdf_url or location.pdf_url,
         citation_count=work.cited_by_count,
         source="openalex",
+        openalex_id=_short_id(work.id),
+        references=tuple(_short_id(r) for r in work.referenced_works),
     )
+
+
+def _short_id(url: str) -> str:
+    return url.rsplit("/", 1)[-1]
 
 
 def _year(value: str | None) -> int | None:
@@ -179,4 +256,5 @@ def normalize_doi(doi: str | None) -> str | None:
 def _normalize_arxiv_id(arxiv_id: str | None) -> str | None:
     if not arxiv_id:
         return None
-    return re.sub(r"v\d+$", "", arxiv_id.split("/abs/", 1)[-1].rsplit("/", 1)[-1])
+    # Papers from before 2007 have a slash in the ID itself ("hep-th/9901001").
+    return re.sub(r"v\d+$", "", arxiv_id.split("/abs/", 1)[-1])

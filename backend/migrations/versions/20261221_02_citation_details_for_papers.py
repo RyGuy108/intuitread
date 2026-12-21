@@ -1,7 +1,7 @@
 """citation details for papers
 
-Revision ID: 20261221_01
-Revises: 20261220_01
+Revision ID: 20261221_02
+Revises: 20261221_01
 Create Date: 2026-12-21 21:49:43.058434
 """
 
@@ -10,8 +10,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "20261221_01"
-down_revision: str | None = "20261220_01"
+revision: str = "20261221_02"
+down_revision: str | None = "20261221_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

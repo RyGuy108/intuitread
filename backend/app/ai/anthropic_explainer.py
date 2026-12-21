@@ -28,15 +28,24 @@ from app.ai.base import (
     PrereqRequest,
     ReadingMapDraft,
     ReadingMapRequest,
+    ReviewPlanDraft,
+    ReviewPlanRequest,
+    ScreenDraft,
+    ScreenRequest,
     SummaryDraft,
     SummaryPoint,
     SummaryRequest,
     SummarySection,
+    ThemeDraft,
+    ThemeRequest,
 )
 from app.ai.prompts import (
     LIBRARY_SYSTEM_PROMPT,
     READING_MAP_SYSTEM_PROMPT,
+    REVIEW_PLAN_SYSTEM_PROMPT,
+    SCREEN_SYSTEM_PROMPT,
     SYSTEM_PROMPT,
+    THEME_SYSTEM_PROMPT,
     chat_instruction,
     cite_instruction,
     digest_block,
@@ -47,7 +56,10 @@ from app.ai.prompts import (
     paper_block,
     prerequisites_instruction,
     reading_map_instruction,
+    review_plan_instruction,
+    screen_instruction,
     summary_instruction,
+    theme_instruction,
 )
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -102,6 +114,60 @@ OUTPUT_SCHEMA: dict[str, Any] = {
 }
 
 
+# Literature reviews send no paper to cache, so they can use formats of their own.
+PLAN_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "queries": {"type": "array", "items": {"type": "string"}},
+        "criteria": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["queries", "criteria"],
+    "additionalProperties": False,
+}
+SCREEN_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "ratings": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "number": {"type": "integer"},
+                    "reason": {"type": "string"},
+                    "quote": {"type": "string"},
+                    "score": {"type": "integer"},
+                },
+                "required": ["number", "reason", "quote", "score"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["ratings"],
+    "additionalProperties": False,
+}
+
+THEME_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "themes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "summary": {"type": "string"},
+                    "numbers": {"type": "array", "items": {"type": "integer"}},
+                },
+                "required": ["name", "summary", "numbers"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["themes"],
+    "additionalProperties": False,
+}
+
+
 class _Output(BaseModel):
     answer: str
     key_terms: list[KeyTerm] = []
@@ -121,9 +187,12 @@ class AnthropicExplainer:
         effort: str,
         max_tokens: int,
         cache_ttl: str = "1h",
+        screen_model: str | None = None,
     ) -> None:
         self._client = client
         self._model = model
+        # Screening reads many abstracts; a cheaper model can be set for it alone.
+        self._screen_model = screen_model or model
         self._effort = effort
         self._max_tokens = max_tokens
         # Tokens used since the app started, by kind.
@@ -193,6 +262,24 @@ class AnthropicExplainer:
         out = await self._send(system, messages)
         return ReadingMapDraft(picks=picks_from_titles(out.papers, request))
 
+    async def plan_review(self, request: ReviewPlanRequest) -> ReviewPlanDraft:
+        system: list[dict[str, Any]] = [{"type": "text", "text": REVIEW_PLAN_SYSTEM_PROMPT}]
+        messages = [{"role": "user", "content": review_plan_instruction(request)}]
+        return await self._send_as(ReviewPlanDraft, PLAN_SCHEMA, system, messages)
+
+    async def screen_papers(self, request: ScreenRequest) -> ScreenDraft:
+        system: list[dict[str, Any]] = [{"type": "text", "text": SCREEN_SYSTEM_PROMPT}]
+        messages = [{"role": "user", "content": screen_instruction(request)}]
+        # Many short, independent judgements: low effort keeps a review of 100 papers quick.
+        return await self._send_as(
+            ScreenDraft, SCREEN_SCHEMA, system, messages, effort="low", model=self._screen_model
+        )
+
+    async def map_themes(self, request: ThemeRequest) -> ThemeDraft:
+        system: list[dict[str, Any]] = [{"type": "text", "text": THEME_SYSTEM_PROMPT}]
+        messages = [{"role": "user", "content": theme_instruction(request)}]
+        return await self._send_as(ThemeDraft, THEME_SCHEMA, system, messages)
+
     async def _call(self, paper: PaperContext, messages: list[dict[str, Any]]) -> _Output:
         # The instructions and the paper text form a stable prefix shared by every call on the
         # same paper, so the first cache breakpoint sits right after the paper. The digest call
@@ -209,17 +296,29 @@ class AnthropicExplainer:
         return await self._send(system, messages)
 
     async def _send(self, system: list[dict[str, Any]], messages: list[dict[str, Any]]) -> _Output:
+        return await self._send_as(_Output, OUTPUT_SCHEMA, system, messages)
+
+    async def _send_as[Draft: BaseModel](
+        self,
+        shape: type[Draft],
+        schema: dict[str, Any],
+        system: list[dict[str, Any]],
+        messages: list[dict[str, Any]],
+        *,
+        effort: str | None = None,
+        model: str | None = None,
+    ) -> Draft:
         try:
             async with self._client.beta.messages.stream(
-                model=self._model,
+                model=model or self._model,
                 max_tokens=self._max_tokens,
                 system=system,  # type: ignore[arg-type]
                 messages=messages,  # type: ignore[arg-type]
                 output_config=cast(
                     BetaOutputConfigParam,
                     {
-                        "effort": self._effort,
-                        "format": {"type": "json_schema", "schema": OUTPUT_SCHEMA},
+                        "effort": effort or self._effort,
+                        "format": {"type": "json_schema", "schema": schema},
                     },
                 ),
                 betas=[FALLBACK_BETA],
@@ -257,7 +356,7 @@ class AnthropicExplainer:
         if text is None:
             raise AIProviderError("Claude returned no answer")
         try:
-            return _Output.model_validate(json.loads(text))
+            return shape.model_validate(json.loads(text))
         except (json.JSONDecodeError, ValidationError) as error:
             raise AIProviderError("Claude returned an answer in the wrong shape") from error
 

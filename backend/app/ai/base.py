@@ -252,6 +252,72 @@ class ReadingMapDraft(BaseModel):
     picks: list[MapPick] = Field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class ReviewPlanRequest:
+    """Turn a research question into database searches and rules for what belongs."""
+
+    question: str
+
+
+class ReviewPlanDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Short keyword searches, each wording the question differently.
+    queries: list[str] = Field(default_factory=list)
+    # What a paper must be about to belong in the review.
+    criteria: list[str] = Field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class ScreenRequest:
+    question: str
+    criteria: Sequence[str]
+    # Real records found by the searches, judged on their title and abstract.
+    candidates: Sequence[MapCandidate]
+
+
+class PaperRating(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # The candidate's number in the list the model was shown (1-based).
+    number: int
+    # 0 (nothing to do with the question) to 10 (answers it directly).
+    score: int
+    reason: str = ""
+    # A sentence copied from the abstract that shows it. Dropped if it isn't in the abstract.
+    quote: str = ""
+
+
+class ScreenDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ratings: list[PaperRating] = Field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class ThemeRequest:
+    """Group a review's relevant papers into the strands of work in the field."""
+
+    question: str
+    # The papers rated relevant, each with the screening note as its abstract.
+    papers: Sequence[MapCandidate]
+
+
+class Theme(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    summary: str = ""
+    # The papers in it, by their number in the list the model was shown (1-based).
+    numbers: list[int] = Field(default_factory=list)
+
+
+class ThemeDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    themes: list[Theme] = Field(default_factory=list)
+
+
 class AIProviderError(RuntimeError):
     """The model call failed or returned something unusable."""
 
@@ -282,3 +348,9 @@ class Explainer(Protocol):
     ) -> LibraryChatDraft: ...
 
     async def reading_map(self, request: ReadingMapRequest) -> ReadingMapDraft: ...
+
+    async def plan_review(self, request: ReviewPlanRequest) -> ReviewPlanDraft: ...
+
+    async def screen_papers(self, request: ScreenRequest) -> ScreenDraft: ...
+
+    async def map_themes(self, request: ThemeRequest) -> ThemeDraft: ...
