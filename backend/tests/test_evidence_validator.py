@@ -34,3 +34,10 @@ def test_validates_quotes_and_assigns_pages() -> None:
 def test_quote_across_page_break() -> None:
     result = validate_quotes(PAGES, ["uses “global” tokens. Results improve"])
     assert result.citations[0].page_number == 1
+
+
+def test_hyphens_in_words_are_ignored_but_not_between_numbers() -> None:
+    pages = [(1, "Uses self-\nattention with 1-\ndimensional input over 3-5 layers in total.")]
+    ok = validate_quotes(pages, ["Uses self-attention with 1-dimensional input"])
+    assert len(ok.citations) == 1
+    assert validate_quotes(pages, ["dimensional input over 35 layers in total"]).rejected

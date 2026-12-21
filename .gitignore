@@ -20,3 +20,4 @@ htmlcov/
 storage/
 frontend/public/pdf.worker.min.mjs
 frontend/public/mathlive-fonts/
+ai-check.md

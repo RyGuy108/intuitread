@@ -7,7 +7,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   client,
   READING_STATUS,
-  vaultUrl,
   type Folder,
   type PaperSummary,
   type ReadingMap,
@@ -296,15 +295,6 @@ export function Library() {
         {!folders.length && !creatingFolder && <p className="sidebarHint">Drag papers onto a folder to file them.</p>}
 
         <div className="sidebarFoot">
-          <a
-            className="navLink"
-            href={vaultUrl()}
-            download
-            title="Every highlight, margin note and summary as Markdown files, ready to open in Obsidian"
-          >
-            <Download />
-            Export to Obsidian
-          </a>
           <ThemePicker />
         </div>
       </aside>

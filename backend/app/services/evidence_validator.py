@@ -10,9 +10,16 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-_HYPHEN_BREAK = re.compile(r"(\w)[\-\u00ad\u2010]\s*\n\s*(\w)")
+# Hyphens inside words are ignored: the same word may be split over two lines in the PDF
+# ("self-\nattention"), and which hyphens were only line breaks can't always be known. A hyphen
+# between digits stays, so "3-5" never matches "35".
+_WORD_HYPHEN = re.compile(r"(?<=\w)-\s*(?=[^\W\d])|(?<=[^\W\d])-\s*(?=\d)")
+_DIGIT_BREAK = re.compile(r"(?<=\d)-\s+(?=\d)")
 _SPACE = re.compile(r"\s+")
-_QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"'})
+_QUOTES = str.maketrans(
+    {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"'}
+    | dict.fromkeys(("\u2010", "\u2011", "\u2012", "\u2013", "\u2212"), "-")
+)
 MIN_QUOTE_CHARS = 12
 
 
@@ -29,10 +36,10 @@ class ValidatedQuotes:
 
 
 def comparable_text(value: str) -> str:
-    """Normalize away PDF artifacts (ligatures, line-break hyphens, wrapping) but nothing else."""
+    """Normalize away PDF artifacts (ligatures, hyphens in words, wrapping) but nothing else."""
     value = unicodedata.normalize("NFKC", value)
-    value = _HYPHEN_BREAK.sub(r"\1\2", value)
-    value = value.replace("\u00ad", "").translate(_QUOTES)
+    value = value.replace("\u00ad\n", "-\n").replace("\u00ad", "").translate(_QUOTES)
+    value = _DIGIT_BREAK.sub("-", _WORD_HYPHEN.sub("", value))
     return _SPACE.sub(" ", value).strip().casefold()
 
 

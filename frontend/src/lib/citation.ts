@@ -33,6 +33,13 @@ export function citeKey(paper: CitablePaper): string {
   return `${author}${paper.year ?? ""}${word}`;
 }
 
+const CONFERENCE =
+  /\b(proceedings|proc\.|conference|workshop|symposium|neurips|nips|icml|iclr|cvpr|iccv|eccv|acl|emnlp|naacl|aaai|ijcai|kdd|sigir|sigmod|chi|www|interspeech|icassp|icra|iros|corl|usenix|osdi|sosp)\b/i;
+const JOURNAL = /\b(journal|transactions|proceedings of the national academy|proc\. natl|proceedings of the ieee$|proceedings of the royal society)/i;
+
+/** Whether a venue is a conference (@inproceedings) rather than a journal (@article). */
+export const isConference = (venue: string) => CONFERENCE.test(venue) && !JOURNAL.test(venue);
+
 const escapeBib = (text: string) => text.replace(/([{}&%$#_])/g, "\\$1");
 
 export function bibtex(paper: CitablePaper): string {
@@ -40,7 +47,8 @@ export function bibtex(paper: CitablePaper): string {
   if (paper.authors.length) fields.push(["author", paper.authors.map(escapeBib).join(" and ")]);
   if (paper.year) fields.push(["year", String(paper.year)]);
   const isArxiv = !!paper.arxiv_id && !paper.venue;
-  if (paper.venue) fields.push(["booktitle", escapeBib(paper.venue)]);
+  const conference = !!paper.venue && isConference(paper.venue);
+  if (paper.venue) fields.push([conference ? "booktitle" : "journal", escapeBib(paper.venue)]);
   if (isArxiv) {
     fields.push(["eprint", paper.arxiv_id!], ["archivePrefix", "arXiv"]);
   }
@@ -51,7 +59,7 @@ export function bibtex(paper: CitablePaper): string {
       ? `https://arxiv.org/abs/${paper.arxiv_id}`
       : paper.source_url;
   if (url) fields.push(["url", url]);
-  const kind = paper.venue ? "inproceedings" : "article";
+  const kind = conference ? "inproceedings" : "article";
   const body = fields.map(([key, value]) => `  ${key} = {${value}}`).join(",\n");
   return `@${kind}{${citeKey(paper)},\n${body}\n}`;
 }

@@ -34,6 +34,11 @@ PAPER_PAGES = [
 class FakeImporter:
     def __init__(self) -> None:
         self.links: list[str] = []
+        # What arXiv says about an uploaded PDF, when it carries arXiv's stamp.
+        self.identified: PaperMetadata | None = None
+
+    async def identify(self, data: bytes) -> PaperMetadata | None:
+        return self.identified
 
     async def fetch(self, link: str) -> ImportedPdf:
         self.links.append(link)

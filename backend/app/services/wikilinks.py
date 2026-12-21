@@ -59,7 +59,7 @@ def excerpt_around_link(text: str, resolver: LinkResolver, paper_id: str, width:
 
 
 def rewrite_for_export(text: str, titles: Mapping[str, str]) -> str:
-    """Turn id links into title links so an exported vault links up inside Obsidian."""
+    """Turn id links into title links so an exported file reads well in any notes app."""
 
     def replace(match: re.Match[str]) -> str:
         target, label = match.group(1).strip(), match.group(2)

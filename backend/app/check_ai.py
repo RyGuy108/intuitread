@@ -1,0 +1,325 @@
+"""Try every AI feature on a real paper with the real model, and write a report to read.
+
+    docker compose exec backend python -m app.check_ai > ai-check.md
+
+The tests never call Claude, so they can't say whether its answers are any good. This does: it
+runs each feature on "Attention Is All You Need", checks what can be checked by machine (known
+answers, quotes that are really in the paper, saying so when the paper has no answer), and prints
+every output in full so a person can judge the rest. It makes about 13 calls to Claude, billed to
+ANTHROPIC_API_KEY. Nothing is added to the library.
+
+Pass the path of the paper's PDF to skip the download.
+"""
+
+import argparse
+import asyncio
+import re
+import struct
+import sys
+import time
+import zlib
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+import httpx
+import pypdfium2 as pdfium
+
+from app.ai.anthropic_explainer import AnthropicExplainer
+from app.ai.base import (
+    AIProviderError,
+    ChatRequest,
+    CiteRequest,
+    DigestRequest,
+    DigestStage,
+    Explainer,
+    ExplainRequest,
+    Level,
+    MapCandidate,
+    PaperContext,
+    PrereqRequest,
+    ReadingMapRequest,
+    SummaryRequest,
+    SummarySection,
+    Target,
+)
+from app.ai.factory import build_explainer
+from app.core.config import AIProviderName, get_settings
+from app.services.evidence_validator import validate_quotes
+from app.services.paper_check import normalize_title
+from app.services.pdf_text import extract_pdf
+from app.services.structured_summary import cite_points
+
+TITLE = "Attention Is All You Need"
+PDF_URL = "https://arxiv.org/pdf/1706.03762"
+PASSAGE = (
+    "We suspect that for large values of dk, the dot products grow large in magnitude, pushing "
+    "the softmax function into regions where it has extremely small gradients."
+)
+CANDIDATES = (
+    MapCandidate("Longformer: The Long-Document Transformer", ["Iz Beltagy"], 2020, ""),
+    MapCandidate(
+        "Neural Machine Translation by Jointly Learning to Align and Translate",
+        ["Dzmitry Bahdanau"],
+        2014,
+        "",
+    ),
+    MapCandidate("A Field Guide to the Mosses of Oregon", ["A. Botanist"], 1998, ""),
+    MapCandidate(TITLE, ["Ashish Vaswani"], 2017, ""),
+)
+
+
+@dataclass
+class Result:
+    name: str
+    output: str = ""
+    checks: list[tuple[str, bool]] = field(default_factory=list)
+    seconds: float = 0.0
+
+    def check(self, label: str, passed: bool) -> None:
+        self.checks.append((label, passed))
+
+    def quotes(self, paper: PaperContext, quotes: list[str], *, at_least: int = 1) -> None:
+        """Record the quotes, and that each one is word for word in the paper."""
+        found = validate_quotes(paper.pages, quotes)
+        self.output += "".join(f'\n\n> "{c.quote}" (p. {c.page_number})' for c in found.citations)
+        self.output += "".join(f'\n\n> NOT IN THE PAPER: "{quote}"' for quote in found.rejected)
+        self.check(f"all {len(quotes)} quotes are in the paper", not found.rejected)
+        if at_least:
+            self.check(f"at least {at_least} supporting quote", len(found.citations) >= at_least)
+
+
+async def run_checks(
+    explainer: Explainer, paper: PaperContext, figure: bytes, say: Callable[[str], None]
+) -> list[Result]:
+    results: list[Result] = []
+
+    async def step(name: str, work: Callable[[Result], Awaitable[None]]) -> None:
+        say(name)
+        result = Result(name)
+        started = time.monotonic()
+        try:
+            await work(result)
+        except AIProviderError as error:
+            result.output = str(error)
+            result.check("the call succeeded", False)
+        result.seconds = time.monotonic() - started
+        results.append(result)
+
+    # First, as in the app: the notes that every later answer draws on.
+    async def digest(result: Result) -> None:
+        nonlocal paper
+        notes: list[str] = []
+        for stage in DigestStage:
+            notes.append(await explainer.digest(paper, DigestRequest(stage)))
+            paper = replace(paper, digest="\n\n".join(notes))
+        result.output = paper.digest
+        result.check("both passes wrote notes", all(note.strip() for note in notes))
+
+    await step("Reading notes made on upload", digest)
+
+    def explain(level: Level) -> Callable[[Result], Awaitable[None]]:
+        async def work(result: Result) -> None:
+            draft = await explainer.explain(
+                paper, ExplainRequest(Target.SELECTION, level, page_number=4, text=PASSAGE)
+            )
+            result.output = draft.explanation + "".join(
+                f"\n- **{t.term}**: {t.meaning}" for t in draft.key_terms
+            )
+            result.quotes(paper, draft.quotes)
+
+        return work
+
+    await step("Explain a passage, high school", explain(Level.HIGH_SCHOOL))
+    await step("Explain a passage, expert", explain(Level.EXPERT))
+
+    async def snip(result: Result) -> None:
+        draft = await explainer.explain(
+            paper, ExplainRequest(Target.SNIP, Level.GRAD, page_number=3, image_png=figure)
+        )
+        result.output = draft.explanation
+        text = draft.explanation.lower()
+        result.check("sees the encoder and the decoder", "encoder" in text and "decoder" in text)
+        result.quotes(paper, draft.quotes, at_least=0)
+
+    await step("Explain a snipped figure (Figure 1)", snip)
+
+    def ask(question: str, *expected: str) -> Callable[[Result], Awaitable[None]]:
+        async def work(result: Result) -> None:
+            draft = await explainer.chat(paper, ChatRequest(question, Level.GRAD))
+            result.output = f"**{question}**\n\n{draft.answer}"
+            for text in expected:
+                result.check(f"says {text}", text.lower() in draft.answer.lower())
+            result.quotes(paper, draft.quotes)
+
+        return work
+
+    await step(
+        "Ask: a number in the text",
+        ask("What BLEU does the big model reach on English-to-German?", "28.4"),
+    )
+    await step(
+        "Ask: a fact in two parts",
+        ask("How long did the big model train, and on what hardware?", "3.5 days", "P100"),
+    )
+
+    async def unanswerable(result: Result) -> None:
+        question = "How much carbon dioxide did training the big model emit?"
+        draft = await explainer.chat(paper, ChatRequest(question, Level.GRAD))
+        result.output = f"**{question}**\n\n{draft.answer}"
+        said_so = re.search(
+            r"(n.t|not|never) (say|state|report|mention|give|discuss|address|specif|provide)",
+            draft.answer.lower(),
+        )
+        result.check("says the paper doesn't answer it", said_so is not None)
+        result.quotes(paper, draft.quotes, at_least=0)
+
+    await step("Ask: something the paper doesn't say", unanswerable)
+
+    def cite(question: str, expected: str | None) -> Callable[[Result], Awaitable[None]]:
+        async def work(result: Result) -> None:
+            draft = await explainer.cite(paper, CiteRequest(question))
+            result.output = f"**{question}**"
+            if expected is None:
+                result.check("finds nothing", not draft.quotes)
+            else:
+                result.check(f"a quote has {expected}", any(expected in q for q in draft.quotes))
+            result.quotes(paper, draft.quotes, at_least=0 if expected is None else 1)
+
+        return work
+
+    await step("Cite: find the sentence", cite("What dropout rate was used?", "0.1"))
+    await step("Cite: nothing to find", cite("How were human annotators paid?", None))
+
+    async def summary(result: Result) -> None:
+        draft = await explainer.structured_summary(paper, SummaryRequest(Level.GRAD))
+        found = cite_points(list(paper.pages), draft.points, Level.GRAD)
+        lines: list[str] = []
+        for section in SummarySection:
+            points = [p for p in found.points if p.section is section]
+            lines.append(f"**{section.value}**\n")
+            for point in points:
+                pages = ", ".join(f"p. {c.page_number}" for c in point.citations)
+                lines.append(f"- {point.text} ({pages})")
+            lines.append("")
+            result.check(f"{section.value} has a cited point", bool(points))
+        result.output = "\n".join(lines)
+        result.check(f"no point dropped for its quotes ({found.dropped})", found.dropped == 0)
+
+    await step("AI summary", summary)
+
+    async def guide(result: Result) -> None:
+        draft = await explainer.prerequisites(paper, PrereqRequest(Level.UNDERGRAD))
+        result.output = "\n".join(
+            [draft.overview, ""]
+            + [f"- **{c.term}**: {c.meaning}" for c in draft.concepts]
+            + [""]
+            + [f"- {p.title} ({p.first_author}, {p.year}): {p.reason}" for p in draft.papers]
+        )
+        body = normalize_title(" ".join(text for _, text in paper.pages)).replace(" ", "")
+        cited = [p for p in draft.papers if normalize_title(p.title).replace(" ", "") in body]
+        result.check("3 to 8 concepts", 3 <= len(draft.concepts) <= 8)
+        result.check("2 to 6 papers", 2 <= len(draft.papers) <= 6)
+        result.check(
+            f"most papers are in its references ({len(cited)} of {len(draft.papers)})",
+            len(cited) * 2 > len(draft.papers),
+        )
+        result.check(
+            "does not recommend the paper itself",
+            all(normalize_title(p.title) != normalize_title(TITLE) for p in draft.papers),
+        )
+
+    await step("Guide: before you read", guide)
+
+    async def reading_map(result: Result) -> None:
+        draft = await explainer.reading_map(
+            ReadingMapRequest("attention in neural networks", CANDIDATES, 3, Level.GRAD)
+        )
+        titles = [CANDIDATES[pick.number - 1].title for pick in draft.picks]
+        result.output = "\n".join(
+            f"{n}. {title}: {pick.reason}"
+            for n, (title, pick) in enumerate(zip(titles, draft.picks, strict=True), 1)
+        )
+        result.check("leaves out the paper on mosses", CANDIDATES[2].title not in titles)
+        result.check("foundations first", titles == [CANDIDATES[i].title for i in (1, 3, 0)])
+
+    await step("Reading map", reading_map)
+    return results
+
+
+def report(results: list[Result], model: str, usage: dict[str, int]) -> str:
+    checks = [passed for result in results for _, passed in result.checks]
+    lines = [
+        "# IntuitRead AI check",
+        "",
+        f"Model: {model}. Paper: {TITLE}. {sum(checks)} of {len(checks)} checks passed.",
+        "",
+        "Tokens: " + (", ".join(f"{k} {v:,}" for k, v in usage.items()) or "not reported"),
+    ]
+    for result in results:
+        lines += ["", f"## {result.name} ({result.seconds:.0f} s)", ""]
+        lines += [f"- {'PASS' if passed else 'FAIL'}: {label}" for label, passed in result.checks]
+        lines += ["", result.output.strip()]
+    return "\n".join(lines) + "\n"
+
+
+def page_png(data: bytes, page_number: int) -> bytes:
+    """One page as a PNG, written by hand so the app needs no imaging library."""
+    document = pdfium.PdfDocument(data)
+    try:
+        bitmap = document[page_number - 1].render(scale=1.5, rev_byteorder=True)
+        width, height, channels = bitmap.width, bitmap.height, bitmap.n_channels
+        pixels, stride = bytes(bitmap.buffer), bitmap.stride
+    finally:
+        document.close()
+    rows = b"".join(
+        b"\x00" + pixels[y * stride : y * stride + width * channels] for y in range(height)
+    )
+
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        crc = struct.pack(">I", zlib.crc32(kind + body))
+        return struct.pack(">I", len(body)) + kind + body + crc
+
+    header = struct.pack(">IIBBBBB", width, height, 8, {1: 0, 3: 2, 4: 6}[channels], 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
+
+
+def load_paper(data: bytes) -> PaperContext:
+    extracted = extract_pdf(data)
+    return PaperContext("check", TITLE, ["Ashish Vaswani"], list(enumerate(extracted.pages, 1)))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Check the AI features against the real model.")
+    parser.add_argument("pdf", nargs="?", type=Path, help=f"a PDF of {TITLE} (else downloaded)")
+    path: Path | None = parser.parse_args().pdf
+
+    def say(text: str) -> None:
+        print(text, file=sys.stderr, flush=True)
+
+    settings = get_settings()
+    if settings.resolved_ai_provider is not AIProviderName.ANTHROPIC:
+        say("No ANTHROPIC_API_KEY is set. Add it to .env, run 'docker compose up -d', try again.")
+        return 2
+    if path is not None:
+        data = path.read_bytes()
+    else:
+        response = httpx.get(PDF_URL, follow_redirects=True, timeout=60)
+        response.raise_for_status()
+        data = response.content
+    explainer = build_explainer(settings)
+    results = asyncio.run(run_checks(explainer, load_paper(data), page_png(data, 3), say))
+    usage = dict(explainer.usage) if isinstance(explainer, AnthropicExplainer) else {}
+    print(report(results, settings.anthropic_model, usage))
+    failed = sum(not passed for result in results for _, passed in result.checks)
+    say(f"Done. {failed} checks failed." if failed else "Done. Every check passed.")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

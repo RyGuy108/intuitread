@@ -38,7 +38,8 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = None
     anthropic_model: str = "claude-opus-5-5"
     anthropic_effort: str = "medium"
-    ai_max_output_tokens: int = Field(default=16_000, ge=1_024, le=64_000)
+    # Thinking counts towards this too, so a long paper's reading notes need the room.
+    ai_max_output_tokens: int = Field(default=32_000, ge=1_024, le=64_000)
     ai_timeout_seconds: float = Field(default=120.0, gt=0, le=600)
     chat_history_limit: int = Field(default=20, ge=2, le=100)
     # How long Claude keeps a paper in its prompt cache after each use: "5m" or "1h". The hour

@@ -1,11 +1,24 @@
+import asyncio
+import logging
 from dataclasses import dataclass
 
 from app.domain.paper import PaperMetadata
 from app.providers.arxiv import ArxivProvider
-from app.providers.base import ProviderConfigurationError
+from app.providers.base import (
+    PaperNotFoundError,
+    ProviderConfigurationError,
+    ProviderResponseError,
+)
 from app.providers.openalex import OpenAlexProvider
 from app.services.link_parser import LinkKind, parse_link
+from app.services.paper_check import normalize_title
 from app.services.pdf_fetcher import PdfDownloadError, PdfFetcher
+from app.services.pdf_text import extract_pdf
+
+logger = logging.getLogger(__name__)
+
+# An upload waits this long at most for arXiv to supply the paper's details.
+IDENTIFY_SECONDS = 8.0
 
 
 @dataclass(frozen=True)
@@ -61,4 +74,24 @@ class LinkImporter:
             return ImportedPdf(data, metadata, f"https://doi.org/{parsed.value}", "paper.pdf")
         data = await self._fetcher.fetch(parsed.value)
         name = parsed.value.rstrip("/").rsplit("/", 1)[-1] or "paper.pdf"
-        return ImportedPdf(data, None, parsed.value, name)
+        return ImportedPdf(data, await self.identify(data), parsed.value, name)
+
+    async def identify(self, data: bytes) -> PaperMetadata | None:
+        """The arXiv record of a PDF that carries arXiv's stamp, or None.
+
+        A PDF rarely names its authors or year, so without this an uploaded paper had neither,
+        and its citation was unusable. The record counts only when its title is on page one.
+        """
+        extracted = extract_pdf(data)
+        if extracted.arxiv_id is None:
+            return None
+        try:
+            async with asyncio.timeout(IDENTIFY_SECONDS):
+                found = await self._arxiv.lookup(extracted.arxiv_id)
+        except (PaperNotFoundError, ProviderResponseError, TimeoutError) as error:
+            logger.info("identify.failed", extra={"reason": str(error) or "timeout"})
+            return None
+        # Compared without spaces: a title may be split over lines or set in small capitals.
+        title = normalize_title(found.title).replace(" ", "")
+        page = normalize_title(extracted.pages[0]).replace(" ", "")
+        return found if title and title in page else None

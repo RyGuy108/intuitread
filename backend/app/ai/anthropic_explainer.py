@@ -1,5 +1,6 @@
 import base64
 import json
+from collections import Counter
 from typing import Any, cast
 
 import anthropic
@@ -125,6 +126,8 @@ class AnthropicExplainer:
         self._model = model
         self._effort = effort
         self._max_tokens = max_tokens
+        # Tokens used since the app started, by kind.
+        self.usage: Counter[str] = Counter()
         self._cache = {"type": "ephemeral", "ttl": cache_ttl}
 
     async def explain(self, paper: PaperContext, request: ExplainRequest) -> ExplainDraft:
@@ -225,11 +228,27 @@ class AnthropicExplainer:
                 response = await stream.get_final_message()
         except anthropic.RateLimitError as error:
             raise AIProviderError("Claude is rate limited; try again in a moment") from error
+        except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as error:
+            raise AIProviderError(
+                "Claude did not accept the API key; check ANTHROPIC_API_KEY in .env, then restart "
+                "the app"
+            ) from error
         except anthropic.APIStatusError as error:
+            if "credit balance" in str(error).lower():
+                raise AIProviderError(
+                    "the Claude account for this API key is out of credit; add some at "
+                    "platform.claude.com"
+                ) from error
             raise AIProviderError(f"Claude request failed ({error.status_code})") from error
         except anthropic.APIConnectionError as error:
             raise AIProviderError("could not reach Claude") from error
 
+        used = response.usage
+        self.usage["calls"] += 1
+        self.usage["input"] += used.input_tokens
+        self.usage["cache written"] += used.cache_creation_input_tokens or 0
+        self.usage["cache read"] += used.cache_read_input_tokens or 0
+        self.usage["output"] += used.output_tokens
         if response.stop_reason == "refusal":
             raise AIRefusedError("Claude declined to answer this request")
         if response.stop_reason == "max_tokens":

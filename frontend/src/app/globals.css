@@ -655,6 +655,7 @@ textarea {
 
 .listToolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 14px;
   padding: 12px 24px;
@@ -1528,6 +1529,7 @@ body.resizing {
 .markdown {
   font-size: 14px;
   line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 .markdown p {
   margin: 0 0 0.75em;

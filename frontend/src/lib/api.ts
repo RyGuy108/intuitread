@@ -285,7 +285,6 @@ const json = (method: string, body: unknown): RequestInit => ({
 
 export const pdfUrl = (paperId: string) => `${api}/papers/${paperId}/pdf`;
 export const exportUrl = (paperId: string) => `${api}/papers/${paperId}/export.md`;
-export const vaultUrl = () => `${api}/export/vault.zip`;
 
 export const client = {
   aiStatus: () => request<{ provider: string; model: string | null }>("/ai/status"),
