@@ -95,6 +95,7 @@ If you set `WRITE_API_KEY` in `.env`, add `"env": {"INTUITREAD_API_KEY": "<the s
 
 | Area | Feature |
 |---|---|
+| First-time guide | A short tour points out the main tools the first time the library opens, and another does so in the first paper. Skip or Escape ends it. **Show the tour** in the library sidebar, or in the reader's ⋯ menu, opens it again. |
 | Add papers | Upload PDFs (or drop them; the citation details are looked up in arXiv and Crossref, see **Citation details**), or paste an arXiv link/ID, a DOI (no key needed; the PDF comes from arXiv, an open copy OpenAlex knows, or the publisher's page) or a direct PDF link. A paper that is already in the library is not added again unless you ask for a second copy. |
 | Zotero import | Copy a whole Zotero library or one collection, using a read-only Zotero API key. PDFs stored in Zotero come across as they are; other items are fetched by arXiv ID or DOI. |
 | Outline and pages | A sidebar beside the paper, collapsed to a labeled strip when a paper opens. It lists the paper's sections (from the PDF's bookmarks or, when it has none, from its headings) and page thumbnails; click either to jump. |

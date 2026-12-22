@@ -26,8 +26,9 @@ import { AttachmentError, MAX_ATTACHMENTS, readAttachment } from "@/lib/attachme
 import { dropDraft, highlightDraft, keepDraft, marginDraft, readDraft } from "@/lib/drafts";
 import { ENTRY_TYPES, entryType } from "@/lib/citation";
 
-import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, RouteIcon, Search, Trash } from "./icons";
+import { ArrowRight, BookIcon, Check, ChevronDown, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, RouteIcon, Search, Trash } from "./icons";
 import { CiteTools } from "./cite-tools";
+import { FeatureLink } from "./feature-link";
 import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
 import { MathText } from "./math-text";
@@ -281,6 +282,7 @@ export function SidePanel(props: SidePanelProps) {
               key={id}
               role="tab"
               id={`tab-${id}`}
+              data-tour={`${id}-tab`}
               aria-selected={props.tab === id}
               aria-controls={`panel-${id}`}
               tabIndex={props.tab === id ? 0 : -1}
@@ -396,7 +398,7 @@ function useCopy(): [string | null, (key: string, text: string) => void] {
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-function OverviewPanel({ paper, level, onSummary, onJump, onStatus, onEditDetails }: SidePanelProps) {
+function OverviewPanel({ paper, level, onTab, onSummary, onJump, onStatus, onEditDetails }: SidePanelProps) {
   const [text, setText] = useState(paper.summary);
   const [saveState, setSaveState] = useState<"saved" | "editing" | "failed">("saved");
   const saved = useRef(paper.summary);
@@ -475,6 +477,13 @@ function OverviewPanel({ paper, level, onSummary, onJump, onStatus, onEditDetail
           </select>
         </label>
       </header>
+
+      <FeatureLink
+        icon={<BookIcon />}
+        title="Before you read"
+        text="The concepts to know and the papers to read first."
+        onClick={() => onTab("guide")}
+      />
 
       <Fold title="Paper details">
         <dl className="details">
