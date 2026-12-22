@@ -34,6 +34,7 @@ from app.ai.base import (
     ThemeRequest,
 )
 from app.db.models import LiteratureReview, ReviewPaper
+from app.domain.paper import PaperMetadata
 from app.providers.base import PaperNotFoundError, ProviderResponseError
 from app.providers.crossref import MAX_DOIS, CrossrefProvider
 from app.services.evidence_validator import validate_quotes
@@ -57,7 +58,9 @@ RELATED = 4
 # Papers grouped into themes at most.
 THEME_PAPERS = 80
 MIN_THEME_PAPERS = 4
-DETAILS_SECONDS = 15.0
+DETAILS_SECONDS = 25.0
+# Crossref takes one search a second from callers without an account.
+CROSSREF_PAUSE = 1.1
 # What Crossref has better than the search services: everything a reference is made of.
 PUBLISHER_FIELDS = (
     "authors", "year", "venue", "volume", "issue", "page_range", "publisher", "entry_type",
@@ -278,13 +281,19 @@ class ReviewRunner:
             return
         dois = list(by_doi)
         batches = [dois[start : start + MAX_DOIS] for start in range(0, len(dois), MAX_DOIS)]
+        found: list[PaperMetadata] = []
         try:
             async with asyncio.timeout(DETAILS_SECONDS):
-                found = await asyncio.gather(*(self._crossref.by_dois(b) for b in batches))
-        except (ProviderResponseError, PaperNotFoundError, TimeoutError):
-            logger.info("review.details_failed")
-            return
-        for official in (record for batch in found for record in batch):
+                for position, batch in enumerate(batches):
+                    if position:
+                        await asyncio.sleep(CROSSREF_PAUSE)
+                    try:
+                        found += await self._crossref.by_dois(batch)
+                    except (ProviderResponseError, PaperNotFoundError):
+                        logger.info("review.details_failed")
+        except TimeoutError:
+            logger.info("review.details_failed", extra={"reason": "timeout"})
+        for official in found:
             candidate = by_doi.get(official.doi or "")
             if candidate is None or title_match(official.title, candidate.record.title) < 0.85:
                 continue

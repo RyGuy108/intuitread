@@ -32,7 +32,8 @@ ENTRY_TYPES = {
     "report-component": "report",
     "dataset": "dataset",
 }
-MAX_DOIS = 50
+# The most DOIs asked for in one request, which keeps its address to an ordinary length.
+MAX_DOIS = 20
 _TAG = re.compile(r"<[^>]+>")
 _ARXIV_DOI = re.compile(r"^10\.48550/arxiv\.(.+)$", re.IGNORECASE)
 
@@ -72,7 +73,7 @@ class CrossrefProvider:
         return [to_metadata(item) for item in items if isinstance(item, dict) and _title(item)]
 
     async def by_dois(self, dois: Sequence[str]) -> list[PaperMetadata]:
-        """The records of up to 50 DOIs in one request, in no particular order."""
+        """The records of up to MAX_DOIS DOIs in one request, in no particular order."""
         # A comma would end the filter early.
         safe = [doi for doi in dois if not re.search(r"[,\s]", doi)][:MAX_DOIS]
         if not safe:
