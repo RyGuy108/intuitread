@@ -51,7 +51,9 @@ def test_margin_notes_sorted_by_position(client: TestClient, paper_id: str) -> N
 
 
 def test_backlinks_find_notes_that_link_to_a_paper(client: TestClient, paper_id: str) -> None:
-    other = client.post("/api/v1/papers/import", json={"link": "2608.00001"}).json()
+    other = client.post(
+        "/api/v1/papers/import", json={"link": "2608.00001", "allow_duplicate": True}
+    ).json()
     client.patch(f"/api/v1/papers/{other['id']}", json={"title": "Follow-up Study"})
     client.post(
         f"/api/v1/papers/{other['id']}/margin-notes",

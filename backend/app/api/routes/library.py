@@ -28,6 +28,7 @@ from app.api.deps import (
 )
 from app.api.schemas import (
     DETAIL_FIELDS,
+    AddedPaperOut,
     BacklinkOut,
     DetailsLookupIn,
     FolderCreate,
@@ -46,10 +47,10 @@ from app.core.config import Settings
 from app.db.models import Folder, Highlight, MarginNote, Paper, PaperPage
 from app.providers.base import (
     PaperNotFoundError,
-    ProviderConfigurationError,
     ProviderResponseError,
 )
 from app.providers.openalex import normalize_doi
+from app.services.duplicates import find_by_link, find_copy
 from app.services.link_parser import UnsupportedLinkError
 from app.services.markdown_export import paper_markdown
 from app.services.paper_service import create_paper
@@ -159,47 +160,67 @@ async def list_papers(
     return list((await session.scalars(query)).all())
 
 
-@router.post("/papers/upload", response_model=PaperOut, status_code=status.HTTP_201_CREATED)
+@router.post("/papers/upload", response_model=AddedPaperOut, status_code=status.HTTP_201_CREATED)
 async def upload_paper(
     request: Request,
+    response: Response,
     session: SessionDep,
     storage: StorageDep,
     importer: ImporterDep,
     prep: PrepDep,
     file: Annotated[UploadFile, File()],
     folder_id: Annotated[str | None, Form()] = None,
-) -> Paper:
+    allow_duplicate: Annotated[bool, Form()] = False,
+) -> AddedPaperOut:
+    """Add a PDF. When the library has the paper already, that copy is returned with status 200
+    and ``already_in_library``, and nothing is added unless ``allow_duplicate`` is set."""
     settings: Settings = request.app.state.settings
     data = await file.read(settings.max_pdf_bytes + 1)
     if len(data) > settings.max_pdf_bytes:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "PDF is larger than the limit")
     await _check_folder(session, folder_id)
     try:
+        metadata = await importer.identify(data)
+        if not allow_duplicate:
+            owned = await find_copy(session, storage, data, metadata)
+            if owned is not None:
+                return _already_in_library(owned, response)
         paper = await create_paper(
             session,
             storage,
             data,
             filename=file.filename or "paper.pdf",
-            metadata=await importer.identify(data),
+            metadata=metadata,
             folder_id=folder_id,
         )
     except InvalidPdfError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     prep.start(paper.id)
-    return paper
+    return AddedPaperOut.model_validate(paper)
 
 
-@router.post("/papers/import", response_model=PaperOut, status_code=status.HTTP_201_CREATED)
+@router.post("/papers/import", response_model=AddedPaperOut, status_code=status.HTTP_201_CREATED)
 async def import_paper(
     payload: PaperImport,
+    response: Response,
     session: SessionDep,
     storage: StorageDep,
     importer: ImporterDep,
     prep: PrepDep,
-) -> Paper:
+) -> AddedPaperOut:
+    """Add a paper from an arXiv link, a DOI or a PDF link. A paper the library has already is
+    treated as in an upload."""
     await _check_folder(session, payload.folder_id)
+    if not payload.allow_duplicate:
+        owned = await find_by_link(session, payload.link)
+        if owned is not None:
+            return _already_in_library(owned, response)
     try:
         imported = await importer.fetch(payload.link)
+        if not payload.allow_duplicate:
+            owned = await find_copy(session, storage, imported.data, imported.metadata)
+            if owned is not None:
+                return _already_in_library(owned, response)
         paper = await create_paper(
             session,
             storage,
@@ -213,12 +234,15 @@ async def import_paper(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     except PaperNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from error
-    except ProviderConfigurationError as error:
-        raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, str(error)) from error
     except (PdfDownloadError, ProviderResponseError) as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
     prep.start(paper.id)
-    return paper
+    return AddedPaperOut.model_validate(paper)
+
+
+def _already_in_library(paper: Paper, response: Response) -> AddedPaperOut:
+    response.status_code = status.HTTP_200_OK
+    return AddedPaperOut.model_validate(paper).model_copy(update={"already_in_library": True})
 
 
 @router.get("/papers/{paper_id}", response_model=PaperOut)
@@ -310,7 +334,7 @@ async def lookup_details(
             found = await importer.identify(path.read_bytes())
     except PaperNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from error
-    except (ProviderResponseError, ProviderConfigurationError) as error:
+    except ProviderResponseError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
     if found is None:
         raise HTTPException(

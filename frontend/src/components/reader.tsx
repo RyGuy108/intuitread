@@ -23,7 +23,8 @@ import {
   type Rect,
 } from "@/lib/api";
 import { pageLocator } from "@/lib/citation";
-import { readPageSelection, type PageSegment } from "@/lib/page-selection";
+import { dropDraft, highlightDraft, marginDraft, readDraft } from "@/lib/drafts";
+import { readPageSelection, snapToWords, type PageSegment } from "@/lib/page-selection";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 import { openPdf, readOutline, readStructure, type OpenedPdf, type PageSize } from "@/lib/pdf";
 import { readLinks, type LinkReader, type PageLink } from "@/lib/references";
@@ -48,6 +49,7 @@ import {
 import { CiteTools, SelectionCite } from "./cite-tools";
 import { PaperDetailsDialog } from "./paper-details";
 import { FiguresView } from "./gallery-panel";
+import { MathText } from "./math-text";
 import { Menu } from "./menu";
 import { ThemePicker } from "./theme-picker";
 import { ContentsPanel } from "./contents-panel";
@@ -120,7 +122,16 @@ interface ExplainJob {
   question?: string;
 }
 
-const SCALES = [0.8, 1, 1.2, 1.4, 1.7, 2];
+const SCALES = [0.6, 0.8, 1, 1.2, 1.4, 1.7, 2];
+
+/** 120%, or on a narrow window the largest size at which a Letter page (612 pt) fits its width. */
+function startingScale(): number {
+  const usual = SCALES.indexOf(1.2);
+  if (typeof window === "undefined" || window.innerWidth > 720) return usual;
+  const room = window.innerWidth - 64; // the contents rail and the padding around the page
+  const fits = SCALES.findLastIndex((scale) => scale * 612 <= room);
+  return Math.min(usual, Math.max(0, fits));
+}
 
 export function Reader({ paperId }: { paperId: string }) {
   const [paper, setPaper] = useState<Paper | null>(null);
@@ -130,7 +141,7 @@ export function Reader({ paperId }: { paperId: string }) {
   const [backlinks, setBacklinks] = useState<Backlink[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>("select");
-  const [scaleIndex, setScaleIndex] = useState(2);
+  const [scaleIndex, setScaleIndex] = useState(startingScale);
   const [level, setLevel] = useState<Level>(() => {
     if (typeof window === "undefined") return "undergrad";
     const stored = window.localStorage.getItem("intuitread.level");
@@ -226,6 +237,9 @@ export function Reader({ paperId }: { paperId: string }) {
         setPaper(paperData);
         setHighlights(highlightData);
         setNotes(noteData);
+        // A note that was being written when the page was left opens again.
+        const unsaved = highlightData.find((h) => readDraft(highlightDraft(h.id)) !== null);
+        if (unsaved) setOpenHighlight(unsaved.id);
         setBacklinks(backlinkData);
         setChat({ messages: chatData, queue: [], error: null, images: {} });
         // Mark it opened (In progress, for Continue reading) at the page it was left on.
@@ -322,6 +336,7 @@ export function Reader({ paperId }: { paperId: string }) {
 
   function deleteHighlight(highlight: Highlight) {
     client.deleteHighlight(highlight.id).then(() => {
+      dropDraft(highlightDraft(highlight.id));
       setHighlights((all) => all.filter((h) => h.id !== highlight.id));
       offerUndo("Highlight deleted.", async () => {
         const { page_number, rects, quote, note, color } = highlight;
@@ -333,20 +348,27 @@ export function Reader({ paperId }: { paperId: string }) {
 
   function updateHighlightNote(highlight: Highlight, note: string) {
     client.updateHighlight(highlight.id, { note }).then(
-      (updated) => setHighlights((all) => all.map((h) => (h.id === updated.id ? updated : h))),
+      (updated) => {
+        dropDraft(highlightDraft(updated.id));
+        setHighlights((all) => all.map((h) => (h.id === updated.id ? updated : h)));
+      },
       reportError,
     );
   }
 
   function updateNote(note: MarginNote, text: string) {
     client.updateMarginNote(note.id, { text }).then(
-      (updated) => setNotes((all) => all.map((n) => (n.id === updated.id ? updated : n))),
+      (updated) => {
+        dropDraft(marginDraft(updated.id));
+        setNotes((all) => all.map((n) => (n.id === updated.id ? updated : n)));
+      },
       reportError,
     );
   }
 
   function deleteNote(note: MarginNote) {
     client.deleteMarginNote(note.id).then(() => {
+      dropDraft(marginDraft(note.id));
       setNotes((all) => all.filter((n) => n.id !== note.id));
       offerUndo("Note deleted.", async () => {
         const restored = await client.createMarginNote(paperId, {
@@ -554,7 +576,7 @@ export function Reader({ paperId }: { paperId: string }) {
     function onKey(event: KeyboardEvent) {
       if (event.altKey && event.key === "ArrowLeft") {
         event.preventDefault();
-        pagesRef.current?.scrollTo({ top: cameFrom!.top, behavior: "auto" });
+        pagesRef.current?.scrollTo({ top: cameFrom!.top, behavior: "instant" });
         setCameFrom(null);
         setFlash(null);
       }
@@ -566,6 +588,7 @@ export function Reader({ paperId }: { paperId: string }) {
   function captureSelection() {
     if (mode !== "select" || !pagesRef.current) return;
     const current = window.getSelection();
+    if (current) snapToWords(current, pagesRef.current);
     const read = current && readPageSelection(current, pagesRef.current);
     if (!read) {
       if (!current || current.isCollapsed) setSelection(null);
@@ -619,6 +642,39 @@ export function Reader({ paperId }: { paperId: string }) {
     setTimeout(() => setPulsePage(null), 1500);
   }
 
+  /**
+   * Put a place on a page near the top of the view, and make sure it stays there. A smooth scroll
+   * still under way when a link is clicked can carry the view past the place, onto the next page,
+   * so the position is checked for a moment and put right, until the reader scrolls or clicks.
+   */
+  const stopHolding = useRef<(() => void) | null>(null);
+  function holdPlace(row: HTMLElement, fraction: number) {
+    stopHolding.current?.();
+    const container = pagesRef.current;
+    if (!container) return;
+    const place = () => {
+      const offset = row.getBoundingClientRect().top - container.getBoundingClientRect().top + fraction * row.offsetHeight - 140;
+      const before = container.scrollTop;
+      if (Math.abs(offset) > 1) container.scrollTo({ top: Math.max(0, before + offset), behavior: "instant" });
+    };
+    place();
+    const until = performance.now() + 700;
+    let frame = requestAnimationFrame(function check() {
+      place();
+      if (performance.now() < until) frame = requestAnimationFrame(check);
+      else stop();
+    });
+    const events = ["wheel", "pointerdown", "keydown", "touchmove"] as const;
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      for (const name of events) window.removeEventListener(name, stop, true);
+      stopHolding.current = null;
+    };
+    for (const name of events) window.addEventListener(name, stop, { capture: true, passive: true });
+    stopHolding.current = stop;
+  }
+  useEffect(() => () => stopHolding.current?.(), []);
+
   /** Follow a link in the paper: to its reference entry, to another place, or out to the web. */
   async function followLink(link: PageLink) {
     if (link.url) {
@@ -633,9 +689,7 @@ export function Reader({ paperId }: { paperId: string }) {
     if (!row || !size) return;
     // Keep the first place the reader left, so a chain of links still leads back to the reading.
     setCameFrom((current) => current ?? { page: currentPage, top: container.scrollTop });
-    const within = (target.top / size.height) * row.offsetHeight;
-    const top = row.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop + within;
-    container.scrollTo({ top: Math.max(0, top - 140), behavior: "auto" });
+    holdPlace(row, target.top / size.height);
     const box = target.box && {
       x: (target.box.left - 3) / size.width,
       y: (target.box.top - 2) / size.height,
@@ -647,7 +701,7 @@ export function Reader({ paperId }: { paperId: string }) {
 
   function goBack() {
     if (!cameFrom) return;
-    pagesRef.current?.scrollTo({ top: cameFrom.top, behavior: "auto" });
+    pagesRef.current?.scrollTo({ top: cameFrom.top, behavior: "instant" });
     setCameFrom(null);
     setFlash(null);
   }
@@ -709,7 +763,7 @@ export function Reader({ paperId }: { paperId: string }) {
           />
         ) : (
           <h1 className="readerTitle" title="Click to rename" onClick={() => setEditingTitle(true)}>
-            {paper.title}
+            <MathText text={paper.title} />
           </h1>
         )}
         <div className="modeSwitch" role="radiogroup" aria-label="Reading tool">
@@ -830,7 +884,7 @@ export function Reader({ paperId }: { paperId: string }) {
           <span>Figures</span>
         </button>
         <button
-          className={`barButton ${layout.margin ? "on" : ""}`}
+          className={`barButton marginToggle ${layout.margin ? "on" : ""}`}
           aria-pressed={layout.margin}
           onClick={() => setLayout({ margin: !layout.margin })}
           title={layout.margin ? "Hide margin notes" : "Show margin notes"}
@@ -959,6 +1013,7 @@ export function Reader({ paperId }: { paperId: string }) {
                 <PdfPage
                   key={number}
                   doc={doc.pdf}
+                  paperId={paper.id}
                   pageNumber={number}
                   size={size}
                   scale={scale}

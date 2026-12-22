@@ -18,6 +18,7 @@ import { refreshPaperTitles } from "@/lib/paper-titles";
 import {
   ArrowRight,
   ChevronDown,
+  Close,
   DocIcon,
   Download,
   FolderIcon,
@@ -32,6 +33,7 @@ import {
 } from "./icons";
 import { ThemePicker } from "./theme-picker";
 import { InlineInput } from "./inline-controls";
+import { MathText } from "./math-text";
 import { Menu } from "./menu";
 import { paperCount, SelectAll, SelectionBar, usePaperSelection } from "./paper-selection";
 import { ReviewDetail, ReviewsHome } from "./literature-review";
@@ -115,6 +117,8 @@ export function Library() {
   const [renaming, setRenaming] = useState(false);
   const [adding, setAdding] = useState<"link" | "zotero" | null>(null);
   const [link, setLink] = useState("");
+  // Papers just added that the library already had, and how to add each again all the same.
+  const [duplicates, setDuplicates] = useState<Array<{ paper: PaperSummary; addAnyway: () => Promise<unknown> }>>([]);
   // An earlier literature search, opened to change and run again.
   const [reviewDraft, setReviewDraft] = useState<ReviewRequest | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -215,6 +219,7 @@ export function Library() {
 
   async function run(label: string, action: () => Promise<unknown>) {
     setBusy(label);
+    setDuplicates([]);
     setError(null);
     try {
       await action();
@@ -258,7 +263,12 @@ export function Library() {
       return;
     }
     await run(`Adding ${pdfs.length === 1 ? pdfs[0].name : `${pdfs.length} PDFs`}…`, async () => {
-      for (const file of pdfs) await client.upload(file, targetFolder);
+      const known: typeof duplicates = [];
+      for (const file of pdfs) {
+        const added = await client.upload(file, targetFolder);
+        if (added.already_in_library) known.push({ paper: added, addAnyway: () => client.upload(file, targetFolder, true) });
+      }
+      setDuplicates(known);
     });
   }
 
@@ -487,7 +497,10 @@ export function Library() {
                   label: "From arXiv, DOI or link",
                   hint: "Fetches the PDF and its details",
                   icon: <DocIcon />,
-                  onSelect: () => setAdding("link"),
+                  onSelect: () => {
+                    setError(null);
+                    setAdding("link");
+                  },
                 },
                 {
                   label: "Import from Zotero",
@@ -518,7 +531,13 @@ export function Library() {
                 event.preventDefault();
                 if (!link.trim()) return;
                 void run("Importing…", async () => {
-                  await client.importLink(link.trim(), targetFolder);
+                  const wanted = link.trim();
+                  const added = await client.importLink(wanted, targetFolder);
+                  setDuplicates(
+                    added.already_in_library
+                      ? [{ paper: added, addAnyway: () => client.importLink(wanted, targetFolder, true) }]
+                      : [],
+                  );
                   setLink("");
                   setAdding(null);
                 });
@@ -543,6 +562,11 @@ export function Library() {
                   Cancel
                 </button>
               </div>
+              {error && (
+                <p className="error" role="alert">
+                  {error}
+                </p>
+              )}
               <p className="hint">{targetFolder ? `It goes into ${heading}.` : "It goes to Unfiled."}</p>
             </form>
           )}
@@ -556,6 +580,39 @@ export function Library() {
             />
           )}
 
+          {duplicates.map(({ paper, addAnyway }) => (
+            <p key={paper.id} className="duplicateNote" role="status">
+              <span>
+                <strong>
+                  <MathText text={paper.title} />
+                </strong>{" "}
+                is already in your library, in {folderName(paper.folder_id)}, so it was not added again.
+              </span>
+              <Link className="button small" href={`/papers/${paper.id}`}>
+                Open it
+              </Link>
+              <button
+                className="textButton"
+                disabled={busy !== null}
+                onClick={() =>
+                  void run("Adding a second copy…", async () => {
+                    await addAnyway();
+                    setDuplicates((all) => all.filter((d) => d.paper.id !== paper.id));
+                  })
+                }
+              >
+                Add a second copy
+              </button>
+              <button
+                className="iconButton small"
+                aria-label="Dismiss"
+                onClick={() => setDuplicates((all) => all.filter((d) => d.paper.id !== paper.id))}
+              >
+                <Close />
+              </button>
+            </p>
+          ))}
+
           {view.kind === "all" && resume && !query && !adding && (
             <Link className="resumeCard" href={`/papers/${resume.id}`}>
               <span className="resumeIcon" aria-hidden>
@@ -563,7 +620,9 @@ export function Library() {
               </span>
               <span className="resumeText">
                 <span className="resumeLabel">Continue reading</span>
-                <span className="resumeTitle">{resume.title}</span>
+                <span className="resumeTitle">
+                  <MathText text={resume.title} />
+                </span>
                 <span className="resumeMeta">
                   {resume.last_page ? `Page ${resume.last_page} of ${resume.page_count}` : `${resume.page_count} pages`}
                   {resume.last_opened_at && ` · opened ${relativeDay(resume.last_opened_at)}`}
@@ -615,7 +674,7 @@ export function Library() {
                 {busy}
               </span>
             )}
-            {error && !(loadFailed && papers.length === 0) && (
+            {error && adding !== "link" && !(loadFailed && papers.length === 0) && (
               <span className="error" role="alert">
                 {error}
               </span>
@@ -860,7 +919,7 @@ function PaperRow({
       </td>
       <td className="titleCell">
         <Link className="paperTitle" href={`/papers/${paper.id}`}>
-          {paper.title}
+          <MathText text={paper.title} />
         </Link>
         <span className="authors">
           {authorLine(paper.authors, paper.year)}

@@ -28,6 +28,7 @@ import {
 } from "@/lib/review";
 import { ArrowLeft, Check, ChevronDown, Close, Download, Plus, Search } from "./icons";
 import { ConfirmButton } from "./inline-controls";
+import { MathText } from "./math-text";
 import { Menu } from "./menu";
 import { SOURCE_NAMES } from "./reading-maps";
 
@@ -46,6 +47,20 @@ const STAGES: Array<{ key: string; label: string }> = [
   { key: "citations", label: "Following citations from the best matches" },
   { key: "themes", label: "Grouping the relevant papers into themes" },
 ];
+
+/** "Semantic Scholar did not answer.": a service that never answered, apart from one that missed some. */
+function unanswered(stats: Review["stats"]): string {
+  const failed = stats.failed ?? [];
+  const names = (services: string[]) => listNames(services.map((s) => SOURCE_NAMES[s] ?? s));
+  const silent = failed.filter((s) => stats.sources?.[s] === undefined);
+  const partly = failed.filter((s) => stats.sources?.[s] !== undefined);
+  return [
+    silent.length ? `${names(silent)} did not answer any of the searches.` : "",
+    partly.length ? `${names(partly)} answered only some of the searches.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
 
 const listNames = (names: string[]) =>
   names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
@@ -492,8 +507,7 @@ export function ReviewDetail({
             </p>
             {!!stats.failed?.length && (
               <p className="reviewNote">
-                {listNames(stats.failed.map((s) => SOURCE_NAMES[s] ?? s))} did not answer every search, so this search
-                may have missed papers. Running it again later may find more.
+                {unanswered(stats)} This search may have missed papers. Running it again later may find more.
               </p>
             )}
 
@@ -708,10 +722,10 @@ function PaperRow({
         <span className="mapPaperTitle">
           {paper.url ? (
             <a href={paper.url} target="_blank" rel="noreferrer" title="Open the paper's record">
-              {paper.title}
+              <MathText text={paper.title} />
             </a>
           ) : (
-            paper.title
+            <MathText text={paper.title} />
           )}
         </span>
         <span className="mapPaperMeta">
@@ -719,8 +733,8 @@ function PaperRow({
           {paper.venue ? ` · ${paper.venue}` : ""}
           {paper.citation_count ? ` · cited ${NUMBER.format(paper.citation_count)}` : ""}
         </span>
-        {paper.reason && <span className="reviewReason">{paper.reason}</span>}
-        {paper.quote && <q className="reviewQuote">{paper.quote}</q>}
+        {paper.reason && <span className="reviewReason"><MathText text={paper.reason} /></span>}
+        {paper.quote && <q className="reviewQuote"><MathText text={paper.quote} /></q>}
         <span className="reviewTags">
           {showTheme && paper.theme && <span className="pill quiet">{paper.theme}</span>}
           {paper.found_by === "citations" && (
@@ -740,7 +754,7 @@ function PaperRow({
           )}
           {adding?.kind === "failed" && <span className="error">Couldn&apos;t add: {adding.message}</span>}
         </span>
-        {open && paper.abstract && <p className="reviewAbstract">{paper.abstract}</p>}
+        {open && paper.abstract && <p className="reviewAbstract"><MathText text={paper.abstract} /></p>}
       </div>
       <div className="reviewActions">
         <button

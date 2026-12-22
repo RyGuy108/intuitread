@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { findQuote } from "@/lib/anchors";
 import type { Highlight, MarginNote, Rect } from "@/lib/api";
+import { dropDraft, highlightDraft, keepDraft, keepNewNote, marginDraft, newMarginDraft, readDraft, readNewNote } from "@/lib/drafts";
 import { textInside, toPageRects, type Box, type TextBox } from "@/lib/geometry";
 import type { PageSize } from "@/lib/pdf";
 import { loadPdfJs } from "@/lib/pdf";
@@ -29,6 +30,7 @@ export interface PageActions {
 
 interface PdfPageProps extends PageActions {
   doc: PDFDocumentProxy;
+  paperId: string;
   pageNumber: number;
   size: PageSize;
   scale: number;
@@ -201,6 +203,9 @@ export function PdfPage(props: PdfPageProps) {
   // Each flash runs once. The text layer is rebuilt whenever the page comes back into view, and
   // re-running an old flash then would pull the reader back to a citation they already left.
   const flashed = useRef<number | null>(null);
+  // Kept over re-renders: the page's text arriving mid-flash must not leave the flash on for good.
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (flashTimer.current && clearTimeout(flashTimer.current)), []);
   useEffect(() => {
     const layer = textLayerRef.current;
     const page = surface.current?.getBoundingClientRect();
@@ -211,15 +216,16 @@ export function PdfPage(props: PdfPageProps) {
     const rects = props.flash.box ? [props.flash.box] : quoteRects(layer!, page, props.flash.quote!);
     setFlashRects(rects);
     const root = wrapper.current?.closest(".pages");
-    if (rects.length && root) {
+    // Following a link has already scrolled to its box; a second scroll could only move it away.
+    if (rects.length && root && !props.flash.box) {
       // Where the sentence is now, in the scroll container's coordinates; this replaces the
       // scroll to the top of the page that may still be under way.
       const sentenceTop = page.top + rects[0].y * height;
       const target = root.scrollTop + sentenceTop - root.getBoundingClientRect().top - 140;
       root.scrollTo({ top: Math.max(0, target), behavior: "smooth" });
     }
-    const timer = setTimeout(() => setFlashRects([]), 2600);
-    return () => clearTimeout(timer);
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setFlashRects([]), 2600);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flashKey, textVersion]);
   const shown = highlights
@@ -411,7 +417,7 @@ export function PdfPage(props: PdfPageProps) {
             )),
           )}
         </div>
-        {flashRects.length > 0 && (
+        {props.flash && flashRects.length > 0 && (
           <div className="highlightLayer" aria-hidden>
             {flashRects.map((r, index) => (
               <div
@@ -477,6 +483,7 @@ export function PdfPage(props: PdfPageProps) {
       </div>
       {props.showMargin && (
         <MarginColumn
+          paperId={props.paperId}
           pageNumber={pageNumber}
           height={height}
           notes={notes}
@@ -550,8 +557,11 @@ export function HighlightTip({
   onSave: (note: string) => void;
   onDelete: () => void;
 }) {
-  const [editing, setEditing] = useState(pinned && !highlight.note);
-  const [draft, setDraft] = useState(highlight.note);
+  const draftKey = highlightDraft(highlight.id);
+  // Text typed here earlier and never saved: open the editor on it again.
+  const [unsaved] = useState(() => readDraft(draftKey));
+  const [editing, setEditing] = useState(unsaved !== null || (pinned && !highlight.note));
+  const [draft, setDraft] = useState(unsaved ?? highlight.note);
   // Once saved, the note goes back to showing only on hover.
   const save = () => {
     onSave(draft);
@@ -559,6 +569,8 @@ export function HighlightTip({
     onClose();
   };
   const cancel = () => {
+    dropDraft(draftKey);
+    setDraft(highlight.note);
     setEditing(false);
     onCancelEdit();
   };
@@ -568,6 +580,8 @@ export function HighlightTip({
       style={{ top, left: Math.max(0, left) }}
       onMouseEnter={onEnter}
       onMouseLeave={onLeave}
+      // Once the reader is typing, the note stays open wherever the pointer goes.
+      onFocus={() => editing && onPin()}
       onClick={(event) => event.stopPropagation()}
       onMouseUp={(event) => event.stopPropagation()}
       role="dialog"
@@ -578,11 +592,15 @@ export function HighlightTip({
           <NoteEditor
             label="Note on this highlight"
             value={draft}
-            onChange={setDraft}
-            autoFocus
+            onChange={(text) => {
+              setDraft(text);
+              keepDraft(draftKey, text, highlight.note);
+            }}
+            autoFocus={unsaved === null}
             onSubmit={save}
             onCancel={cancel}
           />
+          {unsaved !== null && draft === unsaved && <p className="hint">You typed this earlier but didn’t save it.</p>}
           <div className="tipActions">
             <button className="button small primary" onClick={save}>
               Save note
@@ -625,6 +643,7 @@ export function HighlightTip({
 }
 
 function MarginColumn({
+  paperId,
   pageNumber,
   height,
   notes,
@@ -632,6 +651,7 @@ function MarginColumn({
   onUpdate,
   onDelete,
 }: {
+  paperId: string;
   pageNumber: number;
   height: number;
   notes: MarginNote[];
@@ -639,7 +659,18 @@ function MarginColumn({
   onUpdate: (note: MarginNote, text: string) => void;
   onDelete: (note: MarginNote) => void;
 }) {
-  const [draft, setDraft] = useState<{ y: number; text: string } | null>(null);
+  const newKey = newMarginDraft(paperId, pageNumber);
+  // A note typed here before a reload and never saved comes back open.
+  const [draft, setDraftState] = useState(() => readNewNote(newKey));
+  const [restored, setRestored] = useState(draft !== null);
+  const setDraft = (next: { y: number; text: string } | null) => {
+    if (next) keepNewNote(newKey, next);
+    else {
+      dropDraft(newKey);
+      setRestored(false);
+    }
+    setDraftState(next);
+  };
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const column = useRef<HTMLDivElement>(null);
 
@@ -693,14 +724,20 @@ function MarginColumn({
               <NoteEditor
                 label="Edit margin note"
                 value={editing.text}
-                onChange={(text) => setEditing({ id: note.id, text })}
+                onChange={(text) => {
+                  setEditing({ id: note.id, text });
+                  keepDraft(marginDraft(note.id), text, note.text);
+                }}
                 autoFocus
                 rows={4}
                 onSubmit={() => {
                   if (editing.text.trim()) onUpdate(note, editing.text);
                   setEditing(null);
                 }}
-                onCancel={() => setEditing(null)}
+                onCancel={() => {
+                  dropDraft(marginDraft(note.id));
+                  setEditing(null);
+                }}
               />
               <div className="tipActions">
                 <button
@@ -724,10 +761,10 @@ function MarginColumn({
               className="marginNoteBody"
               onClick={(event) => {
                 if ((event.target as HTMLElement).closest("a")) return;
-                setEditing({ id: note.id, text: note.text });
+                setEditing({ id: note.id, text: readDraft(marginDraft(note.id)) ?? note.text });
               }}
               onKeyDown={(event) => {
-                if (event.key === "Enter") setEditing({ id: note.id, text: note.text });
+                if (event.key === "Enter") setEditing({ id: note.id, text: readDraft(marginDraft(note.id)) ?? note.text });
               }}
             >
               <Markdown text={note.text} />
@@ -741,7 +778,7 @@ function MarginColumn({
             label="New margin note"
             value={draft.text}
             onChange={(text) => setDraft({ ...draft, text })}
-            autoFocus
+            autoFocus={!restored}
             rows={4}
             placeholder="Write a note. Markdown and [[links]] work."
             onSubmit={() => {
@@ -749,6 +786,7 @@ function MarginColumn({
             }}
             onCancel={() => setDraft(null)}
           />
+          {restored && <p className="hint">You typed this earlier but didn’t save it.</p>}
           <div className="tipActions">
             <button
               className="button small primary"

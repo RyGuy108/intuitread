@@ -8,6 +8,7 @@ from xml.etree import ElementTree
 import httpx
 
 from app.domain.paper import PaperMetadata
+from app.domain.printed_venue import with_comment_venue
 from app.providers.base import PaperNotFoundError, ProviderResponseError
 
 ATOM = "http://www.w3.org/2005/Atom"
@@ -149,7 +150,7 @@ def _parse_entry(entry: ElementTree.Element) -> PaperMetadata:
         None,
     )
     published = _required_text(entry, "atom:published")
-    return PaperMetadata(
+    record = PaperMetadata(
         title=_normalize_space(_required_text(entry, "atom:title")),
         abstract=_normalize_space(_optional_text(entry, "atom:summary") or "") or None,
         authors=tuple(
@@ -165,6 +166,7 @@ def _parse_entry(entry: ElementTree.Element) -> PaperMetadata:
         entry_type="article",
         source="arxiv",
     )
+    return with_comment_venue(record, _optional_text(entry, "arxiv:comment") or "")
 
 
 def _required_text(element: ElementTree.Element, path: str) -> str:

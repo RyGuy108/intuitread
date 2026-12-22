@@ -15,7 +15,8 @@ from app.api.schemas import (
     ReadingMapUpdate,
 )
 from app.db.models import Folder, Paper, ReadingMap
-from app.services.reading_map import NoResultsError, SearchUnavailableError
+from app.services.literature_search import SearchUnavailableError
+from app.services.reading_map import NoResultsError
 
 router = APIRouter(tags=["reading maps"])
 
@@ -27,8 +28,9 @@ async def preview_reading_map(
     explainer: ExplainerDep,
     finder: MapFinderDep,
 ) -> ReadingMapPreviewOut:
-    """Search Semantic Scholar, OpenAlex and arXiv for the topic, then have the AI pick and order
-    papers from what they returned (one AI call). Nothing is saved."""
+    """Search OpenAlex, Semantic Scholar and arXiv for the topic, then have the AI pick and order
+    papers from what they returned (two AI calls: one words the searches, one picks). Nothing is
+    saved."""
     try:
         found = await finder.preview(
             explainer, payload.topic, payload.count, payload.level, await _library(session)

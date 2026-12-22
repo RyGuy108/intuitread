@@ -198,7 +198,9 @@ def create_server(api: IntuitReadApi) -> MCPServer:
                 return {"status": "already_in_library_moved", **paper_brief(existing, paths)}
             return {"status": "already_in_library", **paper_brief(existing, paths)}
         paper = await call(api.post("/papers/import", {"link": link, "folder_id": folder_id}))
-        return {"status": "added", **paper_brief(paper, paths)}
+        # The link may not say which paper it is (a PDF's address); IntuitRead checks the file too.
+        status = "already_in_library" if paper.get("already_in_library") else "added"
+        return {"status": status, **paper_brief(paper, paths)}
 
     @mcp.tool(title="Create a folder", annotations=WRITE)
     async def create_folder(path: str) -> dict[str, Any]:

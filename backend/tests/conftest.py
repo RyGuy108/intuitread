@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import pytest
@@ -14,6 +14,7 @@ from app.db.base import Base
 from app.domain.paper import PaperMetadata
 from app.main import create_app
 from app.services.importer import ImportedPdf
+from app.services.literature_search import Candidate, CandidatePool, SearchReport, Years
 from app.services.paper_check import PaperChecker
 from app.services.reading_map import ReadingMapFinder
 from tests.pdf_factory import make_pdf
@@ -125,7 +126,7 @@ def lookup() -> FakeLookup:
 
 @pytest.fixture
 def checker(lookup: FakeLookup) -> PaperChecker:
-    return PaperChecker([("fake", lookup)], doi_import=False)
+    return PaperChecker([("fake", lookup)])
 
 
 # What the fake literature search returns for any topic, most relevant first.
@@ -162,13 +163,38 @@ TOPIC_RESULTS = [
 
 
 class FakeTopicSearch:
-    def __init__(self, results: list[PaperMetadata] | None = None) -> None:
-        self.topics: list[tuple[str, int]] = []
-        self.results = TOPIC_RESULTS if results is None else results
+    """Stands in for LiteratureSearch: every search finds the same papers."""
 
-    async def __call__(self, topic: str, limit: int) -> list[PaperMetadata]:
-        self.topics.append((topic, limit))
-        return self.results[:limit]
+    def __init__(
+        self,
+        results: list[PaperMetadata] | None = None,
+        *,
+        cited: list[PaperMetadata] | None = None,
+        failed: list[str] | None = None,
+    ) -> None:
+        self.queries: list[list[str]] = []
+        self.results = TOPIC_RESULTS if results is None else results
+        self.cited = cited or []
+        self.failed = failed or []
+
+    async def search(
+        self, queries: Sequence[str], years: Years
+    ) -> tuple[CandidatePool, SearchReport]:
+        self.queries.append(list(queries))
+        pool = CandidatePool()
+        for rank, record in enumerate(self.results):
+            pool.add(record, "fake", 1000.0**-rank)
+        return pool, SearchReport(found={"fake": len(self.results)}, failed=self.failed)
+
+    async def follow_citations(
+        self,
+        seeds: Sequence[PaperMetadata],
+        known: CandidatePool,
+        years: Years,
+        topic: str,
+        limit: int,
+    ) -> list[Candidate]:
+        return [Candidate(record, {"openalex"}, found_by="citations") for record in self.cited]
 
 
 @pytest.fixture
@@ -178,7 +204,7 @@ def topic_search() -> FakeTopicSearch:
 
 @pytest.fixture
 def map_finder(topic_search: FakeTopicSearch) -> ReadingMapFinder:
-    return ReadingMapFinder([("fake", topic_search)], doi_import=False)
+    return ReadingMapFinder(topic_search)  # type: ignore[arg-type]
 
 
 @pytest.fixture

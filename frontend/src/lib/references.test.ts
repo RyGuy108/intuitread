@@ -207,6 +207,20 @@ describe("entryAt", () => {
     expect(found?.text.endsWith("2003.")).toBe(true);
   });
 
+  it("takes one entry of an author-year list with a hanging indent", () => {
+    const list = page([
+      ["Matthee J., Naidu R. P., Brammer G., et al., 2024, ApJ, 963, 129", 320],
+      ["Kocevski D. D., Onoue M., Inayoshi K., et al., 2023, ApJ, 954,", 320],
+      ["L4", 330],
+      ["Pacucci F., Nguyen B., Carniani S., Maiolino R., Fan X., 2023,", 320],
+      ["ApJ, 957, L3", 330],
+    ]);
+    const found = entryAt(list, { page: 1, left: 320, top: 111 }, 612);
+    expect(found?.text).toBe("Kocevski D. D., Onoue M., Inayoshi K., et al., 2023, ApJ, 954, L4");
+    // Landing on the tail of the entry above still gives the entry that starts below it.
+    expect(entryAt(list, { page: 1, left: 320, top: 126 }, 612)?.text.startsWith("Pacucci")).toBe(true);
+  });
+
   it("gives nothing where there is no text", () => {
     expect(entryAt(lines, { page: 1, left: 72, top: 600 }, 612)).toBeNull();
   });

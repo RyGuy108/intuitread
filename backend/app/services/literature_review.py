@@ -9,7 +9,8 @@ do by hand:
    .literature_search), so every candidate is a real record;
 3. screen: the AI reads each candidate's title and abstract and rates it against the question,
    with a reason and a sentence from the abstract that is checked to be there;
-4. follow citations: what the best papers cite, and what cites them, is screened the same way;
+4. follow citations: what the best papers cite, and what cites them, is screened the same way,
+   and the publisher's details of the papers that belong are fetched from Crossref;
 5. map: the relevant papers are grouped into the strands of work in the field.
 
 The AI never adds a paper: it only words searches, rates records and groups them. The searches,
@@ -33,6 +34,8 @@ from app.ai.base import (
     ThemeRequest,
 )
 from app.db.models import LiteratureReview, ReviewPaper
+from app.providers.base import PaperNotFoundError, ProviderResponseError
+from app.providers.crossref import MAX_DOIS, CrossrefProvider
 from app.services.evidence_validator import validate_quotes
 from app.services.literature_search import (
     Candidate,
@@ -40,6 +43,7 @@ from app.services.literature_search import (
     LiteratureSearch,
     SearchUnavailableError,
 )
+from app.services.paper_check import title_match
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +57,11 @@ RELATED = 4
 # Papers grouped into themes at most.
 THEME_PAPERS = 80
 MIN_THEME_PAPERS = 4
+DETAILS_SECONDS = 15.0
+# What Crossref has better than the search services: everything a reference is made of.
+PUBLISHER_FIELDS = (
+    "authors", "year", "venue", "volume", "issue", "page_range", "publisher", "entry_type",
+)  # fmt: skip
 
 
 class NoPapersError(LookupError):
@@ -95,10 +104,12 @@ class ReviewRunner:
         explainer: Explainer,
         session_factory: async_sessionmaker[AsyncSession],
         *,
+        crossref: CrossrefProvider | None = None,
         concurrency: int = 4,
     ) -> None:
         self._search = search
         self._explainer = explainer
+        self._crossref = crossref
         self._sessions = session_factory
         self._slots = asyncio.Semaphore(concurrency)
         self._tasks: dict[str, asyncio.Task[None]] = {}
@@ -197,6 +208,9 @@ class ReviewRunner:
                     candidate.sources |= earlier.sources
             rated += await self._screen(question, criteria, extra)
 
+        await self._use_publisher_details(
+            [c for c, r in rated if r is not None and r.score >= RELATED]
+        )
         papers = [self._paper(review_id, candidate, rating) for candidate, rating in rated]
         await self._update(review_id, {**stats, "stage": "themes"})
         themes = await self._themes(question, papers)
@@ -250,6 +264,37 @@ class ReviewRunner:
             ratings = outcome if isinstance(outcome, dict) else {}
             rated += [(c, ratings.get(n)) for n, c in enumerate(batch, 1)]
         return rated
+
+    async def _use_publisher_details(self, candidates: Sequence[Candidate]) -> None:
+        """Replace what a reference is made of with the publisher's own record from Crossref. The
+        search services list a group author's members one by one ("Open Science Collaboration"
+        becomes Nosek et al.) and leave out volumes and pages. A failure only costs the detail."""
+        by_doi = {
+            c.record.doi.lower(): c
+            for c in candidates
+            if c.record.doi and not c.record.doi.lower().startswith("10.48550/")
+        }
+        if self._crossref is None or not by_doi:
+            return
+        dois = list(by_doi)
+        batches = [dois[start : start + MAX_DOIS] for start in range(0, len(dois), MAX_DOIS)]
+        try:
+            async with asyncio.timeout(DETAILS_SECONDS):
+                found = await asyncio.gather(*(self._crossref.by_dois(b) for b in batches))
+        except (ProviderResponseError, PaperNotFoundError, TimeoutError):
+            logger.info("review.details_failed")
+            return
+        for official in (record for batch in found for record in batch):
+            candidate = by_doi.get(official.doi or "")
+            if candidate is None or title_match(official.title, candidate.record.title) < 0.85:
+                continue
+            candidate.record = candidate.record.model_copy(
+                update={
+                    name: value
+                    for name in PUBLISHER_FIELDS
+                    if (value := getattr(official, name)) not in (None, ())
+                }
+            )
 
     def _paper(
         self, review_id: str, candidate: Candidate, rating: PaperRating | None

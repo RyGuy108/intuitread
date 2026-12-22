@@ -3,7 +3,7 @@
  * library is about 1 MB, so it is imported the first time a citation is asked for, not with the
  * reader. APA, Harvard and Vancouver ship with it; the other styles are CSL files in /public/csl.
  */
-import { citeKey, entryType, toCsl, type CitablePaper, type Locator } from "./citation";
+import { citeKey, entryType, titleInStyle, toCsl, type CitablePaper, type Locator } from "./citation";
 
 export interface Formatter {
   /** "(Vaswani et al., 2017)", or with a locator "(Vaswani et al., 2017, p. 3)". */
@@ -106,7 +106,8 @@ export async function loadFormatter(style?: string): Promise<Formatter> {
       return clean(one(paper).format("citation", { style: styleId, format: "text", lang: "en-US", entry }));
     },
     reference(paper, styleId) {
-      const cite = one(paper);
+      // The key is made from the title as it was, so it does not change with the style.
+      const cite = one({ ...paper, title: titleInStyle(paper, styleId) });
       const text = clean(cite.format("bibliography", { style: styleId, format: "text", lang: "en-US" }));
       const html = safeReferenceHtml(cite.format("bibliography", { style: styleId, format: "html", lang: "en-US" }));
       // A numbered style starts its entry "[1]" or "1."; the number is the reader's to give.

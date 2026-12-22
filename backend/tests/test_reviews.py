@@ -22,6 +22,7 @@ from app.core.config import Settings
 from app.domain.paper import PaperMetadata
 from app.main import create_app
 from app.providers.arxiv import ArxivProvider
+from app.providers.crossref import CrossrefProvider
 from app.providers.openalex import OpenAlexProvider
 from app.providers.semantic_scholar import SemanticScholarProvider
 from app.services.literature_review import checked_quote, clean_queries
@@ -59,8 +60,22 @@ CITED = work(7, "Attention Is All You Need", year=2017, cited=100_000)
 CITING = work(8, "Longer Documents with Sparse Attention", year=2023, refs=(1,))
 
 
+# The publisher's record of the first hit, written by a group.
+PUBLISHED = {
+    "DOI": "10.1000/w1",
+    "type": "journal-article",
+    "title": ["Sparse Attention for Long Documents"],
+    "container-title": ["Journal of Tests"],
+    "author": [{"name": "Long Document Collaboration"}],
+    "issued": {"date-parts": [[2021]]},
+    "volume": "12",
+    "issue": "3",
+    "page": "101-118",
+}
+
+
 class FakeServices:
-    """OpenAlex, Semantic Scholar and arXiv behind one mock transport."""
+    """OpenAlex, Semantic Scholar, arXiv and Crossref behind one mock transport."""
 
     def __init__(self) -> None:
         self.requests: list[httpx.Request] = []
@@ -73,6 +88,8 @@ class FakeServices:
             return httpx.Response(429)
         if host == "export.arxiv.org":
             return httpx.Response(200, text='<feed xmlns="http://www.w3.org/2005/Atom"></feed>')
+        if host == "api.crossref.org":
+            return httpx.Response(200, json={"message": {"items": [PUBLISHED]}})
         if self.openalex_down:
             return httpx.Response(503)
         chosen = params["filter"]
@@ -172,6 +189,12 @@ def api(
         explainer=scripted,
         importer=importer,  # type: ignore[arg-type]
         literature_search=make_search(services),
+        crossref=CrossrefProvider(
+            httpx.AsyncClient(
+                base_url="https://api.crossref.org", transport=httpx.MockTransport(services)
+            ),
+            sleep=_no_sleep,
+        ),
     )
     with TestClient(app) as client:
         yield client
@@ -252,7 +275,8 @@ def test_review_with_the_readers_own_searches_skips_planning(
     assert searches[0].startswith("title_and_abstract.search:sparse attention long documents,")
     assert all("publication_year:2019-2021" in f for f in searches)
     # Out of the year range: the 1998 and 2017 papers.
-    assert {p["year"] for p in review["papers"]} == {2020}
+    # (2021 is the publisher's year for the first of the 2020 hits.)
+    assert {p["year"] for p in review["papers"]} == {2020, 2021}
 
 
 def test_review_fails_plainly_when_nothing_can_be_searched(
@@ -328,13 +352,47 @@ def test_decisions_exports_and_delete(api: TestClient) -> None:
     assert api.get("/api/v1/reviews").json() == []
 
 
+def test_relevant_papers_get_the_publishers_details(api: TestClient) -> None:
+    """OpenAlex lists a group's members as the authors and leaves out the volume and pages."""
+    review = run_review(api)
+    papers = {p["title"]: p for p in review["papers"]}
+    official = papers["Sparse Attention for Long Documents"]
+    assert official["authors"] == ["{Long Document Collaboration}"]
+    assert (official["venue"], official["year"]) == ("Journal of Tests", 2021)
+    assert official["abstract"] == ABSTRACT  # the one the AI rated and quoted
+    assert papers["Attention Is All You Need"]["authors"] == ["Ada Researcher"]
+    bib = api.get(f"/api/v1/reviews/{review['id']}/export.bib").text
+    assert "@article{long2021sparse," in bib
+    assert "author = {{Long Document Collaboration}}" in bib
+    assert "pages = {101--118}" in bib and "volume = {12}" in bib
+
+
+def test_exports_follow_the_venue_when_the_only_doi_is_arxivs() -> None:
+    rag: dict[str, Any] = {
+        "title": "Retrieval-Augmented Generation",
+        "authors": ["Patrick Lewis", "Olmo van den Akker"],
+        "year": 2020,
+        "venue": "Neural Information Processing Systems",
+        "doi": "10.48550/arxiv.2005.11401",
+        "arxiv_id": "2005.11401",
+    }
+    published = bibtex([rag])
+    assert published.startswith("@inproceedings{lewis2020retrievalaugmented,")
+    assert "booktitle = {Neural Information Processing Systems}" in published
+    assert "arXiv preprint" not in published and "doi = " not in published
+    assert "TY  - CPAPER" in ris([rag]) and "T2  - Neural" in ris([rag])
+    preprint = bibtex([{**rag, "venue": "arXiv (Cornell University)"}])
+    assert "journal = {arXiv preprint arXiv:2005.11401}" in preprint
+    assert "TY  - UNPB" in ris([{**rag, "venue": None}])
+
+
 def test_a_paper_added_to_the_library_is_marked(api: TestClient, importer: FakeImporter) -> None:
     review = run_review(api)
     target = next(
         p for p in review["papers"] if p["title"] == "Sparse Attention for Long Documents"
     )
     assert target["library_paper_id"] is None
-    assert target["link"] is None  # a DOI with no open copy, and DOI import is off
+    assert target["link"] == "https://doi.org/10.1000/w1"
     added = api.post("/api/v1/papers/import", json={"link": "2608.00001"}).json()
     again = api.get(f"/api/v1/reviews/{review['id']}").json()
     marked = next(p for p in again["papers"] if p["id"] == target["id"])

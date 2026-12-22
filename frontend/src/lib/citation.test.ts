@@ -14,6 +14,7 @@ import {
   parseName,
   printedPage,
   quoteWithCitation,
+  sentenceCase,
   STYLES,
   toCsl,
   type CitablePaper,
@@ -142,6 +143,23 @@ describe("quoteWithCitation", () => {
   });
 });
 
+describe("sentenceCase", () => {
+  it.each([
+    ["Attention Is All You Need", "Attention is all you need"],
+    ["BERT: Pre-training of Deep Bidirectional Transformers", "BERT: Pre-training of deep bidirectional transformers"],
+    ["Why Most Published Research Findings Are False", "Why most published research findings are false"],
+    ["Estimating the reproducibility of psychological science", "Estimating the reproducibility of psychological science"],
+    ["Little Red Dots at $z \\gtrsim 4$", "Little red dots at $z \\gtrsim 4$"],
+  ])("%s", (title, expected) => {
+    expect(sentenceCase(title)).toBe(expected);
+  });
+
+  it("keeps the capital of a name that the abstract also capitalizes", () => {
+    const abstract = "We follow voters in Oregon, and moss growth, over ten years.";
+    expect(sentenceCase("A Field Guide to the Mosses of Oregon", abstract)).toBe("A field guide to the mosses of Oregon");
+  });
+});
+
 describe("formatting with Citation.js", () => {
   let format: Formatter;
   beforeAll(async () => {
@@ -186,10 +204,10 @@ describe("formatting with Citation.js", () => {
 
   it("writes a conference paper and an arXiv preprint", () => {
     expect(format.reference(resnet, "ieee").text).toBe(
-      "K. He, X. Zhang, S. Ren, and J. Sun, “Deep Residual Learning for Image Recognition,” in 2016 IEEE Conference on Computer Vision and Pattern Recognition (CVPR), IEEE, 2016, pp. 770–778. doi: 10.1109/cvpr.2016.90.",
+      "K. He, X. Zhang, S. Ren, and J. Sun, “Deep residual learning for image recognition,” in 2016 IEEE Conference on Computer Vision and Pattern Recognition (CVPR), IEEE, 2016, pp. 770–778. doi: 10.1109/cvpr.2016.90.",
     );
     expect(format.reference(attention, "apa").text).toBe(
-      "Vaswani, A., Shazeer, N., & Parmar, N. (2017). Attention Is All You Need (arXiv:1706.03762). arXiv. https://arxiv.org/abs/1706.03762",
+      "Vaswani, A., Shazeer, N., & Parmar, N. (2017). Attention is all you need (arXiv:1706.03762). arXiv. https://arxiv.org/abs/1706.03762",
     );
   });
 

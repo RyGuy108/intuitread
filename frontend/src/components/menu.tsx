@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 export interface MenuItem {
   /** Tells items with the same label apart; defaults to the label. */
@@ -52,6 +52,28 @@ export function Menu({
     window.addEventListener("pointerdown", onDown);
     list.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
     return () => window.removeEventListener("pointerdown", onDown);
+  }, [open]);
+
+  // Keep the list on screen: it opens upward when there is more room above the button than below,
+  // scrolls when neither side fits it, and shifts sideways from the window's edge.
+  useLayoutEffect(() => {
+    const element = list.current;
+    const anchor = root.current?.getBoundingClientRect();
+    if (!open || !element || !anchor) return;
+    const margin = 8;
+    const box = element.getBoundingClientRect();
+    if (box.bottom > window.innerHeight - margin && box.top >= anchor.bottom) {
+      const below = window.innerHeight - anchor.bottom;
+      const upward = anchor.top > below;
+      element.classList.toggle("opensUp", upward);
+      const room = (upward ? anchor.top : below) - margin - 4;
+      if (box.height > room) {
+        element.style.maxHeight = `${Math.max(120, room)}px`;
+        element.style.overflowY = "auto";
+      }
+    }
+    const shift = box.left < margin ? margin - box.left : Math.min(0, window.innerWidth - margin - box.right);
+    if (shift) element.style.transform = `translateX(${shift}px)`;
   }, [open]);
 
   function onKeyDown(event: React.KeyboardEvent) {

@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Folder, Paper
 from app.providers.base import (
     PaperNotFoundError,
-    ProviderConfigurationError,
     ProviderResponseError,
 )
 from app.providers.zotero import ZoteroClient, ZoteroItem
@@ -70,7 +69,6 @@ async def import_zotero(
             InvalidPdfError,
             PdfDownloadError,
             PaperNotFoundError,
-            ProviderConfigurationError,
             ProviderResponseError,
             UnsupportedLinkError,
         ) as error:
@@ -89,8 +87,6 @@ def _open_access_link(item: ZoteroItem) -> str | None:
 
 
 def _reason(error: Exception) -> str:
-    if isinstance(error, ProviderConfigurationError):
-        return "no PDF in Zotero, and DOI lookup needs OPENALEX_API_KEY"
     if isinstance(error, InvalidPdfError):
         return "the attached file is not a readable PDF"
     return str(error) or "the PDF could not be downloaded"

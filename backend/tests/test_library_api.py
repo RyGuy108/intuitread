@@ -2,6 +2,7 @@ from fastapi.testclient import TestClient
 
 from app.domain.paper import PaperMetadata
 from tests.conftest import FakeImporter
+from tests.pdf_factory import make_pdf
 
 
 def test_health(client: TestClient) -> None:
@@ -82,7 +83,9 @@ def test_delete_paper_removes_it(client: TestClient, paper_id: str) -> None:
 
 
 def test_markdown_export(client: TestClient, paper_id: str) -> None:
-    other = client.post("/api/v1/papers/import", json={"link": "2608.00001"}).json()
+    other = client.post(
+        "/api/v1/papers/import", json={"link": "2608.00001", "allow_duplicate": True}
+    ).json()
     client.patch(f"/api/v1/papers/{other['id']}", json={"title": "Longformer Revisited"})
     client.patch(
         f"/api/v1/papers/{paper_id}",
@@ -105,6 +108,43 @@ def test_markdown_export(client: TestClient, paper_id: str) -> None:
     assert "[[Longformer Revisited]]" in markdown
     assert "[[Longformer Revisited|it]]" in markdown
     assert "> global tokens are essential (p. 2)" in markdown
+
+
+def test_a_paper_is_not_added_twice(client: TestClient, importer: FakeImporter) -> None:
+    link = {"link": "https://arxiv.org/abs/2608.00001v2"}
+    first = client.post("/api/v1/papers/import", json=link)
+    assert first.status_code == 201 and first.json()["already_in_library"] is False
+    importer.links.clear()
+    again = client.post("/api/v1/papers/import", json=link)
+    assert again.status_code == 200 and again.json()["already_in_library"] is True
+    assert again.json()["id"] == first.json()["id"]
+    assert importer.links == []  # known by its arXiv ID, so nothing was downloaded
+    # A link that doesn't say which paper it is: found by the downloaded paper's details.
+    other = client.post("/api/v1/papers/import", json={"link": "https://a.org/x.pdf"})
+    assert other.json()["already_in_library"] is True
+    assert len(client.get("/api/v1/papers").json()) == 1
+
+    second = client.post("/api/v1/papers/import", json={**link, "allow_duplicate": True})
+    assert second.status_code == 201 and second.json()["id"] != first.json()["id"]
+
+
+def test_uploading_the_same_file_or_paper_again(
+    client: TestClient, importer: FakeImporter, paper_id: str, paper_pdf: bytes
+) -> None:
+    def upload(data: bytes, **form: str) -> tuple[int, str]:
+        response = client.post(
+            "/api/v1/papers/upload", files={"file": ("b.pdf", data, "application/pdf")}, data=form
+        )
+        return response.status_code, response.json()["id"]
+
+    assert upload(paper_pdf) == (200, paper_id)
+    other_file = make_pdf(["Another scan of it."])
+    importer.identified = PaperMetadata(title="Sparse attention for long documents.", year=2026)
+    assert upload(other_file) == (200, paper_id)
+    # The title of a yearly report, or one too short to tell papers apart, proves nothing.
+    client.patch(f"/api/v1/papers/{paper_id}", json={"year": 2010})
+    assert upload(other_file)[0] == 201
+    assert upload(paper_pdf, allow_duplicate="true")[0] == 201
 
 
 def test_write_key_guards_changes(client: TestClient) -> None:

@@ -16,6 +16,7 @@ import {
 } from "@/lib/api";
 import { authorLine } from "@/lib/format";
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, Close, FolderIcon, Minus, Pencil, Plus } from "./icons";
+import { MathText } from "./math-text";
 import { ConfirmButton, InlineInput } from "./inline-controls";
 
 export const SOURCE_NAMES: Record<string, string> = {
@@ -233,7 +234,8 @@ function MapPreviewView({
             setSaving((s) => ({ ...s, [index]: { kind: "failed", message: (caught as Error).message } }));
           }
         }
-        if (id) items.push({ paper_id: id, reason: paper.reason });
+        // Two records can turn out to be one paper; a map lists it once.
+        if (id && !items.some((item) => item.paper_id === id)) items.push({ paper_id: id, reason: paper.reason });
       }
       if (folder && !filed) {
         await client.deleteFolder(folder.id).catch(() => undefined);
@@ -292,17 +294,21 @@ function MapPreviewView({
                     <span className="mapPaperTitle">
                       {paper.url ? (
                         <a href={paper.url} target="_blank" rel="noreferrer" title="Open the paper's record">
-                          {paper.title}
+                          <MathText text={paper.title} />
                         </a>
                       ) : (
-                        paper.title
+                        <MathText text={paper.title} />
                       )}
                     </span>
                     <span className="mapPaperMeta">
                       {authorLine(paper.authors, paper.year)}
                       {paper.venue ? ` · ${paper.venue}` : ""}
                     </span>
-                    {paper.reason && <span className="mapReason">{paper.reason}</span>}
+                    {paper.reason && (
+                      <span className="mapReason">
+                        <MathText text={paper.reason} />
+                      </span>
+                    )}
                     {status?.kind === "failed" && <span className="error">Couldn&apos;t add: {status.message}</span>}
                     {!addable && <span className="hint">No open PDF to fetch. Open the record to get it.</span>}
                   </div>
@@ -514,7 +520,11 @@ export function ReadingMapDetail({
                       {paper.title}
                     </Link>
                     <span className="authors">{authorLine(paper.authors, paper.year)}</span>
-                    {paper.reason && <span className="mapReason">{paper.reason}</span>}
+                    {paper.reason && (
+                      <span className="mapReason">
+                        <MathText text={paper.reason} />
+                      </span>
+                    )}
                   </td>
                   <td className="statusCol">
                     <label className={`statusSelect status-${paper.reading_status}`}>

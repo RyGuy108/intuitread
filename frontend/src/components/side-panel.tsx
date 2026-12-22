@@ -23,12 +23,14 @@ import {
   type SummarySection,
 } from "@/lib/api";
 import { AttachmentError, MAX_ATTACHMENTS, readAttachment } from "@/lib/attachments";
+import { dropDraft, highlightDraft, keepDraft, marginDraft, readDraft } from "@/lib/drafts";
 import { ENTRY_TYPES, entryType } from "@/lib/citation";
 
 import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, RouteIcon, Search, Trash } from "./icons";
 import { CiteTools } from "./cite-tools";
 import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
+import { MathText } from "./math-text";
 import { NoteEditor } from "./note-editor";
 import { SuggestedPapers } from "./paper-suggestions";
 
@@ -457,7 +459,9 @@ function OverviewPanel({ paper, level, onSummary, onJump, onStatus, onEditDetail
   return (
     <div className="overviewPanel">
       <header className="overviewHead">
-        <h2>{paper.title}</h2>
+        <h2>
+          <MathText text={paper.title} />
+        </h2>
         <p className="byline">{byline}</p>
         <label className={`statusSelect status-${paper.reading_status}`}>
           <span className="visuallyHidden">Reading status</span>
@@ -591,7 +595,14 @@ function OverviewPanel({ paper, level, onSummary, onJump, onStatus, onEditDetail
       </section>
 
       <Fold title="Abstract" defaultOpen={!paper.summary.trim()}>
-        {paper.abstract ? <p className="abstract">{paper.abstract}</p> : <p className="hint">No abstract on record for this paper.</p>}
+        {paper.abstract ? (
+          <>
+            <p className="abstract">
+              <MathText text={paper.abstract} />
+            </p>
+            <p className="hint">From the paper&rsquo;s online record. The PDF can be a newer version, so take numbers and quotes from the PDF.</p>
+          </>
+        ) : <p className="hint">No abstract on record for this paper.</p>}
       </Fold>
 
       <Fold title="Cite this paper" lazy>
@@ -1440,6 +1451,12 @@ function NotesPanel({
     setEditing(null);
   }
 
+  const draftKey = (item: (typeof items)[number]) => (item.kind === "highlight" ? highlightDraft(item.id) : marginDraft(item.id));
+  function cancel(item: (typeof items)[number]) {
+    dropDraft(draftKey(item));
+    setEditing(null);
+  }
+
   const counts: Record<NoteFilter, number> = { all: items.length, margin: notes.length, highlights: highlights.length };
 
   return (
@@ -1493,7 +1510,7 @@ function NotesPanel({
                       className="iconButton small"
                       aria-label={item.kind === "highlight" && !original ? "Add a note" : "Edit note"}
                       title={item.kind === "highlight" && !original ? "Add a note" : "Edit note"}
-                      onClick={() => setEditing({ id: item.id, text: original })}
+                      onClick={() => setEditing({ id: item.id, text: readDraft(draftKey(item)) ?? original })}
                     >
                       <Pencil />
                     </button>
@@ -1514,17 +1531,20 @@ function NotesPanel({
                   <NoteEditor
                     label={item.kind === "highlight" ? "Note on this highlight" : "Margin note"}
                     value={editing.text}
-                    onChange={(text) => setEditing({ id: item.id, text })}
+                    onChange={(text) => {
+                      setEditing({ id: item.id, text });
+                      keepDraft(draftKey(item), text, original);
+                    }}
                     autoFocus
                     rows={4}
                     onSubmit={() => save(item)}
-                    onCancel={() => setEditing(null)}
+                    onCancel={() => cancel(item)}
                   />
                   <div className="tipActions">
                     <button className="button small primary" disabled={item.kind === "note" && !editing.text.trim()} onClick={() => save(item)}>
                       Save
                     </button>
-                    <button className="button small" onClick={() => setEditing(null)}>
+                    <button className="button small" onClick={() => cancel(item)}>
                       Cancel
                     </button>
                   </div>
@@ -1654,7 +1674,9 @@ function GuidePanel({
               {found.concepts.map((concept, index) => (
                 <details key={concept.term} className="fold" open={index === 0}>
                   <summary>
-                    <span className="foldTitle">{concept.term}</span>
+                    <span className="foldTitle">
+                      <MathText text={concept.term} />
+                    </span>
                     <ChevronDown className="foldChevron" />
                   </summary>
                   <div className="foldBody">

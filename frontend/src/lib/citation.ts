@@ -9,6 +9,8 @@ export interface CitablePaper {
   authors: string[];
   year: number | null;
   venue: string | null;
+  /** Used to tell a name from an ordinary word when a style lower-cases the title. */
+  abstract?: string | null;
   doi: string | null;
   arxiv_id: string | null;
   source_url: string | null;
@@ -31,6 +33,57 @@ export const ENTRY_TYPES: Array<{ value: string; label: string; venueLabel: stri
   { value: "report", label: "Report", venueLabel: "Institution" },
   { value: "dataset", label: "Dataset", venueLabel: "Repository" },
 ];
+
+/** Names and adjectives made from names that keep their capital in a sentence-case title. */
+const PROPER = new Set(
+  (
+    "abelian african american arabic asian australian bayes bayesian bernoulli bible boltzmann boolean brazilian brownian canada " +
+    "canadian cartesian china chinese darwinian dutch earth einstein english euclidean euler europe european fourier french gauss gaussian " +
+    "german germany gibbs greek hamiltonian hebrew hilbert hindi india indian italian japan japanese jupiter kalman korean lagrangian " +
+    "laplace laplacian latin lipschitz lyapunov markov markovian mars milky monte carlo newton newtonian nash pareto poisson " +
+    "portuguese riemannian russian shannon spanish turing twitter wikipedia africa america asia australia france google facebook " +
+    "january february april june july august september october november december covid"
+  ).split(" "),
+);
+const SMALL = new Set(["a", "an", "and", "as", "at", "but", "by", "for", "from", "in", "into", "is", "nor", "of", "on", "or", "over", "the", "to", "up", "via", "vs", "with"]);
+
+/**
+ * A title in sentence case, as APA, IEEE, Nature and Vancouver print it: "Attention is all you
+ * need". Acronyms and names with capitals inside (BERT, PyTorch) stay as they are. For other
+ * words the paper's abstract shows whether the capital belongs to the word; without that, only
+ * well-known names keep it. A title that is already in sentence case is left alone.
+ */
+export function sentenceCase(title: string, abstract?: string | null): string {
+  const main = title.split(/\s+/).filter((word) => /^\p{L}/u.test(word) && !SMALL.has(word.toLowerCase()));
+  const capitals = main.slice(1).filter((word) => /^\p{Lu}/u.test(word)).length;
+  if (main.length < 3 ? capitals < main.length - 1 || !capitals : capitals < (main.length - 1) * 0.6) return title;
+  // Words inside a sentence of the abstract (not after a full stop) show their own case.
+  const lower = new Set<string>();
+  const upper = new Set<string>();
+  for (const match of (abstract ?? "").matchAll(/(?<=[\p{L}\p{N},;)]\s)\p{L}[\p{L}'’]*/gu)) {
+    (/^\p{Lu}/u.test(match[0]) ? upper : lower).add(match[0].toLowerCase());
+  }
+  let opens = true;
+  // Formulas and protected {Names} are kept whole.
+  return title.replace(/\$[^$]*\$|\{[^}]*\}|\p{L}[\p{L}\p{N}'’]*|[:?!.](?=\s)/gu, (token) => {
+    if (/^[:?!.]$/.test(token)) {
+      opens = true;
+      return token;
+    }
+    const first = opens;
+    opens = false;
+    if (!/^\p{Lu}[\p{Ll}'’]*$/u.test(token) || first) return token;
+    const word = token.toLowerCase();
+    if (token.length === 1 && word !== "a") return token; // "Vitamin D", "Type I"
+    const named = PROPER.has(word.replace(/['’]s$/, "")) || (upper.has(word) && !lower.has(word));
+    return named ? token : word;
+  });
+}
+
+/** Styles that print article titles in sentence case, which the CSL files leave to the data. */
+const SENTENCE_CASE = new Set(["apa", "ieee", "nature", "vancouver"]);
+export const titleInStyle = (paper: CitablePaper, style: string): string =>
+  SENTENCE_CASE.has(style) ? sentenceCase(paper.title, paper.abstract) : paper.title;
 
 export interface CslName {
   family?: string;
@@ -85,7 +138,7 @@ export function defaultCiteKey(paper: CitablePaper): string {
 export const citeKey = (paper: CitablePaper): string => paper.cite_key?.trim() || defaultCiteKey(paper);
 
 const CONFERENCE =
-  /\b(proceedings|proc\.|conference|workshop|symposium|neurips|nips|icml|iclr|cvpr|iccv|eccv|acl|emnlp|naacl|aaai|ijcai|kdd|sigir|sigmod|chi|www|interspeech|icassp|icra|iros|corl|usenix|osdi|sosp)\b/i;
+  /\b(neural information processing systems|proceedings|proc\.|conference|workshop|symposium|neurips|nips|icml|iclr|cvpr|iccv|eccv|acl|emnlp|naacl|aaai|ijcai|kdd|sigir|sigmod|chi|www|interspeech|icassp|icra|iros|corl|usenix|osdi|sosp)\b/i;
 const JOURNAL = /\b(journal|transactions|proceedings of the national academy|proc\. natl|proceedings of the ieee$|proceedings of the royal society)/i;
 
 /** Whether a venue is a conference rather than a journal. */

@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 import { client, type CheckedPaper } from "@/lib/api";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 
+import { MathText } from "./math-text";
+
 const SOURCE: Record<string, string> = {
   semantic_scholar: "Semantic Scholar",
   openalex: "OpenAlex",
@@ -93,17 +95,23 @@ export function SuggestedPapers({
                 <div className="suggestionMain">
                   <span className="suggestionTitle">
                     {owned ? (
-                      <Link href={`/papers/${owned}`}>{paper.title}</Link>
+                      <Link href={`/papers/${owned}`}>
+                        <MathText text={paper.title} />
+                      </Link>
                     ) : paper.url ? (
                       <a href={paper.url} target="_blank" rel="noreferrer">
-                        {paper.title}
+                        <MathText text={paper.title} />
                       </a>
                     ) : (
-                      paper.title
+                      <MathText text={paper.title} />
                     )}
                   </span>
                   {authorLine(paper) && <span className="suggestionMeta">{authorLine(paper)}</span>}
-                  {paper.reason && <span className="suggestionReason">{paper.reason}</span>}
+                  {paper.reason && (
+                    <span className="suggestionReason">
+                      <MathText text={paper.reason} />
+                    </span>
+                  )}
                   {current?.kind === "error" && (
                     <span className="error" role="alert">
                       {current.message}

@@ -17,7 +17,7 @@ from app.api.schemas import (
 from app.db.models import LiteratureReview, ReviewPaper
 from app.domain.paper import PaperMetadata
 from app.services.literature_review import RELATED, RELEVANT
-from app.services.paper_check import LibraryEntry, library_owner
+from app.services.paper_check import LibraryEntry, import_link, library_owner
 from app.services.review_export import bibtex, ris, screening_csv
 from app.services.wikilinks import safe_filename
 
@@ -26,11 +26,8 @@ router = APIRouter(tags=["literature reviews"])
 INTERRUPTED = "The search was interrupted (the app restarted). Run it again."
 
 
-def _paper_out(paper: ReviewPaper, library: list[LibraryEntry], doi_import: bool) -> ReviewPaperOut:
+def _paper_out(paper: ReviewPaper, library: list[LibraryEntry]) -> ReviewPaperOut:
     record = PaperMetadata.model_validate(paper.record)
-    link = record.arxiv_id or (
-        f"https://doi.org/{record.doi}" if record.doi and doi_import else record.pdf_url
-    )
     return ReviewPaperOut(
         id=paper.id,
         title=record.title,
@@ -51,7 +48,7 @@ def _paper_out(paper: ReviewPaper, library: list[LibraryEntry], doi_import: bool
         quote=paper.quote,
         theme=paper.theme,
         decision=paper.decision,
-        link=link,
+        link=import_link(record),
         library_paper_id=library_owner(library, record),
     )
 
@@ -98,7 +95,6 @@ async def _papers(session: SessionDep, review_id: str) -> list[ReviewPaper]:
 async def _out(request: Request, session: SessionDep, review: LiteratureReview) -> ReviewOut:
     papers = await _papers(session, review.id)
     library = await _library(session)
-    doi_import: bool = request.app.state.doi_import
     scores = [p.score for p in papers]
     counts = (
         sum(s is not None and s >= RELEVANT for s in scores),
@@ -111,7 +107,7 @@ async def _out(request: Request, session: SessionDep, review: LiteratureReview) 
         criteria=review.criteria,
         stats=review.stats,
         themes=review.themes,
-        papers=[_paper_out(p, library, doi_import) for p in papers],
+        papers=[_paper_out(p, library) for p in papers],
     )
 
 
@@ -198,7 +194,7 @@ async def decide(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "paper not found in this review")
     paper.decision = payload.decision
     await session.commit()
-    return _paper_out(paper, await _library(session), request.app.state.doi_import)
+    return _paper_out(paper, await _library(session))
 
 
 EXPORTS = {

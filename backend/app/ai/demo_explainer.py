@@ -225,9 +225,9 @@ class DemoExplainer:
         return ThemeDraft(themes=[t for t in themes if len(t.numbers) >= 2])
 
     async def reading_map(self, request: ReadingMapRequest) -> ReadingMapDraft:
-        """The most cited candidates (search order breaks ties), oldest first."""
+        """The most cited of the closest matches, which are listed first, oldest first."""
         ranked = sorted(
-            enumerate(request.candidates, 1),
+            enumerate(request.candidates[: 3 * request.count], 1),
             key=lambda item: (-(item[1].citation_count or 0), item[0]),
         )[: request.count]
         ranked.sort(key=lambda item: (item[1].year or 9999, item[0]))
