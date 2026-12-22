@@ -60,6 +60,9 @@ export interface Paper extends PaperSummary {
   details_source: string | null;
 }
 
+/** What an upload or import gives back: the new paper, or the one the library already had. */
+export type AddedPaper = Paper & { already_in_library: boolean };
+
 /** The bibliographic details a reader can correct. */
 export type PaperDetails = Pick<
   Paper,
@@ -395,11 +398,12 @@ export const client = {
     return request<PaperSummary[]>(`/papers${suffix}`);
   },
   paper: (id: string) => request<Paper>(`/papers/${id}`),
-  upload: (file: File, folder_id: string | null) => {
+  upload: (file: File, folder_id: string | null, allow_duplicate = false) => {
     const body = new FormData();
     body.set("file", file);
+    if (allow_duplicate) body.set("allow_duplicate", "true");
     if (folder_id) body.set("folder_id", folder_id);
-    return request<Paper>("/papers/upload", { method: "POST", body });
+    return request<AddedPaper>("/papers/upload", { method: "POST", body });
   },
   zoteroCollections: (user_id: string, api_key: string) =>
     request<ZoteroCollection[]>("/import/zotero/collections", json("POST", { user_id, api_key })),
@@ -410,8 +414,8 @@ export const client = {
     collection_name?: string;
     limit: number;
   }) => request<ZoteroImportResult>("/import/zotero", json("POST", body)),
-  importLink: (link: string, folder_id: string | null) =>
-    request<Paper>("/papers/import", json("POST", { link, folder_id })),
+  importLink: (link: string, folder_id: string | null, allow_duplicate = false) =>
+    request<AddedPaper>("/papers/import", json("POST", { link, folder_id, allow_duplicate })),
   updatePaper: (
     id: string,
     patch: Partial<Pick<Paper, "summary" | "folder_id" | "reading_status" | "cite_key" | "details_source"> & PaperDetails> & {

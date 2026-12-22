@@ -255,3 +255,22 @@ def test_lookup_endpoint_returns_a_record_without_saving_it(
     importer.identified = importer.looked_up = None
     assert client.post(url, json={}).status_code == 404
     assert client.post(url, json={"query": "nothing"}).status_code == 404
+
+
+def test_crossref_batches_stay_within_what_it_accepts() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"message": {"items": [WORK]}})
+
+    async def run() -> list[PaperMetadata]:
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(handler), base_url="https://crossref.test"
+        ) as client:
+            dois = ["10.1/with,comma", *(f"10.1/{n}" for n in range(50))]
+            return await CrossrefProvider(client).by_dois(dois)
+
+    assert [r.title for r in asyncio.run(run())] == [TITLE]
+    assert seen[0].url.params["filter"].count("doi:") == 20
+    assert "comma" not in seen[0].url.params["filter"]

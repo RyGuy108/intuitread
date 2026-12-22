@@ -20,5 +20,10 @@ class PdfStorage:
             raise ValueError("invalid storage key")
         return resolved
 
+    def holds(self, key: str, data: bytes) -> bool:
+        """Whether the file stored under ``key`` is exactly ``data``."""
+        path = self.path(key)
+        return path.exists() and path.stat().st_size == len(data) and path.read_bytes() == data
+
     def delete(self, key: str) -> None:
         self.path(key).unlink(missing_ok=True)

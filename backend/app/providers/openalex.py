@@ -60,6 +60,7 @@ class _Work(BaseModel):
     authorships: list[_Authorship] = Field(default_factory=list)
     primary_location: _Location | None = None
     best_oa_location: _Location | None = None
+    locations: list[_Location] = Field(default_factory=list)
     ids: _ExternalIds = Field(default_factory=_ExternalIds)
     cited_by_count: int | None = None
     referenced_works: list[str] = Field(default_factory=list)
@@ -84,6 +85,10 @@ class OpenAlexProvider:
         self._sleep = sleep
 
     async def lookup_doi(self, doi: str) -> PaperMetadata:
+        return (await self.open_pdfs(doi))[0]
+
+    async def open_pdfs(self, doi: str) -> tuple[PaperMetadata, list[str]]:
+        """A DOI's record and the PDF links of every copy OpenAlex knows, the best first."""
         payload = await self._get(
             f"/works/doi:{doi}", {}, missing=f"OpenAlex has no work with DOI {doi}"
         )
@@ -91,7 +96,9 @@ class OpenAlexProvider:
             work = _Work.model_validate(payload)
         except ValidationError as error:
             raise ProviderResponseError("OpenAlex returned invalid work data") from error
-        return to_metadata(work)
+        places = [work.best_oa_location, work.primary_location, *work.locations]
+        links = dict.fromkeys(p.pdf_url for p in places if p is not None and p.pdf_url)
+        return to_metadata(work), list(links)
 
     async def search_title(self, title: str, *, max_results: int = 5) -> list[PaperMetadata]:
         """Works whose title matches ``title``, most relevant first."""
@@ -101,22 +108,6 @@ class OpenAlexProvider:
         payload = await self._get(
             "/works",
             {"filter": f"title.search:{cleaned}", "per-page": max_results},
-            missing="OpenAlex search failed",
-        )
-        try:
-            works = _WorkList.model_validate(payload).results
-        except ValidationError as error:
-            raise ProviderResponseError("OpenAlex returned invalid search data") from error
-        return [to_metadata(work) for work in works if work.title]
-
-    async def search_topic(self, topic: str, *, limit: int = 25) -> list[PaperMetadata]:
-        """Works about ``topic``, most relevant first (OpenAlex full-text search)."""
-        cleaned = " ".join(re.findall(r"[^\s,:|]+", topic))
-        if not cleaned:
-            return []
-        payload = await self._get(
-            "/works",
-            {"search": cleaned, "per-page": limit, "filter": f"type:{PAPER_TYPES}"},
             missing="OpenAlex search failed",
         )
         try:
@@ -218,7 +209,7 @@ def to_metadata(work: _Work) -> PaperMetadata:
         doi=normalize_doi(work.doi),
         arxiv_id=_normalize_arxiv_id(work.ids.arxiv),
         year=work.publication_year or _year(work.publication_date),
-        venue=location.source.display_name[:300] if location.source else None,
+        venue=_venue(location.source.display_name) if location.source else None,
         landing_page_url=location.landing_page_url or work.id,
         pdf_url=oa.pdf_url or location.pdf_url,
         citation_count=work.cited_by_count,
@@ -226,6 +217,15 @@ def to_metadata(work: _Work) -> PaperMetadata:
         openalex_id=_short_id(work.id),
         references=tuple(_short_id(r) for r in work.referenced_works),
     )
+
+
+def _venue(name: str) -> str:
+    # OpenAlex keeps a few venues in lower case ("neural information processing systems").
+    if name.islower() and " " in name:
+        small = {"a", "an", "and", "at", "for", "in", "of", "on", "the", "to"}
+        words = name.split()
+        name = " ".join(w if i and w in small else w.capitalize() for i, w in enumerate(words))
+    return name[:300]
 
 
 def _short_id(url: str) -> str:

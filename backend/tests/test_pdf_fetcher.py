@@ -39,3 +39,11 @@ def test_refuses_private_addresses() -> None:
     for url in ["http://127.0.0.1/x.pdf", "http://localhost/x.pdf", "http://169.254.169.254/"]:
         with pytest.raises(PdfDownloadError, match="private"):
             _fetch(never, url, allow_private=False)
+
+
+def test_connection_failures_are_download_errors() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    with pytest.raises(PdfDownloadError, match="example.org"):
+        _fetch(httpx.MockTransport(handler), "https://example.org/a")

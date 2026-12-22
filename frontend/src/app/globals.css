@@ -2786,6 +2786,10 @@ a.button {
 .menuList.align-end {
   right: 0;
 }
+.menuList.opensUp {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
 .menuItem {
   display: flex;
   align-items: flex-start;
@@ -4961,5 +4965,94 @@ kbd {
     width: 20px;
     height: 20px;
     opacity: 1;
+  }
+}
+
+.duplicateNote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 16px 24px 0;
+  padding: 10px 14px;
+  font-size: 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--accent-tint);
+}
+.duplicateNote > span {
+  flex: 1 1 260px;
+}
+
+/* Narrow windows and phones -------------------------------------------------- */
+
+@media (max-width: 720px) {
+  /* The reader's bar takes a second row for its tools instead of running off the edge. */
+  .readerBar {
+    flex-wrap: wrap;
+    justify-content: center;
+    height: auto;
+    gap: 6px 8px;
+    padding: 6px 8px;
+  }
+  .readerBar .readerTitle,
+  .readerBar .titleInput {
+    /* Leaves room in the first row for Back, More and the panel button. */
+    flex: 1 1 calc(100% - 140px);
+  }
+  .readerBar > .menuRoot,
+  .readerBar > a.iconButton,
+  .readerBar .readerTitle,
+  .readerBar .titleInput,
+  .readerBar > button.iconButton:last-child {
+    order: -1;
+  }
+  .readerBar::after {
+    content: "";
+    order: -1;
+    flex-basis: 100%;
+  }
+  .readerBar .themePicker select {
+    width: 84px;
+  }
+  /* The margin column is hidden at this width, so its button would do nothing. */
+  .barDivider,
+  .readerBar > .marginToggle {
+    display: none;
+  }
+  .citePopover {
+    top: 92px;
+    left: 12px;
+    width: auto;
+  }
+  .pages {
+    padding: 14px 14px 80px;
+  }
+
+  /* Library: the title gets the width, on as many lines as it needs. */
+  .paperTable .folderCol:not(:has(select)) {
+    display: none;
+  }
+  .paperTable .paperTitle {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .paperTable .statusCol {
+    width: 1%;
+  }
+  .folderRow,
+  .folderRow > button:first-child {
+    max-width: 100%;
+  }
+  .duplicateNote,
+  .addPanel,
+  .resumeCard {
+    margin-inline: 16px;
+  }
+  .addPanelRow {
+    flex-wrap: wrap;
+  }
+  .addPanelRow input {
+    flex-basis: 100%;
   }
 }

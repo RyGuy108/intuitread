@@ -1,13 +1,29 @@
 import asyncio
 import ipaddress
 import socket
-from urllib.parse import urlparse
+from html.parser import HTMLParser
+from urllib.parse import urljoin, urlparse
 
 import httpx
+
+# doi.org, the publisher's resolver, a cookie check and a login check are common on the way.
+MAX_REDIRECTS = 8
+MAX_PAGE_BYTES = 3_000_000
 
 
 class PdfDownloadError(RuntimeError):
     pass
+
+
+class _PdfLinkFinder(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.link: str | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        values = dict(attrs)
+        if tag == "meta" and (values.get("name") or "").lower() == "citation_pdf_url":
+            self.link = self.link or values.get("content")
 
 
 class PdfFetcher:
@@ -21,31 +37,47 @@ class PdfFetcher:
         self._allow_private_hosts = allow_private_hosts
 
     async def fetch(self, url: str) -> bytes:
+        _, data = await self._download(url, self._max_bytes)
+        if not data.startswith(b"%PDF"):
+            raise PdfDownloadError(
+                "that link did not return a PDF; download it and upload the file instead"
+            )
+        return data
+
+    async def pdf_link_on(self, url: str) -> str | None:
+        """The PDF that a paper's web page names for itself, in the tag that Google Scholar reads
+        (``citation_pdf_url``)."""
+        final_url, data = await self._download(url, MAX_PAGE_BYTES)
+        finder = _PdfLinkFinder()
+        finder.feed(data.decode("utf-8", errors="replace"))
+        return urljoin(final_url, finder.link) if finder.link else None
+
+    async def _download(self, url: str, max_bytes: int) -> tuple[str, bytes]:
+        """The body at ``url`` after redirects, each of which is checked like the first link."""
         current = url
-        for _ in range(5):
+        for _ in range(MAX_REDIRECTS):
             await self._check_public(current)
-            async with self._client.stream("GET", current, follow_redirects=False) as response:
-                if response.is_redirect:
-                    location = response.headers.get("location")
-                    if not location:
-                        raise PdfDownloadError("redirect without a location")
-                    current = str(response.url.join(location))
-                    continue
-                if response.status_code >= 400:
-                    raise PdfDownloadError(f"download failed with HTTP {response.status_code}")
-                chunks: list[bytes] = []
-                size = 0
-                async for chunk in response.aiter_bytes():
-                    size += len(chunk)
-                    if size > self._max_bytes:
-                        raise PdfDownloadError("PDF is larger than the upload limit")
-                    chunks.append(chunk)
-                data = b"".join(chunks)
-                if not data.startswith(b"%PDF"):
-                    raise PdfDownloadError(
-                        "that link did not return a PDF; download it and upload the file instead"
-                    )
-                return data
+            try:
+                async with self._client.stream("GET", current, follow_redirects=False) as response:
+                    if response.is_redirect:
+                        location = response.headers.get("location")
+                        if not location:
+                            raise PdfDownloadError("redirect without a location")
+                        current = str(response.url.join(location))
+                        continue
+                    if response.status_code >= 400:
+                        raise PdfDownloadError(f"download failed with HTTP {response.status_code}")
+                    chunks: list[bytes] = []
+                    size = 0
+                    async for chunk in response.aiter_bytes():
+                        size += len(chunk)
+                        if size > max_bytes:
+                            raise PdfDownloadError("PDF is larger than the upload limit")
+                        chunks.append(chunk)
+                    return current, b"".join(chunks)
+            except (httpx.HTTPError, httpx.InvalidURL) as error:
+                host = urlparse(current).hostname
+                raise PdfDownloadError(f"could not download from {host}") from error
         raise PdfDownloadError("too many redirects")
 
     async def _check_public(self, url: str) -> None:

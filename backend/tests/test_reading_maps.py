@@ -15,7 +15,6 @@ from app.ai.base import (
 )
 from app.ai.demo_explainer import DemoExplainer
 from app.domain.paper import PaperMetadata
-from app.providers.base import ProviderResponseError
 from app.services.reading_map import ReadingMapFinder
 from tests.conftest import FakeTopicSearch
 from tests.pdf_factory import make_pdf
@@ -62,7 +61,7 @@ def test_preview_only_shows_searched_papers_in_the_ais_order(
     assert body["papers"][0]["link"] == "1706.03762"
     assert body["sources"] == ["fake"]
     assert body["candidates"] == 4
-    assert topic_search.topics == [("long documents", 30)]
+    assert topic_search.queries[0][0] == "long documents"  # the reader's words are searched too
     assert explainer.requests[0].count == 3
     assert explainer.requests[0].candidates[1].citation_count == 100000
 
@@ -84,30 +83,10 @@ def test_preview_says_when_nothing_is_found(
 
 
 def test_preview_reports_search_outage(client: TestClient, topic_search: FakeTopicSearch) -> None:
-    async def broken(topic: str, limit: int) -> list[PaperMetadata]:
-        raise ProviderResponseError("down")
-
-    client.app.state.map_finder = ReadingMapFinder([("broken", broken)], doi_import=False)  # type: ignore[attr-defined]
+    topic_search.results, topic_search.failed = [], ["openalex"]
     response = client.post("/api/v1/reading-maps/preview", json={"topic": "anything"})
     assert response.status_code == 502
     assert "Try again" in response.json()["detail"]
-
-
-def test_preview_survives_one_source_failing(
-    client: TestClient, topic_search: FakeTopicSearch
-) -> None:
-    """arXiv rate-limits often; the other services' results should still make a map."""
-
-    async def rate_limited(topic: str, limit: int) -> list[PaperMetadata]:
-        raise ProviderResponseError("429")
-
-    client.app.state.map_finder = ReadingMapFinder(  # type: ignore[attr-defined]
-        [("arxiv", rate_limited), ("semantic_scholar", topic_search)], doi_import=False
-    )
-    response = client.post("/api/v1/reading-maps/preview", json={"topic": "anything"})
-    assert response.status_code == 200
-    assert response.json()["sources"] == ["semantic_scholar"]
-    assert response.json()["papers"]
 
 
 def test_demo_explainer_takes_most_cited_oldest_first() -> None:
@@ -197,20 +176,32 @@ def test_reading_status_must_be_known(client: TestClient, paper_id: str) -> None
     assert response.status_code == 422
 
 
-def test_finder_merges_sources_without_duplicates() -> None:
-    first = FakeTopicSearch()
-    second = FakeTopicSearch(
-        [
-            PaperMetadata(title="Attention Is All You Need", arxiv_id="1706.03762v7"),
-            PaperMetadata(title="Only In The Second", year=2019),
-        ]
+def test_core_papers_are_offered_however_low_they_rank() -> None:
+    """A field's core papers often word the topic differently, so a search ranks them low."""
+    results = [
+        PaperMetadata(title=f"Efficient attention variant {n}", citation_count=n % 7)
+        for n in range(90)
+    ]
+    results[80] = PaperMetadata(title="Generating Long Sequences", citation_count=3600)
+    cited = [PaperMetadata(title="Big Bird Transformers", citation_count=4000)]
+    finder = ReadingMapFinder(FakeTopicSearch(results, cited=cited))  # type: ignore[arg-type]
+    found, used, total = asyncio.run(finder.candidates("efficient attention", ["a", "b"]))
+    titles = [c.record.title for c in found]
+    assert len(titles) == 60 and total == 90 and used == ["fake"]
+    assert titles[:25] == [r.title for r in results[:25]]
+    assert titles[25:27] == ["Big Bird Transformers", "Generating Long Sequences"]
+
+
+def test_searches_come_from_the_plan_and_the_topic() -> None:
+    search = FakeTopicSearch()
+    finder = ReadingMapFinder(search)  # type: ignore[arg-type]
+    asyncio.run(
+        finder.preview(
+            DemoExplainer(), "efficient attention for long sequences", 3, Level.EXPERT, []
+        )
     )
-    finder = ReadingMapFinder([("one", first), ("two", second)], doi_import=False)
-    found, used = asyncio.run(finder.candidates("x"))
-    titles = [r.title for _, r in found]
-    assert titles.count("Attention Is All You Need") == 1
-    assert "Only In The Second" in titles
-    assert used == ["one", "two"]
+    assert search.queries[0][0] == "efficient attention for long sequences"
+    assert len(search.queries[0]) > 2
 
 
 def test_rename_and_reorder_a_map(client: TestClient, paper_id: str) -> None:

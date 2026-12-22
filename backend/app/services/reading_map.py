@@ -1,43 +1,36 @@
 """Reading maps: papers on a topic, in the order to read them.
 
-The papers come from real literature searches (Semantic Scholar first, then OpenAlex when a key
-is set, then arXiv), never from the model's memory. The model only picks from those records and
-puts them in order, and a pick that is not one of the records is dropped. Without a model (demo
-mode) the most cited records are taken, oldest first.
+The papers come from the same search as literature reviews: the model words the topic as several
+searches, which run in OpenAlex, Semantic Scholar and arXiv, and the citations of the best matches
+are followed. A map is for learning a field, so the papers the field cites most are put forward
+beside the closest matches. The model then only picks from those records and puts them in order;
+a pick that is not one of the records is dropped. Without a model (demo mode) the most cited of
+the closest matches are taken, oldest first.
 """
 
-import asyncio
-import logging
-import re
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from app.ai.base import Explainer, Level, MapCandidate, ReadingMapRequest
+from app.ai.base import Explainer, Level, MapCandidate, ReadingMapRequest, ReviewPlanRequest
 from app.domain.paper import PaperMetadata
-from app.providers.base import PaperNotFoundError, ProviderResponseError
-from app.services.paper_check import (
-    CheckedPaper,
-    LibraryEntry,
-    library_owner,
-    normalize_title,
-)
+from app.services.literature_review import clean_queries
+from app.services.literature_search import Candidate, LiteratureSearch, SearchUnavailableError
+from app.services.paper_check import CheckedPaper, LibraryEntry, import_link, library_owner
 
-logger = logging.getLogger(__name__)
-
-TopicSearch = Callable[[str, int], Awaitable[list[PaperMetadata]]]
-
-# How many records to show the model. Enough to choose a path from; few enough to stay cheap.
-CANDIDATE_LIMIT = 30
+# How many records to show the model: the closest matches, then the most cited of the rest.
+CANDIDATE_LIMIT = 60
+CLOSEST = 25
+# Papers ranked below this in the search are too far off the topic, however cited they are.
+ON_TOPIC = 100
+# Citations are followed from this many of the closest matches, for up to this many papers.
+SEEDS = 12
+FROM_CITATIONS = 40
 MIN_PAPERS = 2
 MAX_PAPERS = 12
 
 
 class NoResultsError(LookupError):
     """No search service found papers on the topic."""
-
-
-class SearchUnavailableError(RuntimeError):
-    """Every search service failed, so nothing could be looked up."""
 
 
 @dataclass
@@ -49,48 +42,34 @@ class MapPreview:
 
 
 class ReadingMapFinder:
-    def __init__(
-        self,
-        sources: Sequence[tuple[str, TopicSearch]],
-        *,
-        doi_import: bool,
-        timeout: float = 20.0,
-    ) -> None:
-        self._sources = list(sources)
-        self._doi_import = doi_import
-        self._timeout = timeout
+    def __init__(self, search: LiteratureSearch) -> None:
+        self._search = search
 
-    async def candidates(self, topic: str) -> tuple[list[tuple[str, PaperMetadata]], list[str]]:
-        """Records on the topic from every service that answers, best first, duplicates merged."""
-        results = await asyncio.gather(
-            *(self._search(name, run, topic) for name, run in self._sources)
-        )
-        if all(found is None for found in results):
-            raise SearchUnavailableError(
-                "Couldn't reach the paper search services. Try again in a minute."
-            )
-        merged: list[tuple[str, PaperMetadata]] = []
-        keys: set[str] = set()
-        used: list[str] = []
-        # Interleave the services' rankings so one service's oddities don't crowd out the rest.
-        lists = [
-            (name, found or []) for (name, _), found in zip(self._sources, results, strict=True)
-        ]
-        for rank in range(CANDIDATE_LIMIT):
-            for name, found in lists:
-                if rank >= len(found) or len(merged) >= CANDIDATE_LIMIT:
-                    continue
-                record = found[rank]
-                key = _key(record)
-                if key in keys:
-                    continue
-                keys.add(key)
-                merged.append((name, record))
-                if name not in used:
-                    used.append(name)
-        if not merged:
+    async def candidates(
+        self, topic: str, queries: Sequence[str]
+    ) -> tuple[list[Candidate], list[str], int]:
+        """Papers to choose from, closest matches first, with the services that found them and
+        how many papers the searches turned up in all."""
+        years = (None, None)
+        pool, report = await self._search.search(queries, years)
+        if not len(pool):
+            if report.failed:
+                raise SearchUnavailableError(
+                    "Some paper search services didn't answer and the others found nothing. "
+                    "Try again in a minute."
+                )
             raise NoResultsError(f"No papers found on “{topic}”. Try fewer or broader words.")
-        return merged, used
+        ranked = pool.ranked()
+        cited = await self._search.follow_citations(
+            [c.record for c in ranked[:SEEDS]], pool, years, topic, FROM_CITATIONS
+        )
+        # A field's core papers often word the topic differently (or came before its name), so
+        # they rank low in a search however central they are.
+        landmarks = sorted(
+            [*ranked[CLOSEST:ON_TOPIC], *cited], key=lambda c: -(c.record.citation_count or 0)
+        )
+        chosen = [*ranked[:CLOSEST], *landmarks][:CANDIDATE_LIMIT]
+        return chosen, [name for name, count in report.found.items() if count], len(pool)
 
     async def preview(
         self,
@@ -100,7 +79,10 @@ class ReadingMapFinder:
         level: Level,
         library: Sequence[LibraryEntry],
     ) -> MapPreview:
-        found, used = await self.candidates(topic)
+        plan = await explainer.plan_review(ReviewPlanRequest(topic))
+        # The reader's own words are always one of the searches.
+        queries = clean_queries([topic, *plan.queries], topic)
+        found, used, total = await self.candidates(topic, queries)
         request = ReadingMapRequest(
             topic=topic,
             candidates=[
@@ -111,7 +93,7 @@ class ReadingMapFinder:
                     abstract=r.abstract or "",
                     citation_count=r.citation_count,
                 )
-                for _, r in found
+                for r in (c.record for c in found)
             ],
             count=count,
             level=level,
@@ -123,52 +105,27 @@ class ReadingMapFinder:
             if not 1 <= pick.number <= len(found) or pick.number in seen:
                 continue  # not one of the records: never shown
             seen.add(pick.number)
-            source, record = found[pick.number - 1]
-            papers.append(self._checked(source, record, pick.reason, library))
+            papers.append(_checked(found[pick.number - 1], pick.reason, library))
             if len(papers) == count:
                 break
-        return MapPreview(papers=papers, sources=used, candidates=len(found))
-
-    def _checked(
-        self, source: str, record: PaperMetadata, reason: str, library: Sequence[LibraryEntry]
-    ) -> CheckedPaper:
-        return CheckedPaper(
-            title=record.title,
-            authors=list(record.authors),
-            year=record.year,
-            venue=record.venue,
-            abstract=record.abstract,
-            arxiv_id=record.arxiv_id,
-            doi=record.doi,
-            url=record.landing_page_url
-            or (f"https://arxiv.org/abs/{record.arxiv_id}" if record.arxiv_id else None)
-            or (f"https://doi.org/{record.doi}" if record.doi else None),
-            source=source,
-            reason=reason,
-            link=self._link(record),
-            library_paper_id=library_owner(library, record),
-        )
-
-    def _link(self, record: PaperMetadata) -> str | None:
-        if record.arxiv_id:
-            return record.arxiv_id
-        if record.doi and self._doi_import:
-            return f"https://doi.org/{record.doi}"
-        return record.pdf_url
-
-    async def _search(self, name: str, run: TopicSearch, topic: str) -> list[PaperMetadata] | None:
-        try:
-            return await asyncio.wait_for(run(topic, CANDIDATE_LIMIT), self._timeout)
-        except PaperNotFoundError:
-            return []
-        except (ProviderResponseError, TimeoutError):
-            logger.info("reading_map.source_failed", extra={"source": name})
-            return None
+        return MapPreview(papers=papers, sources=used, candidates=total)
 
 
-def _key(record: PaperMetadata) -> str:
-    if record.arxiv_id:
-        return f"arxiv:{re.sub(r'v\d+$', '', record.arxiv_id).lower()}"
-    if record.doi:
-        return f"doi:{record.doi.lower()}"
-    return f"title:{normalize_title(record.title)}"
+def _checked(candidate: Candidate, reason: str, library: Sequence[LibraryEntry]) -> CheckedPaper:
+    record: PaperMetadata = candidate.record
+    return CheckedPaper(
+        title=record.title,
+        authors=list(record.authors),
+        year=record.year,
+        venue=record.venue,
+        abstract=record.abstract,
+        arxiv_id=record.arxiv_id,
+        doi=record.doi,
+        url=record.landing_page_url
+        or (f"https://arxiv.org/abs/{record.arxiv_id}" if record.arxiv_id else None)
+        or (f"https://doi.org/{record.doi}" if record.doi else None),
+        source=min(candidate.sources),
+        reason=reason,
+        link=import_link(record),
+        library_paper_id=library_owner(library, record),
+    )

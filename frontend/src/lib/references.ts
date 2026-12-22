@@ -351,6 +351,20 @@ export function findMarkers(text: string, entries: RefEntry[]): Marker[] {
 }
 
 /**
+ * The left edge that entries hang from in the column around a place, or null when the list there
+ * is not set with a hanging indent. A page can hold body text above the list, so only the lines
+ * from a little above the place on are looked at.
+ */
+function hangingEdge(lines: TextLine[], place: Place): number | null {
+  const column = lines.filter((line) => line.text.length > 3 && line.bottom > place.top - line.height * 6);
+  if (column.length < 3) return null;
+  const edge = Math.min(...column.map((line) => line.left));
+  const back = column.filter((line) => line.left <= edge + 2).length;
+  const indented = column.filter((line) => line.left > edge + 4 && line.left < edge + 40).length;
+  return back >= 2 && indented >= 2 && back + indented >= column.length * 0.8 ? edge : null;
+}
+
+/**
  * The reference entry at a point on a page (where a citation link lands): its first line and
  * the lines that continue it, up to the next entry.
  */
@@ -362,7 +376,11 @@ export function entryAt(lines: TextLine[], place: Place, pageWidth: number): { t
     .map((line, index) => ({ line, index }))
     .filter(({ line }) => sameColumn(line) && line.text.length > 3 && line.bottom > place.top - line.height * 0.4 && line.top < place.top + line.height * 2.6);
   const opener = near.find(({ line }) => NUMBERED.test(line.text) || LABELLED.test(line.text));
-  const first = (opener ?? near.find(({ line }) => line.bottom > place.top + 1))?.index ?? -1;
+  // With a hanging indent, an entry can only open at the edge: an indented line there is the
+  // tail of the entry above.
+  const edge = opener ? null : hangingEdge(lines.filter(sameColumn), place);
+  const opens = (line: TextLine) => edge === null || line.left <= edge + 2;
+  const first = (opener ?? near.find(({ line }) => line.bottom > place.top + 1 && opens(line)))?.index ?? -1;
   if (first === -1) return null;
   const head = lines[first];
   const picked = [head];
@@ -372,6 +390,7 @@ export function entryAt(lines: TextLine[], place: Place, pageWidth: number): { t
     if (line.top < prev.top - 2 || !sameColumn(line)) break;
     if (line.top - prev.bottom > Math.max(prev.height * 0.55, 4)) break;
     if (NUMBERED.test(line.text) || LABELLED.test(line.text)) break;
+    if (edge !== null && opens(line)) break;
     // A hanging indent that comes back to the edge marks the next entry.
     if (picked.length > 1 && picked[1].left > head.left + 3 && line.left <= head.left + 1.5) break;
     picked.push(line);

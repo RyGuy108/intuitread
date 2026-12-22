@@ -26,7 +26,7 @@ from app.services.paper_check import PaperChecker, TitleSearch
 from app.services.paper_prep import PaperPrep
 from app.services.pdf_fetcher import PdfFetcher
 from app.services.prerequisites import PrereqStore
-from app.services.reading_map import ReadingMapFinder, TopicSearch
+from app.services.reading_map import ReadingMapFinder
 from app.services.storage import PdfStorage
 from app.services.structured_summary import SummaryStore
 
@@ -42,6 +42,7 @@ def create_app(
     checker: PaperChecker | None = None,
     map_finder: ReadingMapFinder | None = None,
     literature_search: LiteratureSearch | None = None,
+    crossref: CrossrefProvider | None = None,
 ) -> FastAPI:
     """Assemble the API in one place so tests can swap the AI and network pieces."""
     resolved = settings or get_settings()
@@ -98,10 +99,12 @@ def create_app(
         enabled=resolved.prep_on_upload,
     )
     arxiv = ArxivProvider(arxiv_client)
-    openalex = (
-        OpenAlexProvider(openalex_client, api_key=resolved.openalex_api_key.get_secret_value())
-        if resolved.openalex_api_key
-        else None
+    # OpenAlex answers without a key too, on a smaller daily allowance.
+    openalex = OpenAlexProvider(
+        openalex_client,
+        api_key=(
+            resolved.openalex_api_key.get_secret_value() if resolved.openalex_api_key else None
+        ),
     )
     scholar = SemanticScholarProvider(
         scholar_client,
@@ -111,34 +114,25 @@ def create_app(
             else None
         ),
     )
-    sources: list[tuple[str, TitleSearch]] = [("semantic_scholar", scholar.match_title)]
-    if openalex is not None:
-        sources.append(("openalex", openalex.search_title))
-    sources.append(("arxiv", arxiv.search_title))
-    application.state.checker = checker or PaperChecker(sources, doi_import=openalex is not None)
-    # Reading maps search the literature; the AI only orders what these services return.
-    topic_sources: list[tuple[str, TopicSearch]] = [
-        ("semantic_scholar", lambda topic, limit: scholar.search_topic(topic, limit=limit))
+    sources: list[tuple[str, TitleSearch]] = [
+        ("semantic_scholar", scholar.match_title),
+        ("openalex", openalex.search_title),
+        ("arxiv", arxiv.search_title),
     ]
-    if openalex is not None:
-        topic_sources.append(
-            ("openalex", lambda topic, limit: openalex.search_topic(topic, limit=limit))
-        )
-    topic_sources.append(("arxiv", lambda topic, limit: arxiv.search_topic(topic, limit=limit)))
+    application.state.checker = checker or PaperChecker(sources)
+    # Reading maps and literature reviews find papers the same way; a map's reader is waiting on
+    # the page, so its search is cut off sooner.
     application.state.map_finder = map_finder or ReadingMapFinder(
-        topic_sources, doi_import=openalex is not None
+        LiteratureSearch(openalex=openalex, scholar=scholar, arxiv=arxiv, time_limit=15.0)
     )
-    application.state.doi_import = openalex is not None
-    # Literature reviews search OpenAlex even without a key (a small daily allowance).
+    crossref = crossref or CrossrefProvider(
+        crossref_client, mailto=resolved.crossref_mailto or None
+    )
     application.state.reviews = ReviewRunner(
-        literature_search
-        or LiteratureSearch(
-            openalex=openalex or OpenAlexProvider(openalex_client, api_key=None),
-            scholar=scholar,
-            arxiv=arxiv,
-        ),
+        literature_search or LiteratureSearch(openalex=openalex, scholar=scholar, arxiv=arxiv),
         application.state.explainer,
         application.state.session_factory,
+        crossref=crossref,
     )
     application.state.prereqs = PrereqStore(resolved.storage_dir)
     application.state.summaries = SummaryStore(resolved.storage_dir)
@@ -151,7 +145,7 @@ def create_app(
             allow_private_hosts=resolved.allow_private_pdf_hosts,
         ),
         arxiv_pdf_base_url=resolved.arxiv_pdf_base_url,
-        crossref=CrossrefProvider(crossref_client, mailto=resolved.crossref_mailto or None),
+        crossref=crossref,
     )
     application.state.zotero = zotero or ZoteroClient(
         zotero_client, max_bytes=resolved.max_pdf_bytes

@@ -1,9 +1,9 @@
 """Checks that papers an AI recommends really exist before IntuitRead offers to add them.
 
 Language models misremember titles and sometimes invent papers outright, so a recommendation is
-only a lead. Each one is looked up by title in Semantic Scholar, OpenAlex (when a key is set) and
-arXiv, and kept only when a record's title matches closely. The record, not the model, then
-supplies the authors, year, abstract and the arXiv ID or DOI used to add the paper.
+only a lead. Each one is looked up by title in Semantic Scholar, OpenAlex and arXiv, and kept only
+when a record's title matches closely. The record, not the model, then supplies the authors, year,
+abstract and the arXiv ID or DOI used to add the paper.
 """
 
 import asyncio
@@ -107,11 +107,9 @@ class PaperChecker:
         self,
         sources: Sequence[tuple[str, TitleSearch]],
         *,
-        doi_import: bool,
         concurrency: int = 3,
     ) -> None:
         self._sources = list(sources)
-        self._doi_import = doi_import
         self._slots = asyncio.Semaphore(concurrency)
         self._cache: dict[str, tuple[str, PaperMetadata] | None] = {}
 
@@ -172,7 +170,7 @@ class PaperChecker:
             or (f"https://doi.org/{record.doi}" if record.doi else None),
             source=source,
             reason=suggestion.reason,
-            link=self._link(record),
+            link=import_link(record),
             library_paper_id=library_owner(library, record),
         )
 
@@ -205,12 +203,12 @@ class PaperChecker:
             self._cache.clear()
         self._cache[key] = value
 
-    def _link(self, record: PaperMetadata) -> str | None:
-        if record.arxiv_id:
-            return record.arxiv_id
-        if record.doi and self._doi_import:
-            return f"https://doi.org/{record.doi}"
-        return record.pdf_url
+
+def import_link(record: PaperMetadata) -> str | None:
+    """What to paste into "Add link" to get this paper."""
+    if record.arxiv_id:
+        return record.arxiv_id
+    return f"https://doi.org/{record.doi}" if record.doi else record.pdf_url
 
 
 def _in_library(library: Sequence[LibraryEntry], *, title: str) -> LibraryEntry | None:

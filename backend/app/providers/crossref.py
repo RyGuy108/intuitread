@@ -7,7 +7,7 @@ reference list needs: the venue's full name, volume, issue, pages and publisher.
 import asyncio
 import html
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 import httpx
@@ -32,6 +32,8 @@ ENTRY_TYPES = {
     "report-component": "report",
     "dataset": "dataset",
 }
+# The most DOIs asked for in one request, which keeps its address to an ordinary length.
+MAX_DOIS = 20
 _TAG = re.compile(r"<[^>]+>")
 _ARXIV_DOI = re.compile(r"^10\.48550/arxiv\.(.+)$", re.IGNORECASE)
 
@@ -63,6 +65,22 @@ class CrossrefProvider:
         payload = await self._get(
             "/works",
             {"query.bibliographic": cleaned, "rows": max_results},
+            missing="Crossref search failed",
+        )
+        items = _message(payload).get("items")
+        if not isinstance(items, list):
+            raise ProviderResponseError("Crossref returned an unexpected response")
+        return [to_metadata(item) for item in items if isinstance(item, dict) and _title(item)]
+
+    async def by_dois(self, dois: Sequence[str]) -> list[PaperMetadata]:
+        """The records of up to MAX_DOIS DOIs in one request, in no particular order."""
+        # A comma would end the filter early.
+        safe = [doi for doi in dois if not re.search(r"[,\s]", doi)][:MAX_DOIS]
+        if not safe:
+            return []
+        payload = await self._get(
+            "/works",
+            {"filter": ",".join(f"doi:{doi}" for doi in safe), "rows": len(safe)},
             missing="Crossref search failed",
         )
         items = _message(payload).get("items")

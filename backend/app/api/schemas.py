@@ -61,6 +61,11 @@ class PaperOut(PaperSummaryOut):
     summary: str
 
 
+class AddedPaperOut(PaperOut):
+    # True when nothing was added because the library had this paper: it is the one returned.
+    already_in_library: bool = False
+
+
 class PageTextOut(BaseModel):
     page_number: int
     text: str
@@ -75,6 +80,8 @@ class PaperTextOut(BaseModel):
 class PaperImport(BaseModel):
     link: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=1000)]
     folder_id: str | None = None
+    # Add it even when the library has it already.
+    allow_duplicate: bool = False
 
 
 ReadingStatus = Literal["not_started", "in_progress", "read"]

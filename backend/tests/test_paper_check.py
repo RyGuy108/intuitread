@@ -50,8 +50,8 @@ def test_match_needs_a_close_title_and_the_right_author() -> None:
     )
 
 
-def _checker(*sources: object, doi_import: bool = False) -> PaperChecker:
-    return PaperChecker([(f"s{i}", s) for i, s in enumerate(sources)], doi_import=doi_import)  # type: ignore[misc]
+def _checker(*sources: object) -> PaperChecker:
+    return PaperChecker([(f"s{i}", s) for i, s in enumerate(sources)])  # type: ignore[misc]
 
 
 def test_checker_keeps_real_papers_and_drops_invented_ones() -> None:
@@ -89,16 +89,15 @@ def test_checker_tries_the_next_source_and_reports_outages() -> None:
     assert down.papers == [] and down.unchecked == [ATTENTION.title]
 
 
-def test_checker_links_dois_only_when_they_can_be_imported() -> None:
+def test_checker_links_a_doi_without_an_arxiv_copy() -> None:
     paywalled = PaperMetadata(title="A Journal Paper on Graphs", doi="10.1/abc")
 
     async def search(_: str) -> list[PaperMetadata]:
         return [paywalled]
 
     suggestion = [PaperSuggestion(title=paywalled.title)]
-    assert asyncio.run(_checker(search).check(suggestion, [])).papers[0].link is None
-    with_key = asyncio.run(_checker(search, doi_import=True).check(suggestion, []))
-    assert with_key.papers[0].link == "https://doi.org/10.1/abc"
+    found = asyncio.run(_checker(search).check(suggestion, []))
+    assert found.papers[0].link == "https://doi.org/10.1/abc"
 
 
 def test_papers_already_in_the_library_are_marked_without_a_lookup() -> None:

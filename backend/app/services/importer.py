@@ -3,10 +3,10 @@ import logging
 from dataclasses import dataclass
 
 from app.domain.paper import PaperMetadata
+from app.domain.printed_venue import with_printed_venue
 from app.providers.arxiv import ArxivProvider
 from app.providers.base import (
     PaperNotFoundError,
-    ProviderConfigurationError,
     ProviderResponseError,
 )
 from app.providers.crossref import CrossrefProvider
@@ -14,7 +14,7 @@ from app.providers.openalex import OpenAlexProvider
 from app.services.link_parser import LinkKind, UnsupportedLinkError, parse_link
 from app.services.paper_check import normalize_title, title_match
 from app.services.pdf_fetcher import PdfDownloadError, PdfFetcher
-from app.services.pdf_text import ExtractedPdf, extract_pdf, guess_title
+from app.services.pdf_text import ExtractedPdf, InvalidPdfError, extract_pdf, guess_title
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +24,10 @@ IDENTIFY_SECONDS = 12.0
 # or when enough papers cite it. Crossref also holds reposts and copies under the same title.
 WELL_CITED = 20
 PUBLISHED = {"article-journal", "paper-conference", "chapter", "book"}
-_FAILED = (PaperNotFoundError, ProviderResponseError, ProviderConfigurationError)
+# How long to look for a downloadable copy of a DOI's paper, and how many links to try.
+OPEN_COPY_SECONDS = 60.0
+MAX_COPIES = 6
+_FAILED = (PaperNotFoundError, ProviderResponseError)
 
 
 @dataclass(frozen=True)
@@ -62,35 +65,77 @@ class LinkImporter:
             data = await self._fetcher.fetch(pdf_url)
             return ImportedPdf(
                 data,
-                await self._published(metadata),
+                _with_printed_venue(await self._published(metadata), data),
                 metadata.landing_page_url or pdf_url,
                 f"{parsed.value}.pdf",
             )
         if parsed.kind is LinkKind.DOI:
-            if self._openalex is None:
-                raise ProviderConfigurationError(
-                    "DOI import needs OPENALEX_API_KEY; create a free key at "
-                    "openalex.org/settings/api, or upload the PDF instead"
-                )
-            metadata = await self._openalex.lookup_doi(parsed.value)
-            if metadata.arxiv_id:
-                pdf_url = f"{self._arxiv_pdf_base_url}/pdf/{metadata.arxiv_id}"
-            elif metadata.pdf_url:
-                pdf_url = metadata.pdf_url
-            else:
-                raise PdfDownloadError(
-                    "found the paper, but it has no open-access PDF; download it from the "
-                    "publisher and upload the file"
-                )
-            data = await self._fetcher.fetch(pdf_url)
-            # The publisher's record has the volume, issue and pages that OpenAlex leaves out.
-            record = await self._crossref_doi(parsed.value)
-            if record is not None:
-                metadata = _merge(record, metadata)
+            metadata, links = await self._doi_record(parsed.value)
+            data = await self._open_copy(parsed.value, metadata, links)
             return ImportedPdf(data, metadata, f"https://doi.org/{parsed.value}", "paper.pdf")
         data = await self._fetcher.fetch(parsed.value)
         name = parsed.value.rstrip("/").rsplit("/", 1)[-1] or "paper.pdf"
         return ImportedPdf(data, await self.identify(data), parsed.value, name)
+
+    async def _doi_record(self, doi: str) -> tuple[PaperMetadata, list[str]]:
+        """What Crossref and OpenAlex know of a DOI, and links to open copies of the PDF. The
+        publisher's record has the volume, issue and pages; OpenAlex has the links."""
+
+        async def openalex() -> tuple[PaperMetadata, list[str]] | None:
+            if self._openalex is None:
+                return None
+            try:
+                return await self._openalex.open_pdfs(doi)
+            except PaperNotFoundError:
+                return None
+
+        record, found = await asyncio.gather(
+            self._crossref_doi(doi), openalex(), return_exceptions=True
+        )
+        if isinstance(record, BaseException):
+            raise record
+        if isinstance(found, BaseException):
+            # OpenAlex being down or over its daily allowance only costs its links.
+            if not isinstance(found, _FAILED):
+                raise found
+            if record is None:
+                raise ProviderResponseError(
+                    "the services that look up DOIs didn't answer; try again in a minute, or "
+                    "upload the PDF"
+                ) from found
+            logger.info("import.openalex_failed", extra={"reason": str(found)})
+            found = None
+        if found is None:
+            if record is None:
+                raise PaperNotFoundError(f"no paper found with the DOI {doi}; check it for typos")
+            return record, []
+        metadata, links = found
+        return (_merge(record, metadata) if record is not None else metadata), links
+
+    async def _open_copy(self, doi: str, metadata: PaperMetadata, links: list[str]) -> bytes:
+        """The PDF from the first place that gives it: arXiv, the copies OpenAlex lists, then the
+        publisher's own page."""
+        if metadata.arxiv_id:
+            links = [f"{self._arxiv_pdf_base_url}/pdf/{metadata.arxiv_id}", *links]
+        try:
+            async with asyncio.timeout(OPEN_COPY_SECONDS):
+                for link in links[:MAX_COPIES]:
+                    try:
+                        return await self._fetcher.fetch(link)
+                    except PdfDownloadError as error:
+                        logger.info("import.copy_failed", extra={"reason": str(error)})
+                try:
+                    page_link = await self._fetcher.pdf_link_on(f"https://doi.org/{doi}")
+                    if page_link and page_link not in links:
+                        return await self._fetcher.fetch(page_link)
+                except PdfDownloadError as error:
+                    logger.info("import.copy_failed", extra={"reason": str(error)})
+        except TimeoutError:
+            logger.info("import.copy_failed", extra={"reason": "timeout"})
+        raise PdfDownloadError(
+            f"Found “{metadata.title}”, but no free PDF of it could be downloaded. Get it "
+            "from the publisher and upload the file."
+        )
 
     async def identify(self, data: bytes) -> PaperMetadata | None:
         """The bibliographic record of a PDF, or None when no record can be tied to it.
@@ -104,10 +149,11 @@ class LinkImporter:
         extracted = extract_pdf(data)
         try:
             async with asyncio.timeout(IDENTIFY_SECONDS):
-                return await self._identify(extracted)
+                found = await self._identify(extracted)
         except TimeoutError:
             logger.info("identify.failed", extra={"reason": "timeout"})
             return None
+        return with_printed_venue(found, extracted.pages[0]) if found else None
 
     async def lookup(self, query: str) -> PaperMetadata | None:
         """The record for a DOI, an arXiv ID or link, or a title that a reader typed in."""
@@ -220,6 +266,13 @@ class LinkImporter:
         except _FAILED as error:
             logger.info("identify.failed", extra={"reason": str(error)})
             return None
+
+
+def _with_printed_venue(record: PaperMetadata, data: bytes) -> PaperMetadata:
+    try:
+        return with_printed_venue(record, extract_pdf(data).pages[0])
+    except (InvalidPdfError, IndexError):
+        return record  # saving the paper reports an unreadable file
 
 
 def _merge(published: PaperMetadata, other: PaperMetadata) -> PaperMetadata:
