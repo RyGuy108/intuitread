@@ -189,6 +189,15 @@ It tries every AI feature on *Attention Is All You Need* (about 16 Claude calls,
 key), checks known answers and that every quote is in the paper, and saves all the outputs in
 `ai-check.md` for you to read.
 
+To measure the recommendations in reading maps and literature reviews, run:
+
+```bash
+docker compose exec backend python -m app.check_recommendations > recommendations.md
+```
+
+It counts how many papers that experts would expect are found, picked and rated relevant on eight
+topics (3 Claude calls per topic). `--search-only` checks the search alone and costs nothing.
+
 ## Known gaps
 
 - No accounts yet: anyone who can reach the API can read the library. `WRITE_API_KEY` guards

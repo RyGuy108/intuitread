@@ -34,12 +34,15 @@ class _Location(BaseModel):
     source: _Source | None = None
 
 
-# What counts as a paper: leaves out datasets, peer-review reports, errata and the like.
-PAPER_TYPES = "article|preprint|review|conference-paper|book-chapter|dissertation"
+# What counts as a paper: leaves out datasets, peer reviews, errata and the like. Reports are in
+# because OpenAlex files working papers (NBER and others) there, often as a paper's main record.
+PAPER_TYPES = "article|preprint|review|report|conference-paper|book-chapter|dissertation"
 SEARCH_FIELDS = (
     "id,doi,title,publication_year,publication_date,abstract_inverted_index,authorships,"
-    "primary_location,best_oa_location,ids,cited_by_count,referenced_works"
+    "primary_location,best_oa_location,ids,cited_by_count,referenced_works,"
+    "is_retracted"
 )
+RETRACTED_TITLE = re.compile(r"\W*retracted( article| paper)?\s*:", re.IGNORECASE)
 # The most IDs OpenAlex takes in one filter.
 MAX_IDS = 100
 
@@ -64,6 +67,7 @@ class _Work(BaseModel):
     ids: _ExternalIds = Field(default_factory=_ExternalIds)
     cited_by_count: int | None = None
     referenced_works: list[str] = Field(default_factory=list)
+    is_retracted: bool | None = None
 
 
 class _WorkList(BaseModel):
@@ -216,6 +220,8 @@ def to_metadata(work: _Work) -> PaperMetadata:
         source="openalex",
         openalex_id=_short_id(work.id),
         references=tuple(_short_id(r) for r in work.referenced_works),
+        # OpenAlex's own flag misses some that the publisher has marked in the title.
+        retracted=bool(work.is_retracted) or bool(RETRACTED_TITLE.match(work.title or "")),
     )
 
 

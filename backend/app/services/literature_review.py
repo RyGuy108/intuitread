@@ -182,6 +182,7 @@ class ReviewRunner:
         first_limit, cited_limit = DEPTHS.get(depth, DEPTHS["quick"])
         ranked = pool.ranked()
         first = ranked[:first_limit]
+        await self._search.confirm_arxiv(first)
         stats: dict[str, Any] = {
             "stage": "screening",
             "sources": report.found,
@@ -195,7 +196,11 @@ class ReviewRunner:
 
         rated = await self._screen(question, criteria, first)
         best = sorted(rated, key=lambda item: -(item[1].score if item[1] else -1))
-        seeds = [c.record for c, r in best if r is not None and r.score >= RELEVANT]
+        seeds = [
+            c.record
+            for c, r in best
+            if r is not None and r.score >= RELEVANT and not c.record.retracted
+        ]
         extra: list[Candidate] = []
         if seeds and cited_limit:
             await self._update(review_id, {**stats, "stage": "citations"})
@@ -204,6 +209,7 @@ class ReviewRunner:
             for candidate in first:
                 screened.add(candidate.record, "search")
             extra = await self._search.follow_citations(seeds, screened, years, topic, cited_limit)
+            await self._search.confirm_arxiv(extra)
             for candidate in extra:
                 # A search may have found it too, further down than the screening reached.
                 earlier = pool.find(candidate.record)

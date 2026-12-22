@@ -31,6 +31,11 @@ TitleSearch = Callable[[str], Awaitable[list[PaperMetadata]]]
 SURE_TITLE_MATCH = 0.97
 # A looser match counts only when the first author's surname is on the record too.
 MIN_TITLE_MATCH = 0.9
+# Short titles get reused: "Generative Adversarial Nets" is also a 2023 book chapter by someone
+# else. When the author is not on the record, only a title this long, from about the right year,
+# is taken as the same paper (the model may have misremembered the author).
+DISTINCTIVE_WORDS = 5
+YEARS_APART = 3
 
 
 class CheckedPaper(BaseModel):
@@ -53,6 +58,8 @@ class CheckedPaper(BaseModel):
     link: str | None = None
     # Set when the paper is already in the reader's library.
     library_paper_id: str | None = None
+    # The journal withdrew it.
+    retracted: bool = False
 
 
 @dataclass(frozen=True)
@@ -94,12 +101,24 @@ def _surname(name: str) -> str:
 
 def is_match(suggestion: PaperSuggestion, record: PaperMetadata) -> bool:
     score = title_match(suggestion.title, record.title)
-    if score >= SURE_TITLE_MATCH:
-        return True
-    surname = _surname(suggestion.first_author)
-    if score < MIN_TITLE_MATCH or not surname:
+    if score < MIN_TITLE_MATCH:
         return False
-    return any(surname in normalize_title(author).split() for author in record.authors)
+    if _has_author(suggestion, record):
+        return True
+    if score < SURE_TITLE_MATCH:
+        return False
+    if not _surname(suggestion.first_author) or not record.authors:
+        return True
+    year = suggestion.year.strip()
+    near = not year.isdigit() or record.year is None or abs(record.year - int(year)) <= YEARS_APART
+    return near and len(normalize_title(suggestion.title).split()) >= DISTINCTIVE_WORDS
+
+
+def _has_author(suggestion: PaperSuggestion, record: PaperMetadata) -> bool:
+    surname = _surname(suggestion.first_author)
+    return bool(surname) and any(
+        surname in normalize_title(author).split() for author in record.authors
+    )
 
 
 class PaperChecker:
@@ -172,10 +191,14 @@ class PaperChecker:
             reason=suggestion.reason,
             link=import_link(record),
             library_paper_id=library_owner(library, record),
+            retracted=record.retracted,
         )
 
     async def _lookup(self, suggestion: PaperSuggestion) -> tuple[str, PaperMetadata] | str | None:
-        key = normalize_title(suggestion.title) + "|" + _surname(suggestion.first_author)
+        key = (
+            normalize_title(suggestion.title)
+            + f"|{_surname(suggestion.first_author)}|{suggestion.year.strip()}"
+        )
         if key in self._cache:
             return self._cache[key]
         failures = 0
@@ -189,7 +212,9 @@ class PaperChecker:
                     logger.info("paper_check.source_failed", extra={"source": name})
                     failures += 1
                     continue
-                match = next((r for r in records if is_match(suggestion, r)), None)
+                matches = [r for r in records if is_match(suggestion, r)]
+                # A record by the right author beats one that only shares the title.
+                match = max(matches, key=lambda r: _has_author(suggestion, r), default=None)
                 if match is not None:
                     self._remember(key, (name, match))
                     return name, match

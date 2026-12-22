@@ -3,28 +3,45 @@
 The papers come from the same search as literature reviews: the model words the topic as several
 searches, which run in OpenAlex, Semantic Scholar and arXiv, and the citations of the best matches
 are followed. A map is for learning a field, so the papers the field cites most are put forward
-beside the closest matches. The model then only picks from those records and puts them in order;
-a pick that is not one of the records is dropped. Without a model (demo mode) the most cited of
-the closest matches are taken, oldest first.
+beside the closest matches, and retracted papers are left out. The model then only picks from those
+records and puts them in order; a pick that is not one of the records is dropped. Without a model
+(demo mode) the most cited of the closest matches are taken, oldest first.
 """
 
+import math
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from app.ai.base import Explainer, Level, MapCandidate, ReadingMapRequest, ReviewPlanRequest
 from app.domain.paper import PaperMetadata
 from app.services.literature_review import clean_queries
-from app.services.literature_search import Candidate, LiteratureSearch, SearchUnavailableError
-from app.services.paper_check import CheckedPaper, LibraryEntry, import_link, library_owner
+from app.services.literature_search import (
+    Candidate,
+    LiteratureSearch,
+    SearchUnavailableError,
+    topic_words,
+)
+from app.services.paper_check import (
+    CheckedPaper,
+    LibraryEntry,
+    import_link,
+    library_owner,
+    normalize_title,
+)
 
-# How many records to show the model: the closest matches, then the most cited of the rest.
+# How many records to show the model: the closest matches, then the rest by how much of a
+# landmark each is on the topic.
 CANDIDATE_LIMIT = 60
 CLOSEST = 25
 # Papers ranked below this in the search are too far off the topic, however cited they are.
 ON_TOPIC = 100
 # Citations are followed from this many of the closest matches, for up to this many papers.
 SEEDS = 12
-FROM_CITATIONS = 40
+FROM_CITATIONS = 150
+# A paper cited by this many of the closest ON_TOPIC matches is one the field builds on.
+CENTRAL_AT = 15
+CENTRAL_WEIGHT = 2.0
 MIN_PAPERS = 2
 MAX_PAPERS = 12
 
@@ -59,16 +76,16 @@ class ReadingMapFinder:
                     "Try again in a minute."
                 )
             raise NoResultsError(f"No papers found on “{topic}”. Try fewer or broader words.")
-        ranked = pool.ranked()
+        ranked = [c for c in pool.ranked() if not c.record.retracted]
         cited = await self._search.follow_citations(
             [c.record for c in ranked[:SEEDS]], pool, years, topic, FROM_CITATIONS
         )
         # A field's core papers often word the topic differently (or came before its name), so
         # they rank low in a search however central they are.
-        landmarks = sorted(
-            [*ranked[CLOSEST:ON_TOPIC], *cited], key=lambda c: -(c.record.citation_count or 0)
-        )
+        rest = [*ranked[CLOSEST:ON_TOPIC], *(c for c in cited if not c.record.retracted)]
+        landmarks = _landmarks_first(rest, ranked[:ON_TOPIC], queries)
         chosen = [*ranked[:CLOSEST], *landmarks][:CANDIDATE_LIMIT]
+        await self._search.confirm_arxiv(chosen)
         return chosen, [name for name, count in report.found.items() if count], len(pool)
 
     async def preview(
@@ -109,6 +126,28 @@ class ReadingMapFinder:
             if len(papers) == count:
                 break
         return MapPreview(papers=papers, sources=used, candidates=total)
+
+
+def _landmarks_first(
+    papers: Sequence[Candidate], on_topic: Sequence[Candidate], queries: Sequence[str]
+) -> list[Candidate]:
+    """Papers the field builds on first. Citations alone would put forward whatever is famous (an
+    optimizer, an image classifier), so they count only as far as the paper is cited by the papers
+    on the topic, or is itself about one of the searches."""
+    cited_by: Counter[str] = Counter()
+    for candidate in on_topic:
+        cited_by.update(set(candidate.record.references))
+    searches = [words for words in map(topic_words, queries) if words]
+
+    def rank(candidate: Candidate) -> float:
+        record = candidate.record
+        text = normalize_title(f"{record.title} {record.abstract or ''}")
+        about = max((sum(w in text for w in s) / len(s) for s in searches), default=1.0)
+        central = min(1.0, cited_by[record.openalex_id or ""] / CENTRAL_AT)
+        fame = math.log10(10 + (record.citation_count or 0))
+        return -fame * (CENTRAL_WEIGHT * central + about**2)
+
+    return sorted(papers, key=rank)
 
 
 def _checked(candidate: Candidate, reason: str, library: Sequence[LibraryEntry]) -> CheckedPaper:

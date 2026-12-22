@@ -3231,6 +3231,10 @@ a.button {
   background: var(--bg-hover);
   color: var(--fg-muted);
 }
+.pill.retracted {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger-text);
+}
 .pill.ok {
   background: var(--ok-tint);
   color: var(--ok-text);

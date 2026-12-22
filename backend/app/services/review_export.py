@@ -177,8 +177,8 @@ def ris(records: Sequence[dict[str, Any]]) -> str:
 
 
 CSV_COLUMNS = (
-    "title", "authors", "year", "venue", "doi", "arxiv_id", "url", "citations", "relevance",
-    "theme", "decision", "found_by", "why", "quote", "abstract",
+    "title", "authors", "year", "venue", "doi", "arxiv_id", "url", "citations", "retracted",
+    "relevance", "theme", "decision", "found_by", "why", "quote", "abstract",
 )  # fmt: skip
 
 
@@ -206,6 +206,7 @@ def screening_csv(rows: Sequence[dict[str, Any]]) -> str:
                 record.get("arxiv_id"),
                 _url(record),
                 record.get("citation_count"),
+                "yes" if record.get("retracted") else "",
                 row.get("score"),
                 row.get("theme"),
                 row.get("decision"),
