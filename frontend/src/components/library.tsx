@@ -15,6 +15,7 @@ import {
 } from "@/lib/api";
 import { authorLine } from "@/lib/format";
 import { refreshPaperTitles } from "@/lib/paper-titles";
+import { tourSeen } from "@/lib/tour";
 import {
   ArrowRight,
   ChevronDown,
@@ -22,6 +23,7 @@ import {
   DocIcon,
   Download,
   FolderIcon,
+  HelpIcon,
   More,
   Pencil,
   Plus,
@@ -31,12 +33,14 @@ import {
   Tray,
   Upload,
 } from "./icons";
+import { FeatureLink } from "./feature-link";
 import { ThemePicker } from "./theme-picker";
 import { InlineInput } from "./inline-controls";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
 import { paperCount, SelectAll, SelectionBar, usePaperSelection } from "./paper-selection";
 import { ReviewDetail, ReviewsHome } from "./literature-review";
+import { LIBRARY_TOUR, Tour } from "./tour";
 import { ReadingMapDetail, ReadingMapsHome } from "./reading-maps";
 import { ZoteroImport } from "./zotero-import";
 
@@ -122,6 +126,8 @@ export function Library() {
   // An earlier literature search, opened to change and run again.
   const [reviewDraft, setReviewDraft] = useState<ReviewRequest | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  // "auto" opens the first-time guide once; the sidebar can open it again.
+  const [tour, setTour] = useState<"auto" | "open" | "closed">("auto");
 
   const targetFolder = view.kind === "folder" ? view.id : null;
   const folderMap = targetFolder ? maps.find((m) => m.folder_id === targetFolder) : undefined;
@@ -135,6 +141,11 @@ export function Library() {
     },
     [router],
   );
+
+  function openReviews() {
+    setReviewDraft(null);
+    go({ kind: "reviews" });
+  }
 
   const load = useCallback(async () => {
     try {
@@ -205,6 +216,9 @@ export function Library() {
     JSON.stringify([viewToQuery(view), query, statusFilter]),
     showsPapers,
   );
+
+  const showsTour =
+    view.kind === "all" && loaded && !loadFailed && (tour === "open" || (tour === "auto" && !tourSeen("library")));
 
   const options = useMemo(() => folderOptions(folders), [folders]);
   const folderName = (id: string | null) => (id ? (folders.find((f) => f.id === id)?.name ?? "—") : "Unfiled");
@@ -291,21 +305,28 @@ export function Library() {
             label="Unfiled"
             count={papers.filter((p) => !p.folder_id).length}
           />
+        </ul>
+
+        <div className="sectionHead">
+          <h2 id="find-papers-heading">Find papers</h2>
+        </div>
+        <ul className="navList" aria-labelledby="find-papers-heading">
+          <NavButton
+            active={view.kind === "reviews" || view.kind === "review"}
+            onClick={openReviews}
+            icon={<Search />}
+            label="Literature review"
+            hint="The papers on a question"
+            tour="literature-review"
+          />
           <NavButton
             active={view.kind === "maps" || view.kind === "map"}
             onClick={() => go({ kind: "maps" })}
             icon={<RouteIcon />}
             label="Reading maps"
+            hint="A topic, in reading order"
             count={maps.length || undefined}
-          />
-          <NavButton
-            active={view.kind === "reviews" || view.kind === "review"}
-            onClick={() => {
-              setReviewDraft(null);
-              go({ kind: "reviews" });
-            }}
-            icon={<Search />}
-            label="Literature review"
+            tour="reading-maps"
           />
         </ul>
 
@@ -353,6 +374,16 @@ export function Library() {
         {!folders.length && !creatingFolder && <p className="sidebarHint">Drag a paper’s title onto a folder to file it.</p>}
 
         <div className="sidebarFoot">
+          <button
+            className="navLink"
+            onClick={() => {
+              if (view.kind !== "all") go({ kind: "all" });
+              setTour("open");
+            }}
+          >
+            <HelpIcon />
+            Show the tour
+          </button>
           <ThemePicker />
         </div>
       </aside>
@@ -477,39 +508,41 @@ export function Library() {
               />
             )}
             <span className="headerSpacer" />
-            <Menu
-              label="Add paper"
-              buttonClassName="button primary"
-              align="end"
-              button={
-                <>
-                  <Plus /> Add paper <ChevronDown />
-                </>
-              }
-              items={[
-                {
-                  label: "Upload PDF",
-                  hint: "Or drop PDFs anywhere on this page",
-                  icon: <Upload />,
-                  onSelect: () => fileInput.current?.click(),
-                },
-                {
-                  label: "From arXiv, DOI or link",
-                  hint: "Fetches the PDF and its details",
-                  icon: <DocIcon />,
-                  onSelect: () => {
-                    setError(null);
-                    setAdding("link");
+            <span data-tour="add-paper">
+              <Menu
+                label="Add paper"
+                buttonClassName="button primary"
+                align="end"
+                button={
+                  <>
+                    <Plus /> Add paper <ChevronDown />
+                  </>
+                }
+                items={[
+                  {
+                    label: "Upload PDF",
+                    hint: "Or drop PDFs anywhere on this page",
+                    icon: <Upload />,
+                    onSelect: () => fileInput.current?.click(),
                   },
-                },
-                {
-                  label: "Import from Zotero",
-                  hint: "A collection or your whole library",
-                  icon: <Download />,
-                  onSelect: () => setAdding("zotero"),
-                },
-              ]}
-            />
+                  {
+                    label: "From arXiv, DOI or link",
+                    hint: "Fetches the PDF and its details",
+                    icon: <DocIcon />,
+                    onSelect: () => {
+                      setError(null);
+                      setAdding("link");
+                    },
+                  },
+                  {
+                    label: "Import from Zotero",
+                    hint: "A collection or your whole library",
+                    icon: <Download />,
+                    onSelect: () => setAdding("zotero"),
+                  },
+                ]}
+              />
+            </span>
             <input
               ref={fileInput}
               type="file"
@@ -731,7 +764,37 @@ export function Library() {
             papers.length === 0 ? (
               <div className="emptyState">
                 <h2>No papers yet</h2>
-                <p>Use Add paper to upload a PDF, paste an arXiv ID or DOI, or import from Zotero. You can also drop PDFs on this page.</p>
+                <p>Add one you want to understand. You can also drop PDFs on this page.</p>
+                <div className="startActions">
+                  <button className="button" onClick={() => fileInput.current?.click()}>
+                    <Upload /> Upload PDF
+                  </button>
+                  <button
+                    className="button"
+                    onClick={() => {
+                      setError(null);
+                      setAdding("link");
+                    }}
+                  >
+                    <DocIcon /> arXiv, DOI or link
+                  </button>
+                  <button className="button" onClick={() => setAdding("zotero")}>
+                    <Download /> Import from Zotero
+                  </button>
+                </div>
+                <h2>Don’t have a paper yet?</h2>
+                <FeatureLink
+                  icon={<Search />}
+                  title="Literature review"
+                  text="Ask a research question and go through the papers that answer it."
+                  onClick={openReviews}
+                />
+                <FeatureLink
+                  icon={<RouteIcon />}
+                  title="Reading map"
+                  text="Name a topic and get its key papers in the order to read them."
+                  onClick={() => go({ kind: "maps" })}
+                />
               </div>
             ) : (
               <p className="emptyState small">
@@ -808,6 +871,7 @@ export function Library() {
           />
         </section>
       )}
+      {showsTour && <Tour id="library" steps={LIBRARY_TOUR} onClose={() => setTour("closed")} />}
     </div>
   );
 }
@@ -817,19 +881,28 @@ function NavButton({
   onClick,
   icon,
   label,
+  hint,
   count,
+  tour,
 }: {
   active: boolean;
   onClick: () => void;
   icon: React.ReactNode;
   label: string;
+  /** A second line saying what it is for. */
+  hint?: string;
   count?: number;
+  /** The first-time guide points at it by this name. */
+  tour?: string;
 }) {
   return (
-    <li>
-      <button className={active ? "active" : ""} aria-current={active ? "page" : undefined} onClick={onClick}>
+    <li data-tour={tour}>
+      <button className={`${active ? "active" : ""} ${hint ? "hinted" : ""}`} aria-current={active ? "page" : undefined} onClick={onClick}>
         {icon}
-        <span className="navLabel">{label}</span>
+        <span className="navLabel">
+          {label}
+          {hint && <span className="navHint">{hint}</span>}
+        </span>
         {count !== undefined && <span className="count">{count}</span>}
       </button>
     </li>

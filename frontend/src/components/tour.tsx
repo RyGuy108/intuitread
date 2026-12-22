@@ -1,0 +1,194 @@
+"use client";
+
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+
+import { markTourSeen, placeCard, type Box, type TourId } from "@/lib/tour";
+
+export interface TourStep {
+  /** The `data-tour` name of what the step points at. Without one the card sits in the middle. */
+  target?: string;
+  title: string;
+  body: React.ReactNode;
+}
+
+export const LIBRARY_TOUR: TourStep[] = [
+  {
+    title: "Welcome to IntuitRead",
+    body: "Find the papers on a question, know what to read first, and understand each paper with answers that quote it. Here is where the main tools are.",
+  },
+  {
+    target: "literature-review",
+    title: "Literature review",
+    body: "Ask a research question. IntuitRead searches OpenAlex, Semantic Scholar and arXiv, rates each paper against your question, and lets you keep or skip the results.",
+  },
+  {
+    target: "reading-maps",
+    title: "Reading maps",
+    body: "New to a topic? Name it and get a short list of papers in the order to read them, oldest foundations first. A saved map tracks what you have read.",
+  },
+  {
+    target: "add-paper",
+    title: "Add a paper",
+    body: "Already have one? Upload a PDF, paste an arXiv ID, DOI or link, or import from Zotero. Open a paper to see the reading tools.",
+  },
+];
+
+export const READER_TOUR: TourStep[] = [
+  {
+    target: "guide-tab",
+    title: "Start with Guide",
+    body: "The concepts to know before you read this paper, and the papers to read first. It is written the first time you open the tab.",
+  },
+  {
+    target: "reading-tools",
+    title: "Explain anything you select",
+    body: (
+      <>
+        Drag across text, then choose Explain, a highlight color or Add note. For an equation, figure or table, use Snip{" "}
+        <kbd>S</kbd>.
+      </>
+    ),
+  },
+  {
+    target: "ask-tab",
+    title: "Ask, or find the exact sentence",
+    body: (
+      <>
+        Ask questions about the paper and get answers that quote it. Find <kbd>F</kbd> returns only the paper&rsquo;s own
+        sentences, with page numbers.
+      </>
+    ),
+  },
+  {
+    target: "cite",
+    title: "Cite it",
+    body: (
+      <>
+        Copy the reference in APA, IEEE and other styles, or as BibTeX <kbd>C</kbd>. To see this tour again, open the
+        ⋯ menu.
+      </>
+    ),
+  },
+];
+
+const RING = 4;
+
+const same = (a: Box | null, b: Box | null) =>
+  a === b || (!!a && !!b && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height);
+
+/**
+ * A short tour that points at the page's main tools, one card at a time. Escape or Skip ends it,
+ * and either way it does not open by itself again in this browser.
+ */
+export function Tour({ id, steps, onClose }: { id: TourId; steps: TourStep[]; onClose: () => void }) {
+  const [index, setIndex] = useState(0);
+  const [target, setTarget] = useState<Box | null>(null);
+  const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const next = useRef<HTMLButtonElement>(null);
+  const step = steps[index];
+  const last = index === steps.length - 1;
+
+  // Follow the target every frame: it can appear late (a panel opening) or move (a resize).
+  useEffect(() => {
+    let frame = 0;
+    let scrolled = false;
+    const follow = () => {
+      const element = step.target ? document.querySelector<HTMLElement>(`[data-tour="${step.target}"]`) : null;
+      if (element && !scrolled) {
+        scrolled = true;
+        element.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+      }
+      const rect = element?.getBoundingClientRect();
+      const box = rect?.width ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null;
+      setTarget((current) => (same(current, box) ? current : box));
+      if (card.current) {
+        const spot = placeCard(
+          box,
+          { width: card.current.offsetWidth, height: card.current.offsetHeight },
+          { width: window.innerWidth, height: window.innerHeight },
+        );
+        setPlace((current) => (current?.left === spot.left && current.top === spot.top ? current : spot));
+      }
+      frame = requestAnimationFrame(follow);
+    };
+    follow();
+    return () => cancelAnimationFrame(frame);
+  }, [step]);
+
+  // Focus moves into the card, and back to where it was when the tour ends.
+  useLayoutEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    next.current?.focus({ preventScroll: true });
+    return () => before?.focus({ preventScroll: true });
+  }, []);
+
+  function close() {
+    markTourSeen(id);
+    onClose();
+  }
+
+  function onKeyDown(event: React.KeyboardEvent) {
+    event.stopPropagation();
+    if (event.key === "Escape") close();
+    if (event.key === "ArrowRight" && !last) setIndex(index + 1);
+    if (event.key === "ArrowLeft" && index > 0) setIndex(index - 1);
+    if (event.key === "Tab") {
+      const buttons = [...(card.current?.querySelectorAll("button") ?? [])];
+      const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      event.preventDefault();
+      buttons[(at + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length]?.focus();
+    }
+  }
+
+  return (
+    // The page behind can't be clicked meanwhile, and a stray click doesn't take focus or end the tour.
+    <div className={`tour ${target ? "" : "noTarget"}`} onMouseDown={(event) => event.preventDefault()}>
+      {target && (
+        <div
+          className="tourRing"
+          aria-hidden
+          style={{
+            left: target.left - RING,
+            top: target.top - RING,
+            width: target.width + 2 * RING,
+            height: target.height + 2 * RING,
+          }}
+        />
+      )}
+      <div
+        ref={card}
+        className="tourCard"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="tour-title"
+        aria-describedby="tour-body"
+        style={place ?? { opacity: 0 }}
+        onKeyDown={onKeyDown}
+      >
+        <div aria-live="polite">
+          <h2 id="tour-title">{step.title}</h2>
+          <p id="tour-body">{step.body}</p>
+        </div>
+        <div className="tourFoot">
+          <span className="tourCount">
+            {index + 1} of {steps.length}
+          </span>
+          {!last && (
+            <button type="button" className="textButton quiet" onClick={close}>
+              Skip
+            </button>
+          )}
+          {index > 0 && (
+            <button type="button" className="button small" onClick={() => setIndex(index - 1)}>
+              Back
+            </button>
+          )}
+          <button ref={next} type="button" className="button small primary" onClick={() => (last ? close() : setIndex(index + 1))}>
+            {last ? "Done" : "Next"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

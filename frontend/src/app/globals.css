@@ -2241,11 +2241,13 @@ body.resizing {
   .sectionHead {
     margin-top: 10px;
   }
-  .sidebarHint {
+  .sidebarHint,
+  .sidebarFoot .themePicker {
     display: none;
   }
   .sidebarFoot {
-    display: none;
+    margin-top: 10px;
+    padding-top: 8px;
   }
   .listToolbar,
   .paperTable th:first-child,
@@ -5055,4 +5057,86 @@ kbd {
   .addPanelRow input {
     flex-basis: 100%;
   }
+}
+
+/* First-time guide, and the rows that point to the main tools ----------------- */
+.navList button.hinted {
+  height: auto;
+  padding-block: 6px;
+}
+.navHint {
+  display: block;
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+@media (max-width: 720px) {
+  .navHint {
+    display: none;
+  }
+}
+.startActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 28px;
+}
+.featureLink {
+  width: 100%;
+  margin: 0 0 8px;
+  text-align: left;
+  cursor: pointer;
+}
+.overviewPanel > .featureLink {
+  margin: 12px 0 4px;
+}
+.tour {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+}
+.tour.noTarget {
+  background: var(--scrim);
+}
+.tourRing {
+  position: absolute;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 0 0 200vmax var(--scrim);
+}
+.tourCard {
+  position: absolute;
+  width: min(320px, calc(100vw - 24px));
+  padding: 16px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-float);
+}
+.tourCard h2 {
+  margin: 0 0 6px;
+  color: var(--heading);
+  font-size: 15px;
+  font-weight: 600;
+}
+.tourCard p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.tourFoot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+.tourFoot .textButton {
+  margin-right: 4px;
+}
+.tourCount {
+  flex: 1;
+  color: var(--fg-muted);
+  font-size: 12px;
 }

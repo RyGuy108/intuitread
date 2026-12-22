@@ -28,6 +28,7 @@ import { readPageSelection, snapToWords, type PageSegment } from "@/lib/page-sel
 import { refreshPaperTitles } from "@/lib/paper-titles";
 import { openPdf, readOutline, readStructure, type OpenedPdf, type PageSize } from "@/lib/pdf";
 import { readLinks, type LinkReader, type PageLink } from "@/lib/references";
+import { tourSeen } from "@/lib/tour";
 import { outlineFromBlocks, type Block, type OutlineEntry } from "@/lib/structure";
 
 import {
@@ -38,6 +39,7 @@ import {
   Cursor,
   Download,
   GridIcon,
+  HelpIcon,
   MarginIcon,
   Minus,
   More,
@@ -64,6 +66,7 @@ import {
   type PendingTurn,
   type Tab,
 } from "./side-panel";
+import { READER_TOUR, Tour } from "./tour";
 
 interface Layout {
   dock: Dock;
@@ -186,6 +189,11 @@ export function Reader({ paperId }: { paperId: string }) {
   const [panelOpen, setPanelOpen] = useState(
     () => typeof window === "undefined" || !window.matchMedia("(max-width: 960px)").matches,
   );
+  // "auto" opens the first-time guide once the first paper is on screen; the ⋯ menu opens it again.
+  const [tour, setTour] = useState<"auto" | "open" | "closed">("auto");
+  const showsTour = !!doc && (tour === "open" || (tour === "auto" && !tourSeen("reader")));
+  // Two of its steps point into the panel, so the panel shows meanwhile even where it starts closed.
+  const panelShown = panelOpen || showsTour;
   const [currentPage, setCurrentPage] = useState(1);
   const [layout, setLayoutState] = useState<Layout>(loadLayout);
   const setLayout = (patch: Partial<Layout>) =>
@@ -766,7 +774,7 @@ export function Reader({ paperId }: { paperId: string }) {
             <MathText text={paper.title} />
           </h1>
         )}
-        <div className="modeSwitch" role="radiogroup" aria-label="Reading tool">
+        <div className="modeSwitch" role="radiogroup" aria-label="Reading tool" data-tour="reading-tools">
           {(
             [
               ["select", "Select", "V", Cursor, "Select (V): drag across sentences, even onto the next page"],
@@ -845,7 +853,7 @@ export function Reader({ paperId }: { paperId: string }) {
         </div>
         <ThemePicker compact />
         <span className="barDivider" aria-hidden />
-        <div className="citeRoot" ref={citeRef}>
+        <div className="citeRoot" ref={citeRef} data-tour="cite">
           <button
             className={`barButton ${citeOpen ? "on" : ""}`}
             aria-haspopup="dialog"
@@ -918,6 +926,12 @@ export function Reader({ paperId }: { paperId: string }) {
             },
             "divider",
             {
+              label: "Show the tour",
+              hint: "Where the reading tools are",
+              icon: <HelpIcon />,
+              onSelect: () => setTour("open"),
+            },
+            {
               label: `Move panel to the ${layout.dock === "right" ? "left" : "right"}`,
               onSelect: () => setLayout({ dock: layout.dock === "right" ? "left" : "right" }),
             },
@@ -948,7 +962,7 @@ export function Reader({ paperId }: { paperId: string }) {
         </p>
       )}
 
-      <div className={`readerBody ${panelOpen ? "" : "panelClosed"} dock-${layout.dock}`}>
+      <div className={`readerBody ${panelShown ? "" : "panelClosed"} dock-${layout.dock}`}>
         <ContentsPanel
           doc={doc?.pdf ?? null}
           sizes={doc?.sizes ?? []}
@@ -1069,7 +1083,7 @@ export function Reader({ paperId }: { paperId: string }) {
             </div>
           )}
         </div>
-        {panelOpen && (
+        {panelShown && (
         <SidePanel
           tab={tab}
           onTab={setTab}
@@ -1234,6 +1248,7 @@ export function Reader({ paperId }: { paperId: string }) {
           }}
         />
       )}
+      {showsTour && <Tour id="reader" steps={READER_TOUR} onClose={() => setTour("closed")} />}
     </div>
   );
 }
