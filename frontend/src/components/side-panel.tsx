@@ -1590,6 +1590,8 @@ function NotesPanel({
   );
 }
 
+const GUIDE_DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
+
 /** What to know and read before this paper: worked out once per paper (one AI call) and saved. */
 function GuidePanel({
   paper,
@@ -1677,37 +1679,43 @@ function GuidePanel({
             </p>
           )}
           {found.overview && <Markdown text={found.overview} />}
-          <h3 className="guideSection">Key concepts</h3>
+          <h3 className="guideSection">
+            Key concepts {found.concepts.length > 0 && <span>{found.concepts.length}</span>}
+          </h3>
           {found.concepts.length ? (
-            <div className="conceptFolds">
-              {found.concepts.map((concept, index) => (
-                <details key={concept.term} className="fold" open={index === 0}>
-                  <summary>
-                    <span className="foldTitle">
-                      <MathText text={concept.term} />
-                    </span>
-                    <ChevronDown className="foldChevron" />
-                  </summary>
-                  <div className="foldBody">
-                    <Markdown text={concept.meaning} />
-                    <button className="textButton" onClick={() => onExplain(concept.term)}>
-                      Explain more <ArrowRight />
+            <dl className="glossary">
+              {found.concepts.map((concept) => (
+                <div key={concept.term}>
+                  <dt>
+                    <MathText text={concept.term} />
+                    <button
+                      className="textButton"
+                      aria-label={`Explain ${concept.term} further`}
+                      onClick={() => onExplain(concept.term)}
+                    >
+                      Explain
                     </button>
-                  </div>
-                </details>
+                  </dt>
+                  <dd>
+                    <Markdown text={concept.meaning} />
+                  </dd>
+                </div>
               ))}
-            </div>
+            </dl>
           ) : (
             <p className="hint">Nothing beyond what this level already knows.</p>
           )}
-          <h3 className="guideSection">Recommended to read first</h3>
+          <h3 className="guideSection">
+            Read these first {found.papers.length > 0 && <span>{found.papers.length}</span>}
+          </h3>
           {found.papers.length === 0 && (
             <p className="hint">No earlier papers to recommend that could be found in arXiv, OpenAlex or Semantic Scholar.</p>
           )}
           <SuggestedPapers papers={found.papers} notFound={found.not_found} unchecked={found.unchecked} />
           <p className="refreshLine">
-            <button className="textButton quiet" onClick={() => void work(level)}>
-              Refresh the guide
+            AI-written from this paper on {GUIDE_DATE.format(new Date(found.created_at))}.{" "}
+            <button className="textButton" onClick={() => void work(level)}>
+              Write it again
             </button>
           </p>
         </>

@@ -37,6 +37,8 @@
   --shadow-page: 0 0 0 1px rgb(0 0 0 / 0.06), 0 1px 3px rgb(0 0 0 / 0.08);
 
   --font: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  /* The literature's own words: paper titles, abstracts and quotes. The app speaks in --font. */
+  --serif: "Source Serif 4 Variable", "Source Serif 4", Charter, Georgia, serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   --hl-yellow-solid: #ffd43b;
@@ -2382,26 +2384,6 @@ body.resizing {
   font-size: 13px;
   font-weight: 600;
 }
-.conceptList {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.conceptList li {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--line);
-}
-.conceptList li > div {
-  flex: 1;
-  min-width: 0;
-}
-.conceptList li p {
-  margin: 2px 0 0;
-  color: var(--fg-muted);
-}
 .suggestions {
   margin: 8px 0;
 }
@@ -2414,25 +2396,32 @@ body.resizing {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 9px 0;
+  padding: 12px 0;
   border-bottom: 1px solid var(--line);
+}
+.suggestion:first-child {
+  padding-top: 4px;
 }
 .suggestionNumber {
   flex: none;
-  width: 18px;
-  height: 18px;
-  margin-top: 1px;
-  border-radius: 50%;
-  background: var(--bg-hover);
+  width: 14px;
   color: var(--fg-muted);
-  font-size: 11px;
-  line-height: 18px;
-  text-align: center;
+  font-family: var(--serif);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
   font-variant-numeric: tabular-nums;
 }
 .suggestionMain {
   flex: 1;
   min-width: 0;
+}
+.suggestionMain .recordTitle {
+  font-size: 15px;
+}
+.suggestionMain .recordByline {
+  margin-top: 1px;
+  font-size: 12px;
 }
 .suggestionAction {
   flex: none;
@@ -2440,28 +2429,6 @@ body.resizing {
 .suggestionAction .status {
   font-size: 12px;
   color: var(--fg-muted);
-}
-.suggestionTitle {
-  display: block;
-  font-weight: 500;
-}
-.suggestionTitle a {
-  color: var(--fg);
-  text-decoration: none;
-}
-.suggestionTitle a:hover {
-  color: var(--accent-text);
-  text-decoration: underline;
-}
-.suggestionMeta,
-.suggestionReason {
-  display: block;
-  margin-top: 2px;
-  font-size: 12px;
-  color: var(--fg-muted);
-}
-.suggestionReason {
-  color: var(--fg);
 }
 .suggestionMain .error {
   display: block;
@@ -2480,6 +2447,7 @@ body.resizing {
 }
 
 a.button {
+  color: inherit;
   text-decoration: none;
 }
 .levelPicker {
@@ -3040,27 +3008,208 @@ a.button {
   box-shadow: 0 0 0 3px var(--accent-tint);
 }
 
-/* Reading maps ---------------------------------------------------------------- */
+/* Finding papers: what literature review, reading maps and the Guide share --------------------- */
 
+/* Pages that hold a document: a title block, a main column, and notes beside it. */
 .mapsBody {
-  max-width: 880px;
-  padding: 20px 24px 48px;
+  max-width: 1160px;
+  padding: 28px 24px 64px;
 }
-.mapCreate {
-  padding: 18px 20px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+.mapsBody.withRail,
+.reviewColumns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  align-items: start;
+  gap: 0 48px;
 }
-.mapCreate h2 {
-  margin: 0 0 4px;
-  font-size: 15px;
+.withRail > .rail {
+  grid-area: 1 / 2 / span 2;
+}
+.crumb {
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.pageHeader .textButton.danger:not(:hover, :focus-visible) {
+  color: var(--fg-muted);
+}
+.docHead {
+  margin-bottom: 24px;
+}
+.docHead h1 {
+  max-width: 820px;
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.docHead p {
+  margin: 8px 0 0;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+.docTitle {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.docTitle .iconButton {
+  margin-top: 3px;
+}
+.docTitle .inlineInput {
+  flex: 1;
+  max-width: 640px;
+}
+.rail {
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.rail h2 {
+  margin: 0 0 10px;
+  font-size: 13px;
   font-weight: 600;
 }
-.mapCreate .hint {
-  margin: 0 0 14px;
-  max-width: 640px;
-  line-height: 1.55;
+.rail p {
+  margin: 12px 0 0;
 }
+.rail section + section {
+  margin-top: 28px;
+}
+.methodSteps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.methodSteps li {
+  position: relative;
+  padding: 0 0 12px 24px;
+  counter-increment: step;
+}
+.methodSteps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  color: var(--fg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.formTitle {
+  margin: 0 0 16px;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* One paper, set the same way in every list. */
+.recordTitle {
+  display: block;
+  font-family: var(--serif);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.recordTitle a {
+  color: var(--heading);
+}
+.recordTitle a:hover {
+  color: var(--accent-text);
+}
+.recordByline {
+  display: block;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.recordByline > * + * {
+  margin-left: 12px;
+}
+.recordReason {
+  display: block;
+  max-width: 680px;
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+/* Saved searches and maps */
+.savedTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.savedTable th {
+  padding: 6px 0 6px 24px;
+  border-bottom: 1px solid var(--line-strong);
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+.savedTable td {
+  padding: 12px 0 12px 24px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: baseline;
+}
+.savedTable th:first-child,
+.savedTable td:first-child {
+  padding-left: 0;
+}
+.savedTable tbody tr {
+  cursor: pointer;
+}
+.savedTable tbody tr:hover {
+  background: var(--bg-row-hover);
+}
+.savedTable .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.savedTable .date {
+  width: 1%;
+  color: var(--fg-muted);
+  text-align: right;
+  white-space: nowrap;
+}
+.savedTable .progressCol {
+  width: 200px;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.savedTable td.progressCol > span:first-child {
+  display: inline-block;
+  min-width: 52px;
+}
+.savedTable .progressBar {
+  display: inline-block;
+  width: 100px;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+.savedTitle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font-weight: 550;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+}
+.savedTable tr:hover .savedTitle {
+  color: var(--accent-text);
+}
+
+/* Reading maps ---------------------------------------------------------------- */
+
 .mapFields {
   display: flex;
   align-items: flex-end;
@@ -3103,34 +3252,14 @@ a.button {
   font-size: 12px;
   font-weight: 550;
 }
-.mapList ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  border-top: 1px solid var(--line);
+.mapList {
+  margin-top: 20px;
 }
-.mapList li button {
-  display: grid;
-  grid-template-columns: 1fr auto 120px;
-  align-items: center;
-  gap: 16px;
-  width: 100%;
-  padding: 12px 4px;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  background: none;
-  text-align: left;
-  cursor: pointer;
-}
-.mapList li button:hover {
-  background: var(--bg-row-hover);
-}
-.mapListTitle {
-  font-weight: 550;
-}
-.mapListMeta {
-  color: var(--fg-muted);
-  font-size: 12px;
+.mapList .sectionLabel {
+  margin: 20px 0 4px;
+  color: var(--heading);
+  font-size: 14px;
+  font-weight: 600;
 }
 .progressBar {
   display: block;
@@ -3142,50 +3271,49 @@ a.button {
 .progressBar > span {
   display: block;
   height: 100%;
-  background: var(--ok);
-}
-.mapSourceLine {
-  margin: 0 0 14px;
-  color: var(--fg-muted);
-  font-size: 13px;
+  background: var(--accent);
 }
 .mapPath {
+  max-width: 920px;
   list-style: none;
   margin: 0;
   padding: 0;
+  border-top: 1px solid var(--line);
 }
 .mapPath li {
-  position: relative;
   display: grid;
-  grid-template-columns: 20px 32px 1fr auto;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
   align-items: start;
-  gap: 12px;
-  padding: 14px 0;
+  gap: 12px 16px;
+  padding: 18px 0;
   border-bottom: 1px solid var(--line);
+}
+.mapPath.choosing li {
+  grid-template-columns: 16px 24px minmax(0, 1fr) auto;
 }
 .mapPath li input[type="checkbox"] {
   height: 16px;
   margin: 3px 0 0;
   accent-color: var(--accent);
 }
-.mapPath li.unpicked .mapPaper {
-  opacity: 0.5;
+.mapPath li.unpicked .recordTitle,
+.mapPath li.unpicked .recordReason {
+  opacity: 0.55;
 }
 .mapStep {
-  color: var(--fg-faint);
+  color: var(--fg-muted);
+  font-family: var(--serif);
+  font-size: 16px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  line-height: 22px;
+  line-height: 1.35;
 }
-/* A thin line joins the steps, so the order reads as a path. */
-.mapPath li:not(:last-child)::after {
-  content: "";
-  position: absolute;
-  left: 41px;
-  top: 40px;
-  bottom: -12px;
-  width: 1px;
-  background: var(--line-strong);
+.mapStep svg {
+  margin-top: 3px;
+  color: var(--ok-text);
+}
+.mapPath li.upNext .mapStep {
+  color: var(--accent-text);
 }
 .mapPaper {
   display: flex;
@@ -3193,26 +3321,18 @@ a.button {
   gap: 2px;
   min-width: 0;
 }
-.mapPaperTitle {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 22px;
+.mapPaper .hint {
+  font-size: 12px;
 }
-.mapPaperTitle a {
-  color: var(--fg);
-}
-.mapPaperTitle a:hover {
-  color: var(--accent-text);
-}
-.mapPaperMeta {
+.mapBadge {
+  padding-top: 2px;
   color: var(--fg-muted);
-  font-size: 13px;
+  font-size: 12px;
 }
-.mapReason {
-  display: block;
-  margin-top: 2px;
-  color: var(--fg);
-  font-size: 13px;
+.mapControls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .pill {
   display: inline-flex;
@@ -3244,6 +3364,7 @@ a.button {
   height: 12px;
 }
 .mapSaveBar {
+  max-width: 920px;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -3276,40 +3397,21 @@ a.button {
   accent-color: var(--accent);
 }
 .mapSummary {
-  display: grid;
-  grid-template-columns: auto 200px auto;
+  display: flex;
   align-items: center;
-  justify-content: start;
   gap: 12px;
-  margin-bottom: 12px;
+  margin-top: 12px;
   color: var(--fg-muted);
+  font-size: 13px;
 }
-.mapTable .orderCol {
-  width: 64px;
-  color: var(--fg-faint);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.mapTable th.orderCol {
-  font-weight: 500;
-}
-.mapTable .titleCell {
-  width: auto;
-}
-.mapTable .mapReason {
-  color: var(--fg-muted);
-  white-space: normal;
-}
-.mapTable .mapEditCol {
-  width: 96px;
-  text-align: right;
+.mapSummary .progressBar {
+  width: 200px;
 }
 .mapEdit {
   display: inline-flex;
-  gap: 2px;
   opacity: 0.55;
 }
-.mapTable tr:hover .mapEdit,
+.mapPath li:hover .mapEdit,
 .mapEdit:focus-within {
   opacity: 1;
 }
@@ -3326,9 +3428,6 @@ a.button {
   margin: 14px 24px 0;
   color: var(--fg-muted);
   font-size: 13px;
-}
-.mapTable tr.upNext .orderCol {
-  color: var(--accent-text);
 }
 .mapFoot {
   margin-top: 14px;
@@ -3693,16 +3792,46 @@ a.button {
   font-weight: 650;
   letter-spacing: -0.01em;
 }
+.guidePanel > .markdown:first-of-type {
+  color: var(--fg);
+}
 .guideSection {
-  margin: 20px 0 8px;
+  margin: 28px 0 8px;
   font-size: 14px;
   font-weight: 600;
 }
-.conceptFolds .fold {
-  margin: 6px 0;
+.guideSection > span {
+  margin-left: 4px;
+  color: var(--fg-faint);
+  font-weight: 450;
 }
-.conceptFolds .foldBody p {
-  margin: 0 0 6px;
+.glossary {
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+.glossary > div {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.glossary dt {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 600;
+}
+.glossary dt .textButton {
+  font-size: 12px;
+}
+.glossary dd {
+  margin: 2px 0 0;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.glossary dd p {
+  margin: 0;
+  font-size: 13px;
 }
 .levelNote {
   margin: 8px 0;
@@ -3712,8 +3841,12 @@ a.button {
   background: var(--bg-sidebar);
   border-radius: var(--radius);
 }
+.refreshLine .textButton {
+  font-size: 12px;
+}
 .refreshLine {
-  margin: 12px 0 0;
+  margin: 16px 0 0;
+  color: var(--fg-muted);
   font-size: 12px;
 }
 .mapPromo {
@@ -4419,12 +4552,6 @@ code.citeValue {
 
 /* Literature review ------------------------------------------------------------------------- */
 
-.reviewBody {
-  max-width: 980px;
-}
-.reviewForm .hint {
-  max-width: 720px;
-}
 .reviewField {
   display: flex;
   flex-direction: column;
@@ -4466,19 +4593,24 @@ code.citeValue {
 .depthField legend {
   margin-bottom: 4px;
 }
-.radioLine {
+.depthOption {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  font-weight: 550;
 }
-.radioLine input {
+.depthOption + .depthOption {
+  margin-top: 4px;
+}
+.depthOption input {
   height: auto;
   margin: 0;
   accent-color: var(--accent);
 }
-.radioLine .hint {
-  font-weight: 400;
+.depthOption strong {
+  display: inline-block;
+  min-width: 72px;
+  font-size: 13px;
+  font-weight: 550;
 }
 .reviewOwn {
   margin-top: 14px;
@@ -4501,28 +4633,49 @@ code.citeValue {
   gap: 12px;
   margin-top: 16px;
 }
-.mapList li button.reviewListRow {
-  grid-template-columns: 1fr auto 96px;
+.searchFlow {
+  display: flex;
+  margin: 0 0 20px;
+  border-block: 1px solid var(--line);
 }
-.reviewListRow .mapListTitle {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.searchFlow > div {
+  position: relative;
+  flex: 1;
+  padding: 12px 16px 12px 24px;
 }
-.reviewListRow .mapListMeta:last-child {
-  text-align: right;
+.searchFlow > div:first-child {
+  padding-left: 0;
 }
-
-.reviewHeader h1 {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* A chevron between steps: each number is what the step before it left. */
+.searchFlow > div + div::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  border: solid var(--fg-faint);
+  border-width: 1.5px 1.5px 0 0;
+  transform: translateY(-50%) rotate(45deg);
 }
-.reviewSummary {
-  margin: 0 0 12px;
-  font-size: 14px;
-  line-height: 1.5;
+.searchFlow dt {
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.searchFlow dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.searchFlow dd span {
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 400;
 }
 .reviewNote {
   margin: 0 0 12px;
@@ -4583,28 +4736,82 @@ code.citeValue {
   font-variant-numeric: tabular-nums;
 }
 .reviewFilter {
-  width: 180px;
+  flex: 0 1 220px;
 }
-.reviewThemes {
+.reviewFilter input {
+  width: 100%;
+}
+.activeFilter {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px 10px;
   margin: 12px 0 0;
+  color: var(--fg-muted);
+  font-size: 13px;
 }
-.themeChip {
-  height: 24px;
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
+.activeFilter strong {
+  color: var(--fg);
+  font-weight: 550;
+}
+.reviewMain {
+  min-width: 0;
+}
+.reviewRail {
+  position: sticky;
+  top: 24px;
+}
+.themeList,
+.criteriaList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.themeList {
+  margin-inline: -8px;
+}
+.themeList button {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--radius);
   background: none;
   color: var(--fg);
-  font: inherit;
-  font-size: 12px;
+  text-align: left;
   cursor: pointer;
 }
-.themeChip:hover {
+.themeList button:hover:not(:disabled) {
   background: var(--bg-hover);
+}
+.themeList button[aria-pressed="true"] {
+  background: var(--bg-active);
+  font-weight: 550;
+}
+.themeList button:disabled {
+  color: var(--fg-faint);
+  cursor: default;
+}
+.themeList .count {
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.criteriaList li {
+  padding: 0 0 6px 14px;
+  text-indent: -14px;
+  color: var(--fg);
+}
+.criteriaList li::before {
+  content: "–";
+  display: inline-block;
+  width: 14px;
+  color: var(--fg-faint);
+  text-indent: 0;
+}
+.reviewRail .textButton {
+  margin-top: 8px;
 }
 
 .reviewGroup > header {
@@ -4630,15 +4837,16 @@ code.citeValue {
 }
 .reviewPaper {
   display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) auto;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
   align-items: start;
-  gap: 12px;
-  padding: 12px 8px 12px 6px;
+  gap: 16px;
+  padding: 18px 0;
   border-bottom: 1px solid var(--line);
-  border-left: 2px solid transparent;
 }
 .reviewPaper.current {
-  border-left-color: var(--accent);
+  box-shadow:
+    -12px 0 0 var(--bg-row-hover),
+    -14px 0 0 var(--accent);
   background: var(--bg-row-hover);
 }
 .reviewPaper.skipped .reviewPaperBody,
@@ -4646,25 +4854,20 @@ code.citeValue {
   opacity: 0.5;
 }
 .relScore {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 22px;
-  border-radius: 4px;
-  background: var(--bg-hover);
   color: var(--fg-muted);
-  font-size: 12px;
+  font-size: 16px;
   font-weight: 600;
+  line-height: 1.35;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .relScore.relevant {
-  background: var(--ok-tint);
-  color: var(--ok-text);
+  color: var(--fg);
 }
-.relScore.related {
-  background: var(--accent-tint);
-  color: var(--accent-text);
+.relScore small {
+  color: var(--fg-faint);
+  font-size: 11px;
+  font-weight: 450;
 }
 .reviewPaperBody {
   display: flex;
@@ -4672,53 +4875,65 @@ code.citeValue {
   gap: 2px;
   min-width: 0;
 }
-.reviewReason {
-  margin-top: 4px;
-  font-size: 13px;
-  line-height: 1.5;
-}
 .reviewQuote {
+  max-width: 680px;
   margin-top: 4px;
-  padding-left: 10px;
-  border-left: 2px solid var(--line-strong);
   color: var(--fg-muted);
-  font-size: 13px;
+  font-family: var(--serif);
+  font-size: 14px;
   line-height: 1.5;
 }
 .reviewTags {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
+  gap: 4px 16px;
   margin-top: 6px;
-  min-height: 22px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.reviewTags .textButton {
+  font-size: 12px;
 }
 .reviewAbstract {
   margin: 6px 0 0;
-  max-width: 760px;
+  max-width: 680px;
   color: var(--fg);
-  font-size: 13px;
+  font-family: var(--serif);
+  font-size: 15px;
   line-height: 1.6;
 }
 .reviewActions {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
+  flex-direction: column;
+  align-items: flex-end;
   gap: 6px;
-  width: 132px;
 }
 .reviewActions .textButton,
 .reviewActions .hint {
-  flex-basis: 100%;
-  text-align: right;
   font-size: 12px;
 }
-.reviewActions .button svg {
+.decision {
+  display: inline-flex;
+}
+.decision .button:first-child {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+.decision .button:last-child {
+  margin-left: -1px;
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+.decision .button svg {
   width: 12px;
   height: 12px;
 }
-.reviewActions .button.kept {
+.decision .button.selected {
+  position: relative;
+  border-color: var(--line-strong);
+  background: var(--bg-active);
+  color: var(--fg);
+}
+.decision .button.kept {
   border-color: var(--ok);
   background: var(--ok-tint);
   color: var(--ok-text);
@@ -4741,9 +4956,8 @@ kbd {
 }
 
 .reviewProgress {
-  padding: 18px 20px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
 }
 .reviewProgress ol {
   list-style: none;
@@ -4780,21 +4994,32 @@ kbd {
 }
 
 .searchRecord {
-  margin-top: 28px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  margin-top: 40px;
+  border-block: 1px solid var(--line);
+  scroll-margin-top: 16px;
 }
 .searchRecord summary {
-  padding: 10px 14px;
-  font-weight: 550;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 0;
+  color: var(--heading);
+  font-size: 15px;
+  font-weight: 600;
+  list-style: none;
   cursor: pointer;
+}
+.searchRecord summary::-webkit-details-marker {
+  display: none;
+}
+.searchRecord[open] .foldChevron {
+  transform: rotate(180deg);
 }
 .searchRecordBody {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px 32px;
-  padding: 4px 16px 16px;
-  border-top: 1px solid var(--line);
+  gap: 8px 48px;
+  padding: 0 0 24px;
 }
 .searchRecordBody > div:last-child:nth-child(odd) {
   grid-column: 1 / -1;
@@ -4812,21 +5037,20 @@ kbd {
   font-size: 13px;
   line-height: 1.7;
 }
-.searchRecordBody .mono {
-  font-family: var(--mono);
-  font-size: 12px;
-}
 .searchRecordBody .hint {
   margin: 8px 0 0;
   font-size: 12px;
   line-height: 1.5;
 }
 .countTable {
+  width: 100%;
+  max-width: 520px;
   border-collapse: collapse;
   font-size: 13px;
 }
 .countTable td {
-  padding: 3px 0;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
 }
 .countTable td:last-child {
   padding-left: 24px;
@@ -4834,22 +5058,97 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
+/* Below this the notes move above the papers instead of beside them. */
+@media (max-width: 1140px) {
+  .mapsBody.withRail,
+  .reviewColumns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .withRail > .rail {
+    grid-area: auto;
+    margin-top: 32px;
+  }
+  .reviewRail {
+    position: static;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 20px 40px;
+    order: -1;
+    margin-bottom: 24px;
+  }
+  .rail section + section {
+    margin-top: 0;
+  }
+}
+
 @media (max-width: 760px) {
+  .mapsBody {
+    padding: 20px 16px 48px;
+  }
+  .docHead h1 {
+    font-size: 21px;
+  }
+  /* The search method at the end of the page has the criteria too. */
+  .reviewRail > section:last-child {
+    display: none;
+  }
+  .mapFields {
+    flex-wrap: wrap;
+  }
+  .mapTopic {
+    flex-basis: 100%;
+  }
+  .searchFlow {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .searchFlow > div {
+    padding: 10px 8px 10px 0;
+  }
+  .searchFlow > div + div::before {
+    display: none;
+  }
+  .savedTable .date,
+  .savedTable .progressCol .progressBar {
+    display: none;
+  }
+  .savedTable .progressCol {
+    width: auto;
+    white-space: nowrap;
+  }
+  .savedTable th,
+  .savedTable td {
+    padding-left: 12px;
+  }
   .reviewAdvanced,
   .searchRecordBody {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .reviewPaper {
-    grid-template-columns: 30px minmax(0, 1fr);
+    grid-template-columns: 36px minmax(0, 1fr);
+    gap: 8px;
   }
   .reviewActions {
     grid-column: 2;
-    justify-content: flex-start;
-    width: auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
   }
-  .reviewActions .textButton,
-  .reviewActions .hint {
-    flex-basis: auto;
+  .mapPath li {
+    grid-template-columns: 20px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .mapPath.choosing li {
+    grid-template-columns: 16px 20px minmax(0, 1fr);
+  }
+  .mapControls {
+    grid-column: 2;
+  }
+  .mapBadge {
+    grid-column: 3;
+  }
+  .mapSaveBar {
+    flex-wrap: wrap;
   }
 }
 

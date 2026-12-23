@@ -251,6 +251,7 @@ export interface ReadingMapPaper {
   title: string;
   authors: string[];
   year: number | null;
+  venue: string | null;
   reason: string;
   reading_status: ReadingStatus;
   last_page: number | null;
