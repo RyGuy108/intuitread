@@ -30,3 +30,5 @@ class PaperMetadata(BaseModel):
     # OpenAlex's ID ("W2741809807") and the IDs of the works it cites, for following citations.
     openalex_id: str | None = None
     references: tuple[str, ...] = ()
+    # The journal withdrew it: never recommend it as if it still stood.
+    retracted: bool = False

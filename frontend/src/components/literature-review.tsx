@@ -736,6 +736,11 @@ function PaperRow({
         {paper.reason && <span className="reviewReason"><MathText text={paper.reason} /></span>}
         {paper.quote && <q className="reviewQuote"><MathText text={paper.quote} /></q>}
         <span className="reviewTags">
+          {paper.retracted && (
+            <span className="pill retracted" title="The journal withdrew this paper. Don&apos;t rely on its findings.">
+              Retracted
+            </span>
+          )}
           {showTheme && paper.theme && <span className="pill quiet">{paper.theme}</span>}
           {paper.found_by === "citations" && (
             <span className="pill quiet" title="Not returned by the searches. Found among the papers the best matches cite, or that cite them.">

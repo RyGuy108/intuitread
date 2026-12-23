@@ -2,7 +2,7 @@
 
 import asyncio
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from xml.etree import ElementTree
 
 import httpx
@@ -62,6 +62,12 @@ class ArxivProvider:
         if not papers:
             raise PaperNotFoundError(f"arXiv has no paper {arxiv_id}")
         return papers[0]
+
+    async def by_ids(self, arxiv_ids: Sequence[str]) -> list[PaperMetadata]:
+        """The papers with these IDs, in one request."""
+        if not arxiv_ids:
+            return []
+        return await self._query({"id_list": ",".join(arxiv_ids), "max_results": len(arxiv_ids)})
 
     async def search_title(self, title: str, *, max_results: int = 5) -> list[PaperMetadata]:
         """Papers whose title contains the words of ``title``, best matches first."""

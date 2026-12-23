@@ -497,6 +497,63 @@ def test_helpers() -> None:
     assert checked_quote(None, "anything at all here") == ""
 
 
+def test_a_wrong_title_on_an_arxiv_id_is_corrected() -> None:
+    """OpenAlex once gave a maths benchmark's record the title of someone's training runs."""
+    entries = {
+        "2110.14168": "Training Verifiers to Solve Math Word Problems",
+        "2005.14165": "Language Models are Few-Shot Learners",
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["id_list"] == "2110.14168,2005.14165"
+        body = "".join(
+            f"<entry><id>http://arxiv.org/abs/{i}v1</id><title>{t}</title>"
+            f"<summary>Real abstract.</summary><published>2021-10-27T00:00:00Z</published>"
+            f"<author><name>Real Author</name></author></entry>"
+            for i, t in entries.items()
+        )
+        return httpx.Response(200, text=f'<feed xmlns="http://www.w3.org/2005/Atom">{body}</feed>')
+
+    pool = CandidatePool()
+    pool.add(PaperMetadata(title="Matched LoRA runs", arxiv_id="2110.14168"), "openalex")
+    pool.add(
+        PaperMetadata(title="Language Models are Few-Shot Learners.", arxiv_id="2005.14165"),
+        "openalex",
+    )
+    pool.add(PaperMetadata(title="Published Elsewhere", doi="10.1/x"), "openalex")
+    search = make_search(FakeServices())
+    search._arxiv = ArxivProvider(
+        httpx.AsyncClient(base_url="https://a.test", transport=httpx.MockTransport(handler))
+    )
+    found = pool.ranked()
+    asyncio.run(search.confirm_arxiv(found))
+    wrong, right, other = (c.record for c in found)
+    assert wrong.title == entries["2110.14168"]
+    assert (wrong.authors, wrong.abstract) == (("Real Author",), "Real abstract.")
+    assert right.title.endswith("Learners.") and right.abstract is None
+    assert other.title == "Published Elsewhere"
+
+
+def test_retracted_papers_are_marked_and_not_followed(
+    api: TestClient, services: FakeServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    withdrawn = {**SEARCH_HITS[0], "is_retracted": True}
+    monkeypatch.setitem(globals(), "SEARCH_HITS", [withdrawn, SEARCH_HITS[1]])
+    review = run_review(api)
+    assert {p["title"]: p["retracted"] for p in review["papers"]} == {
+        "Sparse Attention for Long Documents": True,
+        "Efficient Transformers: A Survey": False,
+    }
+    assert not any(f.startswith("cites:") for f in services.filters())
+    sheet = api.get(f"/api/v1/reviews/{review['id']}/export.csv", params={"papers": "all"}).text
+    assert sheet.splitlines()[1].count(",yes,") == 1
+    # Publishers often mark the title before the flag is set.
+    pool = CandidatePool()
+    pool.add(PaperMetadata(title="A Trial of Something", doi="10.1/a", retracted=True), "openalex")
+    pool.add(PaperMetadata(title="A Trial of Something", doi="10.1/a"), "semantic_scholar")
+    assert pool.ranked()[0].record.retracted
+
+
 def test_export_formats() -> None:
     records = [
         {

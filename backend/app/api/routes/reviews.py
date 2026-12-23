@@ -41,6 +41,7 @@ def _paper_out(paper: ReviewPaper, library: list[LibraryEntry]) -> ReviewPaperOu
         or (f"https://arxiv.org/abs/{record.arxiv_id}" if record.arxiv_id else None)
         or record.landing_page_url,
         citation_count=record.citation_count,
+        retracted=record.retracted,
         sources=paper.sources,
         found_by=paper.found_by,
         score=paper.score,

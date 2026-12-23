@@ -447,6 +447,8 @@ class ReviewPaperOut(BaseModel):
     arxiv_id: str | None
     url: str | None
     citation_count: int | None
+    # The journal withdrew it.
+    retracted: bool
     # The search services that returned it.
     sources: list[str]
     # "search", or "citations" when it was found by following the best papers' citations.

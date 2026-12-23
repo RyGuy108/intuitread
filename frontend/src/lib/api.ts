@@ -212,6 +212,8 @@ export interface CheckedPaper {
   link: string | null;
   /** Set when the paper is already in the library. */
   library_paper_id: string | null;
+  /** The journal withdrew it. */
+  retracted?: boolean;
 }
 
 export interface Prerequisites {
@@ -278,6 +280,8 @@ export interface ReviewPaper {
   arxiv_id: string | null;
   url: string | null;
   citation_count: number | null;
+  /** The journal withdrew it. */
+  retracted: boolean;
   sources: string[];
   /** "citations" when it was found by following the best papers' references and citing papers. */
   found_by: "search" | "citations" | string;

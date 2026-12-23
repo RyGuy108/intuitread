@@ -14,6 +14,7 @@ const paper = (patch: Partial<ReviewPaper>): ReviewPaper => ({
   arxiv_id: null,
   url: null,
   citation_count: null,
+  retracted: false,
   sources: ["openalex"],
   found_by: "search",
   score: 9,

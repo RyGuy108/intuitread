@@ -192,6 +192,34 @@ def test_core_papers_are_offered_however_low_they_rank() -> None:
     assert titles[25:27] == ["Big Bird Transformers", "Generating Long Sequences"]
 
 
+def test_famous_papers_off_the_topic_come_after_the_topics_own() -> None:
+    results = [
+        PaperMetadata(title=f"Grokking study {n}", openalex_id=f"W{n}", references=("CORE",))
+        for n in range(30)
+    ]
+    cited = [
+        PaperMetadata(title="An Image Classifier", openalex_id="FAMOUS", citation_count=300_000),
+        PaperMetadata(title="Memorization Before Rules", openalex_id="CORE", citation_count=300),
+        PaperMetadata(title="Late Grokking", openalex_id="ON", citation_count=40),
+    ]
+    finder = ReadingMapFinder(FakeTopicSearch(results, cited=cited))  # type: ignore[arg-type]
+    found, _, _ = asyncio.run(finder.candidates("grokking", ["grokking"]))
+    titles = [c.record.title for c in found]
+    assert titles[25] == "Memorization Before Rules"
+    assert titles.index("Late Grokking") < titles.index("An Image Classifier")
+
+
+def test_retracted_papers_are_never_offered() -> None:
+    results = [
+        PaperMetadata(title="A Withdrawn Trial", retracted=True),
+        PaperMetadata(title="A Sound Trial"),
+    ]
+    cited = [PaperMetadata(title="Another Withdrawn Trial", retracted=True)]
+    finder = ReadingMapFinder(FakeTopicSearch(results, cited=cited))  # type: ignore[arg-type]
+    found, _, _ = asyncio.run(finder.candidates("trial", ["trial"]))
+    assert [c.record.title for c in found] == ["A Sound Trial"]
+
+
 def test_searches_come_from_the_plan_and_the_topic() -> None:
     search = FakeTopicSearch()
     finder = ReadingMapFinder(search)  # type: ignore[arg-type]

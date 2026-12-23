@@ -107,6 +107,13 @@ export function SuggestedPapers({
                     )}
                   </span>
                   {authorLine(paper) && <span className="suggestionMeta">{authorLine(paper)}</span>}
+                  {paper.retracted && (
+                    <span>
+                      <span className="pill retracted" title="The journal withdrew this paper. Don&apos;t rely on its findings.">
+                        Retracted
+                      </span>
+                    </span>
+                  )}
                   {paper.reason && (
                     <span className="suggestionReason">
                       <MathText text={paper.reason} />

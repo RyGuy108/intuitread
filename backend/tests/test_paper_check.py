@@ -50,6 +50,38 @@ def test_match_needs_a_close_title_and_the_right_author() -> None:
     )
 
 
+def test_a_reused_short_title_is_not_taken_for_the_paper() -> None:
+    wanted = PaperSuggestion(
+        title="Generative Adversarial Nets", first_author="Goodfellow", year="2014"
+    )
+    chapter = PaperMetadata(
+        title="Generative Adversarial Nets", authors=("Raphael Labaca-Castro",), year=2023
+    )
+    original = PaperMetadata(
+        title="Generative Adversarial Networks", authors=("Ian J. Goodfellow",), year=2014
+    )
+    assert not is_match(wanted, chapter)
+    assert is_match(wanted, original)
+    # A long title by another author still counts, but not from another decade.
+    misremembered = PaperSuggestion(title=ATTENTION.title, first_author="Smith", year="2017")
+    assert is_match(misremembered, ATTENTION)
+    assert not is_match(misremembered.model_copy(update={"year": "1997"}), ATTENTION)
+
+    async def search(_: str) -> list[PaperMetadata]:
+        return [chapter, original]
+
+    found = asyncio.run(_checker(search).check([wanted], []))
+    assert [p.authors for p in found.papers] == [["Ian J. Goodfellow"]]
+
+
+def test_a_retracted_paper_is_marked() -> None:
+    async def search(_: str) -> list[PaperMetadata]:
+        return [ATTENTION.model_copy(update={"retracted": True})]
+
+    found = asyncio.run(_checker(search).check([PaperSuggestion(title=ATTENTION.title)], []))
+    assert found.papers[0].retracted
+
+
 def _checker(*sources: object) -> PaperChecker:
     return PaperChecker([(f"s{i}", s) for i, s in enumerate(sources)])  # type: ignore[misc]
 

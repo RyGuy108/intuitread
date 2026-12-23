@@ -196,6 +196,9 @@ class FakeTopicSearch:
     ) -> list[Candidate]:
         return [Candidate(record, {"openalex"}, found_by="citations") for record in self.cited]
 
+    async def confirm_arxiv(self, candidates: Sequence[Candidate]) -> None:
+        pass
+
 
 @pytest.fixture
 def topic_search() -> FakeTopicSearch:

@@ -19,7 +19,7 @@ from app.providers.arxiv import STOP_WORDS, ArxivProvider
 from app.providers.base import PaperNotFoundError, ProviderResponseError
 from app.providers.openalex import MAX_IDS, OpenAlexProvider
 from app.providers.semantic_scholar import SemanticScholarProvider
-from app.services.paper_check import normalize_title
+from app.services.paper_check import normalize_title, title_match
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +45,10 @@ CITATION_LIFT = 0.15
 CENTRAL_AT = 10
 CENTRAL_LIFT = 1.0
 CITING_PER_SEED = 50
+# A title less like arXiv's own than this is another paper's, not a reworded one.
+SAME_TITLE = 0.5
+ARXIV_IDS_PER_REQUEST = 100
+CONFIRM_SECONDS = 12.0
 
 
 class SearchUnavailableError(RuntimeError):
@@ -191,6 +195,7 @@ def merge_records(a: PaperMetadata, b: PaperMetadata) -> PaperMetadata:
             "citation_count": max(counts) if counts else None,
             "openalex_id": linked.openalex_id,
             "references": tuple(dict.fromkeys((*a.references, *b.references))),
+            "retracted": a.retracted or b.retracted,
         }
     )
 
@@ -339,6 +344,39 @@ class LiteratureSearch:
             candidate = fresh.add(record, "openalex", linked / max(1, len(resolved)) + shared)
             candidate.found_by = "citations"
         return fresh.ranked()[:limit]
+
+    async def confirm_arxiv(self, candidates: Sequence[Candidate]) -> None:
+        """Correct records that carry another paper's title. OpenAlex sometimes attaches a wrong
+        title and abstract to an arXiv ID; arXiv's own record settles it. When arXiv does not
+        answer, the records stay as they are."""
+        by_id: dict[str, Candidate] = {}
+        for candidate in candidates:
+            arxiv_id = candidate.record.arxiv_id
+            if arxiv_id:
+                by_id[re.sub(r"v\d+$", "", arxiv_id)] = candidate
+        ids = list(by_id)
+        try:
+            async with asyncio.timeout(CONFIRM_SECONDS):
+                for start in range(0, len(ids), ARXIV_IDS_PER_REQUEST):
+                    if start:
+                        await self._sleep(ARXIV_PAUSE)
+                    batch = ids[start : start + ARXIV_IDS_PER_REQUEST]
+                    for official in await self._arxiv.by_ids(batch):
+                        found = by_id.get(official.arxiv_id or "")
+                        if (
+                            found is not None
+                            and title_match(official.title, found.record.title) < SAME_TITLE
+                        ):
+                            found.record = found.record.model_copy(
+                                update={
+                                    "title": official.title,
+                                    "authors": official.authors,
+                                    "year": official.year,
+                                    "abstract": official.abstract,
+                                }
+                            )
+        except (ProviderResponseError, TimeoutError):
+            logger.info("review.arxiv_check_failed")
 
     async def _with_openalex_ids(self, seeds: list[PaperMetadata]) -> list[PaperMetadata]:
         missing = {
