@@ -7,6 +7,7 @@ import { client, type CheckedPaper } from "@/lib/api";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 
 import { MathText } from "./math-text";
+import { Byline, RecordTitle } from "./paper-record";
 
 const SOURCE: Record<string, string> = {
   semantic_scholar: "Semantic Scholar",
@@ -15,11 +16,6 @@ const SOURCE: Record<string, string> = {
 };
 
 type AddState = { kind: "adding" } | { kind: "added"; id: string } | { kind: "error"; message: string };
-
-function authorLine(paper: CheckedPaper): string {
-  const names = paper.authors.slice(0, 3).join(", ") + (paper.authors.length > 3 ? " et al." : "");
-  return [names, paper.year, paper.venue].filter(Boolean).join(" · ");
-}
 
 /**
  * Recommended papers in reading order, each with one-click Add. Only papers IntuitRead found a
@@ -93,20 +89,8 @@ export function SuggestedPapers({
                   </span>
                 )}
                 <div className="suggestionMain">
-                  <span className="suggestionTitle">
-                    {owned ? (
-                      <Link href={`/papers/${owned}`}>
-                        <MathText text={paper.title} />
-                      </Link>
-                    ) : paper.url ? (
-                      <a href={paper.url} target="_blank" rel="noreferrer">
-                        <MathText text={paper.title} />
-                      </a>
-                    ) : (
-                      <MathText text={paper.title} />
-                    )}
-                  </span>
-                  {authorLine(paper) && <span className="suggestionMeta">{authorLine(paper)}</span>}
+                  <RecordTitle title={paper.title} paperId={owned} url={paper.url} />
+                  <Byline authors={paper.authors} year={paper.year} venue={paper.venue} />
                   {paper.retracted && (
                     <span>
                       <span className="pill retracted" title="The journal withdrew this paper. Don&apos;t rely on its findings.">
@@ -115,7 +99,7 @@ export function SuggestedPapers({
                     </span>
                   )}
                   {paper.reason && (
-                    <span className="suggestionReason">
+                    <span className="recordReason">
                       <MathText text={paper.reason} />
                     </span>
                   )}

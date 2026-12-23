@@ -139,6 +139,7 @@ def test_save_a_map_and_track_reading_status(client: TestClient, paper_id: str) 
     assert created.status_code == 201, created.text
     reading_map = created.json()
     assert reading_map["papers"][0]["reading_status"] == "not_started"
+    assert "venue" in reading_map["papers"][0]
 
     opened = client.post(f"/api/v1/papers/{paper_id}/opened", json={"page": 2}).json()
     assert opened["reading_status"] == "in_progress"

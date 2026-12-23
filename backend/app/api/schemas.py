@@ -515,6 +515,7 @@ class ReadingMapPaperOut(BaseModel):
     title: str
     authors: list[str]
     year: int | None
+    venue: str | None = None
     reason: str
     reading_status: str
     last_page: int | None

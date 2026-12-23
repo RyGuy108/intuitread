@@ -62,6 +62,7 @@ async def _out(session: SessionDep, reading_map: ReadingMap) -> ReadingMapOut:
                 title=paper.title,
                 authors=list(paper.authors),
                 year=paper.year,
+                venue=paper.venue,
                 reason=str(item.get("reason", "")),
                 reading_status=paper.reading_status,
                 last_page=paper.last_page,

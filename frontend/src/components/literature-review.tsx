@@ -13,7 +13,6 @@ import {
   type ReviewRequest,
   type ReviewSummary,
 } from "@/lib/api";
-import { authorLine } from "@/lib/format";
 import {
   bandCounts,
   bandOf,
@@ -30,14 +29,15 @@ import { ArrowLeft, Check, ChevronDown, Close, Download, Plus, Search } from "./
 import { ConfirmButton } from "./inline-controls";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
+import { Byline, RecordTitle } from "./paper-record";
 import { SOURCE_NAMES } from "./reading-maps";
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 const NUMBER = new Intl.NumberFormat();
 
 const DEPTHS: Record<ReviewDepth, { label: string; hint: string }> = {
-  quick: { label: "Quick", hint: "reads about 90 abstracts, a minute or two" },
-  thorough: { label: "Thorough", hint: "reads about 180 abstracts, a few minutes" },
+  quick: { label: "Quick", hint: "About 90 abstracts, a minute or two" },
+  thorough: { label: "Thorough", hint: "About 180 abstracts, a few minutes" },
 };
 
 const STAGES: Array<{ key: string; label: string }> = [
@@ -122,7 +122,7 @@ export function ReviewsHome({
       <header className="pageHeader">
         <h1 id="library-heading">Literature review</h1>
       </header>
-      <div className="mapsBody reviewBody">
+      <div className="mapsBody withRail">
         <form
           className="mapCreate reviewForm"
           onSubmit={(event) => {
@@ -130,13 +130,7 @@ export function ReviewsHome({
             void start();
           }}
         >
-          <h2>New search</h2>
-          <p className="hint">
-            State the question as you would to a colleague. IntuitRead words it as several database searches, runs them
-            in OpenAlex, Semantic Scholar and arXiv, follows citations from the best matches, and rates every paper
-            against your question from its abstract. Every result is a real record, and the searches are saved so you
-            can check them and run them again.
-          </p>
+          <h2 className="formTitle">New search</h2>
           {demo && (
             <p className="reviewNote">
               Demo mode: no Claude API key is set. The searches are real, but they use your question&apos;s own words and
@@ -169,10 +163,11 @@ export function ReviewsHome({
             <fieldset className="reviewField depthField">
               <legend>Depth</legend>
               {(Object.keys(DEPTHS) as ReviewDepth[]).map((key) => (
-                <label key={key} className="radioLine">
+                <label key={key} className="depthOption">
                   <input type="radio" name="review-depth" checked={depth === key} onChange={() => setDepth(key)} />
                   <span>
-                    {DEPTHS[key].label} <span className="hint">{DEPTHS[key].hint}</span>
+                    <strong>{DEPTHS[key].label}</strong>
+                    <span className="hint">{DEPTHS[key].hint}</span>
                   </span>
                 </label>
               ))}
@@ -223,6 +218,17 @@ export function ReviewsHome({
           </div>
         </form>
 
+        <aside className="rail" aria-labelledby="review-method">
+          <h2 id="review-method">How a search works</h2>
+          <ol className="methodSteps">
+            <li>Your question is worded as several database searches, with criteria for what belongs.</li>
+            <li>Each search runs in OpenAlex, Semantic Scholar and arXiv, and duplicates are merged.</li>
+            <li>Every abstract is rated from 0 to 10 against your question, with a reason and a sentence quoted from it.</li>
+            <li>Citations of the best matches are followed to catch papers the searches missed.</li>
+          </ol>
+          <p>Every result is a real record. The searches and counts are saved, so you can report them or run them again.</p>
+        </aside>
+
         <section className="mapList" aria-label="Saved searches">
           <h2 className="sectionLabel">Saved searches</h2>
           {reviews === null ? (
@@ -230,23 +236,46 @@ export function ReviewsHome({
           ) : reviews.length === 0 ? (
             <p className="hint">None yet. Each search is kept with its results, your keep and skip calls, and how it was run.</p>
           ) : (
-            <ul>
-              {reviews.map((review) => (
-                <li key={review.id}>
-                  <button className="reviewListRow" onClick={() => onOpen(review.id)}>
-                    <span className="mapListTitle">{review.question}</span>
-                    <span className="mapListMeta">
-                      {review.status === "running"
-                        ? "Searching…"
-                        : review.status === "failed"
-                          ? "Did not finish"
-                          : `${review.relevant} relevant · ${review.related} related${review.kept ? ` · ${review.kept} kept` : ""}`}
-                    </span>
-                    <span className="mapListMeta">{DATE_FORMAT.format(new Date(review.created_at))}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <table className="savedTable">
+              <thead>
+                <tr>
+                  <th scope="col">Question</th>
+                  <th scope="col" className="num">Relevant</th>
+                  <th scope="col" className="num">Related</th>
+                  <th scope="col" className="num">Kept</th>
+                  <th scope="col" className="date">Searched</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reviews.map((review) => (
+                  <tr key={review.id} onClick={() => onOpen(review.id)}>
+                    <td>
+                      <button
+                        className="savedTitle"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onOpen(review.id);
+                        }}
+                      >
+                        {review.question}
+                      </button>
+                    </td>
+                    {review.status === "done" ? (
+                      <>
+                        <td className="num">{review.relevant}</td>
+                        <td className="num">{review.related}</td>
+                        <td className="num">{review.kept}</td>
+                      </>
+                    ) : (
+                      <td className="num" colSpan={3}>
+                        {review.status === "running" ? "Searching…" : "Did not finish"}
+                      </td>
+                    )}
+                    <td className="date">{DATE_FORMAT.format(new Date(review.created_at))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           )}
         </section>
       </div>
@@ -275,6 +304,7 @@ export function ReviewDetail({
   const [band, setBand] = useState<Band>("relevant");
   const [grouping, setGrouping] = useState<Grouping>("relevance");
   const [query, setQuery] = useState("");
+  const [theme, setTheme] = useState<string | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [current, setCurrent] = useState<string | null>(null);
   const [adding, setAdding] = useState<Record<string, AddState>>({});
@@ -283,6 +313,7 @@ export function ReviewDetail({
   // True while the folder was made here and nothing has landed in it yet.
   const madeFolder = useRef(false);
   const list = useRef<HTMLDivElement>(null);
+  const record = useRef<HTMLDetailsElement>(null);
 
   const load = useCallback(
     () => client.review(reviewId).then(setReview, (caught: Error) => setError(caught.message)),
@@ -303,7 +334,11 @@ export function ReviewDetail({
 
   const papers = useMemo(() => review?.papers ?? [], [review]);
   const counts = useMemo(() => bandCounts(papers), [papers]);
-  const shown = useMemo(() => matching(papers.filter((p) => inBand(p, band)), query), [papers, band, query]);
+  const banded = useMemo(() => papers.filter((p) => inBand(p, band)), [papers, band]);
+  const shown = useMemo(
+    () => matching(theme ? banded.filter((p) => p.theme === theme) : banded, query),
+    [banded, theme, query],
+  );
   const groups = useMemo(() => grouped(shown, grouping, review?.themes ?? []), [shown, grouping, review]);
   const order = useMemo(() => groups.flatMap((group) => group.papers.map((p) => p.id)), [groups]);
 
@@ -448,9 +483,7 @@ export function ReviewDetail({
         <button className="iconButton" onClick={onBack} aria-label="Back to literature review" title="Back to all searches">
           <ArrowLeft />
         </button>
-        <h1 id="library-heading" title={review.question}>
-          {review.question}
-        </h1>
+        <span className="crumb">Literature review</span>
         <span className="headerSpacer" />
         <ConfirmButton
           label="Delete"
@@ -458,7 +491,7 @@ export function ReviewDetail({
           onConfirm={() => void client.deleteReview(review.id).then(onDeleted, (caught: Error) => setError(caught.message))}
         />
         <button className="button" onClick={() => onRunAgain(request)}>
-          Edit and run again
+          Edit search
         </button>
         {review.status === "done" && papers.length > 0 && (
           <Menu
@@ -483,9 +516,21 @@ export function ReviewDetail({
             ]}
           />
         )}
+        {toAdd > 0 && (
+          <button className="button primary" disabled={!!bulk?.startsWith("Adding")} onClick={() => void addKept(review.question)}>
+            <Plus /> Add {toAdd} kept to library
+          </button>
+        )}
       </header>
 
-      <div className="mapsBody reviewBody">
+      <div className="mapsBody">
+        <div className="docHead">
+          <h1 id="library-heading">{review.question}</h1>
+          <p>
+            {review.status === "done" ? `Searched ${searched(stats)} on ` : "Started "}
+            {DATE_FORMAT.format(new Date(review.created_at))}. {published(review)}
+          </p>
+        </div>
         {review.status === "running" && <Progress review={review} />}
 
         {review.status === "failed" && (
@@ -500,147 +545,192 @@ export function ReviewDetail({
 
         {review.status === "done" && (
           <>
-            <p className="reviewSummary">
-              <strong>{plural(counts.relevant, "paper")}</strong> answer the question and{" "}
-              <strong>{NUMBER.format(counts.related)}</strong> more are related, out of {NUMBER.format(papers.length)} read
-              {stats.unique ? ` and ${NUMBER.format(stats.unique)} found` : ""}. Published {yearRange(review.year_from, review.year_to)}.
-            </p>
+            <SearchFlow stats={stats} read={papers.length} relevant={counts.relevant} related={counts.related} />
             {!!stats.failed?.length && (
               <p className="reviewNote">
                 {unanswered(stats)} This search may have missed papers. Running it again later may find more.
               </p>
             )}
 
-            <div className="reviewToolbar">
-              <div className="bandTabs" role="tablist" aria-label="Which papers to show">
-                {(
-                  [
-                    ["relevant", "Relevant"],
-                    ["related", "Related"],
-                    ["out", "Screened out"],
-                    ["kept", "Kept"],
-                  ] as Array<[Band, string]>
-                ).map(([key, label]) => (
+            <div className="reviewColumns">
+              <div className="reviewMain">
+                <div className="reviewToolbar">
+                  <div className="bandTabs" role="tablist" aria-label="Which papers to show">
+                    {(
+                      [
+                        ["relevant", "Relevant"],
+                        ["related", "Related"],
+                        ["out", "Screened out"],
+                        ["kept", "Kept"],
+                      ] as Array<[Band, string]>
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        role="tab"
+                        aria-selected={band === key}
+                        className={band === key ? "active" : ""}
+                        onClick={() => {
+                          setBand(key);
+                          setTheme(null);
+                          setCurrent(null);
+                        }}
+                      >
+                        {label} <span className="count">{counts[key]}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <label className="searchField reviewFilter">
+                    <Search />
+                    <span className="visuallyHidden">Filter these papers</span>
+                    <input type="search" placeholder="Filter" value={query} onChange={(event) => setQuery(event.target.value)} />
+                  </label>
+                  <span className="headerSpacer" />
+                  <Menu
+                    label="Group papers"
+                    buttonClassName="button"
+                    align="end"
+                    button={
+                      <>
+                        Group: {grouping === "relevance" ? "None" : grouping === "theme" ? "Theme" : "Year"} <ChevronDown />
+                      </>
+                    }
+                    items={[
+                      { label: "None", hint: "Best match first", checked: grouping === "relevance", onSelect: () => setGrouping("relevance") },
+                      {
+                        label: "Theme",
+                        hint: review.themes.length ? "The strands of work in the field" : "Too few papers to group",
+                        checked: grouping === "theme",
+                        disabled: !review.themes.length,
+                        onSelect: () => setGrouping("theme"),
+                      },
+                      { label: "Year", hint: "Newest first", checked: grouping === "year", onSelect: () => setGrouping("year") },
+                    ]}
+                  />
+                </div>
+                {bulk && (
+                  <p className="hint" role="status">
+                    {bulk}
+                  </p>
+                )}
+                {error && (
+                  <p className="error" role="alert">
+                    {error}
+                  </p>
+                )}
+
+                {theme && (
+                  <p className="activeFilter">
+                    Showing the theme <strong>{theme}</strong>
+                    <button className="textButton" onClick={() => setTheme(null)}>
+                      Show all
+                    </button>
+                  </p>
+                )}
+
+                <div ref={list}>
+                  {groups.length === 0 ? (
+                    <p className="emptyState small">
+                      {query
+                        ? `No papers here match “${query}”.`
+                        : band === "kept"
+                          ? "Nothing kept yet. Press Keep on the papers you want; they can then be exported or added to your library together."
+                          : band === "relevant"
+                            ? "No paper answered the question directly. Look under Related, or edit the search and run it again with broader wording."
+                            : "No papers here."}
+                    </p>
+                  ) : (
+                    groups.map((group) => (
+                      <section key={group.name || "all"} className="reviewGroup" aria-label={group.name || "Papers"}>
+                        {group.name && (
+                          <header>
+                            <h2>
+                              {group.name} <span className="count">{group.papers.length}</span>
+                            </h2>
+                            {group.summary && <p>{group.summary}</p>}
+                          </header>
+                        )}
+                        <ol className="reviewList">
+                          {group.papers.map((paper) => (
+                            <PaperRow
+                              key={paper.id}
+                              paper={paper}
+                              current={current === paper.id}
+                              open={open.has(paper.id)}
+                              adding={adding[paper.id]}
+                              showTheme={grouping !== "theme"}
+                              onFocus={() => setCurrent(paper.id)}
+                              onToggle={() => setOpen((ids) => toggled(ids, paper.id))}
+                              onDecide={(decision) => void decide(paper, decision)}
+                              onAdd={() => void add(paper, review.question)}
+                            />
+                          ))}
+                        </ol>
+                      </section>
+                    ))
+                  )}
+                </div>
+                {groups.length > 0 && (
+                  <p className="hint reviewKeys">
+                    Keyboard: <kbd>J</kbd> <kbd>K</kbd> move, <kbd>Y</kbd> keep, <kbd>N</kbd> skip, <kbd>A</kbd> abstract.
+                  </p>
+                )}
+              </div>
+              <aside className="rail reviewRail" aria-label="About these results">
+                {review.themes.length > 0 && (
+                  <section>
+                    <h2>Themes</h2>
+                    <ul className="themeList">
+                      {review.themes.map(({ name, summary }) => {
+                        const count = banded.filter((p) => p.theme === name).length;
+                        return (
+                          <li key={name}>
+                            <button
+                              aria-pressed={theme === name}
+                              disabled={!count && theme !== name}
+                              title={summary}
+                              onClick={() => {
+                                setTheme(theme === name ? null : name);
+                                setCurrent(null);
+                              }}
+                            >
+                              <span>{name}</span>
+                              <span className="count">{count}</span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
+                )}
+                <section>
+                  <h2>Rated against</h2>
+                  {review.criteria.length ? (
+                    <ul className="criteriaList">
+                      {review.criteria.map((rule) => (
+                        <li key={rule}>{rule}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p>The question itself.</p>
+                  )}
+                  <p>Ratings come from titles and abstracts only. Use them as a first screen.</p>
                   <button
-                    key={key}
-                    role="tab"
-                    aria-selected={band === key}
-                    className={band === key ? "active" : ""}
+                    className="textButton"
                     onClick={() => {
-                      setBand(key);
-                      setCurrent(null);
+                      if (!record.current) return;
+                      record.current.open = true;
+                      record.current.scrollIntoView({ block: "start" });
                     }}
                   >
-                    {label} <span className="count">{counts[key]}</span>
+                    See the full search method
                   </button>
-                ))}
-              </div>
-              <label className="searchField reviewFilter">
-                <Search />
-                <span className="visuallyHidden">Filter these papers</span>
-                <input type="search" placeholder="Filter" value={query} onChange={(event) => setQuery(event.target.value)} />
-              </label>
-              <span className="headerSpacer" />
-              <Menu
-                label="Group papers"
-                buttonClassName="button"
-                align="end"
-                button={
-                  <>
-                    Group: {grouping === "relevance" ? "None" : grouping === "theme" ? "Theme" : "Year"} <ChevronDown />
-                  </>
-                }
-                items={[
-                  { label: "None", hint: "Best match first", checked: grouping === "relevance", onSelect: () => setGrouping("relevance") },
-                  {
-                    label: "Theme",
-                    hint: review.themes.length ? "The strands of work in the field" : "Too few papers to group",
-                    checked: grouping === "theme",
-                    disabled: !review.themes.length,
-                    onSelect: () => setGrouping("theme"),
-                  },
-                  { label: "Year", hint: "Newest first", checked: grouping === "year", onSelect: () => setGrouping("year") },
-                ]}
-              />
-              {toAdd > 0 && (
-                <button className="button primary" disabled={!!bulk?.startsWith("Adding")} onClick={() => void addKept(review.question)}>
-                  <Plus /> Add {toAdd} kept to library
-                </button>
-              )}
+                </section>
+              </aside>
             </div>
-            {bulk && (
-              <p className="hint" role="status">
-                {bulk}
-              </p>
-            )}
-            {error && (
-              <p className="error" role="alert">
-                {error}
-              </p>
-            )}
-
-            {review.themes.length > 0 && grouping !== "theme" && band !== "out" && (
-              <p className="reviewThemes">
-                <span className="hint">Themes in this literature:</span>
-                {review.themes.map((theme) => (
-                  <button key={theme.name} className="themeChip" title={theme.summary} onClick={() => setGrouping("theme")}>
-                    {theme.name}
-                  </button>
-                ))}
-              </p>
-            )}
-
-            <div ref={list}>
-              {groups.length === 0 ? (
-                <p className="emptyState small">
-                  {query
-                    ? `No papers here match “${query}”.`
-                    : band === "kept"
-                      ? "Nothing kept yet. Press Keep on the papers you want; they can then be exported or added to your library together."
-                      : band === "relevant"
-                        ? "No paper answered the question directly. Look under Related, or edit the search and run it again with broader wording."
-                        : "No papers here."}
-                </p>
-              ) : (
-                groups.map((group) => (
-                  <section key={group.name || "all"} className="reviewGroup" aria-label={group.name || "Papers"}>
-                    {group.name && (
-                      <header>
-                        <h2>
-                          {group.name} <span className="count">{group.papers.length}</span>
-                        </h2>
-                        {group.summary && <p>{group.summary}</p>}
-                      </header>
-                    )}
-                    <ol className="reviewList">
-                      {group.papers.map((paper) => (
-                        <PaperRow
-                          key={paper.id}
-                          paper={paper}
-                          current={current === paper.id}
-                          open={open.has(paper.id)}
-                          adding={adding[paper.id]}
-                          showTheme={grouping !== "theme"}
-                          onFocus={() => setCurrent(paper.id)}
-                          onToggle={() => setOpen((ids) => toggled(ids, paper.id))}
-                          onDecide={(decision) => void decide(paper, decision)}
-                          onAdd={() => void add(paper, review.question)}
-                        />
-                      ))}
-                    </ol>
-                  </section>
-                ))
-              )}
-            </div>
-            {groups.length > 0 && (
-              <p className="hint reviewKeys">
-                Keyboard: <kbd>J</kbd> <kbd>K</kbd> move, <kbd>Y</kbd> keep, <kbd>N</kbd> skip, <kbd>A</kbd> abstract.
-              </p>
-            )}
           </>
         )}
 
-        {review.status !== "running" && review.queries.length > 0 && <SearchRecord review={review} />}
+        {review.status !== "running" && review.queries.length > 0 && <SearchRecord review={review} ref={record} />}
       </div>
     </div>
   );
@@ -666,10 +756,10 @@ function Progress({ review }: { review: Review }) {
             <span>
               {stage.label}
               {stage.key === "searching" && index < at && stats.unique !== undefined && (
-                <span className="hint"> · {plural(stats.unique, "paper")} found</span>
+                <span className="hint"> {plural(stats.unique, "paper")} found</span>
               )}
               {stage.key === "screening" && index === at && stats.screening !== undefined && (
-                <span className="hint"> · {stats.screening} to read</span>
+                <span className="hint"> {stats.screening} to read</span>
               )}
             </span>
           </li>
@@ -714,68 +804,62 @@ function PaperRow({
       <span
         className={`relScore ${band}`}
         title={paper.score === null ? "Could not be rated" : `Relevance ${paper.score} of 10`}
+        role="img"
         aria-label={paper.score === null ? "Not rated" : `Relevance ${paper.score} of 10`}
       >
         {paper.score ?? "–"}
+        {paper.score !== null && <small>/10</small>}
       </span>
       <div className="reviewPaperBody">
-        <span className="mapPaperTitle">
-          {paper.url ? (
-            <a href={paper.url} target="_blank" rel="noreferrer" title="Open the paper's record">
-              <MathText text={paper.title} />
-            </a>
-          ) : (
-            <MathText text={paper.title} />
-          )}
-        </span>
-        <span className="mapPaperMeta">
-          {authorLine(paper.authors, paper.year)}
-          {paper.venue ? ` · ${paper.venue}` : ""}
-          {paper.citation_count ? ` · cited ${NUMBER.format(paper.citation_count)}` : ""}
-        </span>
-        {paper.reason && <span className="reviewReason"><MathText text={paper.reason} /></span>}
-        {paper.quote && <q className="reviewQuote"><MathText text={paper.quote} /></q>}
+        <RecordTitle title={paper.title} url={paper.url} />
+        <Byline authors={paper.authors} year={paper.year} venue={paper.venue}>
+          {!!paper.citation_count && <span>Cited by {NUMBER.format(paper.citation_count)}</span>}
+        </Byline>
+        {paper.reason && <span className="recordReason"><MathText text={paper.reason} /></span>}
+        {paper.quote && !open && <q className="reviewQuote" title="From the abstract, word for word"><MathText text={paper.quote} /></q>}
+        {open && paper.abstract && <p className="reviewAbstract"><MathText text={paper.abstract} /></p>}
         <span className="reviewTags">
+          {paper.abstract && (
+            <button className="textButton" aria-expanded={open} onClick={onToggle}>
+              {open ? "Hide abstract" : "Show abstract"}
+            </button>
+          )}
           {paper.retracted && (
             <span className="pill retracted" title="The journal withdrew this paper. Don&apos;t rely on its findings.">
               Retracted
             </span>
           )}
-          {showTheme && paper.theme && <span className="pill quiet">{paper.theme}</span>}
+          {showTheme && paper.theme && <span>{paper.theme}</span>}
           {paper.found_by === "citations" && (
-            <span className="pill quiet" title="Not returned by the searches. Found among the papers the best matches cite, or that cite them.">
+            <span title="Not returned by the searches. Found among the papers the best matches cite, or that cite them.">
               Found through citations
             </span>
           )}
           {!paper.abstract && (
-            <span className="pill quiet" title="No service had an abstract for it, so it was rated on its title alone.">
+            <span title="No service had an abstract for it, so it was rated on its title alone.">
               Rated on title only
             </span>
           )}
-          {paper.abstract && (
-            <button className="textButton" aria-expanded={open} onClick={onToggle}>
-              {open ? "Hide abstract" : "Abstract"}
-            </button>
-          )}
           {adding?.kind === "failed" && <span className="error">Couldn&apos;t add: {adding.message}</span>}
         </span>
-        {open && paper.abstract && <p className="reviewAbstract"><MathText text={paper.abstract} /></p>}
       </div>
       <div className="reviewActions">
-        <button
-          className={`button small ${paper.decision === "keep" ? "selected kept" : ""}`}
-          aria-pressed={paper.decision === "keep"}
-          onClick={() => onDecide("keep")}
-        >
-          {paper.decision === "keep" && <Check />} Keep
-        </button>
-        <button
-          className={`button small ${paper.decision === "skip" ? "selected" : ""}`}
-          aria-pressed={paper.decision === "skip"}
-          onClick={() => onDecide("skip")}
-        >
-          {paper.decision === "skip" && <Close />} Skip
-        </button>
+        <span className="decision" role="group" aria-label="Your call">
+          <button
+            className={`button small ${paper.decision === "keep" ? "selected kept" : ""}`}
+            aria-pressed={paper.decision === "keep"}
+            onClick={() => onDecide("keep")}
+          >
+            {paper.decision === "keep" && <Check />} Keep
+          </button>
+          <button
+            className={`button small ${paper.decision === "skip" ? "selected" : ""}`}
+            aria-pressed={paper.decision === "skip"}
+            onClick={() => onDecide("skip")}
+          >
+            {paper.decision === "skip" && <Close />} Skip
+          </button>
+        </span>
         {paper.library_paper_id ? (
           <Link className="textButton" href={`/papers/${paper.library_paper_id}`}>
             Open in library
@@ -798,21 +882,72 @@ function PaperRow({
   );
 }
 
+const published = (review: Review) =>
+  review.year_from || review.year_to
+    ? `Papers published ${yearRange(review.year_from, review.year_to)}.`
+    : "Papers from any year.";
+
+/** The databases that answered, for the line under the question. */
+const searched = (stats: Review["stats"]) =>
+  listNames(Object.keys(stats.sources ?? {}).map((s) => SOURCE_NAMES[s] ?? s)) || "the literature";
+
+/** How many papers each step left, in the order a review's flow diagram reports them. */
+function SearchFlow({
+  stats,
+  read,
+  relevant,
+  related,
+}: {
+  stats: Review["stats"];
+  read: number;
+  relevant: number;
+  related: number;
+}) {
+  const steps: Array<{ label: string; count: number | undefined; note?: string }> = [
+    { label: "Records found", count: stats.found },
+    { label: "Without duplicates", count: stats.unique },
+    {
+      label: "Abstracts read",
+      count: read,
+      note: stats.from_citations ? `${NUMBER.format(stats.from_citations)} found through citations` : undefined,
+    },
+    { label: "Relevant", count: relevant, note: `${NUMBER.format(related)} more related` },
+  ];
+  return (
+    <dl className="searchFlow">
+      {steps.map(
+        ({ label, count, note }) =>
+          count !== undefined && (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>
+                {NUMBER.format(count)}
+                {note && <span>{note}</span>}
+              </dd>
+            </div>
+          ),
+      )}
+    </dl>
+  );
+}
+
 /** What was searched and how many papers each step left: enough to check or repeat the search. */
-function SearchRecord({ review }: { review: Review }) {
+function SearchRecord({ review, ref }: { review: Review; ref: React.Ref<HTMLDetailsElement> }) {
   const stats = review.stats;
   const sources = Object.entries(stats.sources ?? {});
   return (
-    <details className="searchRecord">
-      <summary>How this search was done</summary>
+    <details className="searchRecord" ref={ref}>
+      <summary>
+        Search method <ChevronDown className="foldChevron" />
+      </summary>
       <div className="searchRecordBody">
         <div>
           <h3>Searches</h3>
           <ol>
             {review.queries.map((query, index) => (
               <li key={query}>
-                <span className="mono">{query}</span>
-                {stats.per_query?.[index] !== undefined && <span className="hint"> · {plural(stats.per_query[index], "record")}</span>}
+                {query}
+                {stats.per_query?.[index] !== undefined && <span className="hint"> {plural(stats.per_query[index], "record")}</span>}
               </li>
             ))}
           </ol>
