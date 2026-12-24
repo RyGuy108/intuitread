@@ -859,6 +859,54 @@ export interface Review extends ReviewSummary {
   papers: ReviewPaper[];
 }
 
+/** What the team says about a paper; "split" while members disagree. */
+export type Verdict = "keep" | "skip" | "split";
+
+export interface TeamReviewPaper extends ReviewPaper {
+  /** Everyone's calls; `decision` is the viewer's own. */
+  calls: Array<{ user_id: string; name: string; decision: "keep" | "skip" }>;
+  verdict: Verdict | null;
+  /** Who is to screen it, once the work is split. */
+  assigned: string[];
+  team_paper_id: string | null;
+}
+
+/** A literature review that a team screens together. */
+export interface TeamReview extends Omit<Review, "papers"> {
+  folder_id: string;
+  folder_name: string;
+  team_name: string;
+  shared_by_name: string;
+  can_edit: boolean;
+  can_delete: boolean;
+  screeners: Array<{ user_id: string; name: string; done: number; total: number }>;
+  papers: TeamReviewPaper[];
+}
+
+export interface TeamMapPaper extends TeamPaper {
+  reason: string;
+  /** Of the viewer's own copy; null until they have one. */
+  reading_status: ReadingStatus | null;
+}
+
+export interface TeamMap {
+  id: string;
+  topic: string;
+  folder_id: string;
+  folder_name: string;
+  team_name: string;
+  shared_by_name: string;
+  created_at: string;
+  can_delete: boolean;
+  papers: TeamMapPaper[];
+}
+
+/** The reviews and reading maps in a team folder. */
+export interface SharedLists {
+  reviews: Array<{ id: string; question: string; papers: number; kept: number; left_for_me: number; shared_by_name: string; created_at: string }>;
+  maps: Array<{ id: string; topic: string; papers: number; read: number; shared_by_name: string; created_at: string }>;
+}
+
 export interface ReviewRequest {
   question: string;
   year_from: number | null;
@@ -1171,6 +1219,20 @@ export const client = {
   teamPapers: (folderId: string) => request<TeamPaper[]>(`/team-folders/${folderId}/papers`),
   addTeamPapers: (folderId: string, paperIds: string[], withPdf: boolean) =>
     request<TeamPaper[]>(`/team-folders/${folderId}/papers`, json("POST", { paper_ids: paperIds, with_pdf: withPdf })),
+  sharedLists: (folderId: string) => request<SharedLists>(`/team-folders/${folderId}/lists`),
+  shareReview: (folderId: string, reviewId: string) =>
+    request<TeamReview>(`/team-folders/${folderId}/reviews`, json("POST", { review_id: reviewId })),
+  shareMap: (folderId: string, mapId: string, withPdf: boolean) =>
+    request<TeamMap>(`/team-folders/${folderId}/maps`, json("POST", { map_id: mapId, with_pdf: withPdf })),
+  teamReview: (id: string) => request<TeamReview>(`/team-reviews/${id}`),
+  deleteTeamReview: (id: string) => request<void>(`/team-reviews/${id}`, { method: "DELETE" }),
+  callTeamPaper: (reviewId: string, paperId: string, decision: ReviewDecision) =>
+    request<TeamReviewPaper>(`/team-reviews/${reviewId}/papers/${paperId}`, json("PATCH", { decision })),
+  /** Hands the relevant and related papers out; with nobody, takes that back. */
+  splitTeamReview: (id: string, userIds: string[], readers: 1 | 2) =>
+    request<TeamReview>(`/team-reviews/${id}/split`, json("POST", { user_ids: userIds, readers })),
+  teamMap: (id: string) => request<TeamMap>(`/team-maps/${id}`),
+  deleteTeamMap: (id: string) => request<void>(`/team-maps/${id}`, { method: "DELETE" }),
   removeTeamPaper: (id: string) => request<void>(`/team-papers/${id}`, { method: "DELETE" }),
   /** For the whole team: members' copies follow, except details they have changed themselves. */
   updateTeamPaper: (id: string, patch: DetailsPatch) => request<TeamPaper>(`/team-papers/${id}`, json("PATCH", patch)),
@@ -1429,4 +1491,6 @@ export const client = {
 
 export const reviewExportUrl = (id: string, kind: "bib" | "ris" | "csv", papers: "kept" | "relevant" | "all") =>
   `${api}/reviews/${id}/export.${kind}?papers=${papers}`;
+export const teamReviewExportUrl = (id: string, kind: "bib" | "ris" | "csv", papers: "kept" | "all") =>
+  `${api}/team-reviews/${id}/export.${kind}?papers=${papers}`;
 export const memoryUrl = (paperId: string) => `${api}/papers/${paperId}/memory.md`;

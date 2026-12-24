@@ -225,12 +225,17 @@ a team of several computers needs IntuitRead on a server ([docs/hosting.md](docs
   one `.bib` or `.ris` file for all of them. Correcting a paper there corrects it in every member's
   copy, except a detail they changed themselves. In the reader, correcting your own copy can correct
   the team's too.
+- **Reviews and reading maps.** **Share with team** on a finished literature review gives the team a
+  copy to screen together: each paper shows who keeps and who skips it, the work can be split between
+  people (one or two for each paper), and the kept papers go into the folder. The screening log (CSV)
+  has everyone's calls. A shared reading map brings its papers along, and each person follows it with
+  progress only they see.
 - **Owners** manage people and see how many new papers the AI took on for each, never private notes.
 - Someone who leaves takes their shared notes along. Papers they added stay with the team, and
   everyone keeps their own copies.
 - A team whose owner is on the Enterprise plan shares one allowance (see docs/hosting.md).
 
-Websites, reviews and reading maps can't be shared with a team yet.
+Websites can't be shared with a team yet.
 
 ## What the MVP does
 

@@ -7148,3 +7148,70 @@ kbd {
 .referenceFoot .missing {
   color: var(--warn-fg);
 }
+
+/* Reviews and reading maps of a team */
+.teamLists {
+  display: grid;
+  gap: 32px;
+  padding: 12px 24px 32px;
+}
+.savedTable .sharer {
+  width: 1%;
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+.teamCalls {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+.teamCalls.split {
+  color: var(--warn-fg);
+}
+.screeners {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.screeners li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  padding: 6px 0;
+  font-size: 13px;
+}
+.screeners li > span:nth-child(2) {
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.screeners .progressBar {
+  grid-column: 1 / -1;
+}
+.reviewRail section > .button {
+  margin-top: 10px;
+}
+.splitPeople {
+  display: grid;
+  gap: 8px;
+  max-height: 220px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 0;
+}
+.recordOpen {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.recordOpen:hover {
+  color: var(--accent-text);
+}
+.splitPeople legend {
+  padding: 0;
+  margin-bottom: 8px;
+}

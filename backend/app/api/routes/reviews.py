@@ -1,5 +1,6 @@
 """Literature reviews: search the literature for a question, screen it, keep what matters."""
 
+from collections.abc import Sequence
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
@@ -15,7 +16,7 @@ from app.api.schemas import (
     ReviewPaperOut,
     ReviewSummaryOut,
 )
-from app.db.models import ListMessage, LiteratureReview, ReviewPaper
+from app.db.models import ListMessage, LiteratureReview, RatedPaper, ReviewPaper
 from app.domain.paper import PaperMetadata
 from app.services.assisted_review import STOPPED, has_stopped, is_assisted
 from app.services.literature_review import RELATED, RELEVANT
@@ -29,10 +30,12 @@ router = APIRouter(tags=["literature reviews"])
 INTERRUPTED = "The search was interrupted (the app restarted). Run it again."
 
 
-def _paper_out(paper: ReviewPaper, library: list[LibraryEntry]) -> ReviewPaperOut:
+def paper_out(
+    paper_id: str, paper: RatedPaper, decision: str | None, library: Sequence[LibraryEntry]
+) -> ReviewPaperOut:
     record = PaperMetadata.model_validate(paper.record)
     return ReviewPaperOut(
-        id=paper.id,
+        id=paper_id,
         title=record.title,
         authors=list(record.authors),
         year=record.year,
@@ -52,10 +55,14 @@ def _paper_out(paper: ReviewPaper, library: list[LibraryEntry]) -> ReviewPaperOu
         reason=paper.reason,
         quote=paper.quote,
         theme=paper.theme,
-        decision=paper.decision,
+        decision=decision,
         link=import_link(record),
         library_paper_id=library_owner(library, record),
     )
+
+
+def _paper_out(paper: ReviewPaper, library: Sequence[LibraryEntry]) -> ReviewPaperOut:
+    return paper_out(paper.id, paper, paper.decision, library)
 
 
 async def _load(session: SessionDep, runner: ReviewRunnerDep, review_id: str) -> LiteratureReview:
@@ -238,6 +245,40 @@ EXPORTS = {
 }
 
 
+def download(
+    question: str, kind: Literal["bib", "ris", "csv"], papers: Sequence[tuple[RatedPaper, str]]
+) -> Response:
+    """A review's papers as a file, each with what was decided on it."""
+    if kind == "csv":
+        media, body = (
+            "text/csv",
+            screening_csv(
+                [
+                    {
+                        "record": p.record,
+                        "score": p.score,
+                        "checked": p.checked,
+                        "theme": p.theme,
+                        "decision": decision,
+                        "found_by": p.found_by,
+                        "reason": p.reason,
+                        "quote": p.quote,
+                    }
+                    for p, decision in papers
+                ]
+            ),
+        )
+    else:
+        media, render = EXPORTS[kind]
+        body = render([p.record for p, _ in papers])
+    name = safe_filename(question)[:60] or "review"
+    return Response(
+        body,
+        media_type=f"{media}; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{name}.{kind}"'},
+    )
+
+
 @router.get("/reviews/{review_id}/export.{kind}")
 async def export_review(
     review_id: str,
@@ -259,31 +300,4 @@ async def export_review(
         chosen = [
             p for p in rows if p.score is not None and p.score >= RELEVANT and p.decision != "skip"
         ]
-    if kind == "csv":
-        media, body = (
-            "text/csv",
-            screening_csv(
-                [
-                    {
-                        "record": p.record,
-                        "score": p.score,
-                        "checked": p.checked,
-                        "theme": p.theme,
-                        "decision": p.decision,
-                        "found_by": p.found_by,
-                        "reason": p.reason,
-                        "quote": p.quote,
-                    }
-                    for p in chosen
-                ]
-            ),
-        )
-    else:
-        media, render = EXPORTS[kind]
-        body = render([p.record for p in chosen])
-    name = safe_filename(review.question)[:60] or "review"
-    return Response(
-        body,
-        media_type=f"{media}; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{name}.{kind}"'},
-    )
+    return download(review.question, kind, [(p, p.decision or "") for p in chosen])

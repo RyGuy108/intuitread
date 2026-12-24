@@ -16,7 +16,7 @@ import {
 import { placeByYear } from "@/lib/reading-order";
 import { SOURCE_NAMES, listNames } from "@/lib/search-gaps";
 import { useOnReturn } from "@/lib/use-on-return";
-import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, Close, FolderIcon, Minus, More, Pencil, Plus, Search, Trash } from "./icons";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, Close, FolderIcon, Minus, More, Pencil, Plus, Search, Trash, PeopleIcon } from "./icons";
 import { MathText } from "./math-text";
 import { ConfirmButton, InlineInput } from "./inline-controls";
 import { AskButton, CHAT_COVERS, ListChat, WithListChat } from "./list-chat";
@@ -344,7 +344,7 @@ function SavedMapRow({
   );
 }
 
-function Progress({ done, total }: { done: number; total: number }) {
+export function Progress({ done, total }: { done: number; total: number }) {
   return (
     <span className="progressBar" aria-hidden>
       <span style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
@@ -583,11 +583,14 @@ export function ReadingMapDetail({
   onBack,
   onChanged,
   onDeleted,
+  onShare,
 }: {
   mapId: string;
   onBack: () => void;
   onChanged: () => void;
   onDeleted: () => void | Promise<void>;
+  /** Put it in a team folder, with its papers. Left out where there can be no teams. */
+  onShare?: (map: ReadingMap) => void;
 }) {
   const router = useRouter();
   const [map, setMap] = useState<ReadingMap | null>(null);
@@ -713,6 +716,11 @@ export function ReadingMapDetail({
             void client.deleteReadingMap(map.id).then(onDeleted, (caught: Error) => setError(caught.message))
           }
         />
+        {onShare && map.papers.length > 0 && (
+          <button className="button" onClick={() => onShare(map)}>
+            <PeopleIcon /> Share with team
+          </button>
+        )}
         <AskButton open={asking} onToggle={() => setAsking(!asking)} />
         {next && (
           <button className="button primary" onClick={() => router.push(`/papers/${next.paper_id}`)}>

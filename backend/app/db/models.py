@@ -355,38 +355,25 @@ class LibraryMessage(Owned, Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
-class LiteratureReview(Owned, Base):
+class SearchRecord:
     """A search of the literature for one question, and how it was done."""
 
-    __tablename__ = "literature_reviews"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
     question: Mapped[str] = mapped_column(Text)
     year_from: Mapped[int | None] = mapped_column(Integer)
     year_to: Mapped[int | None] = mapped_column(Integer)
     # "quick" or "thorough": how many papers are screened.
     depth: Mapped[str] = mapped_column(String(20))
-    # "running", "done" or "failed".
-    status: Mapped[str] = mapped_column(String(20), default="running")
-    error: Mapped[str | None] = mapped_column(Text)
     queries: Mapped[list[str]] = mapped_column(JSON, default=list)
     criteria: Mapped[list[str]] = mapped_column(JSON, default=list)
     # [{"name": ..., "summary": ...}]: the strands of work the relevant papers fall into.
     themes: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     # Counts for "How this search was done": per source, per query, duplicates, screened.
     stats: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
-class ReviewPaper(Base):
+class RatedPaper:
     """A paper a literature review found and rated, whether or not it is in the library."""
 
-    __tablename__ = "review_papers"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
-    review_id: Mapped[str] = mapped_column(
-        ForeignKey("literature_reviews.id", ondelete="CASCADE"), index=True
-    )
     # The record as the search services gave it (app.domain.paper.PaperMetadata).
     record: Mapped[dict[str, Any]] = mapped_column(JSON)
     sources: Mapped[list[str]] = mapped_column(JSON, default=list)
@@ -401,10 +388,29 @@ class ReviewPaper(Base):
     reason: Mapped[str] = mapped_column(Text, default="")
     # A sentence checked to be in the abstract.
     quote: Mapped[str] = mapped_column(Text, default="")
-    # The reader's own call: "keep", "skip" or null.
-    decision: Mapped[str | None] = mapped_column(String(10))
     # The theme it was grouped under (a name from the review's themes), or "".
     theme: Mapped[str] = mapped_column(String(120), default="")
+
+
+class LiteratureReview(SearchRecord, Owned, Base):
+    __tablename__ = "literature_reviews"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    # "running", "done" or "failed".
+    status: Mapped[str] = mapped_column(String(20), default="running")
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ReviewPaper(RatedPaper, Base):
+    __tablename__ = "review_papers"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    review_id: Mapped[str] = mapped_column(
+        ForeignKey("literature_reviews.id", ondelete="CASCADE"), index=True
+    )
+    # The reader's own call: "keep", "skip" or null.
+    decision: Mapped[str | None] = mapped_column(String(10))
 
 
 class ManuscriptCheck(Owned, Base):
@@ -547,6 +553,65 @@ class TeamCopy(Base):
     )
     paper_id: Mapped[str] = mapped_column(ForeignKey("papers.id", ondelete="CASCADE"), index=True)
     same_file: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class TeamReview(SearchRecord, Base):
+    """A literature review that a team screens together. It is a copy: the review of whoever
+    shared it stays theirs, and what they do there later is not seen here."""
+
+    __tablename__ = "team_reviews"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    folder_id: Mapped[str] = mapped_column(
+        ForeignKey("team_folders.id", ondelete="CASCADE"), index=True
+    )
+    # The review it was copied from, which may be gone.
+    source_id: Mapped[str] = mapped_column(String(32))
+    shared_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    searched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class TeamReviewPaper(RatedPaper, Base):
+    __tablename__ = "team_review_papers"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    review_id: Mapped[str] = mapped_column(
+        ForeignKey("team_reviews.id", ondelete="CASCADE"), index=True
+    )
+    # The ids of the members who are to screen it, once the work is split.
+    assigned: Mapped[list[str]] = mapped_column(JSON, default=list)
+
+
+class TeamCall(Base):
+    """What one member says about a paper of a team's review: "keep" or "skip"."""
+
+    __tablename__ = "team_calls"
+
+    paper_id: Mapped[str] = mapped_column(
+        ForeignKey("team_review_papers.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    decision: Mapped[str] = mapped_column(String(10))
+
+
+class TeamMap(Base):
+    """A reading map for a team: papers of its folder in the order to read them."""
+
+    __tablename__ = "team_maps"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    folder_id: Mapped[str] = mapped_column(
+        ForeignKey("team_folders.id", ondelete="CASCADE"), index=True
+    )
+    source_id: Mapped[str] = mapped_column(String(32))
+    topic: Mapped[str] = mapped_column(String(300))
+    # [{"team_paper_id": ..., "reason": ...}]. A paper taken out of the folder drops out on read.
+    items: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    shared_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class NoteShare(Base):
