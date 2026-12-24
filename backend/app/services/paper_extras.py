@@ -1,0 +1,85 @@
+"""The Guide ("Before you read") and the structured summary, each written once per paper.
+
+app.services.paper_prep decides when: in the background as soon as a paper is added, or when the
+reader asks for one again.
+"""
+
+from collections.abc import Callable, Sequence
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.ai.base import Explainer, Level, PaperContext, PrereqRequest, SummaryRequest
+from app.db.models import Paper
+from app.services.paper_check import LibraryEntry, PaperChecker, mark_owned
+from app.services.prerequisites import PrereqStore, Prerequisites
+from app.services.structured_summary import SummaryStore, cite_points
+
+GUIDE = "guide"
+SUMMARY = "summary"
+
+
+async def library_entries(session: AsyncSession) -> list[LibraryEntry]:
+    rows = await session.execute(
+        select(Paper.id, Paper.title, Paper.doi, Paper.arxiv_id, Paper.authors, Paper.year)
+    )
+    return [LibraryEntry(r.id, r.title, r.doi, r.arxiv_id, r.authors or (), r.year) for r in rows]
+
+
+class GuideExtra:
+    name = GUIDE
+
+    def __init__(
+        self,
+        explainer: Explainer,
+        checker: PaperChecker,
+        store: PrereqStore,
+        sessions: async_sessionmaker[AsyncSession],
+        prefetch: Callable[[Sequence[str]], None],
+    ) -> None:
+        self._explainer = explainer
+        self._checker = checker
+        self._store = store
+        self._sessions = sessions
+        # Downloads the recommended papers ahead of time, so Add takes a moment.
+        self._prefetch = prefetch
+
+    def saved(self, paper_id: str) -> bool:
+        return self._store.read(paper_id) is not None
+
+    async def write(self, context: PaperContext, level: Level) -> None:
+        draft = await self._explainer.prerequisites(context, PrereqRequest(level=level))
+        async with self._sessions() as session:
+            entries = await library_entries(session)
+        library = [e for e in entries if e.paper_id != context.paper_id]
+        checked = await self._checker.check(draft.papers, library)
+        # A paper is never its own prerequisite.
+        itself = [e for e in entries if e.paper_id == context.paper_id]
+        papers = [p for p in checked.papers if not mark_owned([p], itself)[0].library_paper_id]
+        self._store.write(
+            context.paper_id,
+            Prerequisites(
+                level=level,
+                overview=draft.overview,
+                concepts=draft.concepts,
+                papers=papers,
+                not_found=checked.not_found,
+                unchecked=checked.unchecked,
+            ),
+        )
+        self._prefetch([p.link for p in papers if p.link and not p.library_paper_id])
+
+
+class SummaryExtra:
+    name = SUMMARY
+
+    def __init__(self, explainer: Explainer, store: SummaryStore) -> None:
+        self._explainer = explainer
+        self._store = store
+
+    def saved(self, paper_id: str) -> bool:
+        return self._store.read(paper_id) is not None
+
+    async def write(self, context: PaperContext, level: Level) -> None:
+        draft = await self._explainer.structured_summary(context, SummaryRequest(level=level))
+        self._store.write(context.paper_id, cite_points(list(context.pages), draft.points, level))

@@ -12,7 +12,7 @@ from app.providers.crossref import CrossrefProvider, author_name, to_metadata
 from app.services.importer import LinkImporter
 from app.services.pdf_fetcher import PdfFetcher
 from app.services.pdf_text import extract_pdf, find_dois
-from tests.conftest import FakeImporter
+from tests.conftest import FakeImporter, wait_for_details
 from tests.pdf_factory import make_pdf
 
 TITLE = "Sparse Attention for Long Documents"
@@ -198,7 +198,9 @@ def test_upload_saves_the_found_details(
     response = client.post(
         "/api/v1/papers/upload", files={"file": ("sparse.pdf", paper_pdf, "application/pdf")}
     )
-    paper = response.json()
+    # The answer does not wait for the lookup; the details follow.
+    assert response.json()["details_pending"] is True
+    paper = client.get(f"/api/v1/papers/{wait_for_details(client, response.json()['id'])}").json()
     assert paper["venue"] == "Journal of Tests & Trials"
     assert (paper["volume"], paper["issue"], paper["page_range"]) == ("12", "3", "101-118")
     assert paper["entry_type"] == "article-journal"

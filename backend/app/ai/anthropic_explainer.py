@@ -1,6 +1,7 @@
 import base64
 import json
 from collections import Counter
+from collections.abc import Callable
 from typing import Any, cast
 
 import anthropic
@@ -48,7 +49,6 @@ from app.ai.prompts import (
     THEME_SYSTEM_PROMPT,
     chat_instruction,
     cite_instruction,
-    digest_block,
     digest_instruction,
     explain_instruction,
     library_block,
@@ -56,6 +56,7 @@ from app.ai.prompts import (
     paper_block,
     prerequisites_instruction,
     reading_map_instruction,
+    record_block,
     review_plan_instruction,
     screen_instruction,
     summary_instruction,
@@ -224,7 +225,8 @@ class AnthropicExplainer:
         return ChatDraft(answer=out.answer, quotes=out.quotes)
 
     async def digest(self, paper: PaperContext, request: DigestRequest) -> str:
-        out = await self._call(paper, [{"role": "user", "content": digest_instruction(request)}])
+        messages = [{"role": "user", "content": digest_instruction(request)}]
+        out = await self._call(paper, messages, on_start=request.on_start)
         return out.answer
 
     async def cite(self, paper: PaperContext, request: CiteRequest) -> CiteDraft:
@@ -280,20 +282,26 @@ class AnthropicExplainer:
         messages = [{"role": "user", "content": theme_instruction(request)}]
         return await self._send_as(ThemeDraft, THEME_SCHEMA, system, messages)
 
-    async def _call(self, paper: PaperContext, messages: list[dict[str, Any]]) -> _Output:
+    async def _call(
+        self,
+        paper: PaperContext,
+        messages: list[dict[str, Any]],
+        *,
+        on_start: Callable[[], None] | None = None,
+    ) -> _Output:
         # The instructions and the paper text form a stable prefix shared by every call on the
         # same paper, so the first cache breakpoint sits right after the paper. The digest call
         # made on upload writes it, so the reader's first question reads the paper from cache.
         # The reading notes get a second breakpoint: they change once or twice per paper.
+        record: dict[str, Any] = {"type": "text", "text": record_block(paper)}
+        if paper.digest.strip():
+            record["cache_control"] = self._cache
         system: list[dict[str, Any]] = [
             {"type": "text", "text": SYSTEM_PROMPT},
             {"type": "text", "text": paper_block(paper), "cache_control": self._cache},
+            record,
         ]
-        if paper.digest.strip():
-            system.append(
-                {"type": "text", "text": digest_block(paper), "cache_control": self._cache}
-            )
-        return await self._send(system, messages)
+        return await self._send_as(_Output, OUTPUT_SCHEMA, system, messages, on_start=on_start)
 
     async def _send(self, system: list[dict[str, Any]], messages: list[dict[str, Any]]) -> _Output:
         return await self._send_as(_Output, OUTPUT_SCHEMA, system, messages)
@@ -307,6 +315,7 @@ class AnthropicExplainer:
         *,
         effort: str | None = None,
         model: str | None = None,
+        on_start: Callable[[], None] | None = None,
     ) -> Draft:
         try:
             async with self._client.beta.messages.stream(
@@ -324,6 +333,9 @@ class AnthropicExplainer:
                 betas=[FALLBACK_BETA],
                 fallbacks="default",
             ) as stream:
+                if on_start is not None:
+                    async for _ in stream:
+                        on_start()  # on every event; only the first one matters
                 response = await stream.get_final_message()
         except anthropic.RateLimitError as error:
             raise AIProviderError("Claude is rate limited; try again in a moment") from error

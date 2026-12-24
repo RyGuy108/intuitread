@@ -224,12 +224,14 @@ def test_paper_is_read_on_upload_and_answers_use_the_notes(
     client: TestClient, paper_id: str, explainer: RecordingExplainer
 ) -> None:
     status = _wait_until_read(client, paper_id)
+    status.pop("writing")
     assert status == {
         "state": "ready",
         "stages_done": 2,
         "stages_total": 2,
         "stage": None,
         "error": None,
+        "details_pending": False,
     }
     # Read once, map then deep, with no question asked.
     assert [d.stage for d in explainer.digests] == ["map", "deep"]

@@ -16,7 +16,9 @@ from fastapi import (
 from fastapi.responses import FileResponse
 from sqlalchemy import or_, select
 
+from app.ai.base import Level
 from app.api.deps import (
+    DetailsDep,
     ImporterDep,
     MemoryDep,
     PrepDep,
@@ -55,7 +57,7 @@ from app.services.link_parser import UnsupportedLinkError
 from app.services.markdown_export import paper_markdown
 from app.services.paper_service import create_paper
 from app.services.pdf_fetcher import PdfDownloadError
-from app.services.pdf_text import InvalidPdfError, clean_pages
+from app.services.pdf_text import InvalidPdfError, clean_pages, extract_pdf, printed_details
 from app.services.wikilinks import LinkResolver, excerpt_around_link, safe_filename
 
 router = APIRouter(tags=["library"])
@@ -166,23 +168,27 @@ async def upload_paper(
     response: Response,
     session: SessionDep,
     storage: StorageDep,
-    importer: ImporterDep,
+    details: DetailsDep,
     prep: PrepDep,
     file: Annotated[UploadFile, File()],
     folder_id: Annotated[str | None, Form()] = None,
     allow_duplicate: Annotated[bool, Form()] = False,
+    level: Annotated[Level, Form()] = Level.UNDERGRAD,
 ) -> AddedPaperOut:
     """Add a PDF. When the library has the paper already, that copy is returned with status 200
-    and ``already_in_library``, and nothing is added unless ``allow_duplicate`` is set."""
+    and ``already_in_library``, and nothing is added unless ``allow_duplicate`` is set.
+
+    Answers as soon as the paper is saved. Its details are looked up, and its notes, Guide and
+    summary (for ``level``) written, in the background."""
     settings: Settings = request.app.state.settings
     data = await file.read(settings.max_pdf_bytes + 1)
     if len(data) > settings.max_pdf_bytes:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "PDF is larger than the limit")
     await _check_folder(session, folder_id)
     try:
-        metadata = await importer.identify(data)
+        extracted = extract_pdf(data)
         if not allow_duplicate:
-            owned = await find_copy(session, storage, data, metadata)
+            owned = await find_copy(session, storage, data, printed_details(extracted))
             if owned is not None:
                 return _already_in_library(owned, response)
         paper = await create_paper(
@@ -190,13 +196,14 @@ async def upload_paper(
             storage,
             data,
             filename=file.filename or "paper.pdf",
-            metadata=metadata,
             folder_id=folder_id,
+            extracted=extracted,
         )
     except InvalidPdfError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
-    prep.start(paper.id)
-    return AddedPaperOut.model_validate(paper)
+    details.start(paper.id)
+    prep.start(paper.id, level)
+    return AddedPaperOut.model_validate(paper).model_copy(update={"details_pending": True})
 
 
 @router.post("/papers/import", response_model=AddedPaperOut, status_code=status.HTTP_201_CREATED)
@@ -206,6 +213,7 @@ async def import_paper(
     session: SessionDep,
     storage: StorageDep,
     importer: ImporterDep,
+    details: DetailsDep,
     prep: PrepDep,
 ) -> AddedPaperOut:
     """Add a paper from an arXiv link, a DOI or a PDF link. A paper the library has already is
@@ -217,8 +225,10 @@ async def import_paper(
             return _already_in_library(owned, response)
     try:
         imported = await importer.fetch(payload.link)
+        extracted = extract_pdf(imported.data)
         if not payload.allow_duplicate:
-            owned = await find_copy(session, storage, imported.data, imported.metadata)
+            known = imported.metadata or printed_details(extracted)
+            owned = await find_copy(session, storage, imported.data, known)
             if owned is not None:
                 return _already_in_library(owned, response)
         paper = await create_paper(
@@ -229,6 +239,7 @@ async def import_paper(
             metadata=imported.metadata,
             folder_id=payload.folder_id,
             source_url=imported.source_url,
+            extracted=extracted,
         )
     except (UnsupportedLinkError, InvalidPdfError) as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
@@ -236,8 +247,12 @@ async def import_paper(
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from error
     except (PdfDownloadError, ProviderResponseError) as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
-    prep.start(paper.id)
-    return AddedPaperOut.model_validate(paper)
+    if imported.metadata is None:
+        details.start(paper.id)
+    prep.start(paper.id, payload.level)
+    return AddedPaperOut.model_validate(paper).model_copy(
+        update={"details_pending": imported.metadata is None}
+    )
 
 
 def _already_in_library(paper: Paper, response: Response) -> AddedPaperOut:
@@ -379,6 +394,7 @@ async def delete_paper(
     session: SessionDep,
     storage: StorageDep,
     memory: MemoryDep,
+    details: DetailsDep,
     prep: PrepDep,
     prereqs: PrereqDep,
     summaries: SummaryDep,
@@ -389,6 +405,7 @@ async def delete_paper(
     await session.commit()
     storage.delete(key)
     memory.delete(paper_id)
+    details.forget(paper_id)
     prep.forget(paper_id)
     prereqs.delete(paper_id)
     summaries.delete(paper_id)
@@ -401,7 +418,12 @@ async def get_pdf(paper_id: str, session: SessionDep, storage: StorageDep) -> Fi
     path = storage.path(paper.pdf_key)
     if not path.exists():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "PDF file is missing")
-    return FileResponse(path, media_type="application/pdf")
+    # A paper's PDF never changes, so a browser that has it need not ask again.
+    return FileResponse(
+        path,
+        media_type="application/pdf",
+        headers={"Cache-Control": "private, max-age=604800, immutable"},
+    )
 
 
 @router.get("/papers/{paper_id}/backlinks", response_model=list[BacklinkOut])

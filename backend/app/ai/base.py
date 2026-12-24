@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
@@ -130,6 +130,9 @@ class SummaryDraft(BaseModel):
 @dataclass(frozen=True)
 class DigestRequest:
     stage: DigestStage
+    # Called when the model begins to answer: from then on the paper is in its prompt cache, and
+    # other calls on the same paper read it from there instead of paying for it again.
+    on_start: Callable[[], None] | None = None
 
 
 class KeyTerm(BaseModel):

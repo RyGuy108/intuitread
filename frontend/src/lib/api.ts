@@ -61,7 +61,11 @@ export interface Paper extends PaperSummary {
 }
 
 /** What an upload or import gives back: the new paper, or the one the library already had. */
-export type AddedPaper = Paper & { already_in_library: boolean };
+export type AddedPaper = Paper & {
+  already_in_library: boolean;
+  /** Its authors, year and venue are still being looked up. */
+  details_pending: boolean;
+};
 
 /** The bibliographic details a reader can correct. */
 export type PaperDetails = Pick<
@@ -185,6 +189,10 @@ export interface Prep {
   stages_total: number;
   stage: "map" | "deep" | null;
   error: string | null;
+  /** What is being written in the background now. */
+  writing: Array<"guide" | "summary">;
+  /** The paper's authors, year and venue are still being looked up. */
+  details_pending: boolean;
 }
 
 export interface Backlink {
@@ -403,11 +411,13 @@ export const client = {
     return request<PaperSummary[]>(`/papers${suffix}`);
   },
   paper: (id: string) => request<Paper>(`/papers/${id}`),
-  upload: (file: File, folder_id: string | null, allow_duplicate = false) => {
+  /** `level` is the one the paper's Guide and summary are written for, right after the upload. */
+  upload: (file: File, folder_id: string | null, level: Level, allow_duplicate = false) => {
     const body = new FormData();
     body.set("file", file);
     if (allow_duplicate) body.set("allow_duplicate", "true");
     if (folder_id) body.set("folder_id", folder_id);
+    body.set("level", level);
     return request<AddedPaper>("/papers/upload", { method: "POST", body });
   },
   zoteroCollections: (user_id: string, api_key: string) =>
@@ -419,8 +429,8 @@ export const client = {
     collection_name?: string;
     limit: number;
   }) => request<ZoteroImportResult>("/import/zotero", json("POST", body)),
-  importLink: (link: string, folder_id: string | null, allow_duplicate = false) =>
-    request<AddedPaper>("/papers/import", json("POST", { link, folder_id, allow_duplicate })),
+  importLink: (link: string, folder_id: string | null, level: Level, allow_duplicate = false) =>
+    request<AddedPaper>("/papers/import", json("POST", { link, folder_id, level, allow_duplicate })),
   updatePaper: (
     id: string,
     patch: Partial<Pick<Paper, "summary" | "folder_id" | "reading_status" | "cite_key" | "details_source"> & PaperDetails> & {
@@ -478,14 +488,22 @@ export const client = {
     request<ChatMessage[]>(`/papers/${paperId}/cite`, json("POST", { question })),
   structuredSummary: (paperId: string) =>
     request<StructuredSummary | null>(`/papers/${paperId}/structured-summary`),
+  /** The summary once the background write of it ends; null when there is none to wait for. */
+  awaitStructuredSummary: (paperId: string, level: Level) =>
+    request<StructuredSummary | null>(`/papers/${paperId}/structured-summary?wait=true&level=${level}`),
   writeStructuredSummary: (paperId: string, level: Level) =>
     request<StructuredSummary>(`/papers/${paperId}/structured-summary`, json("POST", { level })),
   memory: (paperId: string) => request<Memory>(`/papers/${paperId}/memory`),
-  prep: (paperId: string) => request<Prep>(`/papers/${paperId}/prep`),
+  /** `opened` puts the paper ahead of others waiting to be read. */
+  prep: (paperId: string, level: Level, opened = true) =>
+    request<Prep>(`/papers/${paperId}/prep?level=${level}&opened=${opened}`),
   updateMemory: (paperId: string, notes: string) =>
     request<Memory>(`/papers/${paperId}/memory`, json("PUT", { notes })),
 
   prerequisites: (paperId: string) => request<Prerequisites | null>(`/papers/${paperId}/prerequisites`),
+  /** The Guide once the background write of it ends; null when there is none to wait for. */
+  awaitPrerequisites: (paperId: string, level: Level) =>
+    request<Prerequisites | null>(`/papers/${paperId}/prerequisites?wait=true&level=${level}`),
   findPrerequisites: (paperId: string, level: Level) =>
     request<Prerequisites>(`/papers/${paperId}/prerequisites`, json("POST", { level })),
   libraryChat: () => request<LibraryMessage[]>("/library/chat"),

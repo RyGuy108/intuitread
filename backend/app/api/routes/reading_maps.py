@@ -5,7 +5,6 @@ from sqlalchemy import select
 
 from app.ai.base import AIProviderError, AIRefusedError
 from app.api.deps import ExplainerDep, MapFinderDep, SessionDep
-from app.api.routes.discover import _library
 from app.api.schemas import (
     ReadingMapCreate,
     ReadingMapOut,
@@ -16,6 +15,7 @@ from app.api.schemas import (
 )
 from app.db.models import Folder, Paper, ReadingMap
 from app.services.literature_search import SearchUnavailableError
+from app.services.paper_extras import library_entries as _library
 from app.services.reading_map import NoResultsError
 
 router = APIRouter(tags=["reading maps"])

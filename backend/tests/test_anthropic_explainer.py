@@ -78,7 +78,11 @@ def test_explain_request_shape() -> None:
     assert call["output_config"]["format"]["type"] == "json_schema"
     system = call["system"]
     assert system[1]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
-    assert len(system) == 2  # no reading notes yet
+    # No reading notes yet: only the title and authors, outside the cached part.
+    assert system[2] == {
+        "type": "text",
+        "text": "<record>\nTitle: A Paper\nAuthors: Ada\n</record>",
+    }
     assert "[Page 2]\nSecond page." in system[1]["text"]
     content = call["messages"][0]["content"]
     assert content[0]["type"] == "image" and content[0]["source"]["media_type"] == "image/png"
@@ -125,8 +129,35 @@ def test_reading_notes_follow_the_paper_with_their_own_cache_point() -> None:
     asyncio.run(_explainer(client).chat(read, ChatRequest("q", Level.GRAD)))
     system = client.calls[0]["system"]
     assert "<paper>" in system[1]["text"]
-    assert system[2]["text"].startswith("<reading_notes>\n## Overview")
+    assert "<reading_notes>\n## Overview" in system[2]["text"]
     assert system[2]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
+
+
+def test_a_new_title_keeps_the_cached_paper() -> None:
+    client = FakeClient(json.dumps({"answer": "A"}))
+    for title in ("As printed", "As published"):
+        paper = PaperContext("p1", title, [], [(1, "First page.")])
+        asyncio.run(_explainer(client).chat(paper, ChatRequest("q", Level.GRAD)))
+    before, after = (call["system"] for call in client.calls)
+    assert before[:2] == after[:2] and before[2] != after[2]
+
+
+def test_says_when_the_model_begins_to_answer() -> None:
+    """The start is reported before the answer is complete, and the answer still arrives."""
+    seen: list[str] = []
+
+    class Events(FakeStream):
+        async def __aiter__(self) -> Any:
+            for name in ("message_start", "message_stop"):
+                seen.append(name)
+                yield name
+
+    client = FakeClient("")
+    stream = Events(json.dumps({"answer": "Notes"}))
+    client.beta.messages.stream = lambda **_: stream
+    request = DigestRequest(DigestStage.MAP, on_start=lambda: seen.append("started"))
+    assert asyncio.run(_explainer(client).digest(PAPER, request)) == "Notes"
+    assert seen[:2] == ["message_start", "started"]
 
 
 @pytest.mark.parametrize(

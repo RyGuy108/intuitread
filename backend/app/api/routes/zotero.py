@@ -57,7 +57,9 @@ async def zotero_import(
     except ProviderResponseError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
     for paper in result.imported:
-        prep.start(paper.id)
+        # A collection can hold many papers that are never opened: their Guide and summary, two
+        # more AI calls each, wait until the paper is first opened.
+        prep.start(paper.id, extras=False)
     return ZoteroImportOut(
         folder_id=result.folder_id,
         imported=[PaperSummaryOut.model_validate(paper) for paper in result.imported],

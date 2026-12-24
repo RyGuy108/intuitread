@@ -70,6 +70,22 @@ function crop(doc: PDFDocumentProxy, page: number, box: Box, trim: boolean): Pro
   return found;
 }
 
+/** What to cut out for an entry. One without a region gets no crop: the empty box is null at once. */
+const captionCrop = (entry: CaptionEntry): [number, Box, boolean] => [entry.page, entry.box ?? EMPTY_BOX, true];
+
+/** Cut every figure and table out ahead of time, one after the other, in the Figures view's order. */
+export async function prepareFigures(
+  doc: PDFDocumentProxy,
+  sizes: PageSize[],
+  structure: Block[][],
+  stopped: () => boolean,
+): Promise<void> {
+  for (const entry of findCaptions(structure, sizes)) {
+    if (stopped()) return;
+    await crop(doc, ...captionCrop(entry)).catch(() => null);
+  }
+}
+
 interface GalleryProps {
   doc: PDFDocumentProxy | null;
   sizes: PageSize[];
@@ -122,8 +138,7 @@ function Reading() {
 export function FiguresView({ doc, sizes, structure, onJump, onExplain, onAsk, onBack }: GalleryProps & { onBack: () => void }) {
   const [filter, setFilter] = useState<"all" | "figure" | "table">("all");
   const entries = useMemo(() => (structure ? findCaptions(structure, sizes) : []), [structure, sizes]);
-  // Entries without a region get no crop: the empty box comes back as null right away.
-  const images = useCrops<CaptionEntry>(doc, entries, (entry) => [entry.page, entry.box ?? EMPTY_BOX, true]);
+  const images = useCrops<CaptionEntry>(doc, entries, captionCrop);
   const missing = useMemo(() => missingLabels(entries), [entries]);
   const incomplete = entries.filter((e) => e.source === "mention" || !e.box).length + missing.length;
   const tables = entries.filter((e) => e.kind === "table").length;

@@ -14,6 +14,8 @@ from dataclasses import dataclass
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
+from app.domain.paper import PaperMetadata
+
 
 class InvalidPdfError(ValueError):
     """Raised when uploaded bytes are not a readable PDF."""
@@ -139,6 +141,13 @@ def guess_title(extracted: ExtractedPdf, fallback: str) -> str:
             if 12 <= len(line) <= 250 and not line.lower().startswith(("arxiv:", "preprint")):
                 return line
     return fallback[:500]
+
+
+def printed_details(extracted: ExtractedPdf) -> PaperMetadata | None:
+    """What page one alone says a paper is: enough to find a copy of it in the library without
+    asking any service. DOIs are left out, as one printed there may be of a cited paper."""
+    title = guess_title(extracted, "")
+    return PaperMetadata(title=title, arxiv_id=extracted.arxiv_id) if title else None
 
 
 def _largest_text(textpage: pdfium.PdfTextPage, page_height: float) -> str | None:

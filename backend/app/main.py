@@ -19,10 +19,12 @@ from app.providers.openalex import OpenAlexProvider
 from app.providers.semantic_scholar import SemanticScholarProvider
 from app.providers.zotero import ZoteroClient
 from app.services.chat_memory import ChatMemory
+from app.services.details_lookup import DetailsLookup
 from app.services.importer import LinkImporter
 from app.services.literature_review import ReviewRunner
 from app.services.literature_search import LiteratureSearch
 from app.services.paper_check import PaperChecker, TitleSearch
+from app.services.paper_extras import GuideExtra, SummaryExtra
 from app.services.paper_prep import PaperPrep
 from app.services.pdf_fetcher import PdfFetcher
 from app.services.prerequisites import PrereqStore
@@ -71,6 +73,8 @@ def create_app(
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
         await application.state.prep.aclose()
+        await application.state.details.aclose()
+        await application.state.importer.aclose()
         await application.state.reviews.aclose()
         await arxiv_client.aclose()
         await openalex_client.aclose()
@@ -92,12 +96,6 @@ def create_app(
     application.state.storage = PdfStorage(resolved.storage_dir)
     application.state.memory = ChatMemory(resolved.storage_dir)
     application.state.explainer = explainer or build_explainer(resolved)
-    application.state.prep = PaperPrep(
-        resolved.storage_dir,
-        application.state.explainer,
-        application.state.session_factory,
-        enabled=resolved.prep_on_upload,
-    )
     arxiv = ArxivProvider(arxiv_client)
     # OpenAlex answers without a key too, on a smaller daily allowance.
     openalex = OpenAlexProvider(
@@ -146,6 +144,27 @@ def create_app(
         ),
         arxiv_pdf_base_url=resolved.arxiv_pdf_base_url,
         crossref=crossref,
+    )
+    application.state.details = DetailsLookup(
+        application.state.importer.identify,
+        application.state.storage,
+        application.state.session_factory,
+    )
+    application.state.prep = PaperPrep(
+        resolved.storage_dir,
+        application.state.explainer,
+        application.state.session_factory,
+        enabled=resolved.prep_on_upload,
+        extras=[
+            GuideExtra(
+                application.state.explainer,
+                application.state.checker,
+                application.state.prereqs,
+                application.state.session_factory,
+                prefetch=application.state.importer.prefetch,
+            ),
+            SummaryExtra(application.state.explainer, application.state.summaries),
+        ],
     )
     application.state.zotero = zotero or ZoteroClient(
         zotero_client, max_bytes=resolved.max_pdf_bytes

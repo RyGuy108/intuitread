@@ -1,6 +1,8 @@
 import asyncio
 import logging
+from collections.abc import Coroutine, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from app.domain.paper import PaperMetadata
 from app.domain.printed_venue import with_printed_venue
@@ -27,6 +29,8 @@ PUBLISHED = {"article-journal", "paper-conference", "chapter", "book"}
 # How long to look for a downloadable copy of a DOI's paper, and how many links to try.
 OPEN_COPY_SECONDS = 60.0
 MAX_COPIES = 6
+# Recommended papers kept in memory after being downloaded ahead of time (a few MB each).
+KEEP_AHEAD = 12
 _FAILED = (PaperNotFoundError, ProviderResponseError)
 
 
@@ -56,16 +60,65 @@ class LinkImporter:
         self._crossref = crossref
         self._fetcher = fetcher
         self._arxiv_pdf_base_url = arxiv_pdf_base_url.rstrip("/")
+        self._ahead: dict[tuple[LinkKind, str], asyncio.Task[ImportedPdf]] = {}
+        self._downloading: tuple[LinkKind, str] | None = None
 
     async def fetch(self, link: str) -> ImportedPdf:
+        """The PDF and its details, from the papers downloaded ahead of time when it is there."""
+        key = _key(link)
+        ahead = self._ahead.pop(key, None)
+        if ahead is not None and not ahead.done() and self._downloading != key:
+            ahead.cancel()  # still in line behind others: quicker to download it now
+        elif ahead is not None:
+            try:
+                return await asyncio.shield(ahead)
+            except Exception as error:  # noqa: BLE001 - try again, and report that outcome
+                logger.info("import.prefetch_failed", extra={"reason": str(error)})
+        return await self._fetch(link)
+
+    def prefetch(self, links: Sequence[str]) -> None:
+        """Download papers the reader is likely to add next, in the background, one by one."""
+        previous: asyncio.Task[ImportedPdf] | None = None
+        for link in links:
+            try:
+                key = _key(link)
+            except UnsupportedLinkError:
+                continue
+            if key in self._ahead:
+                continue
+            previous = asyncio.get_running_loop().create_task(self._fetch_after(previous, link))
+            previous.add_done_callback(_seen)
+            self._ahead[key] = previous
+        while len(self._ahead) > KEEP_AHEAD:
+            self._ahead.pop(next(iter(self._ahead))).cancel()
+
+    async def aclose(self) -> None:
+        tasks = list(self._ahead.values())
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def _fetch_after(
+        self, previous: asyncio.Task[ImportedPdf] | None, link: str
+    ) -> ImportedPdf:
+        if previous is not None:
+            await asyncio.wait([previous])
+        self._downloading = _key(link)
+        return await self._fetch(link)
+
+    async def _fetch(self, link: str) -> ImportedPdf:
         parsed = parse_link(link)
         if parsed.kind is LinkKind.ARXIV:
-            metadata = await self._arxiv.lookup(parsed.value)
             pdf_url = f"{self._arxiv_pdf_base_url}/pdf/{parsed.value}"
-            data = await self._fetcher.fetch(pdf_url)
+
+            async def record() -> tuple[PaperMetadata, PaperMetadata]:
+                found = await self._arxiv.lookup(parsed.value)
+                return found, await self._published(found)
+
+            (metadata, published), data = await _together(record(), self._fetcher.fetch(pdf_url))
             return ImportedPdf(
                 data,
-                _with_printed_venue(await self._published(metadata), data),
+                _with_printed_venue(published, data),
                 metadata.landing_page_url or pdf_url,
                 f"{parsed.value}.pdf",
             )
@@ -75,7 +128,8 @@ class LinkImporter:
             return ImportedPdf(data, metadata, f"https://doi.org/{parsed.value}", "paper.pdf")
         data = await self._fetcher.fetch(parsed.value)
         name = parsed.value.rstrip("/").rsplit("/", 1)[-1] or "paper.pdf"
-        return ImportedPdf(data, await self.identify(data), parsed.value, name)
+        # The caller looks the details up once the paper is saved (see details_lookup).
+        return ImportedPdf(data, None, parsed.value, name)
 
     async def _doi_record(self, doi: str) -> tuple[PaperMetadata, list[str]]:
         """What Crossref and OpenAlex know of a DOI, and links to open copies of the PDF. The
@@ -266,6 +320,29 @@ class LinkImporter:
         except _FAILED as error:
             logger.info("identify.failed", extra={"reason": str(error)})
             return None
+
+
+def _key(link: str) -> tuple[LinkKind, str]:
+    parsed = parse_link(link)
+    return parsed.kind, parsed.value
+
+
+def _seen(task: asyncio.Task[ImportedPdf]) -> None:
+    """Mark a failure as seen: nobody may ever ask for this paper."""
+    if not task.cancelled():
+        task.exception()
+
+
+async def _together[A, B](
+    first: Coroutine[Any, Any, A], second: Coroutine[Any, Any, B]
+) -> tuple[A, B]:
+    """Both results. When one fails, the other is stopped and that error is raised."""
+    tasks = asyncio.ensure_future(first), asyncio.ensure_future(second)
+    try:
+        return await asyncio.gather(*tasks)
+    finally:
+        for task in tasks:
+            task.cancel()
 
 
 def _with_printed_venue(record: PaperMetadata, data: bytes) -> PaperMetadata:

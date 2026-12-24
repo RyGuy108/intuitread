@@ -13,11 +13,12 @@ from app.ai.base import (
     ChatRequest,
     CiteRequest,
     ExplainRequest,
+    Level,
     PaperContext,
-    SummaryRequest,
     Target,
 )
 from app.api.deps import (
+    DetailsDep,
     ExplainerDep,
     MemoryDep,
     PrepDep,
@@ -43,8 +44,9 @@ from app.core.config import Settings
 from app.db.models import ChatMessage, Paper
 from app.services.chat_memory import ChatMemory, MemoryTurn, render
 from app.services.evidence_validator import validate_quotes
+from app.services.paper_extras import SUMMARY
 from app.services.paper_prep import PaperPrep, PrepStatus, load_context
-from app.services.structured_summary import StructuredSummary, cite_points
+from app.services.structured_summary import StructuredSummary
 
 router = APIRouter(tags=["ai"])
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -62,25 +64,37 @@ async def ai_status(request: Request, explainer: ExplainerDep) -> AIStatusOut:
 async def _context(session: SessionDep, prep: PaperPrep, paper_id: str) -> PaperContext:
     await load_paper(session, paper_id)
     # Start the background read if it never ran (a paper added before it existed, or a restart).
-    prep.start(paper_id)
+    prep.start(paper_id, extras=False, opened=True)
     return await load_context(session, paper_id, prep.digest(paper_id))
 
 
-def _prep_out(found: PrepStatus) -> PrepOut:
+def _prep_out(found: PrepStatus, writing: list[str], details_pending: bool) -> PrepOut:
     return PrepOut(
         state=found.state.value,
         stages_done=found.stages_done,
         stages_total=found.stages_total,
         stage=found.stage.value if found.stage else None,
         error=found.error,
+        writing=writing,
+        details_pending=details_pending,
     )
 
 
 @router.get("/papers/{paper_id}/prep", response_model=PrepOut)
-async def prep_status(paper_id: str, session: SessionDep, prep: PrepDep) -> PrepOut:
-    """How far IntuitRead has read the paper ahead of questions. Starts reading if needed."""
+async def prep_status(
+    paper_id: str,
+    session: SessionDep,
+    prep: PrepDep,
+    details: DetailsDep,
+    level: Level = Level.UNDERGRAD,
+    opened: bool = True,
+) -> PrepOut:
+    """How far IntuitRead has got with the paper ahead of questions. Starts what is missing: the
+    reading notes, and the Guide and summary for ``level``. An ``opened`` paper goes ahead of
+    others in line; pass false to only look."""
     await load_paper(session, paper_id)
-    return _prep_out(prep.start(paper_id))
+    found = prep.start(paper_id, level, opened=opened)
+    return _prep_out(found, prep.writing(paper_id), details.running(paper_id))
 
 
 @router.post("/papers/{paper_id}/explain", response_model=ExplainOut)
@@ -321,10 +335,19 @@ async def cite(
 
 @router.get("/papers/{paper_id}/structured-summary", response_model=StructuredSummary | None)
 async def get_structured_summary(
-    paper_id: str, session: SessionDep, summaries: SummaryDep
+    paper_id: str,
+    session: SessionDep,
+    summaries: SummaryDep,
+    prep: PrepDep,
+    wait: bool = False,
+    level: Level = Level.UNDERGRAD,
 ) -> StructuredSummary | None:
-    """The saved structured summary, or null before it is first written."""
+    """The saved structured summary, or null before it is first written. With ``wait``, one being
+    written in the background is waited for."""
     await load_paper(session, paper_id)
+    if wait and summaries.read(paper_id) is None:
+        await session.commit()  # hold no database connection while waiting
+        await prep.await_extra(paper_id, SUMMARY, level)
     return summaries.read(paper_id)
 
 
@@ -333,26 +356,36 @@ async def write_structured_summary(
     paper_id: str,
     payload: SummaryIn,
     session: SessionDep,
-    explainer: ExplainerDep,
     summaries: SummaryDep,
     prep: PrepDep,
-) -> StructuredSummary:
+) -> StructuredSummary | None:
     """Write the problem, method, key results and limitations, each point cited (one AI call)."""
-    context = await _context(session, prep, paper_id)
+    await require_text(session, paper_id, "summarized")
+    await write_for_reader(prep, paper_id, SUMMARY, payload.level)
+    return summaries.read(paper_id)
+
+
+async def require_text(session: AsyncSession, paper_id: str, verb: str) -> None:
+    """Refuse a scan, which has no text for the AI to read. Releases the database connection."""
+    await load_paper(session, paper_id)
+    context = await load_context(session, paper_id)
+    await session.commit()
     if not any(text.strip() for _, text in context.pages):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "this PDF has no text layer (it may be a scan), so it can't be summarized",
+            f"this PDF has no text layer (it may be a scan), so it can't be {verb}",
         )
+
+
+async def write_for_reader(prep: PaperPrep, paper_id: str, name: str, level: Level) -> None:
+    """Write the Guide or summary now, or join the background write of it."""
+    prep.start(paper_id, extras=False, opened=True)
     try:
-        draft = await explainer.structured_summary(context, SummaryRequest(level=payload.level))
+        await prep.write_extra(paper_id, name, level)
     except AIRefusedError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     except AIProviderError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
-    summary = cite_points(list(context.pages), draft.points, payload.level)
-    summaries.write(paper_id, summary)
-    return summary
 
 
 @router.get("/papers/{paper_id}/memory", response_model=MemoryOut)

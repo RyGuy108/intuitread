@@ -49,13 +49,20 @@ quickly, but check what you quote against the paper text itself."""
 
 
 def paper_block(paper: PaperContext) -> str:
-    authors = ", ".join(paper.authors) or "unknown authors"
+    """The paper's text and nothing else. The title and authors go in ``record_block``: they can
+    change (a lookup finds them, the reader corrects them), and a change here would throw away
+    the cached paper."""
     body = "\n\n".join(f"[Page {number}]\n{text.strip()}" for number, text in paper.pages)
-    return f"<paper>\nTitle: {paper.title}\nAuthors: {authors}\n\n{body}\n</paper>"
+    return f"<paper>\n{body}\n</paper>"
 
 
-def digest_block(paper: PaperContext) -> str:
-    return f"<reading_notes>\n{paper.digest.strip()}\n</reading_notes>"
+def record_block(paper: PaperContext) -> str:
+    """What the library knows of the paper, with the reading notes written so far."""
+    authors = ", ".join(paper.authors) or "unknown authors"
+    record = f"<record>\nTitle: {paper.title}\nAuthors: {authors}\n</record>"
+    if not paper.digest.strip():
+        return record
+    return f"{record}\n\n<reading_notes>\n{paper.digest.strip()}\n</reading_notes>"
 
 
 def memory_block(memory: str | None) -> str:

@@ -6,7 +6,6 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 from sqlalchemy import case, func, select
 
 from app.api.deps import ReviewRunnerDep, SessionDep
-from app.api.routes.discover import _library
 from app.api.schemas import (
     ReviewCreate,
     ReviewDecision,
@@ -18,6 +17,7 @@ from app.db.models import LiteratureReview, ReviewPaper
 from app.domain.paper import PaperMetadata
 from app.services.literature_review import RELATED, RELEVANT
 from app.services.paper_check import LibraryEntry, import_link, library_owner
+from app.services.paper_extras import library_entries as _library
 from app.services.review_export import bibtex, ris, screening_csv
 from app.services.wikilinks import safe_filename
 
