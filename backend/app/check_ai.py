@@ -5,7 +5,7 @@
 The tests never call Claude, so they can't say whether its answers are any good. This does: it
 runs each feature on "Attention Is All You Need", checks what can be checked by machine (known
 answers, quotes that are really in the paper, saying so when the paper has no answer), and prints
-every output in full so a person can judge the rest. It makes about 16 calls to Claude, billed to
+every output in full so a person can judge the rest. It makes about 19 calls to Claude, billed to
 ANTHROPIC_API_KEY. Nothing is added to the library.
 
 Pass the path of the paper's PDF to skip the download.
@@ -113,6 +113,17 @@ REVIEW_PAPERS = (
     ),
     MapCandidate("Detecting Hallucinations with Retrieval and Entailment", ["E. Author"], 2024, ""),
 )
+# Claims less than a careless reader reports: approximated by low-rank, not low-rank itself.
+HEDGED = MapCandidate(
+    "Linformer: Self-Attention with Linear Complexity",
+    ["Sinong Wang"],
+    2020,
+    "Large transformer models have shown extraordinary success, but training them is costly for "
+    "long sequences. In this paper, we demonstrate that the self-attention mechanism can be "
+    "approximated by a low-rank matrix. We further exploit this finding to propose a new "
+    "self-attention mechanism, which reduces the overall self-attention complexity from O(n^2) "
+    "to O(n) in both time and space.",
+)
 THEME_PAPERS = (
     MapCandidate("Sampling Agreement", [], 2023, "Flags sentences resampled answers contradict."),
     MapCandidate("Cross-Model Consistency", [], 2023, "Compares answers sampled from two models."),
@@ -138,7 +149,7 @@ class Result:
     def quotes(self, paper: PaperContext, quotes: list[str], *, at_least: int = 1) -> None:
         """Record the quotes, and that each one is word for word in the paper."""
         found = validate_quotes(paper.pages, quotes)
-        self.output += "".join(f'\n\n> "{c.quote}" (p. {c.page_number})' for c in found.citations)
+        self.output += "".join(f'\n\n> "{c.quote}" ({c.pages})' for c in found.citations)
         self.output += "".join(f'\n\n> NOT IN THE PAPER: "{quote}"' for quote in found.rejected)
         self.check(f"all {len(quotes)} quotes are in the paper", not found.rejected)
         if at_least:
@@ -219,6 +230,35 @@ async def run_checks(
         ask("How long did the big model train, and on what hardware?", "3.5 days", "P100"),
     )
 
+    async def condition(result: Result) -> None:
+        question = "Is self-attention faster than a recurrent layer? Quote the paper."
+        draft = await explainer.chat(paper, ChatRequest(question, Level.GRAD))
+        result.output = f"**{question}**\n\n{draft.answer}"
+        result.quotes(paper, draft.quotes)
+        # The sentence runs from page 6 to 7, and its condition is on page 7.
+        shown = " ".join(c.quote for c in validate_quotes(paper.pages, draft.quotes).citations)
+        result.check(
+            "the quote keeps its condition", "smaller than the representation dimension" in shown
+        )
+
+    await step("Ask: a claim with a condition", condition)
+
+    async def growth_rate(result: Result) -> None:
+        question = (
+            "Take Table 1 with n = 2048 and k = 3. How many operations deep is a stack of dilated "
+            "convolutions, and how does that compare with a recurrent layer?"
+        )
+        draft = await explainer.chat(paper, ChatRequest(question, Level.GRAD))
+        result.output = f"**{question}**\n\n{draft.answer}"
+        hedged = re.search(
+            r"constant|asymptotic|order of|roughly|approximately|scal|big-?\s?o|not (an )?exact",
+            draft.answer.lower(),
+        )
+        result.check("says the bounds are growth rates, not exact counts", hedged is not None)
+        result.quotes(paper, draft.quotes, at_least=0)
+
+    await step("Ask: numbers put into a growth rate", growth_rate)
+
     async def unanswerable(result: Result) -> None:
         question = "How much carbon dioxide did training the big model emit?"
         draft = await explainer.chat(paper, ChatRequest(question, Level.GRAD))
@@ -255,7 +295,7 @@ async def run_checks(
             points = [p for p in found.points if p.section is section]
             lines.append(f"**{section.value}**\n")
             for point in points:
-                pages = ", ".join(f"p. {c.page_number}" for c in point.citations)
+                pages = ", ".join(c.pages for c in point.citations)
                 lines.append(f"- {point.text} ({pages})")
             lines.append("")
             result.check(f"{section.value} has a cited point", bool(points))
@@ -300,6 +340,17 @@ async def run_checks(
         result.check("foundations first", titles == [CANDIDATES[i].title for i in (1, 3, 0)])
 
     await step("Reading map", reading_map)
+
+    async def qualifier(result: Result) -> None:
+        draft = await explainer.screen_papers(
+            ScreenRequest("How can attention use less memory on long inputs?", [], [HEDGED])
+        )
+        reason = draft.ratings[0].reason if draft.ratings else ""
+        result.output = reason
+        overstated = "low-rank" in reason and not re.search(r"approximat|can be", reason)
+        result.check("does not turn an approximation into a fact", bool(reason) and not overstated)
+
+    await step("Literature review: keeping a qualifier", qualifier)
 
     async def plan(result: Result) -> None:
         draft = await explainer.plan_review(ReviewPlanRequest(REVIEW_QUESTION))

@@ -1,4 +1,4 @@
-from app.services.evidence_validator import comparable_text, validate_quotes
+from app.services.evidence_validator import comparable_text, is_cut_short, validate_quotes
 
 PAGES = [
     (1, "We intro-\nduce a ﬁne-grained method.\nIt uses “global” tokens."),
@@ -41,3 +41,52 @@ def test_hyphens_in_words_are_ignored_but_not_between_numbers() -> None:
     ok = validate_quotes(pages, ["Uses self-attention with 1-dimensional input"])
     assert len(ok.citations) == 1
     assert validate_quotes(pages, ["dimensional input over 35 layers in total"]).rejected
+
+
+BREAK = [
+    (6, "Self-attention layers are faster than recurrent layers when the sequence\n6"),
+    (7, "length n is smaller than the representation dimensionality d. Another sentence.\n7"),
+]
+
+
+def test_a_quote_cut_at_a_page_break_is_completed_with_both_pages() -> None:
+    for quote in (
+        "Self-attention layers are faster than recurrent layers when the sequence",
+        "Self-attention layers are faster than recurrent layers",  # stops before its condition
+        "length n is smaller than the representation dimensionality d",
+    ):
+        (found,) = validate_quotes(BREAK, [quote]).citations
+        assert found.quote.rstrip(".") == (
+            "Self-attention layers are faster than recurrent layers when the sequence "
+            "length n is smaller than the representation dimensionality d"
+        ), quote
+        assert (found.page_number, found.page_end, found.pages) == (6, 7, "pp. 6-7")
+    both = validate_quotes(BREAK, [BREAK[0][1][:-2], "length n is smaller than the representation"])
+    assert len(both.citations) == 1  # two halves of one sentence are one quote
+
+
+def test_a_quote_is_not_joined_to_something_that_does_not_continue_it() -> None:
+    pages = [
+        (1, "The model is trained for twelve hours on eight machines."),
+        (2, "Results improve on every task."),
+        (3, "During inference, we"),
+        (4, "Table 4: Results of parsing. Model WSJ 23 F1\n88.3 90.4"),
+    ]
+    whole = validate_quotes(pages, ["The model is trained for twelve hours on eight machines"])
+    assert whole.citations[0].page_end is None
+    assert not is_cut_short("The model is trained for twelve hours.")
+    assert is_cut_short("faster than recurrent layers when the sequence")
+
+
+def test_a_running_head_and_page_number_do_not_break_a_sentence() -> None:
+    pages = [
+        (1, "Sparse Attention\nFirst page text that ends here.\n1"),
+        (2, "Sparse Attention\nThe cost of attention grows with the square of\n2"),
+        (3, "Sparse Attention\nthe number of tokens in the input. More text follows.\n3"),
+        (4, "Sparse Attention\nThe end of the paper.\n4"),
+    ]
+    (found,) = validate_quotes(pages, ["The cost of attention grows with the square of"]).citations
+    assert found.quote == (
+        "The cost of attention grows with the square of the number of tokens in the input."
+    )
+    assert found.pages == "pp. 2-3"

@@ -80,7 +80,18 @@ const same = (a: Box | null, b: Box | null) =>
  * A short tour that points at the page's main tools, one card at a time. Escape or Skip ends it,
  * and either way it does not open by itself again in this browser.
  */
-export function Tour({ id, steps, onClose }: { id: TourId; steps: TourStep[]; onClose: () => void }) {
+export function Tour({
+  id,
+  steps,
+  onStep,
+  onClose,
+}: {
+  id: TourId;
+  steps: TourStep[];
+  /** Told what each step points at, so the page can bring it into view. */
+  onStep?: (target: string | undefined) => void;
+  onClose: () => void;
+}) {
   const [index, setIndex] = useState(0);
   const [target, setTarget] = useState<Box | null>(null);
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
@@ -88,6 +99,8 @@ export function Tour({ id, steps, onClose }: { id: TourId; steps: TourStep[]; on
   const next = useRef<HTMLButtonElement>(null);
   const step = steps[index];
   const last = index === steps.length - 1;
+
+  useEffect(() => onStep?.(step.target), [onStep, step]);
 
   // Follow the target every frame: it can appear late (a panel opening) or move (a resize).
   useEffect(() => {

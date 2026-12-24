@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Folder, Paper
@@ -11,6 +11,7 @@ from app.providers.base import (
     ProviderResponseError,
 )
 from app.providers.zotero import ZoteroClient, ZoteroItem
+from app.services.duplicates import find_record
 from app.services.importer import LinkImporter
 from app.services.link_parser import UnsupportedLinkError
 from app.services.paper_service import create_paper
@@ -43,7 +44,7 @@ async def import_zotero(
     result = ZoteroImportResult(folder_id=folder.id)
     for item in items:
         title = item.metadata.title
-        if await _already_in_library(session, item):
+        if await find_record(session, item.metadata) is not None:
             result.skipped.append((title, "already in your library"))
             continue
         try:
@@ -90,17 +91,6 @@ def _reason(error: Exception) -> str:
     if isinstance(error, InvalidPdfError):
         return "the attached file is not a readable PDF"
     return str(error) or "the PDF could not be downloaded"
-
-
-async def _already_in_library(session: AsyncSession, item: ZoteroItem) -> bool:
-    meta = item.metadata
-    conditions = [func.lower(Paper.title) == meta.title.lower()]
-    if meta.doi:
-        conditions.append(func.lower(Paper.doi) == meta.doi.lower())
-    if meta.arxiv_id:
-        conditions.append(Paper.arxiv_id == meta.arxiv_id)
-    found = await session.scalar(select(Paper.id).where(or_(*conditions)).limit(1))
-    return found is not None
 
 
 async def _folder(session: AsyncSession, name: str) -> Folder:

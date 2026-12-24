@@ -44,7 +44,11 @@ async def preview_reading_map(
     except AIProviderError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
     return ReadingMapPreviewOut(
-        topic=payload.topic, papers=found.papers, sources=found.sources, candidates=found.candidates
+        topic=payload.topic,
+        papers=found.papers,
+        left_out=found.left_out,
+        sources=found.sources,
+        candidates=found.candidates,
     )
 
 

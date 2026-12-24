@@ -120,6 +120,8 @@ export async function loadFormatter(style?: string): Promise<Formatter> {
       const entry = one(paper)
         .format(dialect)
         .trim()
+        // The address is in "url" already; repeating it here prints it twice.
+        .replace(/^\s*howpublished\s*=.*\n/gm, "")
         .replace(/^(\s*(?:author|editor)\s*=.*)$/gm, (line) => line.replace(/(?<!\\)&/g, "\\&"));
       if (paper.arxiv_id && entryType(paper) === "article") return arxivEntry(entry, paper, dialect);
       // The publisher of a proceedings volume is its publisher; "organization" is the sponsor.

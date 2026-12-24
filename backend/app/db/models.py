@@ -39,6 +39,8 @@ class Paper(Base):
     doi: Mapped[str | None] = mapped_column(String(200), index=True)
     arxiv_id: Mapped[str | None] = mapped_column(String(50), index=True)
     source_url: Mapped[str | None] = mapped_column(String(1000))
+    # The paper's page in its published proceedings, cited when there is no DOI.
+    published_url: Mapped[str | None] = mapped_column(String(1000))
     # The rest of what a reference needs. `entry_type` is the kind of work as citation styles
     # (CSL) name it, e.g. "article-journal", "paper-conference" or "article" for a preprint.
     volume: Mapped[str | None] = mapped_column(String(50))

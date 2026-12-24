@@ -211,6 +211,28 @@ describe("formatting with Citation.js", () => {
     );
   });
 
+  it("cites a conference paper without a DOI from its proceedings", () => {
+    const page = "https://proceedings.neurips.cc/paper_files/paper/2017/hash/3f5ee-Abstract.html";
+    const published: CitablePaper = {
+      ...attention,
+      authors: ["Ashish Vaswani", "Łukasz Kaiser"],
+      venue: "Advances in Neural Information Processing Systems",
+      volume: "30",
+      page_range: "5998-6008",
+      published_url: page,
+      entry_type: "paper-conference",
+    };
+    expect(format.reference(published, "apa").text).toBe(
+      `Vaswani, A., & Kaiser, Ł. (2017). Attention is all you need. Advances in Neural Information Processing Systems, 30, 5998–6008. ${page}`,
+    );
+    const entry = format.bibtex(published, "bibtex");
+    expect(entry).toContain("Kaiser, \\L{}ukasz");
+    expect(entry).toContain("volume = {30}");
+    expect(entry.split(page)).toHaveLength(2); // the address once, not again in "howpublished"
+    expect(entry).not.toContain("howpublished");
+    expect(defaultCiteKey({ ...published, authors: ["Łukasz Łoś"] })).toBe("los2017attention");
+  });
+
   it("copes with a paper that has no details yet", () => {
     const bare = { ...blank, title: "Scanned notes", authors: [] };
     expect(format.inText(bare, "apa")).toBe("(Scanned Notes, n.d.)");

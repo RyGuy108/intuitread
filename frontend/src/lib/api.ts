@@ -24,6 +24,7 @@ export interface PaperSummary {
   authors: string[];
   year: number | null;
   venue: string | null;
+  arxiv_id: string | null;
   folder_id: string | null;
   page_count: number;
   reading_status: ReadingStatus;
@@ -44,8 +45,9 @@ export const READING_STATUS: Record<ReadingStatus, string> = {
 export interface Paper extends PaperSummary {
   abstract: string | null;
   doi: string | null;
-  arxiv_id: string | null;
   source_url: string | null;
+  /** The paper's page in its published proceedings, cited when there is no DOI. */
+  published_url: string | null;
   summary: string;
   volume: string | null;
   issue: string | null;
@@ -60,13 +62,27 @@ export interface Paper extends PaperSummary {
   details_source: string | null;
 }
 
+/** One copy of a paper the library has more than once, with how much work is in it. */
+export interface DuplicateCopy {
+  paper: PaperSummary;
+  highlights: number;
+  margin_notes: number;
+  messages: number;
+  has_summary: boolean;
+}
+
+/** Copies of one paper; the one with the most work in it is first. */
+export interface DuplicateGroup {
+  copies: DuplicateCopy[];
+}
+
 /** What an upload or import gives back: the new paper, or the one the library already had. */
 export type AddedPaper = Paper & { already_in_library: boolean };
 
 /** The bibliographic details a reader can correct. */
 export type PaperDetails = Pick<
   Paper,
-  "title" | "authors" | "year" | "venue" | "doi" | "arxiv_id" | "volume" | "issue" | "page_range" | "publisher" | "entry_type"
+  "title" | "authors" | "year" | "venue" | "doi" | "arxiv_id" | "published_url" | "volume" | "issue" | "page_range" | "publisher" | "entry_type"
 >;
 
 /** A record found by a lookup, not saved until the reader says so. */
@@ -118,6 +134,8 @@ export interface MarginNote {
 export interface Citation {
   quote: string;
   page_number: number;
+  /** The page the quote ends on, when it runs over a page break. */
+  page_end?: number | null;
 }
 
 export interface Explanation {
@@ -214,6 +232,8 @@ export interface CheckedPaper {
   library_paper_id: string | null;
   /** The journal withdrew it. */
   retracted?: boolean;
+  /** Useful background, as opposed to a paper to read first (the Guide). */
+  optional?: boolean;
 }
 
 export interface Prerequisites {
@@ -240,6 +260,8 @@ export interface LibraryMessage {
 export interface ReadingMapPreview {
   topic: string;
   papers: CheckedPaper[];
+  /** Papers much of the topic builds on that are not in the list. */
+  left_out: CheckedPaper[];
   /** The search services the papers came from. */
   sources: string[];
   /** How many papers the search returned before the AI picked and ordered them. */
@@ -433,6 +455,10 @@ export const client = {
   /** Remember the page the reader is on, for Continue reading. Marks a new paper In progress. */
   opened: (id: string, page: number) => request<Paper>(`/papers/${id}/opened`, json("POST", { page })),
   deletePaper: (id: string) => request<void>(`/papers/${id}`, { method: "DELETE" }),
+  duplicates: () => request<DuplicateGroup[]>("/duplicates"),
+  /** Moves the reader's work in the other copies to the kept one, then deletes them. */
+  mergeDuplicates: (keepId: string, mergeIds: string[]) =>
+    request<Paper>("/duplicates/merge", json("POST", { keep_id: keepId, merge_ids: mergeIds })),
   backlinks: (id: string) => request<Backlink[]>(`/papers/${id}/backlinks`),
 
   highlights: (paperId: string) => request<Highlight[]>(`/papers/${paperId}/highlights`),

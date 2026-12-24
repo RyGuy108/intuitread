@@ -3,16 +3,17 @@
 import csv
 import io
 import re
-import unicodedata
 from collections.abc import Sequence
 from typing import Any
+
+from app.domain.letters import plain_letters
+from app.domain.venue import proceedings_volume, tidy_venue
 
 _SKIP = {"a", "an", "the", "on", "of", "towards", "toward", "in", "for"}
 
 
 def _ascii(text: str) -> str:
-    plain = unicodedata.normalize("NFKD", text)
-    return re.sub(r"[^A-Za-z0-9]", "", plain).lower()
+    return re.sub(r"[^A-Za-z0-9]", "", plain_letters(text)).lower()
 
 
 def _group(author: str) -> str | None:
@@ -41,13 +42,15 @@ def _doi(record: dict[str, Any]) -> str | None:
 def _venue(record: dict[str, Any]) -> str | None:
     """Where the paper was published, or None for a preprint. NeurIPS and ICLR papers have no DOI
     of their own, so the venue decides and not the DOI."""
-    venue = record.get("venue") or ""
+    venue = tidy_venue(record.get("venue") or "")
     return venue if venue and not re.search(r"\b(arxiv|corr)\b", venue, re.IGNORECASE) else None
 
 
 def _url(record: dict[str, Any]) -> str:
     if doi := _doi(record):
         return f"https://doi.org/{doi}"
+    if record.get("published_url"):
+        return str(record["published_url"])
     if record.get("arxiv_id"):
         return f"https://arxiv.org/abs/{record['arxiv_id']}"
     return record.get("landing_page_url") or ""
@@ -68,6 +71,13 @@ _JOURNAL = re.compile(r"\b(journal|transactions|proceedings of the (national|roy
 
 def is_conference(venue: str) -> bool:
     return bool(_CONFERENCE.search(venue)) and not _JOURNAL.search(venue)
+
+
+def _volume(record: dict[str, Any]) -> str | None:
+    known: str | None = record.get("volume")
+    return known or (
+        None if _doi(record) else proceedings_volume(_venue(record), record.get("year"))
+    )
 
 
 def _kind(record: dict[str, Any]) -> str:
@@ -124,9 +134,10 @@ def bibtex(records: Sequence[dict[str, Any]]) -> str:
             fields.append((venue_field, escape(venue)))
         elif record.get("arxiv_id"):
             fields.append(("journal", f"arXiv preprint arXiv:{record['arxiv_id']}"))
-        for name, field_name in (("volume", "volume"), ("number", "issue")):
-            if record.get(field_name):
-                fields.append((name, escape(record[field_name])))
+        if volume := _volume(record):
+            fields.append(("volume", escape(volume)))
+        if record.get("issue"):
+            fields.append(("number", escape(record["issue"])))
         if record.get("page_range"):
             fields.append(("pages", re.sub(r"\s*[-–]+\s*", "--", escape(record["page_range"]))))
         if record.get("arxiv_id") and not _doi(record):
@@ -157,8 +168,8 @@ def ris(records: Sequence[dict[str, Any]]) -> str:
             lines.append(f"{'T2' if kind != 'article-journal' else 'JO'}  - {venue}")
         elif record.get("arxiv_id"):
             lines.append(f"PB  - arXiv\nM1  - arXiv:{record['arxiv_id']}")
-        if record.get("volume"):
-            lines.append(f"VL  - {record['volume']}")
+        if volume := _volume(record):
+            lines.append(f"VL  - {volume}")
         if record.get("issue"):
             lines.append(f"IS  - {record['issue']}")
         if record.get("page_range"):
@@ -201,7 +212,7 @@ def screening_csv(rows: Sequence[dict[str, Any]]) -> str:
                 record["title"],
                 "; ".join(_group(a) or a for a in record.get("authors") or []),
                 record.get("year"),
-                record.get("venue"),
+                tidy_venue(record.get("venue") or ""),
                 record.get("doi"),
                 record.get("arxiv_id"),
                 _url(record),

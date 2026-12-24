@@ -378,9 +378,9 @@ def test_exports_follow_the_venue_when_the_only_doi_is_arxivs() -> None:
     }
     published = bibtex([rag])
     assert published.startswith("@inproceedings{lewis2020retrievalaugmented,")
-    assert "booktitle = {Neural Information Processing Systems}" in published
+    assert "booktitle = {Advances in Neural Information Processing Systems}" in published
     assert "arXiv preprint" not in published and "doi = " not in published
-    assert "TY  - CPAPER" in ris([rag]) and "T2  - Neural" in ris([rag])
+    assert "TY  - CPAPER" in ris([rag]) and "T2  - Advances in Neural" in ris([rag])
     preprint = bibtex([{**rag, "venue": "arXiv (Cornell University)"}])
     assert "journal = {arXiv preprint arXiv:2005.11401}" in preprint
     assert "TY  - UNPB" in ris([{**rag, "venue": None}])

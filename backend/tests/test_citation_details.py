@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from app.domain.paper import PaperMetadata
 from app.providers.arxiv import ArxivProvider
 from app.providers.crossref import CrossrefProvider, author_name, to_metadata
+from app.providers.openalex import OpenAlexProvider
 from app.services.importer import LinkImporter
 from app.services.pdf_fetcher import PdfFetcher
 from app.services.pdf_text import extract_pdf, find_dois
@@ -274,3 +275,59 @@ def test_crossref_batches_stay_within_what_it_accepts() -> None:
     assert [r.title for r in asyncio.run(run())] == [TITLE]
     assert seen[0].url.params["filter"].count("doi:") == 20
     assert "comma" not in seen[0].url.params["filter"]
+
+
+def test_a_conference_paper_without_a_doi_is_completed_from_its_proceedings() -> None:
+    page = "https://proceedings.neurips.cc/paper_files/paper/2025/hash/abc-Abstract.html"
+    arxiv = {"landing_page_url": "http://arxiv.org/abs/2608.00001"}
+    work = {
+        "id": "https://openalex.org/W1",
+        "doi": "https://doi.org/10.48550/arxiv.2608.00001",
+        "title": TITLE,
+        "type": "conference-paper",
+        "publication_year": 2025,
+        "ids": {"arxiv": "https://arxiv.org/abs/2608.00001"},
+        "authorships": [{"author": {"display_name": "Ada Résearcher"}}],
+        "biblio": {"volume": "38", "issue": None, "first_page": "59", "last_page": "68"},
+        "primary_location": {
+            "landing_page_url": page,
+            "source": {"display_name": "neural information processing systems"},
+        },
+        "locations": [arxiv],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "arxiv.test":
+            return httpx.Response(200, text=FEED.format(title=TITLE, doi=""))
+        return httpx.Response(200, json={"results": works})
+
+    async def look_up() -> PaperMetadata:
+        transport = httpx.MockTransport(handler)
+        async with (
+            httpx.AsyncClient(transport=transport, base_url="https://arxiv.test") as preprints,
+            httpx.AsyncClient(transport=transport, base_url="https://openalex.test") as openalex,
+        ):
+            found = await LinkImporter(
+                arxiv=ArxivProvider(preprints, max_attempts=1),
+                openalex=OpenAlexProvider(openalex, api_key=None, max_attempts=1),
+                fetcher=PdfFetcher(preprints, max_bytes=1000),
+                arxiv_pdf_base_url="https://arxiv.test",
+            ).lookup("2608.00001")
+            assert found is not None
+            return found
+
+    works = [work]
+    found = asyncio.run(look_up())
+    assert found.venue == "Advances in Neural Information Processing Systems"
+    assert (found.year, found.volume, found.page_range) == (2025, "38", "59-68")
+    assert (found.published_url, found.entry_type) == (page, "paper-conference")
+    assert found.authors == ("Ada Résearcher",)
+    assert (found.doi, found.arxiv_id) == (None, "2608.00001")
+
+    # Another paper with this title, or a copy that is only on arXiv, changes nothing.
+    other = {**work, "ids": {"arxiv": "https://arxiv.org/abs/1901.00001"}}
+    unpublished = {**work, "type": "preprint", "primary_location": arxiv, "authorships": []}
+    works = [other, unpublished]
+    found = asyncio.run(look_up())
+    assert (found.venue, found.published_url, found.entry_type) == (None, None, "article")
+    assert found.authors == ("Ada Researcher",)

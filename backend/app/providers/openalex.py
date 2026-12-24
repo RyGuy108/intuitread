@@ -28,6 +28,13 @@ class _Source(BaseModel):
     display_name: str
 
 
+class _Biblio(BaseModel):
+    volume: str | None = None
+    issue: str | None = None
+    first_page: str | None = None
+    last_page: str | None = None
+
+
 class _Location(BaseModel):
     landing_page_url: str | None = None
     pdf_url: str | None = None
@@ -38,9 +45,14 @@ class _Location(BaseModel):
 # because OpenAlex files working papers (NBER and others) there, often as a paper's main record.
 PAPER_TYPES = "article|preprint|review|report|conference-paper|book-chapter|dissertation"
 SEARCH_FIELDS = (
-    "id,doi,title,publication_year,publication_date,abstract_inverted_index,authorships,"
+    "id,doi,title,type,publication_year,publication_date,abstract_inverted_index,authorships,"
     "primary_location,best_oa_location,ids,cited_by_count,referenced_works,"
-    "is_retracted"
+    "is_retracted,biblio"
+)
+# Where conferences that register no DOIs put a page for each paper.
+PROCEEDINGS = re.compile(
+    r"https?://(?:proceedings\.neurips\.cc/|papers\.n(?:eur)?ips\.cc/|proceedings\.mlr\.press/v\d+/"
+    r"|openreview\.net/forum\?id=|openaccess\.thecvf\.com/content)"
 )
 RETRACTED_TITLE = re.compile(r"\W*retracted( article| paper)?\s*:", re.IGNORECASE)
 # The most IDs OpenAlex takes in one filter.
@@ -57,6 +69,7 @@ class _Work(BaseModel):
     id: str
     doi: str | None = None
     title: str | None = None
+    type: str | None = None
     publication_year: int | None = None
     publication_date: str | None = None
     abstract_inverted_index: dict[str, list[int]] | None = None
@@ -68,6 +81,7 @@ class _Work(BaseModel):
     cited_by_count: int | None = None
     referenced_works: list[str] = Field(default_factory=list)
     is_retracted: bool | None = None
+    biblio: _Biblio = Field(default_factory=_Biblio)
 
 
 class _WorkList(BaseModel):
@@ -206,6 +220,7 @@ class OpenAlexProvider:
 def to_metadata(work: _Work) -> PaperMetadata:
     location = work.primary_location or _Location()
     oa = work.best_oa_location or _Location()
+    page = _published_page(work) if work.type == "conference-paper" else None
     return PaperMetadata(
         title=" ".join((work.title or "Untitled").split())[:500],
         abstract=_restore_abstract(work.abstract_inverted_index) or None,
@@ -213,8 +228,13 @@ def to_metadata(work: _Work) -> PaperMetadata:
         doi=normalize_doi(work.doi),
         arxiv_id=_normalize_arxiv_id(work.ids.arxiv),
         year=work.publication_year or _year(work.publication_date),
-        venue=_venue(location.source.display_name) if location.source else None,
+        venue=location.source.display_name[:300] if location.source else None,
         landing_page_url=location.landing_page_url or work.id,
+        published_url=page,
+        volume=_volume(work, page),
+        issue=work.biblio.issue,
+        page_range=_page_range(work.biblio),
+        entry_type="paper-conference" if page else None,
         pdf_url=oa.pdf_url or location.pdf_url,
         citation_count=work.cited_by_count,
         source="openalex",
@@ -225,13 +245,25 @@ def to_metadata(work: _Work) -> PaperMetadata:
     )
 
 
-def _venue(name: str) -> str:
-    # OpenAlex keeps a few venues in lower case ("neural information processing systems").
-    if name.islower() and " " in name:
-        small = {"a", "an", "and", "at", "for", "in", "of", "on", "the", "to"}
-        words = name.split()
-        name = " ".join(w if i and w in small else w.capitalize() for i, w in enumerate(words))
-    return name[:300]
+def _published_page(work: _Work) -> str | None:
+    """The paper's page in its proceedings, for the conferences that publish their own."""
+    for place in [work.primary_location, *work.locations]:
+        url = (place.landing_page_url if place else None) or ""
+        if PROCEEDINGS.match(url):
+            return re.sub(r"^http:", "https:", url)
+    return None
+
+
+def _volume(work: _Work, page: str | None) -> str | None:
+    # OpenAlex leaves out the volume of the Proceedings of Machine Learning Research, which is
+    # in the address.
+    series = re.search(r"mlr\.press/v(\d+)/", page or "")
+    return series.group(1) if series else work.biblio.volume
+
+
+def _page_range(biblio: _Biblio) -> str | None:
+    first, last = biblio.first_page, biblio.last_page
+    return f"{first}-{last}" if first and last and first != last else first
 
 
 def _short_id(url: str) -> str:

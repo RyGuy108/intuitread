@@ -37,6 +37,7 @@ async def create_paper(
         doi=metadata.doi if metadata else None,
         arxiv_id=metadata.arxiv_id if metadata else None,
         source_url=source_url or (metadata.landing_page_url if metadata else None),
+        published_url=metadata.published_url if metadata else None,
         volume=metadata.volume if metadata else None,
         issue=metadata.issue if metadata else None,
         page_range=metadata.page_range if metadata else None,

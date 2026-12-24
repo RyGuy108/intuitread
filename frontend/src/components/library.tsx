@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   client,
   READING_STATUS,
+  type DuplicateGroup,
   type Folder,
   type PaperSummary,
   type ReviewRequest,
@@ -24,6 +25,7 @@ import {
   Download,
   FolderIcon,
   HelpIcon,
+  MenuIcon,
   More,
   Pencil,
   Plus,
@@ -33,6 +35,7 @@ import {
   Tray,
   Upload,
 } from "./icons";
+import { DuplicatePapers } from "./duplicate-papers";
 import { FeatureLink } from "./feature-link";
 import { ThemePicker } from "./theme-picker";
 import { InlineInput } from "./inline-controls";
@@ -125,6 +128,12 @@ export function Library() {
   const [duplicates, setDuplicates] = useState<Array<{ paper: PaperSummary; addAnyway: () => Promise<unknown> }>>([]);
   // An earlier literature search, opened to change and run again.
   const [reviewDraft, setReviewDraft] = useState<ReviewRequest | null>(null);
+  // Papers the library already has more than once.
+  const [copies, setCopies] = useState<DuplicateGroup[]>([]);
+  // On a narrow window the sidebar is a drawer over the page.
+  const [drawer, setDrawer] = useState<"menu" | "tour" | null>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const sidebar = useRef<HTMLElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   // "auto" opens the first-time guide once; the sidebar can open it again.
   const [tour, setTour] = useState<"auto" | "open" | "closed">("auto");
@@ -137,6 +146,7 @@ export function Library() {
     (next: View) => {
       setRenaming(false);
       setQuery("");
+      setDrawer(null);
       router.push(`/${viewToQuery(next)}`, { scroll: false });
     },
     [router],
@@ -165,12 +175,35 @@ export function Library() {
     } finally {
       setLoaded(true);
     }
+    // Only a suggestion, so the library does not wait for it or fail with it.
+    client.duplicates().then(setCopies, () => setCopies([]));
   }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => void load(), 0);
     return () => clearTimeout(timer);
   }, [load]);
+
+  const closeDrawer = useCallback(() => {
+    setDrawer(null);
+    menuButton.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (drawer !== "menu") return;
+    sidebar.current?.querySelector<HTMLElement>("button")?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) closeDrawer();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [drawer, closeDrawer]);
+
+  // The tour points at tools in the sidebar, which may be closed.
+  const showForTour = useCallback(
+    (target: string | undefined) => setDrawer(target === "literature-review" || target === "reading-maps" ? "tour" : null),
+    [],
+  );
 
   // Search matches titles, authors and venue as you type; no round trip needed.
   const visible = useMemo(() => {
@@ -292,7 +325,27 @@ export function Library() {
 
   return (
     <div className="library">
-      <aside className="libSidebar" aria-label="Library">
+      <header className="topBar">
+        <button
+          ref={menuButton}
+          className="iconButton"
+          aria-label="Menu"
+          aria-expanded={!!drawer}
+          aria-controls="library-sidebar"
+          onClick={() => setDrawer("menu")}
+        >
+          <MenuIcon />
+        </button>
+        <Link className="brand" href="/">
+          IntuitRead
+        </Link>
+        <ThemePicker compact />
+      </header>
+      {drawer && <div className="drawerBackdrop" onClick={closeDrawer} aria-hidden />}
+      <aside ref={sidebar} id="library-sidebar" className={`libSidebar ${drawer ? "open" : ""}`} aria-label="Library">
+        <button className="iconButton drawerClose" onClick={closeDrawer} aria-label="Close menu">
+          <Close />
+        </button>
         <Link className="brand" href="/">
           IntuitRead
         </Link>
@@ -378,6 +431,7 @@ export function Library() {
             className="navLink"
             onClick={() => {
               if (view.kind !== "all") go({ kind: "all" });
+              setDrawer(null);
               setTour("open");
             }}
           >
@@ -646,6 +700,17 @@ export function Library() {
             </p>
           ))}
 
+          {view.kind === "all" && !query && !adding && (
+            <DuplicatePapers
+              groups={copies}
+              folderName={folderName}
+              onMerged={async () => {
+                await load();
+                void refreshPaperTitles();
+              }}
+            />
+          )}
+
           {view.kind === "all" && resume && !query && !adding && (
             <Link className="resumeCard" href={`/papers/${resume.id}`}>
               <span className="resumeIcon" aria-hidden>
@@ -871,7 +936,17 @@ export function Library() {
           />
         </section>
       )}
-      {showsTour && <Tour id="library" steps={LIBRARY_TOUR} onClose={() => setTour("closed")} />}
+      {showsTour && (
+        <Tour
+          id="library"
+          steps={LIBRARY_TOUR}
+          onStep={showForTour}
+          onClose={() => {
+            setDrawer(null);
+            setTour("closed");
+          }}
+        />
+      )}
     </div>
   );
 }
