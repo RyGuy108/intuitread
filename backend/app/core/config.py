@@ -81,6 +81,8 @@ class Settings(BaseSettings):
     # It needs no key. CROSSREF_MAILTO, a contact address, moves requests to its faster pool.
     crossref_base_url: str = "https://api.crossref.org"
     crossref_mailto: str | None = None
+    # Where arXiv registers its papers: checks a paper's details when arXiv does not answer.
+    datacite_base_url: str = "https://api.datacite.org"
     zotero_base_url: str = "https://api.zotero.org"
     openalex_api_key: SecretStr | None = None
     # Used to check that papers the AI recommends exist. Works without a key; a free key from

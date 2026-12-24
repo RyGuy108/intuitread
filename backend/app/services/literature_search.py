@@ -17,6 +17,7 @@ from dataclasses import dataclass, field, replace
 from app.domain.paper import PaperMetadata
 from app.providers.arxiv import STOP_WORDS, ArxivProvider
 from app.providers.base import PaperNotFoundError, ProviderResponseError
+from app.providers.datacite import DataCiteProvider
 from app.providers.openalex import MAX_IDS, OpenAlexProvider
 from app.providers.semantic_scholar import SemanticScholarProvider
 from app.services.paper_check import normalize_title, title_match
@@ -48,7 +49,10 @@ CITING_PER_SEED = 50
 # A title less like arXiv's own than this is another paper's, not a reworded one.
 SAME_TITLE = 0.5
 ARXIV_IDS_PER_REQUEST = 100
-CONFIRM_SECONDS = 12.0
+# How long to wait for arXiv, and then for DataCite, which is asked about each paper by itself.
+CONFIRM_SECONDS = 8.0
+DATACITE_SECONDS = 12.0
+DATACITE_AT_ONCE = 20
 
 
 class SearchUnavailableError(RuntimeError):
@@ -227,12 +231,14 @@ class LiteratureSearch:
         openalex: OpenAlexProvider,
         scholar: SemanticScholarProvider,
         arxiv: ArxivProvider,
+        datacite: DataCiteProvider | None = None,
         time_limit: float = 40.0,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._openalex = openalex
         self._scholar = scholar
         self._arxiv = arxiv
+        self._datacite = datacite
         # A service that is slow to answer is cut off here; what it already found is kept.
         self._time_limit = time_limit
         self._sleep = sleep
@@ -380,13 +386,14 @@ class LiteratureSearch:
 
     async def confirm_arxiv(self, candidates: Sequence[Candidate]) -> None:
         """Correct records that carry another paper's title. OpenAlex sometimes attaches a wrong
-        title and abstract to an arXiv ID; arXiv's own record settles it. When arXiv does not
-        answer, the records stay as they are."""
+        title and abstract to an arXiv ID; arXiv's own record settles it. arXiv's API often turns
+        callers away, and then its records at DataCite are used. When neither answers, the records
+        stay as they are."""
         by_id: dict[str, Candidate] = {}
         for candidate in candidates:
             arxiv_id = candidate.record.arxiv_id
             if arxiv_id:
-                by_id[re.sub(r"v\d+$", "", arxiv_id)] = candidate
+                by_id[re.sub(r"v\d+$", "", arxiv_id).lower()] = candidate
         ids = list(by_id)
         try:
             async with asyncio.timeout(CONFIRM_SECONDS):
@@ -395,21 +402,28 @@ class LiteratureSearch:
                         await self._sleep(ARXIV_PAUSE)
                     batch = ids[start : start + ARXIV_IDS_PER_REQUEST]
                     for official in await self._arxiv.by_ids(batch):
-                        found = by_id.get(official.arxiv_id or "")
-                        if (
-                            found is not None
-                            and title_match(official.title, found.record.title) < SAME_TITLE
-                        ):
-                            found.record = found.record.model_copy(
-                                update={
-                                    "title": official.title,
-                                    "authors": official.authors,
-                                    "year": official.year,
-                                    "abstract": official.abstract,
-                                }
-                            )
+                        found = by_id.get((official.arxiv_id or "").lower())
+                        if found is not None:
+                            _use_official(found, official)
+            return
         except (ProviderResponseError, TimeoutError):
             logger.info("review.arxiv_check_failed")
+        if self._datacite is None:
+            return
+        datacite, slots = self._datacite, asyncio.Semaphore(DATACITE_AT_ONCE)
+
+        async def settle(arxiv_id: str) -> None:
+            async with slots:
+                try:
+                    _use_official(by_id[arxiv_id], await datacite.by_arxiv_id(arxiv_id))
+                except (PaperNotFoundError, ProviderResponseError):
+                    logger.info("review.datacite_check_failed")
+
+        try:
+            async with asyncio.timeout(DATACITE_SECONDS):  # those settled by then are kept
+                await asyncio.gather(*(settle(i) for i in ids))
+        except TimeoutError:
+            logger.info("review.datacite_check_timed_out")
 
     async def _with_openalex_ids(
         self, seeds: list[PaperMetadata], report: SearchReport
@@ -429,6 +443,18 @@ class LiteratureSearch:
         by_doi = {r.doi: r for r in found if r.doi}
         replaced = {id(seed): by_doi[doi] for doi, seed in missing.items() if doi in by_doi}
         return [replaced.get(id(seed), seed) for seed in seeds]
+
+
+def _use_official(candidate: Candidate, official: PaperMetadata) -> None:
+    if title_match(official.title, candidate.record.title) < SAME_TITLE:
+        candidate.record = candidate.record.model_copy(
+            update={
+                "title": official.title,
+                "authors": official.authors,
+                "year": official.year,
+                "abstract": official.abstract,
+            }
+        )
 
 
 def search_unavailable(what: str, report: SearchReport) -> SearchUnavailableError:

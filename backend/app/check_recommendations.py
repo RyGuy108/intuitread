@@ -40,6 +40,7 @@ from app.ai.hosted_models import HostedModels
 from app.core.config import get_settings
 from app.providers.arxiv import ArxivProvider
 from app.providers.base import ProviderResponseError
+from app.providers.datacite import DataCiteProvider
 from app.providers.openalex import OpenAlexProvider
 from app.providers.semantic_scholar import SemanticScholarProvider
 from app.services.literature_review import RELATED, RELEVANT, clean_queries
@@ -48,11 +49,13 @@ from app.services.literature_search import (
     SearchReport,
     SearchUnavailableError,
 )
-from app.services.paper_check import title_match
+from app.services.paper_check import normalize_title, title_match
 from app.services.reading_map import NoResultsError, ReadingMapFinder, as_map_candidate
 
 MAP_SIZE = 10
 SAME_PAPER = 0.93
+# A title at least this many words long is not another paper's opening words.
+DISTINCTIVE_WORDS = 8
 DECOYS = 6
 # What one topic costs in OpenAlex searches, in dollars, rounded up: each search is run twice (best
 # match, most cited), then citations are followed.
@@ -173,7 +176,16 @@ class Outcome:
 
 
 def _find(title: str, titles: Sequence[str]) -> int | None:
-    return next((n for n, t in enumerate(titles) if title_match(t, title) >= SAME_PAPER), None)
+    """Where the paper is in the list. Its record may add a subtitle ("...: A Randomized Trial")."""
+    for n, other in enumerate(titles):
+        if title_match(other, title) >= SAME_PAPER:
+            return n
+    start = normalize_title(title)
+    if len(start.split()) < DISTINCTIVE_WORDS:
+        return None
+    return next(
+        (n for n, t in enumerate(titles) if normalize_title(t).startswith(f"{start} ")), None
+    )
 
 
 def service_trouble(report: SearchReport) -> list[str]:
@@ -332,6 +344,7 @@ async def main() -> int:
     async with (
         httpx.AsyncClient(base_url=settings.openalex_base_url, timeout=timeout) as openalex,
         httpx.AsyncClient(base_url=settings.semantic_scholar_base_url, timeout=timeout) as scholar,
+        httpx.AsyncClient(base_url=settings.datacite_base_url, timeout=timeout) as datacite,
         httpx.AsyncClient(
             base_url=settings.arxiv_base_url, timeout=timeout, follow_redirects=True
         ) as arxiv,
@@ -349,6 +362,7 @@ async def main() -> int:
                     scholar, api_key=secret(settings.semantic_scholar_api_key)
                 ),
                 arxiv=ArxivProvider(arxiv),
+                datacite=DataCiteProvider(datacite),
             )
         )
         outcomes: list[Outcome] = []
