@@ -4971,6 +4971,7 @@ code.citeValue {
   padding: 18px 0;
   border-bottom: 1px solid var(--line);
 }
+.mapPath li.current,
 .reviewPaper.current {
   box-shadow:
     -12px 0 0 var(--bg-row-hover),
@@ -5248,6 +5249,23 @@ kbd {
   .withRail > .rail {
     grid-area: auto;
     margin-top: 32px;
+  }
+  .reviewRail {
+    position: static;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 20px 40px;
+    order: -1;
+    margin-bottom: 24px;
+  }
+  .rail section + section {
+    margin-top: 0;
+  }
+}
+/* The same when the chat beside the page takes the room. */
+@container listPage (max-width: 860px) {
+  .reviewColumns {
+    grid-template-columns: minmax(0, 1fr);
   }
   .reviewRail {
     position: static;
@@ -5706,4 +5724,143 @@ kbd {
 .costTable tfoot td {
   border-top: 1px solid var(--line);
   font-weight: 550;
+}
+
+/* The chat beside a literature review or a reading map --------------------------- */
+.withChat.chatOpen {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  align-items: start;
+}
+.withChat > .mapsPage {
+  container: listPage / inline-size;
+}
+.listChat {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  border-left: 1px solid var(--line);
+  background: var(--bg);
+}
+.listChat[hidden] {
+  display: none;
+}
+.listChatHead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 56px;
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+.listChatHead h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.listChatBody {
+  flex: 1;
+  min-height: 0;
+  padding: 0 16px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.listChatBody h3 {
+  margin: 16px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.listChatIntro {
+  margin: 16px 0 12px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.starters {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.starters button {
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.starters button:hover {
+  border-color: var(--line-strong);
+  background: var(--bg-hover);
+}
+.listChatForm {
+  flex: none;
+  padding: 8px 12px 12px;
+}
+.listChatForm textarea {
+  width: 100%;
+}
+.listChatForm .hint {
+  margin: 0;
+  padding-left: 4px;
+  font-size: 12px;
+}
+.listChatStatus {
+  margin-left: 0;
+}
+.paperRef {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.paperRef:hover {
+  text-decoration: underline;
+}
+.listQuotes {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.listQuotes li {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--quote-bg);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.listQuotes q {
+  display: block;
+  font-family: var(--serif);
+}
+.listQuotes .paperRef {
+  margin-top: 4px;
+  font-size: 12px;
+}
+@media (max-width: 960px) {
+  .withChat.chatOpen {
+    display: block;
+  }
+  .listChat {
+    position: fixed;
+    inset: 0 0 0 auto;
+    z-index: 60;
+    width: min(420px, 100vw);
+    box-shadow: var(--shadow-float);
+  }
 }

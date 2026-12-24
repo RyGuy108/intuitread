@@ -1,7 +1,7 @@
 """what each AI call cost
 
-Revision ID: 20261224_02
-Revises: 20261224_01
+Revision ID: 20261224_03
+Revises: 20261224_02
 Create Date: 2026-12-24 02:00:00
 """
 
@@ -10,8 +10,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "20261224_02"
-down_revision: str | None = "20261224_01"
+revision: str = "20261224_03"
+down_revision: str | None = "20261224_02"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

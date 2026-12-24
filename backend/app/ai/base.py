@@ -1,7 +1,7 @@
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Protocol
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -266,6 +266,56 @@ class LibraryChatDraft(BaseModel):
 
 
 @dataclass(frozen=True)
+class ListedPaper:
+    """A paper in a literature review or a reading map, as the chat about that list sees it."""
+
+    paper_id: str
+    title: str
+    authors: Sequence[str]
+    year: int | None
+    venue: str = ""
+    # The paper's own words: its abstract, or its first page when it has none.
+    text: str = ""
+    # Short facts, such as its rating or why it is on the map. Empty ones are left out.
+    facts: Sequence[str] = ()
+    # The reader's own summary and the start of IntuitRead's reading notes (maps only).
+    summary: str = ""
+    notes: str = ""
+    # Name it without its text.
+    brief: bool = False
+
+
+@dataclass(frozen=True)
+class ListContext:
+    kind: Literal["review", "map"]
+    # What the list is about: its question, criteria and themes, or its topic.
+    about: str
+    papers: Sequence[ListedPaper]
+
+
+@dataclass(frozen=True)
+class ListChatRequest:
+    question: str
+    level: Level
+    # What the reader has kept, skipped or read so far.
+    state: str = ""
+    # The chat so far.
+    conversation: str = ""
+    on_text: AnswerWatcher | None = None
+
+
+class ListChatDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Names listed papers by number, as "[P3]".
+    answer: str
+    # Sentences copied from the listed papers.
+    quotes: list[str] = Field(default_factory=list)
+    # Papers from outside the list, when the reader asks for some.
+    papers: list[PaperSuggestion] = Field(default_factory=list)
+
+
+@dataclass(frozen=True)
 class MapCandidate:
     """A paper a search service returned for a reading-map topic."""
 
@@ -401,6 +451,8 @@ class Explainer(Protocol):
     async def library_chat(
         self, library: LibraryContext, request: LibraryChatRequest
     ) -> LibraryChatDraft: ...
+
+    async def list_chat(self, listed: ListContext, request: ListChatRequest) -> ListChatDraft: ...
 
     async def reading_map(self, request: ReadingMapRequest) -> ReadingMapDraft: ...
 

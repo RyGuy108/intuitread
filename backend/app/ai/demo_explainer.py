@@ -21,6 +21,9 @@ from app.ai.base import (
     LibraryChatDraft,
     LibraryChatRequest,
     LibraryContext,
+    ListChatDraft,
+    ListChatRequest,
+    ListContext,
     MapPick,
     PaperContext,
     PaperRating,
@@ -181,6 +184,21 @@ class DemoExplainer:
         else:
             found = f"Your library has {len(library.papers)} papers; none match those words."
         return LibraryChatDraft(answer=f"{DEMO_NOTICE}\n\n{found}")
+
+    async def list_chat(self, listed: ListContext, request: ListChatRequest) -> ListChatDraft:
+        """The papers that share the most words with the message, or else the first three."""
+        words = _words(request.question)
+        shared = [
+            (len(words & _words(f"{p.title} {p.text}")), -n) for n, p in enumerate(listed.papers, 1)
+        ]
+        best = [-n for score, n in sorted(shared, reverse=True)[:3] if score]
+        intro = "These papers share the most words with your message:"
+        if not best:
+            best = list(range(1, min(3, len(listed.papers)) + 1))
+            intro = "No paper here shares words with your message. The list starts with:"
+        quotes = _sentences(listed.papers[best[0] - 1].text)[:1] if best else []
+        answer = f"{DEMO_NOTICE}\n\n{intro}\n\n" + "\n".join(f"- [P{n}]" for n in best)
+        return ListChatDraft(answer=answer, quotes=quotes)
 
     async def plan_review(self, request: ReviewPlanRequest) -> ReviewPlanDraft:
         """The question's own words, then the same with one word left out at a time."""

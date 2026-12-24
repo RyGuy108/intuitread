@@ -255,3 +255,28 @@ class ReadingMap(Base):
     # [{"paper_id": ..., "reason": ...}] in reading order. A deleted paper drops out on read.
     items: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ListMessage(Base):
+    """A message in the chat of one literature review or one reading map."""
+
+    __tablename__ = "list_messages"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    # Exactly one of these is set.
+    review_id: Mapped[str | None] = mapped_column(
+        ForeignKey("literature_reviews.id", ondelete="CASCADE"), index=True
+    )
+    map_id: Mapped[str | None] = mapped_column(
+        ForeignKey("reading_maps.id", ondelete="CASCADE"), index=True
+    )
+    role: Mapped[str] = mapped_column(String(20))
+    # Markdown. A paper of the list is a link to "paper:<its id>" (app.services.list_chat).
+    content: Mapped[str] = mapped_column(Text)
+    # [{"quote": ..., "paper_id": ...}]: sentences checked to be in that paper's abstract.
+    quotes: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    # Papers suggested from outside the list, each checked to exist (app.services.paper_check).
+    papers: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    # Titles the AI suggested that could not be found or checked, and so were left out.
+    extra: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

@@ -8,7 +8,7 @@ from fastapi import HTTPException, status
 from fastapi.responses import StreamingResponse
 
 from app.ai.base import AnswerWatcher
-from app.api.schemas import AnswerEvent, ChatMessageOut, ExplainOut
+from app.api.schemas import AnswerEvent, ChatMessageOut, ExplainOut, ListMessageOut
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +27,10 @@ class AnswerStreams:
         await asyncio.gather(*tasks, return_exceptions=True)
 
     def respond(
-        self, work: Callable[[AnswerWatcher], Awaitable[ExplainOut | list[ChatMessageOut]]]
+        self,
+        work: Callable[
+            [AnswerWatcher], Awaitable[ExplainOut | list[ChatMessageOut] | list[ListMessageOut]]
+        ],
     ) -> StreamingResponse:
         """Each line is a JSON object: ``text`` to add to the answer (or to start it again with,
         when ``restart`` is set), then as the last line ``result``, or ``error`` with the status
