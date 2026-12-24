@@ -277,9 +277,7 @@ class AnthropicExplainer:
             {"type": "text", "text": list_block(listed), "cache_control": self._cache},
         ]
         messages = [{"role": "user", "content": list_chat_instruction(request)}]
-        out = await self._send_as(
-            _Output, OUTPUT_SCHEMA, system, messages, on_text=request.on_text
-        )
+        out = await self._send_as(_Output, OUTPUT_SCHEMA, system, messages, on_text=request.on_text)
         return ListChatDraft(answer=out.answer, quotes=out.quotes, papers=out.papers)
 
     async def reading_map(self, request: ReadingMapRequest) -> ReadingMapDraft:

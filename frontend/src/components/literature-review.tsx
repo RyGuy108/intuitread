@@ -28,6 +28,7 @@ import {
 } from "@/lib/review";
 import { ArrowLeft, Check, ChevronDown, Close, Download, Plus, Search } from "./icons";
 import { ConfirmButton } from "./inline-controls";
+import { AskButton, CHAT_COVERS, ListChat, WithListChat } from "./list-chat";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
 import { Byline, RecordTitle } from "./paper-record";
@@ -284,6 +285,13 @@ export function ReviewsHome({
   );
 }
 
+const REVIEW_STARTERS = [
+  "Which five papers should I read first, and why?",
+  "Where do these papers disagree?",
+  "How do the main approaches differ?",
+  "What might this search have missed?",
+];
+
 type AddState = { kind: "adding" } | { kind: "failed"; message: string };
 
 /** One literature review: its progress while it runs, then the rated papers to go through. */
@@ -310,6 +318,9 @@ export function ReviewDetail({
   const [current, setCurrent] = useState<string | null>(null);
   const [adding, setAdding] = useState<Record<string, AddState>>({});
   const [bulk, setBulk] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  // A paper the chat was asked to show, until its row is on screen.
+  const [sought, setSought] = useState<string | null>(null);
   const folder = useRef<string | null>(null);
   // True while the folder was made here and nothing has landed in it yet.
   const madeFolder = useRef(false);
@@ -361,6 +372,30 @@ export function ReviewDetail({
     },
     [patch, reviewId],
   );
+
+  /** Bring a paper named in the chat into view, whichever tab, theme or filter hides it. */
+  const showPaper = useCallback(
+    (id: string) => {
+      const paper = papers.find((p) => p.id === id);
+      if (!paper) return;
+      if (!shown.some((p) => p.id === id)) {
+        setBand(bandOf(paper));
+        setTheme(null);
+        setQuery("");
+      }
+      setCurrent(id);
+      setSought(id);
+      // On a narrow window the chat covers the list.
+      if (window.matchMedia(CHAT_COVERS).matches) setAsking(false);
+    },
+    [papers, shown],
+  );
+
+  useEffect(() => {
+    if (!sought) return;
+    list.current?.querySelector(`[data-paper="${sought}"]`)?.scrollIntoView({ block: "center" });
+    setSought(null);
+  }, [sought]);
 
   /** The folder this review's papers go into: one named after the question, made when first needed. */
   async function reviewFolder(question: string): Promise<string> {
@@ -471,6 +506,7 @@ export function ReviewDetail({
     queries: review.queries,
     criteria: review.criteria,
   };
+  const canAsk = review.status === "done" && papers.length > 0;
   const stats = review.stats;
   const toAdd = papers.filter((p) => p.decision === "keep" && p.link && !p.library_paper_id).length;
   const download = (kind: "bib" | "ris" | "csv", which: "kept" | "all") => {
@@ -479,6 +515,22 @@ export function ReviewDetail({
   const exported = counts.kept ? `${plural(counts.kept, "kept paper")}` : `${plural(counts.relevant, "relevant paper")}`;
 
   return (
+    <WithListChat
+      open={asking && canAsk}
+      chat={
+        <ListChat
+          path={`reviews/${review.id}`}
+          open={asking}
+          papers={papers}
+          intro="Ask for guidance on these results. Answers link to the papers they mention."
+          sees="Knows the abstracts, not the full papers."
+          starters={REVIEW_STARTERS}
+          onShowPaper={showPaper}
+          onAdded={onLibraryChanged}
+          onClose={() => setAsking(false)}
+        />
+      }
+    >
     <div className="mapsPage">
       <header className="pageHeader reviewHeader">
         <button className="iconButton" onClick={onBack} aria-label="Back to literature review" title="Back to all searches">
@@ -494,7 +546,8 @@ export function ReviewDetail({
         <button className="button" onClick={() => onRunAgain(request)}>
           Edit search
         </button>
-        {review.status === "done" && papers.length > 0 && (
+        {canAsk && <AskButton open={asking} onToggle={() => setAsking(!asking)} />}
+        {canAsk && (
           <Menu
             label="Export"
             buttonClassName="button"
@@ -734,6 +787,7 @@ export function ReviewDetail({
         {review.status !== "running" && review.queries.length > 0 && <SearchRecord review={review} ref={record} />}
       </div>
     </div>
+    </WithListChat>
   );
 }
 

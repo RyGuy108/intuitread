@@ -35,6 +35,9 @@ from app.ai.base import (
     Explainer,
     ExplainRequest,
     Level,
+    ListChatRequest,
+    ListContext,
+    ListedPaper,
     MapCandidate,
     PaperContext,
     PrereqRequest,
@@ -49,6 +52,7 @@ from app.ai.base import (
 from app.ai.factory import build_explainer
 from app.core.config import AIProviderName, get_settings
 from app.services.evidence_validator import validate_quotes
+from app.services.list_chat import check_quotes
 from app.services.literature_review import checked_quote
 from app.services.paper_check import normalize_title
 from app.services.pdf_text import extract_pdf

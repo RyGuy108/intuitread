@@ -2,6 +2,7 @@
 
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
@@ -30,7 +31,7 @@ from app.services.paper_prep import PaperPrep
 
 router = APIRouter(tags=["list chat"])
 
-NDJSON = {200: {"content": {"application/x-ndjson": {}}}}
+NDJSON: dict[int | str, dict[str, Any]] = {200: {"content": {"application/x-ndjson": {}}}}
 
 
 @dataclass(frozen=True)
@@ -216,9 +217,7 @@ async def _ask(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
     checked = await checker.check(draft.papers, library)
     # A paper that is already listed is no suggestion.
-    fresh = [
-        p for p in checked.papers if not mark_owned([p], asked.entries)[0].library_paper_id
-    ]
+    fresh = [p for p in checked.papers if not mark_owned([p], asked.entries)[0].library_paper_id]
     await load(session)  # it may have been deleted meanwhile
     where = {"review_id": asked.review_id, "map_id": asked.map_id}
     question = ListMessage(
@@ -263,9 +262,7 @@ async def review_chat(review_id: str, session: SessionDep) -> list[ListMessageOu
     return await _out(session, await _messages(session, review_id=review_id))
 
 
-@router.post(
-    "/reviews/{review_id}/chat/stream", response_class=StreamingResponse, responses=NDJSON
-)
+@router.post("/reviews/{review_id}/chat/stream", response_class=StreamingResponse, responses=NDJSON)
 async def ask_review(
     request: Request,
     review_id: str,
