@@ -167,6 +167,8 @@ class SummaryPoint(BaseModel):
 @dataclass(frozen=True)
 class SummaryRequest:
     level: Level
+    # Written by the model that answers questions, even when a cheaper one writes first drafts.
+    deeper: bool = False
     # Called when the model has read the paper and begins to answer.
     on_start: Callable[[], None] | None = None
 
@@ -175,6 +177,8 @@ class SummaryDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     points: list[SummaryPoint] = Field(default_factory=list)
+    # Whether the cheaper model for first drafts wrote it.
+    first_draft: bool = False
 
 
 class TakeVerdict(StrEnum):
@@ -263,7 +267,8 @@ class PaperSuggestion(BaseModel):
 @dataclass(frozen=True)
 class PrereqRequest:
     level: Level
-    # As in SummaryRequest.
+    # Both as in SummaryRequest.
+    deeper: bool = False
     on_start: Callable[[], None] | None = None
 
 
@@ -275,6 +280,8 @@ class PrereqDraft(BaseModel):
     concepts: list[KeyTerm] = Field(default_factory=list)
     # Papers to read first, in reading order.
     papers: list[PaperSuggestion] = Field(default_factory=list)
+    # As in SummaryDraft.
+    first_draft: bool = False
 
 
 @dataclass(frozen=True)

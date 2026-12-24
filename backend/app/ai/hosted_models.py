@@ -216,6 +216,12 @@ class HostedModels:
                 reader_model=tuning.reader_model,
                 notes_model=s.anthropic_notes_model,
                 screen_model=s.anthropic_screen_model,
+                # Someone who chose another model in the app for reading papers wants that one.
+                draft_model=(
+                    s.anthropic_draft_model
+                    if tuning.reader_model == s.anthropic_reader_model
+                    else None
+                ),
                 effort=tuning.effort,
                 max_tokens=s.ai_max_output_tokens,
                 cache_ttl=s.anthropic_cache_ttl,

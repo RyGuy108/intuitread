@@ -134,6 +134,26 @@ def test_the_step_a_write_has_reached_is_told(client: TestClient, explainer: Hel
     assert client.get(f"/api/v1/papers/{paper_id}/prep").json()["writing"] == {}
 
 
+def test_going_deeper_replaces_the_first_draft(
+    client: TestClient, explainer: HeldExplainer
+) -> None:
+    async def summary(paper: PaperContext, request: SummaryRequest) -> SummaryDraft:
+        return SummaryDraft(points=[], first_draft=not request.deeper)
+
+    async def guide(paper: PaperContext, request: PrereqRequest) -> PrereqDraft:
+        return PrereqDraft(overview="O", first_draft=not request.deeper)
+
+    explainer.structured_summary = summary  # type: ignore[method-assign]
+    explainer.prerequisites = guide  # type: ignore[method-assign]
+    paper_id = _upload(client)
+    for name in ("structured-summary", "prerequisites"):
+        url = f"/api/v1/papers/{paper_id}/{name}"
+        assert client.post(url, json={}).json()["first_draft"] is True
+        assert client.get(url).json()["first_draft"] is True
+        client.post(url, json={"deeper": True})
+        assert client.get(url).json()["first_draft"] is False
+
+
 def test_a_write_under_way_is_found_again_and_joined(
     client: TestClient, explainer: HeldExplainer
 ) -> None:

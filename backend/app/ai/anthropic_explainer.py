@@ -44,11 +44,12 @@ class AnthropicExplainer(HostedExplainer):
         screen_model: str | None = None,
         reader_model: str | None = None,
         notes_model: str | None = None,
+        draft_model: str | None = None,
         record: UseRecorder | None = None,
     ) -> None:
         reader = reader_model or model
         super().__init__(
-            Models(model, reader, notes_model or reader, screen_model or model),
+            Models(model, reader, notes_model or reader, screen_model or model, draft_model),
             effort=effort,
             max_tokens=max_tokens,
             long_term=CACHE_SECONDS[cache_ttl],

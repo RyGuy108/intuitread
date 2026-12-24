@@ -232,6 +232,17 @@ Nearly all the cost of a paper is loading it into Claude and what Claude writes.
   (`ANTHROPIC_READER_MODEL`): one model, because Claude's prompt cache is kept per model (and
   effort) and a second one would pay to load the paper again.
   **Think harder**, reading maps and literature reviews use `ANTHROPIC_MODEL` (Opus).
+- **Quick first drafts (off for now).** With `ANTHROPIC_DRAFT_MODEL=claude-haiku-5-5`, Haiku writes the
+  first Guide and summary and **Go deeper** has Sonnet write them again, so Sonnet loads a paper only
+  when you ask about it or go deeper. What Haiku declines, Sonnet writes. See how Haiku does first:
+
+  ```bash
+  docker compose exec backend python -m app.compare_drafts --estimate   # free: says what it costs
+  docker compose exec backend python -m app.compare_drafts > drafts.md
+  ```
+
+  Both models write the summary and Guide of six real papers, a third checks them against each paper
+  without knowing who wrote which, and the report says whether Haiku held up.
 - **The paper is loaded once.** Calls made at the same moment wait for the first to load it. While you
   are reading, it is used once more shortly before Claude would forget it (an hour), which costs
   about a fortieth of loading it again. This stops ten minutes after you leave the page alone.

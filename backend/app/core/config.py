@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     anthropic_reader_model: str = "claude-sonnet-5-6"
     # The background reading notes. The cheapest model: they only help the reader model along.
     anthropic_notes_model: str = "claude-haiku-5-5"
+    # Writes the first version of a paper's Guide and summary, which anthropic_reader_model rewrites
+    # when the reader presses Go deeper. Unset, anthropic_reader_model writes them from the start.
+    anthropic_draft_model: str | None = None
     # The level IntuitRead recommends for each task, or one level for everything the reader sees.
     anthropic_effort: str = "recommended"
     # Literature reviews rate many abstracts. This model goes through all of them first, then
@@ -106,10 +109,11 @@ class Settings(BaseSettings):
         "semantic_scholar_api_key",
         "write_api_key",
         "localhost_alias",
+        "anthropic_draft_model",
         mode="before",
     )
     @classmethod
-    def blank_secret_is_unset(cls, value: object) -> object:
+    def blank_is_unset(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
             return None
         return value

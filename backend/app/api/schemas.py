@@ -525,6 +525,8 @@ class TakeIn(BaseModel):
 
 class SummaryIn(BaseModel):
     level: Level = Level.UNDERGRAD
+    # Skip the cheaper model that writes first drafts, where one does.
+    deeper: bool = False
 
 
 class MemoryOut(BaseModel):
@@ -755,6 +757,8 @@ class ZoteroImportOut(BaseModel):
 
 class PrereqIn(BaseModel):
     level: Level = Level.UNDERGRAD
+    # As in SummaryIn.
+    deeper: bool = False
 
 
 class LibraryChatIn(BaseModel):
