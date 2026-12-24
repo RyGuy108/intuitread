@@ -14,10 +14,11 @@ import {
   type ReadingStatus,
 } from "@/lib/api";
 import { placeByYear } from "@/lib/reading-order";
-import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, Close, FolderIcon, Minus, Pencil, Plus } from "./icons";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, Close, FolderIcon, Minus, More, Pencil, Plus, Search, Trash } from "./icons";
 import { MathText } from "./math-text";
 import { ConfirmButton, InlineInput } from "./inline-controls";
 import { AskButton, CHAT_COVERS, ListChat, WithListChat } from "./list-chat";
+import { Menu } from "./menu";
 import { Byline, RecordTitle } from "./paper-record";
 import { MapSearchProgress, SOURCE_NAMES } from "./search-progress";
 
@@ -28,16 +29,30 @@ const listNames = (names: string[]) =>
 
 const STARTING: MapProgress = { step: "planning", queries: [], services: {}, unique: null, shortlist: null };
 
+const readCount = (map: ReadingMap) => map.papers.filter((p) => p.reading_status === "read").length;
+
+/** The paper to open next: one already started, or else the first not read yet. */
+const nextPaper = (map: ReadingMap) =>
+  map.papers.find((p) => p.reading_status === "in_progress") ?? map.papers.find((p) => p.reading_status !== "read");
+
+const readLabel = (map: ReadingMap) =>
+  readCount(map) === 0 && nextPaper(map)?.reading_status === "not_started" ? "Start reading" : "Continue reading";
+
 /** Reading maps: start a new one from a topic, or open a saved one. */
 export function ReadingMapsHome({
   maps,
   initialTopic,
   onOpen,
+  onOpenFolder,
+  onChanged,
   onSaved,
 }: {
   maps: ReadingMap[];
   initialTopic?: string;
   onOpen: (id: string) => void;
+  onOpenFolder: (id: string) => void;
+  /** A saved map was renamed or deleted. */
+  onChanged: () => void | Promise<void>;
   onSaved: (id: string) => void | Promise<void>;
 }) {
   const [topic, setTopic] = useState(initialTopic ?? "");
@@ -46,6 +61,9 @@ export function ReadingMapsHome({
   const [search, setSearch] = useState<{ progress: MapProgress; count: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<ReadingMapPreview | null>(null);
+  const topicInput = useRef<HTMLInputElement>(null);
+  // The press now under way closes an open menu, so it should not also open the map under it.
+  const closesMenu = useRef(false);
 
   async function generate() {
     if (topic.trim().length < 2) return;
@@ -94,6 +112,7 @@ export function ReadingMapsHome({
             <label className="mapTopic">
               <span>Topic</span>
               <input
+                ref={topicInput}
                 autoFocus
                 value={topic}
                 maxLength={300}
@@ -159,41 +178,170 @@ export function ReadingMapsHome({
                   <th scope="col" className="num">Papers</th>
                   <th scope="col" className="progressCol">Read</th>
                   <th scope="col" className="date">Created</th>
+                  <th scope="col" className="actionsCol">
+                    <span className="visuallyHidden">Actions</span>
+                  </th>
                 </tr>
               </thead>
-              <tbody>
-                {maps.map((map) => {
-                  const read = map.papers.filter((p) => p.reading_status === "read").length;
-                  return (
-                    <tr key={map.id} onClick={() => onOpen(map.id)}>
-                      <td>
-                        <button
-                          className="savedTitle"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            onOpen(map.id);
-                          }}
-                        >
-                          {map.topic}
-                        </button>
-                      </td>
-                      <td className="num">{map.papers.length}</td>
-                      <td className="progressCol">
-                        <span>
-                          {read} of {map.papers.length}
-                        </span>
-                        <Progress done={read} total={map.papers.length} />
-                      </td>
-                      <td className="date">{DATE_FORMAT.format(new Date(map.created_at))}</td>
-                    </tr>
-                  );
-                })}
+              <tbody
+                onPointerDownCapture={(event) => {
+                  closesMenu.current = !!event.currentTarget.querySelector('[aria-haspopup="menu"][aria-expanded="true"]');
+                }}
+                onClick={() => {
+                  closesMenu.current = false;
+                }}
+              >
+                {maps.map((map) => (
+                  <SavedMapRow
+                    key={map.id}
+                    map={map}
+                    searching={search !== null}
+                    onOpen={() => {
+                      if (!closesMenu.current) onOpen(map.id);
+                    }}
+                    onOpenFolder={onOpenFolder}
+                    onChanged={onChanged}
+                    onSearchAgain={() => {
+                      setTopic(map.topic);
+                      topicInput.current?.focus();
+                    }}
+                  />
+                ))}
               </tbody>
             </table>
           )}
         </section>
       </div>
     </div>
+  );
+}
+
+/** One saved map. Clicking the row opens it; the three dots act on it from here. */
+function SavedMapRow({
+  map,
+  searching,
+  onOpen,
+  onOpenFolder,
+  onChanged,
+  onSearchAgain,
+}: {
+  map: ReadingMap;
+  searching: boolean;
+  onOpen: () => void;
+  onOpenFolder: (id: string) => void;
+  onChanged: () => void | Promise<void>;
+  onSearchAgain: () => void;
+}) {
+  const router = useRouter();
+  const [mode, setMode] = useState<"rename" | "delete" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const read = readCount(map);
+  const next = nextPaper(map);
+  const folder = map.folder_id;
+
+  async function run(action: () => Promise<unknown>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      await onChanged();
+    } catch (caught) {
+      setError((caught as Error).message);
+    } finally {
+      setBusy(false);
+      setMode(null);
+    }
+  }
+
+  return (
+    <tr
+      className={mode ? "editing" : ""}
+      onClick={(event) => {
+        // A click that misses the dots, or picks something in their menu, does not open the map.
+        if (!mode && !(event.target as Element).closest(".actionsCol")) onOpen();
+      }}
+    >
+      <td colSpan={mode === "rename" ? 5 : undefined}>
+        {mode === "rename" ? (
+          <InlineInput
+            label={`New name for ${map.topic}`}
+            initial={map.topic}
+            onSubmit={(topic) => {
+              if (busy) return;
+              if (topic === map.topic) setMode(null);
+              else void run(() => client.updateReadingMap(map.id, { topic }));
+            }}
+            onCancel={() => setMode(null)}
+          />
+        ) : (
+          // Its click opens the map from the row.
+          <button className="savedTitle">{map.topic}</button>
+        )}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+      </td>
+      {mode === "delete" && (
+        <td className="confirmCell" colSpan={4}>
+          <span className="confirm" role="group" aria-label={`Delete ${map.topic}?`}>
+            <span>Delete this map? Its papers stay in your library.</span>
+            <span className="confirmButtons">
+              <button
+                className="button small danger"
+                autoFocus
+                disabled={busy}
+                onClick={() => void run(() => client.deleteReadingMap(map.id))}
+              >
+                Delete
+              </button>
+              <button className="button small" disabled={busy} onClick={() => setMode(null)}>
+                Cancel
+              </button>
+            </span>
+          </span>
+        </td>
+      )}
+      {mode === null && (
+        <>
+          <td className="num">{map.papers.length}</td>
+          <td className="progressCol">
+            <span>
+              {read} of {map.papers.length}
+            </span>
+            <Progress done={read} total={map.papers.length} />
+          </td>
+          <td className="date">{DATE_FORMAT.format(new Date(map.created_at))}</td>
+          <td className="actionsCol">
+            <Menu
+              label={`Actions for ${map.topic}`}
+              title="Actions"
+              buttonClassName="iconButton small"
+              button={<More />}
+              align="end"
+              items={[
+                ...(next
+                  ? [
+                      {
+                        label: readLabel(map),
+                        icon: <ArrowRight />,
+                        onSelect: () => router.push(`/papers/${next.paper_id}`),
+                      },
+                    ]
+                  : []),
+                { label: "Rename", icon: <Pencil />, onSelect: () => setMode("rename") },
+                ...(folder ? [{ label: "Show its folder", icon: <FolderIcon />, onSelect: () => onOpenFolder(folder) }] : []),
+                { label: "Search this topic again", icon: <Search />, disabled: searching, onSelect: onSearchAgain },
+                "divider",
+                { label: "Delete map", icon: <Trash />, danger: true, onSelect: () => setMode("delete") },
+              ]}
+            />
+          </td>
+        </>
+      )}
+    </tr>
   );
 }
 
@@ -477,8 +625,8 @@ export function ReadingMapDetail({
     );
   if (!map) return <p className="emptyState small">Loading…</p>;
 
-  const read = map.papers.filter((p) => p.reading_status === "read").length;
-  const next = map.papers.find((p) => p.reading_status === "in_progress") ?? map.papers.find((p) => p.reading_status !== "read");
+  const read = readCount(map);
+  const next = nextPaper(map);
 
   async function setStatus(paperId: string, status: ReadingStatus) {
     setMap((current) =>
@@ -557,7 +705,7 @@ export function ReadingMapDetail({
         {map.papers.length > 0 && <AskButton open={asking} onToggle={() => setAsking(!asking)} />}
         {next && (
           <button className="button primary" onClick={() => router.push(`/papers/${next.paper_id}`)}>
-            {read === 0 && next.reading_status === "not_started" ? "Start reading" : "Continue reading"} <ArrowRight />
+            {readLabel(map)} <ArrowRight />
           </button>
         )}
       </header>

@@ -259,7 +259,9 @@ def _carry_saved_ai(
 
 
 async def _update_maps(session: AsyncSession, kept_id: str, gone: set[str]) -> None:
-    for reading_map in await session.scalars(select(ReadingMap)):
+    # Locked, so that two merges at once cannot each write back a list without the other's change.
+    maps = select(ReadingMap).order_by(ReadingMap.id).with_for_update()
+    for reading_map in await session.scalars(maps):
         if not any(item["paper_id"] in gone for item in reading_map.items):
             continue
         items: dict[str, dict[str, object]] = {}

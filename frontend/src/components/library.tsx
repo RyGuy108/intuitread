@@ -489,6 +489,8 @@ export function Library() {
             maps={maps}
             initialTopic={view.topic}
             onOpen={(id) => go({ kind: "map", id })}
+            onOpenFolder={(id) => go({ kind: "folder", id })}
+            onChanged={load}
             onSaved={async (id) => {
               await load();
               void refreshPaperTitles();
