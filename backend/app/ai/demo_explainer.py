@@ -26,6 +26,7 @@ from app.ai.base import (
     FolderDraft,
     FolderRequest,
     KeyTerm,
+    Level,
     LibraryChatDraft,
     LibraryChatRequest,
     LibraryContext,
@@ -56,6 +57,7 @@ from app.ai.base import (
     ThemeDraft,
     ThemeRequest,
 )
+from app.ai.prompts import LONGER_HEADING
 
 DEMO_NOTICE = (
     "_Demo mode: no `ANTHROPIC_API_KEY` is set, so this is a placeholder built from the paper's "
@@ -84,11 +86,15 @@ class DemoExplainer:
             Target.SELECTION: "**About this passage**",
         }[request.target]
         body = " ".join(quotes) or "The selected region has no extractable text."
+        explanation = (
+            f"{heading}\n\n{DEMO_NOTICE}\n\nWritten for {LEVEL_GUIDE[request.level]}.\n\n"
+            f"In short: {body}"
+        )
+        if request.level is Level.HIGH_SCHOOL:
+            short = f"(demo) In short: {quotes[0] if quotes else body}"
+            explanation = f"{short}\n\n{LONGER_HEADING}\n\n{explanation}"
         return ExplainDraft(
-            explanation=(
-                f"{heading}\n\n{DEMO_NOTICE}\n\nWritten for {LEVEL_GUIDE[request.level]}.\n\n"
-                f"In short: {body}"
-            ),
+            explanation=explanation,
             key_terms=[
                 KeyTerm(term=word, meaning="(demo) a key term from the passage")
                 for word in _key_terms(source)

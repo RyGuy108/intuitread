@@ -29,6 +29,7 @@ export function Markdown({
   className,
   renderPaper,
   renderCitation,
+  renderQuote,
 }: {
   text: string;
   className?: string;
@@ -36,8 +37,11 @@ export function Markdown({
   renderPaper?: (id: string, title: React.ReactNode) => React.ReactNode;
   /** Draws a link to the nth passage the text cites. */
   renderCitation?: (index: number, label: React.ReactNode) => React.ReactNode;
+  /** Draws a block quote, given its Markdown; null leaves it as it is. */
+  renderQuote?: (markdown: string) => React.ReactNode;
 }) {
   const papers = usePaperTitles();
+  const source = wikilinksToMarkdown(markBareMath(text));
   return (
     <div className={`markdown ${className ?? ""}`}>
       <ReactMarkdown
@@ -45,6 +49,11 @@ export function Markdown({
         rehypePlugins={rehypePlugins}
         urlTransform={urlTransform}
         components={{
+          blockquote({ node, children }) {
+            const { start, end } = node?.position ?? {};
+            const drawn = renderQuote?.(source.slice(start?.offset ?? 0, end?.offset ?? 0));
+            return <>{drawn ?? <blockquote>{children}</blockquote>}</>;
+          },
           a({ href, children }) {
             if (href?.startsWith(WIKI_SCHEME)) {
               const target = decodeURIComponent(href.slice(WIKI_SCHEME.length));
@@ -73,7 +82,7 @@ export function Markdown({
           },
         }}
       >
-        {wikilinksToMarkdown(markBareMath(text))}
+        {source}
       </ReactMarkdown>
     </div>
   );

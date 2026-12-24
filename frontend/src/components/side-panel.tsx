@@ -28,10 +28,12 @@ import { dropDraft, highlightDraft, keepDraft, marginDraft, readDraft } from "@/
 import { ENTRY_TYPES, entryType } from "@/lib/citation";
 import type { Selected } from "@/lib/connect";
 import { showable, type LiveAnswerStore } from "@/lib/live-answer";
+import { shortVersionSoFar } from "@/lib/short-version";
 import { PLAN_USAGE_URL } from "@/lib/model-choice";
 import { pageLabel, shownQuote } from "@/lib/quotes";
 
 import { ArrowRight, BookIcon, Check, ChevronDown, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, RouteIcon, Search, Trash } from "./icons";
+import { Answer } from "./answer";
 import { Citations } from "./citations";
 import { CiteTools } from "./cite-tools";
 import { ConnectView } from "./connect-view";
@@ -774,7 +776,9 @@ function AttachmentChips({ names, onRemove }: { names: string[]; onRemove?: (ind
 /** An answer while it is being written, then how far it is. Its quotes are checked at the end. */
 function AnswerInProgress({ turn, answer, onGrow }: { turn: QueuedTurn; answer: LiveAnswerStore; onGrow: () => void }) {
   const live = useSyncExternalStore(answer.subscribe, answer.get, () => null);
-  const text = live?.id === turn.id ? showable(live.text) : "";
+  // Only the short version of a novice's explanation is shown as it is written, as afterwards.
+  const { text: written, longer } = shortVersionSoFar(live?.id === turn.id ? live.text : "");
+  const text = showable(written);
 
   useEffect(() => {
     if (text) onGrow();
@@ -790,7 +794,9 @@ function AnswerInProgress({ turn, answer, onGrow }: { turn: QueuedTurn; answer: 
       )}
       <p className={`turnStatus ${text ? "live" : ""}`} role="status">
         <span className="spinner" aria-hidden />
-        {text ? "Writing. Quotes from the paper come last." : turn.kind === "explain" ? "Explaining…" : "Answering…"}
+        {longer
+          ? "That is the short version. Writing the longer one…"
+          : text ? "Writing. Quotes from the paper come last." : turn.kind === "explain" ? "Explaining…" : "Answering…"}
       </p>
       <div data-live-end />
     </>
@@ -1024,8 +1030,7 @@ function AskPanel({
                 />
               ) : message.role === "assistant" ? (
                 <>
-                  <Markdown text={message.content} />
-                  <Citations citations={message.citations} onJump={onJump} />
+                  <Answer text={message.content} citations={message.citations} onJump={onJump} />
                   {!!message.extra.unverified_quotes && (
                     <p className="hint">
                       {message.extra.unverified_quotes} quote{message.extra.unverified_quotes > 1 ? "s" : ""} the AI gave could

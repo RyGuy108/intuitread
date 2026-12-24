@@ -77,6 +77,9 @@ MAX_QUERIES = 8
 # Ratings of 7 and up answer the question; 4 to 6 are related; below that is screened out.
 RELEVANT = 7
 RELATED = 4
+# The most a paper with no abstract can get: a title shows what a paper is about, not whether it
+# answers the question. It stays among the related ones until the reader looks and keeps it.
+TITLE_ONLY_MAX = RELEVANT - 1
 # Papers grouped into themes at most.
 THEME_PAPERS = 80
 MIN_THEME_PAPERS = 4
@@ -112,6 +115,11 @@ def _as_candidate(candidate: Candidate) -> MapCandidate:
         abstract=record.abstract or "",
         citation_count=record.citation_count,
     )
+
+
+def within_evidence(score: int, abstract: str | None) -> int:
+    """The score, held below relevant when there was only a title to judge."""
+    return score if (abstract or "").strip() else min(score, TITLE_ONLY_MAX)
 
 
 def checked_quote(abstract: str | None, quote: str) -> str:
@@ -331,7 +339,10 @@ class ReviewRunner:
             ratings: dict[int, PaperRating] = {}
             for rating in draft.ratings:
                 if 1 <= rating.number <= len(batch):
-                    ratings.setdefault(rating.number, rating)
+                    # Before anything uses it, so no citations are followed from a title alone.
+                    score = within_evidence(rating.score, batch[rating.number - 1].record.abstract)
+                    held = rating.model_copy(update={"score": score})
+                    ratings.setdefault(rating.number, held)
             return [
                 Rated(c, ratings.get(n), checked=not draft.first_pass or n not in ratings)
                 for n, c in enumerate(batch, 1)
