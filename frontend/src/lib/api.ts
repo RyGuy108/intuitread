@@ -18,9 +18,10 @@ export interface AIStatus {
   /** "anthropic", "chatgpt" (a plan), "openai" (a key), "demo", or "custom" for the reader's own model. */
   provider: string;
   model: string | null;
-  /** With Claude or ChatGPT: the effort, and the model behind "Think harder". */
-  effort?: Effort | null;
+  /** With Claude or ChatGPT: the effort, and the model and effort behind "Think harder". */
+  effort?: EffortLevel | null;
   strong_model?: string | null;
+  hard_effort?: EffortLevel | null;
   pages_read: number | null;
   pages_total: number | null;
 }
@@ -52,7 +53,9 @@ export interface ModelCheck extends ModelFound {
 
 /** ChatGPT is there twice: paid for by the reader's ChatGPT plan ("chatgpt") or by an API key ("openai"). */
 export type HostedProvider = "anthropic" | "chatgpt" | "openai";
-export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+export type EffortLevel = "low" | "medium" | "high" | "xhigh" | "max";
+/** "recommended" is the level IntuitRead picks for each task. */
+export type Effort = "recommended" | EffortLevel;
 
 export interface HostedTuning {
   /** Everything about one paper: the Guide, summary, explanations and answers. */

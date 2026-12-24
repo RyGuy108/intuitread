@@ -83,7 +83,9 @@ from app.ai.prompts import (
     theme_instruction,
 )
 
-LOW = "low"
+LOW, MEDIUM, HIGH = "low", "medium", "high"
+# IntuitRead's own choice for each task (see ``_effort_for``), instead of one level for all.
+RECOMMENDED = "recommended"
 DEEP_EFFORTS = ("xhigh", "max")
 
 # One output format for every call on a paper. The API renders the format into the prompt, so a
@@ -293,14 +295,15 @@ class HostedExplainer(ABC):
         # Tokens used since this model was chosen, by kind.
         self.usage: Counter[str] = Counter()
         self._record = record
-        # By model and paper: when the cached paper was last used, and the call loading it now.
-        self._used_at: dict[tuple[str, str], float] = {}
-        self._loading: dict[tuple[str, str], asyncio.Event] = {}
+        # By model, effort and paper: when the cached paper was last used, and the call loading it
+        # now.
+        self._used_at: dict[tuple[str, str, str], float] = {}
+        self._loading: dict[tuple[str, str, str], asyncio.Event] = {}
 
     async def explain(self, paper: PaperContext, request: ExplainRequest) -> ExplainDraft:
         question = Question(explain_instruction(request), request.image_png)
         out = await self._call(
-            paper, question, Task.EXPLAIN, model=self._for(request), on_text=request.on_text
+            paper, question, Task.EXPLAIN, hard=request.hard, on_text=request.on_text
         )
         return ExplainDraft(explanation=out.answer, key_terms=out.key_terms, quotes=out.quotes)
 
@@ -309,7 +312,7 @@ class HostedExplainer(ABC):
         # chat answers share one history.
         question = Question(chat_instruction(request))
         out = await self._call(
-            paper, question, Task.QUESTION, model=self._for(request), on_text=request.on_text
+            paper, question, Task.QUESTION, hard=request.hard, on_text=request.on_text
         )
         return ChatDraft(answer=out.answer, quotes=out.quotes)
 
@@ -331,8 +334,8 @@ class HostedExplainer(ABC):
     async def keep_ready(self, paper_id: str, load: Callable[[], Awaitable[PaperContext]]) -> None:
         """Use the cached paper once more when it is about to be forgotten. Each use, at a small
         fraction of the price of loading it, keeps it for another full term."""
-        key = (self._reader_model, paper_id)
-        term = self._term(self._reader_model)
+        key = (self._reader_model, self._effort_for(self._reader_model), paper_id)
+        term = self._long_term
         idle = time.monotonic() - self._used_at.get(key, float("-inf"))
         if not term * 0.7 <= idle < term * 0.97:
             return  # used not long ago, or already forgotten: loading it again is not worth it
@@ -343,7 +346,7 @@ class HostedExplainer(ABC):
             # that rules out asking for no output at all, so it asks for as little as it may.
             await self._ask(
                 self._reader_model,
-                self._paper_system(await load(), self._reader_model),
+                self._paper_system(await load(), Keep.LONG),
                 Question("Reply with an empty answer."),
                 OUTPUT_SCHEMA,
                 Task.KEEP_READY,
@@ -430,33 +433,37 @@ class HostedExplainer(ABC):
         question = Question(theme_instruction(request))
         return await self._send_as(ThemeDraft, THEME_SCHEMA, system, question, Task.REVIEW)
 
-    def _for(self, request: ChatRequest | ExplainRequest) -> str:
-        return self._model if request.hard else self._reader_model
-
-    def _paper_system(self, paper: PaperContext, model: str) -> list[Block]:
+    def _paper_system(self, paper: PaperContext, keep: Keep) -> list[Block]:
         # The instructions and the paper text form a stable prefix shared by every call on the
         # same paper, so the first cache breakpoint sits right after the paper. The Guide and
         # summary written on upload fill it, so the reader's first question reads the paper from
         # cache. The reading notes get a second breakpoint: they change once or twice per paper.
-        # Only the reader model's copy is used all through a visit; the others' calls come close
-        # together, so they take the cheaper short term.
-        keep = Keep.LONG if model == self._reader_model else Keep.SHORT
         return [
             Block(SYSTEM_PROMPT),
             Block(paper_block(paper), keep),
             Block(record_block(paper), keep if paper.digest.strip() else None),
         ]
 
-    def _term(self, model: str) -> float:
-        """How long a paper stays cached for a model after each use, in seconds."""
-        return self._long_term if model == self._reader_model else self._short_term
+    @property
+    def usual_effort(self) -> str:
+        """For what the reader sees, "Think harder" aside."""
+        return self._effort_for(self._reader_model)
 
-    def _effort_for(self, model: str) -> str:
+    @property
+    def hard_effort(self) -> str:
+        """For "Think harder"."""
+        return self._effort_for(self._model, hard=True)
+
+    def _effort_for(self, model: str, *, hard: bool = False) -> str:
+        if self.effort == RECOMMENDED:
+            # Medium is where both makers say to start. A question the reader marked as hard is
+            # worth the wait for more. (Rating abstracts takes low: see screen_papers.)
+            return HIGH if hard else MEDIUM
         # Extra effort is for what the reader sees. The small models' background work is not worth
         # paying more for.
         small = model in (self._notes_model, self._screen_model)
         if small and model not in (self._reader_model, self._model) and self.effort != LOW:
-            return "medium"
+            return MEDIUM
         return self.effort
 
     async def _call(
@@ -466,18 +473,24 @@ class HostedExplainer(ABC):
         task: Task,
         *,
         model: str | None = None,
+        hard: bool = False,
         on_start: Callable[[], None] | None = None,
         on_text: AnswerWatcher | None = None,
     ) -> Output:
-        model = model or self._reader_model
-        key = (model, paper.paper_id)
+        model = model or (self._model if hard else self._reader_model)
+        effort = self._effort_for(model, hard=hard)
+        # Only the copy that everyday questions read is used all through a visit; the calls on the
+        # others come close together, so they take the cheaper short term.
+        everyday = (model, effort) == (self._reader_model, self.usual_effort)
+        # A model caches the paper once for each effort: the level is written into the prompt.
+        key = (model, effort, paper.paper_id)
         while (loading := self._loading.get(key)) is not None:
             # Another call is loading this paper: once it begins to answer, this one can read the
             # paper from the cache instead of paying to load it too. (If that call fails, the
             # next in line loads it.)
             await loading.wait()
         started = time.monotonic()
-        term = self._term(model)
+        term = self._long_term if everyday else self._short_term
         loaded: asyncio.Event | None = None
         if started - self._used_at.get(key, float("-inf")) >= term:
             loaded = self._loading[key] = asyncio.Event()
@@ -497,10 +510,11 @@ class HostedExplainer(ABC):
             return await self._send_as(
                 Output,
                 OUTPUT_SCHEMA,
-                self._paper_system(paper, model),
+                self._paper_system(paper, Keep.LONG if everyday else Keep.SHORT),
                 question,
                 task,
                 model=model,
+                effort=effort,
                 paper_id=paper.paper_id,
                 on_start=begun,
                 on_text=on_text,

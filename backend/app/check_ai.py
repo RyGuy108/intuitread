@@ -562,7 +562,7 @@ def main() -> int:
     if isinstance(explainer, HostedExplainer):
         does = explainer.models
         models = f"{does.reader} for the paper, {does.notes} for notes, {does.strong} for maps"
-        models += " and reviews"
+        models += f" and reviews; {explainer.effort} effort"
     else:
         models = choice.own.model if choice.own else explainer.name
     print(report(results, models, usage, uses))

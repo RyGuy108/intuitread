@@ -22,7 +22,7 @@ from app.ai.anthropic_explainer import AnthropicExplainer
 from app.ai.base import AIProviderError, Explainer, UseRecorder
 from app.ai.chatgpt_plan import ChatGPTPlan
 from app.ai.demo_explainer import DemoExplainer
-from app.ai.hosted_explainer import Models
+from app.ai.hosted_explainer import MEDIUM, RECOMMENDED, Models
 from app.ai.openai_explainer import ChatGPTPlanExplainer, OpenAIExplainer
 from app.ai.private_file import write_private
 from app.core.config import AIProviderName, Settings
@@ -37,6 +37,8 @@ class Provider(StrEnum):
 
 
 class Effort(StrEnum):
+    # The level IntuitRead picks for each task (see HostedExplainer).
+    RECOMMENDED = RECOMMENDED
     LOW = "low"
     MEDIUM = "medium"
     HIGH = "high"
@@ -174,18 +176,18 @@ class HostedModels:
             return Tuning(
                 reader_model=s.anthropic_reader_model,
                 strong_model=s.anthropic_model,
-                effort=s.anthropic_effort,
+                effort=_env_effort(s.anthropic_effort),
             )
         if provider is Provider.CHATGPT:
             return Tuning(
                 reader_model=self._on_plan(s.openai_reader_model),
                 strong_model=self._on_plan(s.openai_model),
-                effort=s.openai_effort,
+                effort=_env_effort(s.openai_effort),
             )
         return Tuning(
             reader_model=s.openai_reader_model,
             strong_model=s.openai_model,
-            effort=s.openai_effort,
+            effort=_env_effort(s.openai_effort),
         )
 
     def tuning(self, provider: Provider) -> Tuning:
@@ -323,6 +325,12 @@ class HostedModels:
         write_private(self._path, saved.model_dump_json(indent=2))
         self.saved = saved
         return self.explainer()
+
+
+def _env_effort(level: str) -> str:
+    """Medium was the default that .env.example wrote into every .env, so it says nothing about
+    what its owner wants. Medium for everything can be chosen in the app."""
+    return RECOMMENDED if level == MEDIUM else level
 
 
 def name_of(model: str) -> str:

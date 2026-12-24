@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import type { Hosted } from "./api";
-import { answeredBy, dearer, modelLabel, ownModelNotice, parseContext, whereTextGoes } from "./model-choice";
+import { answeredBy, dearer, hardHint, modelLabel, ownModelNotice, parseContext, whereTextGoes } from "./model-choice";
 
 test("no notice unless the reader's own model answers", () => {
   expect(ownModelNotice({ provider: "anthropic", model: "claude-opus-5-5", pages_read: null, pages_total: null })).toBeNull();
@@ -29,8 +29,8 @@ const hosted: Hosted = {
     { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", note: "balanced", input_price: 2, output_price: 10 },
     { id: "gpt-6-luna", name: "GPT-6 Luna", note: "the cheapest", input_price: 0.1, output_price: 0.5 },
   ],
-  chosen: { reader_model: "gpt-6.2-sol", strong_model: "gpt-6.3-astra", effort: "medium" },
-  recommended: { reader_model: "gpt-6.2-sol", strong_model: "gpt-6.3-astra", effort: "medium" },
+  chosen: { reader_model: "gpt-6.2-sol", strong_model: "gpt-6.3-astra", effort: "recommended" },
+  recommended: { reader_model: "gpt-6.2-sol", strong_model: "gpt-6.3-astra", effort: "recommended" },
   small_model: "gpt-6-luna",
 };
 
@@ -38,6 +38,13 @@ test("a chat says which model answers and at what effort", () => {
   const status = { provider: "openai", model: "gpt-6.2-sol", pages_read: null, pages_total: null };
   expect(answeredBy({ ...status, effort: "xhigh" })).toBe("GPT-6.2 Sol, extra high effort");
   expect(answeredBy({ ...status, provider: "demo", model: null })).toBeNull();
+});
+
+test("Think harder names its effort when that is more than usual", () => {
+  const status = { provider: "openai", model: "gpt-6.2-sol", strong_model: "gpt-6.3-astra", pages_read: null, pages_total: null };
+  expect(hardHint({ ...status, effort: "medium", hard_effort: "high" })).toContain("GPT-6.3 Astra answer this one question with high effort.");
+  expect(hardHint({ ...status, effort: "max", hard_effort: "max" })).toContain("answer this one question. ");
+  expect(hardHint(null)).toContain("the strongest model");
 });
 
 test("models are listed with their price, and a dearer choice says so", () => {

@@ -61,8 +61,25 @@ Open **AI model** at the bottom of the library's sidebar, or click the model's n
   and is billed by use. A ChatGPT subscription does not pay for this one.
 - **Model for reading papers** writes the Guide, summary, explanations and answers. **Model for harder
   work** does Think harder, reading maps and literature reviews. Each is listed with its price.
-- **Effort** is how long they think before they answer: low, medium, high, extra high or max. More is
-  slower and costs more. Background notes stay on the cheapest model.
+- **Effort** is how long they think before they answer. Leave it on **Recommended** unless you have a
+  reason not to:
+
+  | Task | Model | Recommended effort |
+  | --- | --- | --- |
+  | Background reading notes | The cheapest | Medium |
+  | Guide, summary, Explain, questions, Find | For reading papers | Medium |
+  | Rating papers in a literature review | The cheapest, then the one for harder work | Low |
+  | Planning a review, its themes, reading maps | For harder work | Medium |
+  | **Think harder** | For harder work | High |
+
+  You can pick one level for everything you see instead. Low is quickest and checks its work less.
+  High can help throughout with hard papers. Extra high and max take much longer and cost more,
+  often for little gain. Ratings stay on low, and background notes never go above medium.
+
+  This follows [Anthropic's advice](https://platform.claude.com/docs/en/build-with-claude/effort) on
+  where to start; answers at each level have not been compared in IntuitRead. Your own model is asked
+  not to think first when it runs on your computer or network, because that takes many times longer
+  there. A larger model is likely to help more.
 
 IntuitRead checks the key with its maker, for free, before it saves it. The key is kept in the app's
 storage folder, is sent only to that maker, and is never shown again. What is chosen here wins over
@@ -207,9 +224,10 @@ Zotero, each gets its Guide and summary when first opened, as many of them never
 
 Nearly all the cost of a paper is loading it into Claude and what Claude writes. To keep both down:
 
-- **One model per task.** Reading notes, which you rarely see, go to Haiku (`ANTHROPIC_NOTES_MODEL`).
-  Everything you read about a paper goes to Sonnet (`ANTHROPIC_READER_MODEL`): one model, because
-  Claude's prompt cache is kept per model and a second one would pay to load the paper again.
+- **One model per task.** Reading notes, which you rarely see, go to Haiku
+  (`ANTHROPIC_NOTES_MODEL`). Everything you read about a paper goes to Sonnet
+  (`ANTHROPIC_READER_MODEL`): one model, because Claude's prompt cache is kept per model (and
+  effort) and a second one would pay to load the paper again.
   **Think harder**, reading maps and literature reviews use `ANTHROPIC_MODEL` (Opus).
 - **The paper is loaded once.** Calls made at the same moment wait for the first to load it. While you
   are reading, it is used once more shortly before Claude would forget it (an hour), which costs

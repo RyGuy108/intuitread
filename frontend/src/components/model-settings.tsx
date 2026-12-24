@@ -616,12 +616,14 @@ function HostedFields({
           {EFFORTS.map(({ value, label }) => (
             <option key={value} value={value}>
               {label}
-              {value === recommended.effort ? ", recommended" : ""}
+              {value === recommended.effort && value !== "recommended" ? ", set in .env" : ""}
             </option>
           ))}
         </select>
         <small>
-          How long both models think before they answer. More effort can help with hard papers, but answers take longer and {onPlan ? "use more of your plan" : "cost more"}.
+          {tuning.effort === "recommended"
+            ? "How long the AI thinks before it answers. Recommended is medium for most work, high for Think harder and low for the many quick ratings in a literature review."
+            : `How long the AI thinks before it answers. This level is used for everything you see, Think harder included. Higher levels take longer and ${onPlan ? "use more of your plan" : "cost more"}, often for little gain.`}{" "}
           Background notes stay on {modelName(hosted.small_model)}.
         </small>
       </label>

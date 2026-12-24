@@ -110,8 +110,8 @@ interface SidePanelProps {
   answeredBy: string | null;
   /** The reader's ChatGPT plan pays for the answers. */
   onPlan: boolean;
-  /** The model behind "Think harder". */
-  strongModel: string | null;
+  /** What "Think harder" does. */
+  hardHint: string;
   /** Open the AI model settings. */
   onModel: () => void;
   onExplainAttached: () => void;
@@ -869,7 +869,7 @@ function AskPanel({
   ownModel,
   answeredBy,
   onPlan,
-  strongModel,
+  hardHint,
   onModel,
   question,
   setQuestion,
@@ -1232,7 +1232,7 @@ function AskPanel({
                   Outside papers
                 </label>
                 {!ownModel && (
-                  <label className="scopeToggle" title={`Tick to have ${strongModel ?? "the strongest model"} answer this one question. Slower, and usually costs several times as much.`}>
+                  <label className="scopeToggle" title={hardHint}>
                     <input type="checkbox" checked={hard} onChange={(event) => setHard(event.target.checked)} />
                     Think harder
                   </label>

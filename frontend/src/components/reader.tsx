@@ -29,8 +29,7 @@ import {
 import { pageLocator } from "@/lib/citation";
 import { readPassageTarget } from "@/lib/passage-link";
 import { dropDraft, highlightDraft, marginDraft, readDraft } from "@/lib/drafts";
-import { answeredBy, ownModelNotice } from "@/lib/model-choice";
-import { modelName } from "@/lib/paper-cost";
+import { answeredBy, hardHint, ownModelNotice } from "@/lib/model-choice";
 import { readPageSelection, snapToWords, type PageSegment } from "@/lib/page-selection";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 import { openPdf, readOutline, readStructure, type PageSize } from "@/lib/pdf";
@@ -1282,7 +1281,7 @@ export function Reader({ paperId }: { paperId: string }) {
           ownModel={!!ownModel}
           answeredBy={answeredBy(aiStatus)}
           onPlan={aiStatus?.provider === "chatgpt"}
-          strongModel={aiStatus?.strong_model ? modelName(aiStatus.strong_model) : null}
+          hardHint={hardHint(aiStatus)}
           onModel={() => setModelOpen(true)}
           onExplainAttached={() => {
             if (!attached) return;

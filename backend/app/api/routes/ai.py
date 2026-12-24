@@ -80,8 +80,9 @@ async def ai_status(
     return AIStatusOut(
         provider=hosted.name,
         model=hosted.models.reader,
-        effort=hosted.effort,
+        effort=hosted.usual_effort,
         strong_model=hosted.models.strong,
+        hard_effort=hosted.hard_effort,
     )
 
 

@@ -46,7 +46,8 @@ class Settings(BaseSettings):
     anthropic_reader_model: str = "claude-sonnet-5-6"
     # The background reading notes. The cheapest model: they only help the reader model along.
     anthropic_notes_model: str = "claude-haiku-5-5"
-    anthropic_effort: str = "medium"
+    # The level IntuitRead recommends for each task, or one level for everything the reader sees.
+    anthropic_effort: str = "recommended"
     # Literature reviews rate many abstracts. This model goes through all of them first, then
     # anthropic_model rates the strongest again. Name anthropic_model here to have it rate them all.
     anthropic_screen_model: str = "claude-haiku-5-5"
@@ -56,7 +57,7 @@ class Settings(BaseSettings):
     openai_reader_model: str = "gpt-6.2-sol"
     openai_notes_model: str = "gpt-6-luna"
     openai_screen_model: str = "gpt-6-luna"
-    openai_effort: str = "medium"
+    openai_effort: str = "recommended"
     # Thinking counts towards this too, so a long paper's reading notes need the room.
     ai_max_output_tokens: int = Field(default=32_000, ge=1_024, le=64_000)
     ai_timeout_seconds: float = Field(default=120.0, gt=0, le=600)
