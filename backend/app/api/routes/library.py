@@ -1,5 +1,4 @@
 import asyncio
-import re
 from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Annotated
@@ -27,9 +26,9 @@ from app.api.deps import (
     StorageDep,
     load_paper,
 )
+from app.api.details import correct_details, find_details
 from app.api.discard import discard_paper
 from app.api.schemas import (
-    DETAIL_FIELDS,
     AddedPaperOut,
     BacklinkOut,
     DetailsLookupIn,
@@ -51,7 +50,6 @@ from app.providers.base import (
     PaperNotFoundError,
     ProviderResponseError,
 )
-from app.providers.openalex import normalize_doi
 from app.services.add_paper import add_from_link
 from app.services.duplicates import find_copy
 from app.services.folder_export import NotesApp, folder_zip
@@ -338,22 +336,7 @@ async def get_paper_text(
 @router.patch("/papers/{paper_id}", response_model=PaperOut)
 async def update_paper(paper_id: str, payload: PaperUpdate, session: SessionDep) -> Paper:
     paper = await load_paper(session, paper_id)
-    if payload.title is not None:
-        paper.title = payload.title
-    if payload.authors is not None:
-        paper.authors = [a for a in payload.authors if a]
-    details = payload.model_fields_set & set(DETAIL_FIELDS)
-    for field in details:
-        value = getattr(payload, field)
-        if field == "doi" and value:
-            value = normalize_doi(value.removeprefix("doi:").strip())
-        if field == "arxiv_id" and value:
-            value = re.sub(r"(?i)^arxiv:\s*|v\d+$", "", value)
-        setattr(paper, field, value if value not in ("", None) else None)
-    if payload.details_source is not None:
-        paper.details_source = payload.details_source
-    elif details - {"cite_key"} or payload.authors is not None:
-        paper.details_source = "manual"
+    correct_details(paper, payload)
     if payload.summary is not None:
         paper.summary = payload.summary
     if payload.reading_status is not None:
@@ -379,40 +362,7 @@ async def lookup_details(
     """Find a paper's bibliographic record without saving it: by the DOI, arXiv ID or title the
     reader gives, or from the PDF itself when they give nothing. The reader checks it first."""
     paper = await load_paper(session, paper_id)
-    try:
-        if payload.query:
-            found = await importer.lookup(payload.query)
-        else:
-            path = storage.path(paper.pdf_key)
-            if not path.exists():
-                raise HTTPException(status.HTTP_404_NOT_FOUND, "PDF file is missing")
-            found = await importer.identify(path.read_bytes())
-    except PaperNotFoundError as error:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from error
-    except ProviderResponseError as error:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
-    if found is None:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND,
-            "No record found. Paste the paper's DOI or arXiv ID, or fill in the details by hand."
-            if not payload.query
-            else "No record matches that. Check the DOI or arXiv ID, or try the full title.",
-        )
-    return PaperDetailsOut(
-        title=found.title,
-        authors=list(found.authors),
-        year=found.year,
-        venue=found.venue,
-        doi=found.doi,
-        arxiv_id=found.arxiv_id,
-        published_url=found.published_url,
-        volume=found.volume,
-        issue=found.issue,
-        page_range=found.page_range,
-        publisher=found.publisher,
-        entry_type=found.entry_type,
-        source=found.source,
-    )
+    return await find_details(importer, payload.query, storage.path(paper.pdf_key))
 
 
 @router.post("/papers/{paper_id}/opened", response_model=PaperOut)

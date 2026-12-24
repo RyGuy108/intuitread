@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import Any
 
-from sqlalchemy import Table, delete, func, select
+from sqlalchemy import Table, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.viewer import viewer_id
@@ -94,6 +94,39 @@ async def names(session: AsyncSession, user_ids: set[str]) -> defaultdict[str | 
 def is_open(paper: Paper) -> bool:
     """Whether anyone can get this PDF from arXiv, so that passing it on harms no one."""
     return bool(paper.arxiv_id) and paper.details_source == "arxiv"
+
+
+def reference(paper: Reference) -> dict[str, Any]:
+    return {name: getattr(paper, name) for name in REFERENCE}
+
+
+async def correct_copies(
+    session: AsyncSession, team_paper: TeamPaper, before: dict[str, Any]
+) -> None:
+    """Pass a correction on to every member's copy, detail by detail: one that a member has
+    changed on theirs stays. Nothing but citation details is touched."""
+    now = reference(team_paper)
+    changed = [name for name in REFERENCE if now[name] != before[name]]
+    papers = _TABLES["summary"]
+    copies = select(TeamCopy.paper_id).where(TeamCopy.team_paper_id == team_paper.id)
+    for row in (await session.execute(select(papers).where(papers.c.id.in_(copies)))).all():
+        new = {name: now[name] for name in changed if row._mapping[name] == before[name]}
+        # Where the details are from goes with the details.
+        if new.keys() == {"details_source"}:
+            continue
+        if new:
+            await session.execute(update(papers).where(papers.c.id == row.id).values(**new))
+
+
+async def details_found(session: AsyncSession, paper: Paper, before: dict[str, Any]) -> None:
+    """A paper shared right after its upload gets its real details later, and so does the team."""
+    for team_paper in await session.scalars(
+        select(TeamPaper)
+        .join(TeamCopy)
+        .where(TeamCopy.paper_id == paper.id, TeamPaper.added_by == paper.user_id)
+    ):
+        if reference(team_paper) == before:
+            _copy_reference(paper, team_paper)
 
 
 def _copy_reference(source: Reference, into: Reference) -> None:

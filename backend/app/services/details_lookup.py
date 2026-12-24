@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.models import Paper
 from app.domain.paper import PaperMetadata
+from app.services import teams
 from app.services.storage import PdfStorage
 
 logger = logging.getLogger(__name__)
@@ -65,7 +66,9 @@ class DetailsLookup:
                 # Details the reader typed in meanwhile stay.
                 if paper is None or paper.details_source != "pdf" or paper.title != printed:
                     return
+                before = teams.reference(paper)
                 paper.set_details(found)
+                await teams.details_found(session, paper, before)
                 await session.commit()
         except Exception:  # noqa: BLE001 - the paper is usable without its details
             logger.warning("details_lookup.failed", extra={"paper_id": paper_id}, exc_info=True)

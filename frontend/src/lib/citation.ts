@@ -145,6 +145,37 @@ export function defaultCiteKey(paper: CitablePaper): string {
 /** The BibTeX key: the reader's own when they set one, otherwise made from the details. */
 export const citeKey = (paper: CitablePaper): string => paper.cite_key?.trim() || defaultCiteKey(paper);
 
+/** Papers that go into one .bib file, each with a key of its own: a second child2019 becomes
+ * child2019b. A key someone chose is kept over one made from the details, and an earlier paper's
+ * over a later one's, so adding a paper does not change the keys already cited. */
+export function withUniqueKeys<T extends CitablePaper & { id: string; created_at: string }>(papers: T[]): T[] {
+  const taken = new Set<string>();
+  const keys = new Map<T, string>();
+  const inOrder = [...papers].sort(
+    (a, b) => Number(!a.cite_key?.trim()) - Number(!b.cite_key?.trim()) || a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id),
+  );
+  for (const paper of inOrder) {
+    const plain = citeKey(paper);
+    let key = plain;
+    // BibTeX takes keys that differ only in capitals for the same one.
+    for (let n = 2; taken.has(key.toLowerCase()); n++) key = plain + (n <= 26 ? String.fromCharCode(96 + n) : `-${n}`);
+    taken.add(key.toLowerCase());
+    keys.set(paper, key);
+  }
+  return papers.map((paper) => ({ ...paper, cite_key: keys.get(paper)! }));
+}
+
+/** By the first author's name, family name first, then year, then title, as reference lists are. */
+export function inListOrder<T extends CitablePaper>(papers: T[]): T[] {
+  const name = (paper: T) => {
+    const first = paper.authors[0] ? parseName(paper.authors[0]) : null;
+    return first?.literal ?? (first ? `${first.family}, ${first.given ?? ""}` : paper.title);
+  };
+  return [...papers].sort(
+    (a, b) => name(a).localeCompare(name(b)) || (a.year ?? 9999) - (b.year ?? 9999) || a.title.localeCompare(b.title),
+  );
+}
+
 const CONFERENCE =
   /\b(neural information processing systems|proceedings|proc\.|conference|workshop|symposium|neurips|nips|icml|iclr|cvpr|iccv|eccv|acl|emnlp|naacl|aaai|ijcai|kdd|sigir|sigmod|chi|www|interspeech|icassp|icra|iros|corl|usenix|osdi|sosp)\b/i;
 const JOURNAL = /\b(journal|transactions|proceedings of the national academy|proc\. natl|proceedings of the ieee$|proceedings of the royal society)/i;

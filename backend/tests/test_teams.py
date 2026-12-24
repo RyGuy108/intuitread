@@ -1,5 +1,6 @@
 """Teams: what members see of each other, and what stays private."""
 
+import asyncio
 from collections.abc import Callable
 from typing import Any
 
@@ -7,6 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import AppEnvironment
+from app.domain.paper import PaperMetadata
+from tests.conftest import wait_for_details
 from tests.test_accounts import ADA, API, BO, sign_in, sign_up, upload
 from tests.test_hosting import put_on_plan
 
@@ -181,6 +184,47 @@ def test_notes_are_private_until_shared(client: TestClient, ask: Ask, lab: Json)
     ask("DELETE", f"/shared-notes/{notes['summary']['id']}")
     sign_in(client, BO)
     assert [n["kind"] for n in ask("GET", f"/papers/{mine}/teams")[0]["notes"]] == ["answer"]
+
+
+def test_a_correction_reaches_everyone(client: TestClient, ask: Ask, lab: Json) -> None:
+    mine = ask("POST", f"/team-papers/{lab['paper']}/open")["paper_id"]
+    ask("PATCH", f"/papers/{mine}", {"venue": "My own venue", "cite_key": "mykey", "summary": "Bo"})
+    at = f"/team-papers/{lab['paper']}"
+    fixed = {"authors": ["R. Child"], "year": 2019, "venue": "ICLR", "doi": "doi:10.1/ABC"}
+    corrected = ask("PATCH", at, fixed | {"cite_key": "child19"})
+    assert (corrected["year"], corrected["venue"]) == (2019, "ICLR")
+    assert corrected["details_source"] == "manual"
+    [listed] = ask("GET", f"/team-folders/{lab['folder']}/papers")
+    assert (listed["doi"], listed["cite_key"]) == ("10.1/abc", "child19")
+    # What Bo changed on their own copy stays.
+    own = ask("GET", f"/papers/{mine}")
+    assert (own["year"], own["venue"], own["cite_key"]) == (2019, "My own venue", "mykey")
+
+    sign_in(client, ADA)
+    hers = ask("GET", f"/papers/{lab['ada_paper']}")
+    assert (hers["authors"], hers["venue"], hers["cite_key"]) == (["R. Child"], "ICLR", "child19")
+    assert hers["summary"] == ""
+    ask("PATCH", f"/team-folders/{lab['folder']}", {"access": "view"})
+    sign_in(client, BO)
+    ask("PATCH", at, {"year": 1999}, status=403)
+
+
+def test_details_found_after_sharing_reach_the_team(
+    client: TestClient, ask: Ask, lab: Json
+) -> None:
+    release = asyncio.Event()
+
+    async def slow(data: bytes) -> PaperMetadata:
+        await release.wait()
+        return PaperMetadata(title="Long Documents", venue="ICLR", source="crossref")
+
+    client.app.state.details._identify = slow  # type: ignore[attr-defined]
+    paper = upload(client, "A Title Off the Page")
+    papers = f"/team-folders/{lab['folder']}/papers"
+    ask("POST", papers, {"paper_ids": [paper], "with_pdf": True})
+    client.portal.call(release.set)  # type: ignore[union-attr]
+    wait_for_details(client, paper)
+    assert ("Long Documents", "ICLR") in [(p["title"], p["venue"]) for p in ask("GET", papers)]
 
 
 def test_only_ones_own_notes_on_that_paper_can_be_shared(

@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { client, type FoundDetails, type Paper } from "@/lib/api";
-import { defaultCiteKey, ENTRY_TYPES, entryType } from "@/lib/citation";
+import type { DetailsPatch, FoundDetails } from "@/lib/api";
+import { defaultCiteKey, ENTRY_TYPES, entryType, type CitablePaper } from "@/lib/citation";
 
 import { Close, Search } from "./icons";
 
@@ -25,7 +25,7 @@ interface Form {
 
 const SOURCE_NAMES: Record<string, string> = { crossref: "Crossref", arxiv: "arXiv", openalex: "OpenAlex" };
 
-function toForm(paper: Paper): Form {
+function toForm(paper: CitablePaper): Form {
   return {
     title: paper.title,
     authors: paper.authors.join("\n"),
@@ -49,12 +49,21 @@ function toForm(paper: Paper): Form {
  */
 export function PaperDetailsDialog({
   paper,
+  note,
+  team,
+  onLookUp,
+  onSave,
   onClose,
-  onSaved,
 }: {
-  paper: Paper;
+  paper: CitablePaper;
+  /** Who else a correction reaches. */
+  note?: string;
+  /** The team that also cites this paper, to correct it there too. */
+  team?: string;
+  onLookUp: (query: string) => Promise<FoundDetails>;
+  /** Saves everything on the form, or only what the reader changed for the team. Closes it too. */
+  onSave: (details: DetailsPatch, forTeam: DetailsPatch | null) => Promise<void>;
   onClose: () => void;
-  onSaved: (paper: Paper) => void;
 }) {
   const [form, setForm] = useState<Form>(() => toForm(paper));
   // Where the form's values came from: a lookup's source until the reader changes a field.
@@ -63,6 +72,7 @@ export function PaperDetailsDialog({
   const [looking, setLooking] = useState(false);
   const [found, setFound] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [withTeam, setWithTeam] = useState(true);
   const [saving, setSaving] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
 
@@ -100,8 +110,7 @@ export function PaperDetailsDialog({
     setLooking(true);
     setError(null);
     setFound(null);
-    client
-      .lookupDetails(paper.id, query.trim())
+    onLookUp(query.trim())
       .then(fill, (caught: Error) => setError(caught.message))
       .finally(() => setLooking(false));
   }
@@ -128,27 +137,14 @@ export function PaperDetailsDialog({
     setSaving(true);
     setError(null);
     const detailsChanged = changed.some((field) => field !== "cite_key");
-    client
-      .updatePaper(paper.id, {
-        title: form.title.trim(),
-        authors,
-        year,
-        entry_type: form.entry_type,
-        venue: form.venue.trim(),
-        volume: form.volume.trim(),
-        issue: form.issue.trim(),
-        page_range: form.page_range.trim(),
-        publisher: form.publisher.trim(),
-        doi: form.doi.trim(),
-        arxiv_id: form.arxiv_id.trim(),
-        published_url: form.published_url.trim(),
-        cite_key: form.cite_key.trim(),
-        ...(detailsChanged ? { details_source: source ?? "manual" } : {}),
-      })
-      .then(onSaved, (caught: Error) => {
-        setError(caught.message);
-        setSaving(false);
-      });
+    const text = Object.fromEntries(Object.entries(form).map(([field, value]) => [field, value.trim()])) as unknown as Form;
+    const details = { ...text, authors, year };
+    const from = detailsChanged ? { details_source: source ?? "manual" } : {};
+    const corrected = Object.fromEntries(changed.map((field) => [field, details[field]]));
+    onSave({ ...details, ...from }, team && withTeam ? { ...corrected, ...from } : null).catch((caught: Error) => {
+      setError(caught.message);
+      setSaving(false);
+    });
   }
 
   return (
@@ -178,6 +174,7 @@ export function PaperDetailsDialog({
           </button>
         </div>
 
+        {note && <p className="hint">{note}</p>}
         <form
           className="lookupRow"
           onSubmit={(event) => {
@@ -295,6 +292,15 @@ export function PaperDetailsDialog({
               <small>Leave it empty to use {automaticKey}.</small>
             )}
           </label>
+          {team && (
+            <label className="wide checkLine">
+              <input type="checkbox" checked={withTeam} onChange={(event) => setWithTeam(event.target.checked)} />
+              <span>
+                Correct it for {team} too
+                <small>What you change here also changes in the team&rsquo;s reference list and in teammates&rsquo; copies.</small>
+              </span>
+            </label>
+          )}
           {error && (
             <p className="error wide" role="alert">
               {error}

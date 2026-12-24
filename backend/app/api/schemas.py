@@ -239,7 +239,9 @@ DETAIL_FIELDS = (
 )
 
 
-class PaperUpdate(BaseModel):
+class DetailsUpdate(BaseModel):
+    """Corrected citation details. What is left out stays as it is."""
+
     title: (
         Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
         | None
@@ -274,6 +276,9 @@ class PaperUpdate(BaseModel):
     ) = None
     # Where the details being saved came from; "manual" when the reader typed or changed them.
     details_source: DetailsSource | None = None
+
+
+class PaperUpdate(DetailsUpdate):
     summary: Annotated[str, StringConstraints(max_length=100_000)] | None = None
     folder_id: str | None = None
     move_to_root: bool = False
