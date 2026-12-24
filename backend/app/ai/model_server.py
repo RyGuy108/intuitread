@@ -6,6 +6,7 @@ too long, which for a paper would mean answers about half of it. Everything else
 llama.cpp, vLLM and most hosted services) is spoken to in the OpenAI chat completions API.
 """
 
+import asyncio
 import base64
 import ipaddress
 import json
@@ -134,6 +135,9 @@ class ModelClient:
         # What this server turned out not to accept, learned from its first refusal.
         self._no_schema = False
         self._completion_tokens = False
+        # A model on the reader's computer takes one request at a time. They wait here, rather than
+        # at the server, so that waiting does not count towards the time limit.
+        self._turn = asyncio.Lock()
 
     def _url(self, address: str, path: str) -> str:
         parts = urlsplit(address)
@@ -259,6 +263,14 @@ class ModelClient:
         self, server: ModelServer, prompt: Prompt, on_text: Callable[[str], None] | None = None
     ) -> Reply:
         """The model's reply. ``on_text`` hears everything written so far, as it grows."""
+        if server.location is Location.COMPUTER:
+            async with self._turn:
+                return await self._ask(server, prompt, on_text)
+        return await self._ask(server, prompt, on_text)
+
+    async def _ask(
+        self, server: ModelServer, prompt: Prompt, on_text: Callable[[str], None] | None
+    ) -> Reply:
         if server.kind is ServerKind.OLLAMA:
             return await self._read(server, "/api/chat", _ollama_body(server, prompt), on_text)
         for _ in range(3):

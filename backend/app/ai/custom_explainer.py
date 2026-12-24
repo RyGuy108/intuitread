@@ -376,7 +376,7 @@ class CustomExplainer:
                 )
             raise AIProviderError(f"{self.model} did not answer in the format IntuitRead needs")
         try:
-            return shape.model_validate(conform(found, schema))
+            return shape.model_validate(tidy(conform(found, schema)))
         except ValidationError as error:
             raise AIProviderError(
                 f"{self.model} did not answer in the format IntuitRead needs"
@@ -593,6 +593,24 @@ def _answer_so_far(text: str) -> str:
     found = parse_reply(text, partial=True)
     answer = found.get("answer") if found else None
     return answer if isinstance(answer, str) else ""
+
+
+def tidy(reply: dict[str, Any]) -> dict[str, Any]:
+    """Two habits of small models: writing the math in a quote as LaTeX ("$d_k$" where the PDF's
+    text has "dk"), which would lose a true quote, and defining a term as itself."""
+    for part in (reply, *reply.get("points", ())):
+        if "quotes" in part:
+            part["quotes"] = [
+                re.sub(r"[$\\{}_^]", "", quote) if "$" in quote else quote
+                for quote in part["quotes"]
+            ]
+    if "key_terms" in reply:
+        reply["key_terms"] = [
+            entry
+            for entry in reply["key_terms"]
+            if entry["meaning"].strip(" .").lower() not in ("", entry["term"].strip(" .").lower())
+        ]
+    return reply
 
 
 def conform(value: Any, schema: dict[str, Any]) -> Any:

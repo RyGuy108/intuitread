@@ -411,6 +411,17 @@ def test_a_loose_reply_is_made_to_fit() -> None:
     assert found["points"] == [{"section": "results", "text": "x", "quotes": []}]
 
 
+def test_a_quote_keeps_its_place_when_its_math_was_written_as_latex() -> None:
+    quote = "for large values of $d_k$, the dot products grow"
+    terms = [{"term": "Softmax", "meaning": "Softmax."}, {"term": "Head", "meaning": "One of h."}]
+    reply = {"answer": "A", "quotes": [quote], "key_terms": terms}
+    server = FakeServer("ollama", lambda _: json.dumps(reply))
+    request = ExplainRequest(Target.SELECTION, Level.GRAD, text="dk")
+    draft = asyncio.run(explainer(server).explain(LONG, request))
+    assert draft.quotes == ["for large values of dk, the dot products grow"]
+    assert [term.term for term in draft.key_terms] == ["Head"]
+
+
 # The setting -----------------------------------------------------------------------------------
 
 
