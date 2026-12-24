@@ -3216,6 +3216,33 @@ a.button {
 .savedTable tbody tr {
   cursor: pointer;
 }
+.savedTable tbody tr.editing {
+  cursor: default;
+}
+.savedTable .actionsCol {
+  width: 1%;
+  padding-left: 12px;
+  cursor: default;
+}
+.savedTable .actionsCol .menuRoot {
+  /* The button is taller than the text; the row keeps its height. */
+  margin-block: -6px;
+  vertical-align: middle;
+}
+.savedTable .confirmCell {
+  text-align: right;
+}
+.savedTable .confirmCell .confirm {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.savedTable .confirmButtons {
+  display: inline-flex;
+  gap: 6px;
+}
+.savedTable .inlineInput {
+  margin-block: -6px;
+}
 .savedTable tbody tr:hover {
   background: var(--bg-row-hover);
 }
