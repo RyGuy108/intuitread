@@ -86,7 +86,7 @@ def test_explain_request_shape() -> None:
     assert "[Page 2]\nSecond page." in system[1]["text"]
     content = call["messages"][0]["content"]
     assert content[0]["type"] == "image" and content[0]["source"]["media_type"] == "image/png"
-    assert "PhD student" in content[1]["text"]
+    assert "an advanced reader" in content[1]["text"]
 
 
 def test_chat_sends_memory_file_then_question() -> None:
