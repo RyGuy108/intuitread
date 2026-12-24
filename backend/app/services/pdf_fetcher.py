@@ -52,8 +52,13 @@ class PdfFetcher:
         finder.feed(data.decode("utf-8", errors="replace"))
         return urljoin(final_url, finder.link) if finder.link else None
 
-    async def _download(self, url: str, max_bytes: int) -> tuple[str, bytes]:
-        """The body at ``url`` after redirects, each of which is checked like the first link."""
+    async def page(self, url: str) -> tuple[str, bytes]:
+        """A web page and the address it ended up at. Only the start of a very long one."""
+        return await self._download(url, MAX_PAGE_BYTES, cut=True)
+
+    async def _download(self, url: str, max_bytes: int, *, cut: bool = False) -> tuple[str, bytes]:
+        """The body at ``url`` after redirects, each of which is checked like the first link.
+        One over ``max_bytes`` is an error, or with ``cut`` ends there."""
         current = url
         for _ in range(MAX_REDIRECTS):
             await self._check_public(current)
@@ -71,6 +76,9 @@ class PdfFetcher:
                     size = 0
                     async for chunk in response.aiter_bytes():
                         size += len(chunk)
+                        if size > max_bytes and cut:
+                            chunks.append(chunk[: max_bytes - size])
+                            break
                         if size > max_bytes:
                             raise PdfDownloadError("PDF is larger than the upload limit")
                         chunks.append(chunk)

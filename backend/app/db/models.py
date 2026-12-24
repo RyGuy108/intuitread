@@ -130,6 +130,30 @@ class PaperPage(Base):
     )
 
 
+class WebLink(Base):
+    """A website the reader keeps beside the papers on a topic."""
+
+    __tablename__ = "web_links"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    url: Mapped[str] = mapped_column(Text)
+    # The page's own title, or the reader's once they change it. Null until one is known.
+    title: Mapped[str | None] = mapped_column(String(300))
+    # The site's name as the page gives it, such as "Distill".
+    site: Mapped[str | None] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(Text, default="")
+    # Why the reader kept it, in their words.
+    note: Mapped[str] = mapped_column(Text, default="")
+    # Papers the page links to (app.services.web_page.LinkedPaper).
+    papers: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    # "pending" until the page has been read for its title and papers, then "read" or "failed".
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    folder_id: Mapped[str | None] = mapped_column(
+        ForeignKey("folders.id", ondelete="SET NULL"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class Highlight(Base):
     __tablename__ = "highlights"
 
