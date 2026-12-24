@@ -7,10 +7,12 @@ from typing import Any, cast
 import anthropic
 from anthropic.types.beta import BetaOutputConfigParam
 from pydantic import BaseModel, ValidationError
+from pydantic_core import from_json
 
 from app.ai.base import (
     AIProviderError,
     AIRefusedError,
+    AnswerWatcher,
     ChatDraft,
     ChatRequest,
     CiteDraft,
@@ -216,14 +218,15 @@ class AnthropicExplainer:
                 }
             )
         content.append({"type": "text", "text": explain_instruction(request)})
-        out = await self._call(paper, [{"role": "user", "content": content}])
+        messages = [{"role": "user", "content": content}]
+        out = await self._call(paper, messages, on_text=request.on_text)
         return ExplainDraft(explanation=out.answer, key_terms=out.key_terms, quotes=out.quotes)
 
     async def chat(self, paper: PaperContext, request: ChatRequest) -> ChatDraft:
         # Earlier turns come from the memory file inside the instruction, so explanations and
         # chat answers share one history.
         messages: list[dict[str, Any]] = [{"role": "user", "content": chat_instruction(request)}]
-        out = await self._call(paper, messages)
+        out = await self._call(paper, messages, on_text=request.on_text)
         return ChatDraft(answer=out.answer, quotes=out.quotes)
 
     async def digest(self, paper: PaperContext, request: DigestRequest) -> str:
@@ -290,6 +293,7 @@ class AnthropicExplainer:
         messages: list[dict[str, Any]],
         *,
         on_start: Callable[[], None] | None = None,
+        on_text: AnswerWatcher | None = None,
     ) -> _Output:
         # The instructions and the paper text form a stable prefix shared by every call on the
         # same paper, so the first cache breakpoint sits right after the paper. The digest call
@@ -303,7 +307,9 @@ class AnthropicExplainer:
             {"type": "text", "text": paper_block(paper), "cache_control": self._cache},
             record,
         ]
-        return await self._send_as(_Output, OUTPUT_SCHEMA, system, messages, on_start=on_start)
+        return await self._send_as(
+            _Output, OUTPUT_SCHEMA, system, messages, on_start=on_start, on_text=on_text
+        )
 
     async def _send(self, system: list[dict[str, Any]], messages: list[dict[str, Any]]) -> _Output:
         return await self._send_as(_Output, OUTPUT_SCHEMA, system, messages)
@@ -318,6 +324,7 @@ class AnthropicExplainer:
         effort: str | None = None,
         model: str | None = None,
         on_start: Callable[[], None] | None = None,
+        on_text: AnswerWatcher | None = None,
     ) -> Draft:
         try:
             async with self._client.beta.messages.stream(
@@ -335,9 +342,16 @@ class AnthropicExplainer:
                 betas=[FALLBACK_BETA],
                 fallbacks="default",
             ) as stream:
-                if on_start is not None:
-                    async for _ in stream:
-                        on_start()  # on every event; only the first one matters
+                if on_start is not None or on_text is not None:
+                    shown = ""
+                    async for event in stream:
+                        if on_start is not None:
+                            on_start()  # on every event; only the first one matters
+                        if on_text is not None and event.type == "text":
+                            answer = _answer_so_far(_texts(stream.current_message_snapshot))
+                            if answer and answer != shown:
+                                shown = answer
+                                on_text(answer)
                 response = await stream.get_final_message()
         except anthropic.RateLimitError as error:
             raise AIProviderError("Claude is rate limited; try again in a moment") from error
@@ -366,13 +380,33 @@ class AnthropicExplainer:
             raise AIRefusedError("Claude declined to answer this request")
         if response.stop_reason == "max_tokens":
             raise AIProviderError("the answer was cut off; try a smaller selection")
-        text = next((block.text for block in response.content if block.type == "text"), None)
-        if text is None:
+        text = _reply(_texts(response))
+        if not text:
             raise AIProviderError("Claude returned no answer")
         try:
             return shape.model_validate(json.loads(text))
         except (json.JSONDecodeError, ValidationError) as error:
             raise AIProviderError("Claude returned an answer in the wrong shape") from error
+
+
+def _texts(message: Any) -> list[str]:
+    return [block.text for block in message.content if block.type == "text"]
+
+
+def _reply(texts: list[str]) -> str:
+    """The JSON of a reply. It is one block of text, unless the model declined part way and another
+    took over: that one either carries on from the first or starts the JSON again."""
+    start = next((i for i in reversed(range(len(texts))) if texts[i].lstrip()[:1] == "{"), 0)
+    return "".join(texts[start:])
+
+
+def _answer_so_far(texts: list[str]) -> str:
+    try:
+        written = from_json(_reply(texts), allow_partial="trailing-strings")
+    except ValueError:
+        return ""
+    answer = written.get("answer") if isinstance(written, dict) else None
+    return answer if isinstance(answer, str) else ""
 
 
 def picks_from_titles(papers: list[PaperSuggestion], request: ReadingMapRequest) -> list[MapPick]:

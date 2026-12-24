@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import {
   client,
@@ -25,6 +25,7 @@ import {
 import { AttachmentError, MAX_ATTACHMENTS, readAttachment } from "@/lib/attachments";
 import { dropDraft, highlightDraft, keepDraft, marginDraft, readDraft } from "@/lib/drafts";
 import { ENTRY_TYPES, entryType } from "@/lib/citation";
+import { showable, type LiveAnswerStore } from "@/lib/live-answer";
 import { pageLabel, shownQuote } from "@/lib/quotes";
 
 import { ArrowRight, BookIcon, Check, ChevronDown, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, RouteIcon, Search, Trash } from "./icons";
@@ -77,6 +78,8 @@ interface SidePanelProps {
   onLevel: (level: Level) => void;
   onStatus: (status: ReadingStatus) => void;
   chat: ChatState;
+  /** The words of the first request's answer, as they are written. */
+  liveAnswer: LiveAnswerStore;
   /** Ask or Find (kept as "cite" in code and in saved chats), the two modes of the Ask tab's box. */
   askMode: AskMode;
   onAskMode: (mode: AskMode) => void;
@@ -750,11 +753,84 @@ function AttachmentChips({ names, onRemove }: { names: string[]; onRemove?: (ind
   );
 }
 
+/** An answer while it is being written, then how far it is. Its quotes are checked at the end. */
+function AnswerInProgress({ turn, answer, onGrow }: { turn: QueuedTurn; answer: LiveAnswerStore; onGrow: () => void }) {
+  const live = useSyncExternalStore(answer.subscribe, answer.get, () => null);
+  const text = live?.id === turn.id ? showable(live.text) : "";
+
+  useEffect(() => {
+    if (text) onGrow();
+  }, [text, onGrow]);
+
+  return (
+    <>
+      {text && (
+        // Read out once, when it is complete, and not word by word.
+        <div className="message assistant live" aria-live="off">
+          <Markdown text={text} />
+        </div>
+      )}
+      <p className={`turnStatus ${text ? "live" : ""}`} role="status">
+        <span className="spinner" aria-hidden />
+        {text ? "Writing. Quotes from the paper come last." : turn.kind === "explain" ? "Explaining…" : "Answering…"}
+      </p>
+      <div data-live-end />
+    </>
+  );
+}
+
+/** How far a marker in the chat is hidden below the question box, which covers the panel's end. */
+function hiddenBelow(marker: Element): number {
+  const chat = marker.closest(".chatPanel");
+  const form = chat?.querySelector(".askForm");
+  if (!chat?.parentElement || !form) return 0;
+  return marker.getBoundingClientRect().bottom - (chat.parentElement.getBoundingClientRect().bottom - form.clientHeight);
+}
+
+function reveal(marker: Element | null | undefined): void {
+  const below = marker ? hiddenBelow(marker) : 0;
+  if (below > 0) marker!.closest(".panelBody")?.scrollBy({ top: below });
+}
+
+/**
+ * Keeps the newest part of the chat in view as it grows. A reader who scrolls up to read is left
+ * alone until they come back down.
+ */
+function useFollowChat(endRef: React.RefObject<HTMLDivElement | null>) {
+  const followingRef = useRef(true);
+
+  useEffect(() => {
+    const panel = endRef.current?.closest(".panelBody");
+    if (!panel) return;
+    const onScroll = () => {
+      const marker = panel.querySelector("[data-live-end]") ?? endRef.current;
+      if (marker) followingRef.current = hiddenBelow(marker) < 40;
+    };
+    panel.addEventListener("scroll", onScroll, { passive: true });
+    return () => panel.removeEventListener("scroll", onScroll);
+  });
+
+  /** The answer being written has grown. */
+  const onGrow = useCallback(() => {
+    if (followingRef.current) reveal(endRef.current?.parentElement?.querySelector("[data-live-end]"));
+  }, [endRef]);
+  /** Something was sent or answered. What the reader has just sent is always shown. */
+  const onChange = useCallback(
+    (sent: boolean) => {
+      if (sent) followingRef.current = true;
+      if (followingRef.current) reveal(endRef.current);
+    },
+    [endRef],
+  );
+  return { onGrow, onChange };
+}
+
 function AskPanel({
   paper,
   level,
   onLevel,
   chat,
+  liveAnswer,
   askMode,
   onAskMode,
   attached,
@@ -794,9 +870,13 @@ function AskPanel({
   const cite = askMode === "cite";
   const hasAttached = attached !== null || attachedImage !== null;
 
+  const { onGrow, onChange } = useFollowChat(end);
+  const requests = queue.length + citing.length;
+  const lastRequests = useRef(0);
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" });
-  }, [messages.length, queue.length, citing.length]);
+    onChange(requests > lastRequests.current);
+    lastRequests.current = requests;
+  }, [messages.length, requests, onChange]);
 
   useEffect(() => {
     box.current?.focus();
@@ -924,7 +1004,8 @@ function AskPanel({
           );
         })}
         {queue.map((turn, index) => (
-          <div key={turn.id} className={`message user ${turn.kind} queued ${index === 0 ? "active" : "waiting"}`}>
+          <Fragment key={turn.id}>
+          <div className={`message user ${turn.kind} queued ${index === 0 ? "active" : "waiting"}`}>
             {turn.kind === "explain" ? (
               <ExplainRequestCard
                 label={turn.label ?? "Passage"}
@@ -941,23 +1022,18 @@ function AskPanel({
                 <AttachmentChips names={turn.attachments ?? []} />
               </>
             )}
-            <p className="turnStatus" role="status">
-              {index === 0 ? (
-                <>
-                  <span className="spinner" aria-hidden />
-                  {turn.kind === "explain" ? "Explaining…" : "Answering…"}
-                </>
-              ) : (
-                <>
-                  <span className="queueBadge">{ordinal(index)} in line</span>
-                  Waits for the answer above
-                  <button type="button" className="textButton" onClick={() => onCancelQueued(turn.id)}>
-                    Cancel
-                  </button>
-                </>
-              )}
-            </p>
+            {index > 0 && (
+              <p className="turnStatus" role="status">
+                <span className="queueBadge">{ordinal(index)} in line</span>
+                Waits for the answer above
+                <button type="button" className="textButton" onClick={() => onCancelQueued(turn.id)}>
+                  Cancel
+                </button>
+              </p>
+            )}
           </div>
+          {index === 0 && <AnswerInProgress turn={turn} answer={liveAnswer} onGrow={onGrow} />}
+          </Fragment>
         ))}
         {citing.map((pending, index) => (
           <div key={`cite-${index}`} className="message user cite queued active">

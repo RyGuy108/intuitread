@@ -160,6 +160,95 @@ def test_says_when_the_model_begins_to_answer() -> None:
     assert seen[:2] == ["message_start", "started"]
 
 
+class WrittenInPieces(FakeStream):
+    """A reply that arrives in pieces, in one block of text or more."""
+
+    def __init__(self, *blocks: list[str]) -> None:
+        super().__init__("")
+        self._blocks = blocks
+        self.current_message_snapshot = SimpleNamespace(content=[])
+
+    async def __aiter__(self) -> Any:
+        content = self.current_message_snapshot.content
+        for pieces in self._blocks:
+            content.append(SimpleNamespace(type="text", text=""))
+            for piece in pieces:
+                content[-1].text += piece
+                yield SimpleNamespace(type="text")
+        self._message.content = content
+
+
+def _chat_in_pieces(*blocks: list[str]) -> tuple[str, list[str], list[str]]:
+    client = FakeClient("")
+    client.beta.messages.stream = lambda **_: WrittenInPieces(*blocks)
+    seen: list[str] = []
+    request = ChatRequest("Why?", Level.GRAD, on_text=seen.append)
+    draft = asyncio.run(_explainer(client).chat(PAPER, request))
+    return draft.answer, draft.quotes, seen
+
+
+def test_the_answer_is_reported_as_it_is_written() -> None:
+    """Only the answer: quotes are not shown until they have been checked."""
+    answer, quotes, seen = _chat_in_pieces(
+        [
+            '{"ans',
+            'wer": "It',
+            " cuts\\",
+            "n\\ud83d",
+            '\\ude00 cost."',
+            ', "quotes": ["First',
+            ' page."]}',
+        ]
+    )
+    assert seen == ["It", "It cuts", "It cuts\n", "It cuts\n\U0001f600 cost."]
+    assert answer == seen[-1] and quotes == ["First page."]
+
+
+def test_the_words_come_through_the_real_client() -> None:
+    def event(kind: str, **data: Any) -> str:
+        return f"event: {kind}\ndata: {json.dumps({'type': kind, **data})}\n\n"
+
+    usage = {"input_tokens": 1, "output_tokens": 1}
+    message = {
+        "id": "m",
+        "type": "message",
+        "role": "assistant",
+        "model": "m",
+        "content": [],
+        "stop_reason": None,
+        "stop_sequence": None,
+        "usage": usage,
+    }
+    body = event("message_start", message=message)
+    body += event("content_block_start", index=0, content_block={"type": "text", "text": ""})
+    for piece in ('{"answer": "It', ' cuts"', ', "quotes": []}'):
+        delta = {"type": "text_delta", "text": piece}
+        body += event("content_block_delta", index=0, delta=delta)
+    body += event("content_block_stop", index=0)
+    done = {"stop_reason": "end_turn", "stop_sequence": None}
+    body += event("message_delta", delta=done, usage=usage) + event("message_stop")
+
+    def reply(_: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, headers={"content-type": "text/event-stream"}, text=body)
+
+    client = anthropic.AsyncAnthropic(
+        api_key="test",
+        base_url="https://claude.test",
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(reply)),
+    )
+    explainer = AnthropicExplainer(client, model="m", effort="medium", max_tokens=100)
+    seen: list[str] = []
+    request = ChatRequest("Why?", Level.GRAD, on_text=seen.append)
+    assert asyncio.run(explainer.chat(PAPER, request)).answer == "It cuts"
+    assert seen == ["It", "It cuts"]
+
+
+def test_a_model_that_takes_over_carries_on_or_begins_again() -> None:
+    assert _chat_in_pieces(['{"answer": "One'], [' two"}'])[0] == "One two"
+    answer, _, seen = _chat_in_pieces(['{"answer": "One'], ['{"answer": "Other', '"}'])
+    assert answer == "Other" and seen == ["One", "Other"]
+
+
 @pytest.mark.parametrize(
     ("status", "message", "expected"),
     [

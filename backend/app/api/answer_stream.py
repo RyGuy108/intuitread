@@ -1,0 +1,71 @@
+"""Sends an answer to the reader while the AI is still writing it."""
+
+import asyncio
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable
+
+from fastapi import HTTPException, status
+from fastapi.responses import StreamingResponse
+
+from app.ai.base import AnswerWatcher
+from app.api.schemas import AnswerEvent, ChatMessageOut, ExplainOut
+
+logger = logging.getLogger(__name__)
+
+
+class AnswerStreams:
+    """The answers being written now. One whose reader has left is still finished and saved, as it
+    is already being paid for and will be in the chat when they come back."""
+
+    def __init__(self) -> None:
+        self._tasks: set[asyncio.Task[None]] = set()
+
+    async def aclose(self) -> None:
+        tasks = list(self._tasks)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    def respond(
+        self, work: Callable[[AnswerWatcher], Awaitable[ExplainOut | list[ChatMessageOut]]]
+    ) -> StreamingResponse:
+        """Each line is a JSON object: ``text`` to add to the answer (or to start it again with,
+        when ``restart`` is set), then as the last line ``result``, or ``error`` with the status
+        the plain request would have failed with, since 200 was already sent."""
+        lines: asyncio.Queue[AnswerEvent | None] = asyncio.Queue()
+        sent = ""
+
+        def on_text(answer: str) -> None:
+            nonlocal sent
+            if answer.startswith(sent):
+                lines.put_nowait(AnswerEvent(text=answer[len(sent) :]))
+            else:
+                lines.put_nowait(AnswerEvent(text=answer, restart=True))
+            sent = answer
+
+        async def run() -> None:
+            try:
+                last = AnswerEvent(result=await work(on_text))
+            except HTTPException as error:
+                last = AnswerEvent(error=str(error.detail), status=error.status_code)
+            except Exception:  # noqa: BLE001 - the reader must hear about it on the open stream
+                logger.warning("answer_stream.failed", exc_info=True)
+                last = AnswerEvent(
+                    error="Something went wrong while answering. Try again.",
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+            lines.put_nowait(last)
+            lines.put_nowait(None)
+
+        async def body() -> AsyncIterator[str]:
+            while (line := await lines.get()) is not None:
+                yield line.model_dump_json() + "\n"
+
+        task = asyncio.create_task(run())
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return StreamingResponse(
+            body(),
+            media_type="application/x-ndjson",
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        )

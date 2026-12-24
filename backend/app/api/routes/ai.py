@@ -4,21 +4,24 @@ from collections.abc import Sequence
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.base import (
     AIProviderError,
     AIRefusedError,
+    AnswerWatcher,
     ChatRequest,
     CiteRequest,
+    Explainer,
     ExplainRequest,
     Level,
     PaperContext,
     Target,
 )
 from app.api.deps import (
+    AnswersDep,
     DetailsDep,
     ExplainerDep,
     MemoryDep,
@@ -108,6 +111,45 @@ async def explain(
     memory: MemoryDep,
     prep: PrepDep,
 ) -> ExplainOut:
+    return await _explain(request, paper_id, payload, session, explainer, memory, prep)
+
+
+@router.post(
+    "/papers/{paper_id}/explain/stream",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"application/x-ndjson": {}}}},
+)
+async def stream_explain(
+    request: Request,
+    paper_id: str,
+    payload: ExplainIn,
+    explainer: ExplainerDep,
+    memory: MemoryDep,
+    prep: PrepDep,
+    answers: AnswersDep,
+) -> StreamingResponse:
+    """The same as ``/explain``, sent as it is written (see ``AnswerEvent``). The key terms and
+    the quotes, checked against the paper, come with the result at the end."""
+
+    async def work(on_text: AnswerWatcher) -> ExplainOut:
+        async with request.app.state.session_factory() as session:
+            return await _explain(
+                request, paper_id, payload, session, explainer, memory, prep, on_text
+            )
+
+    return answers.respond(work)
+
+
+async def _explain(
+    request: Request,
+    paper_id: str,
+    payload: ExplainIn,
+    session: AsyncSession,
+    explainer: Explainer,
+    memory: ChatMemory,
+    prep: PaperPrep,
+    on_text: AnswerWatcher | None = None,
+) -> ExplainOut:
     settings: Settings = request.app.state.settings
     context = await _context(session, prep, paper_id)
     image: bytes | None = None
@@ -135,6 +177,7 @@ async def explain(
                 image_png=image,
                 memory=await _prompt_memory(session, memory, context, settings.chat_history_limit),
                 question=payload.question,
+                on_text=on_text,
             ),
         )
     except AIRefusedError as error:
@@ -230,6 +273,46 @@ async def chat(
     memory: MemoryDep,
     prep: PrepDep,
 ) -> list[ChatMessage]:
+    return await _chat(request, paper_id, payload, session, explainer, memory, prep)
+
+
+@router.post(
+    "/papers/{paper_id}/chat/stream",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"application/x-ndjson": {}}}},
+)
+async def stream_chat(
+    request: Request,
+    paper_id: str,
+    payload: ChatIn,
+    explainer: ExplainerDep,
+    memory: MemoryDep,
+    prep: PrepDep,
+    answers: AnswersDep,
+) -> StreamingResponse:
+    """The same as asking with ``/chat``, sent as it is written (see ``AnswerEvent``). The quotes,
+    checked against the paper, come with the saved messages at the end."""
+
+    async def work(on_text: AnswerWatcher) -> list[ChatMessageOut]:
+        async with request.app.state.session_factory() as session:
+            saved = await _chat(
+                request, paper_id, payload, session, explainer, memory, prep, on_text
+            )
+            return [ChatMessageOut.model_validate(m) for m in saved]
+
+    return answers.respond(work)
+
+
+async def _chat(
+    request: Request,
+    paper_id: str,
+    payload: ChatIn,
+    session: AsyncSession,
+    explainer: Explainer,
+    memory: ChatMemory,
+    prep: PaperPrep,
+    on_text: AnswerWatcher | None = None,
+) -> list[ChatMessage]:
     settings: Settings = request.app.state.settings
     context = await _context(session, prep, paper_id)
     remembered = await _prompt_memory(session, memory, context, settings.chat_history_limit)
@@ -243,6 +326,7 @@ async def chat(
                 memory=remembered,
                 outside=payload.outside,
                 attachments=[(a.name, a.text) for a in payload.attachments],
+                on_text=on_text,
             ),
         )
     except AIRefusedError as error:

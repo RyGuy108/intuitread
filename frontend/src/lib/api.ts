@@ -471,6 +471,35 @@ async function previewReadingMap(
   throw new ApiError(INTERRUPTED, 0);
 }
 
+interface AnswerEvent<T> {
+  text: string | null;
+  restart: boolean;
+  result: T | null;
+  error: string | null;
+  status: number | null;
+}
+
+/** Ask for an answer, hearing the whole of it so far each time more has been written. */
+async function streamAnswer<T>(path: string, body: unknown, onText: (text: string) => void): Promise<T> {
+  const response = await send(path, json("POST", body));
+  let text = "";
+  try {
+    if (response.body)
+      for await (const event of readLines<AnswerEvent<T>>(response.body)) {
+        if (event.error !== null) throw new ApiError(event.error, event.status ?? 500);
+        if (event.result !== null) return event.result;
+        text = event.restart ? (event.text ?? "") : text + (event.text ?? "");
+        onText(text);
+      }
+  } catch (caught) {
+    if (caught instanceof ApiError) throw caught;
+  }
+  throw new ApiError(
+    "The connection to the IntuitRead server was lost during the answer. It may still be finished: reload the page in a minute before asking again.",
+    0,
+  );
+}
+
 const json = (method: string, body: unknown): RequestInit => ({
   method,
   body: JSON.stringify(body),
@@ -563,13 +592,15 @@ export const client = {
       /** A question of the reader's own about the region, instead of a general explanation. */
       question?: string;
     },
-  ) => request<Explanation>(`/papers/${paperId}/explain`, json("POST", body)),
+    onText: (text: string) => void,
+  ) => streamAnswer<Explanation>(`/papers/${paperId}/explain/stream`, body, onText),
   chat: (paperId: string) => request<ChatMessage[]>(`/papers/${paperId}/chat`),
   ask: (
     paperId: string,
     body: { question: string; level: Level; focus_text?: string; outside?: boolean; attachments?: Attachment[] },
+    onText: (text: string) => void,
   ) =>
-    request<ChatMessage[]>(`/papers/${paperId}/chat`, json("POST", body)),
+    streamAnswer<ChatMessage[]>(`/papers/${paperId}/chat/stream`, body, onText),
   /** Clear the chat (questions and explanations) or the Cite searches. */
   clearChat: (paperId: string, scope: "chat" | "cite" = "chat") =>
     request<void>(`/papers/${paperId}/chat?scope=${scope}`, { method: "DELETE" }),
