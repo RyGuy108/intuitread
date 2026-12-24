@@ -129,6 +129,19 @@ export interface Folder {
   created_at: string;
 }
 
+/** A repository, dataset or model that goes with a paper. */
+export interface PaperResource {
+  url: string;
+  name: string;
+  kind: "code" | "dataset" | "model" | "other";
+  site: string;
+  /** "own" when the paper seems to call it its authors'; "cited" when it is only in the references. */
+  role: "own" | "mentioned" | "cited" | "added";
+  page_number: number | null;
+  /** The paper's sentence with the link, or "". */
+  quote: string;
+}
+
 /** A paper that a saved website links to. `link` is what adds it to the library. */
 export interface LinkedPaper {
   label: string;
@@ -766,6 +779,12 @@ export const client = {
   renameFolder: (id: string, name: string) => request<Folder>(`/folders/${id}`, json("PATCH", { name })),
   deleteFolder: (id: string) => request<void>(`/folders/${id}`, { method: "DELETE" }),
 
+  /** The code and data that go with a paper: links in its PDF and those the reader added. */
+  resources: (paperId: string) => request<PaperResource[]>(`/papers/${paperId}/resources`),
+  addResource: (paperId: string, url: string) =>
+    request<PaperResource[]>(`/papers/${paperId}/resources`, json("POST", { url })),
+  removeResource: (paperId: string, url: string) =>
+    request<PaperResource[]>(`/papers/${paperId}/resources?${new URLSearchParams({ url })}`, { method: "DELETE" }),
   webLinks: () => request<WebLink[]>("/web-links"),
   /** Saves the address at once; `readWebLink` then fills in the title and papers. */
   saveWebLink: (url: string, folder_id: string | null, note: string) =>

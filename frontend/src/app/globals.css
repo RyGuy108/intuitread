@@ -6286,3 +6286,55 @@ kbd {
     padding-inline: 16px;
   }
 }
+
+/* Code and data that go with a paper ----------------------------------------- */
+
+.resources {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.resources > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 0;
+}
+.resources > li + li {
+  border-top: 1px solid var(--line);
+}
+.resourceText {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.resourceText > a {
+  font-weight: 550;
+}
+.resourceQuote {
+  display: block;
+  margin: 4px 0 0 -6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  font-family: var(--serif);
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.resourceQuote:hover {
+  background: var(--bg-row-hover);
+}
+.resourcePage {
+  color: var(--fg-muted);
+  font-family: var(--font);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.resourcesNone {
+  margin: 0;
+}
