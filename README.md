@@ -148,7 +148,7 @@ If you set `WRITE_API_KEY` in `.env`, add `"env": {"INTUITREAD_API_KEY": "<the s
 | Before you read | The Guide tab in the reader, with a level picker, the concepts to know before starting, each with an Explain button, and the papers to read first in reading order, mostly from the paper's own references. Worked out once per paper and level, then saved. |
 | Selecting papers | In the library, drag from an empty part of a row to select every paper the box touches, or drag down the checkboxes. ⌘/Ctrl-click adds one, Shift-click extends, ⌘/Ctrl-A selects all. The bar that appears moves, marks or deletes them together, and dragging a selected paper onto a folder files them all. |
 | Reading maps | Name a topic and how many papers. The AI words the topic as several searches, which run in OpenAlex, Semantic Scholar and arXiv as for a literature review; citations of the closest matches are followed, and the field's most cited papers are put forward beside them. The AI only picks from those real records and puts them in reading order, oldest foundations first. Foundational papers it passed over are listed beside the map, to add if you want them. Untick any, then save them in order, optionally into a new folder. A saved map tracks each paper as Not started, In progress (set when you open it) or Read. |
-| Literature review | For finding the papers on a question quickly. State the question; the AI words it as several searches and writes inclusion criteria (or write both yourself). Every search runs in OpenAlex, Semantic Scholar and arXiv, duplicates are merged, and the AI rates each paper against the question from its title and abstract, with a reason and a sentence from the abstract that is checked to be there. Citations of the best matches are followed to catch papers the searches missed, and the relevant papers are grouped into themes that map the field. Go through the results with Keep and Skip (J, K, Y, N on the keyboard), export BibTeX, RIS or a CSV screening log, and add the kept papers to a folder. Each search is saved with its queries and counts so it can be checked and run again. The AI never adds a paper of its own. |
+| Literature review | For finding the papers on a question quickly. State the question; the AI words it as several searches and writes inclusion criteria (or write both yourself). Every search runs in OpenAlex, Semantic Scholar and arXiv, duplicates are merged, and the AI rates each paper against the question from its title and abstract, with a reason and a sentence from the abstract that is checked to be there. A small model rates them all and the strongest model rates the best of them again; papers with only a first rating say so, and can be checked on request. Citations of the best matches are followed to catch papers the searches missed, and the relevant papers are grouped into themes that map the field. Go through the results with Keep and Skip (J, K, Y, N on the keyboard), export BibTeX, RIS or a CSV screening log, and add the kept papers to a folder. Each search is saved with its queries and counts so it can be checked and run again. The AI never adds a paper of its own. |
 | Ask AI about a list | **Ask AI** at the top of a finished literature review or a saved reading map opens a chat about the papers in it: where to start, how they differ, what is missing. Papers it names are links that bring them into view, and it can only name papers in the list. Its quotes are checked against their abstracts. When asked for papers beyond the list, each one is looked up first and offered with **Add**. Each review and map keeps its own conversation. One AI call per question. |
 | Checked recommendations | AI recommendations are only leads. Every recommended paper is looked up by title in Semantic Scholar, OpenAlex and arXiv, and shown only if a record matches. The record supplies the authors, year and the arXiv ID or DOI used to add it; invented or misremembered titles are left out and counted. |
 | Level | How much explanations assume you know: Novice, Intermediate, Advanced or Expert. |
@@ -170,8 +170,8 @@ Adding a paper starts everything that takes time, so the tabs are filled when yo
 - papers the Guide recommends are downloaded, so **Add** is quick;
 - the browser caches the PDF and, once the paper is open, cuts out its figures and tables.
 
-The paper you open goes ahead of others in line. Papers from Zotero get their Guide and summary when
-first opened. `PREP_ON_UPLOAD=false` turns the AI part off; each piece is then written when asked for.
+The paper you open goes ahead of others in line. When you add several papers at once, or import from
+Zotero, each gets its Guide and summary when first opened, as many of them never are. `PREP_ON_UPLOAD=false` turns the AI part off; each piece is then written when asked for.
 
 ### What the AI costs
 
@@ -184,6 +184,11 @@ Nearly all the cost of a paper is loading it into Claude and what Claude writes.
 - **The paper is loaded once.** Calls made at the same moment wait for the first to load it. While you
   are reading, it is used once more shortly before Claude would forget it (an hour), which costs
   about a fortieth of loading it again. This stops ten minutes after you leave the page alone.
+- **Reviews rate twice, on two models.** Haiku (`ANTHROPIC_SCREEN_MODEL`) rates every abstract, then
+  Opus rates the strongest again: 30 of about 90 in a quick review, 60 of 180 in a thorough one. The
+  rest are listed with their first ratings, marked **First rating only**, and Opus checks more of them
+  when you ask. Set `ANTHROPIC_SCREEN_MODEL` to the same model as `ANTHROPIC_MODEL` to skip the first
+  pass and have Opus rate everything.
 - **Less is written and resent.** The reading notes are short, and with each question only the last two
   exchanges are sent in full. The paper is never shortened, as quotes must match it word for word.
 
@@ -266,7 +271,7 @@ docker compose exec backend python -m app.check_recommendations > recommendation
 ```
 
 It counts how many papers that experts would expect are found, picked and rated relevant on nine
-topics (3 Claude calls per topic). `--search-only` checks the search alone and costs nothing.
+topics (4 Claude calls per topic). `--search-only` checks the search alone and costs nothing.
 
 ## Known gaps
 

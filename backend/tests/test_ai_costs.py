@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -18,13 +19,16 @@ from app.ai.base import (
     DigestStage,
     ExplainRequest,
     Level,
+    MapCandidate,
     PaperContext,
     PrereqRequest,
+    ScreenRequest,
     SummaryRequest,
     Target,
     Task,
 )
 from app.ai.pricing import Tokens, cost_usd
+from app.core.config import Settings
 from app.services.ai_costs import CostLog
 from app.services.chat_memory import MemoryTurn, condensed
 from tests.pdf_factory import make_pdf
@@ -53,6 +57,7 @@ class FakeClaude:
         self.calls: list[dict[str, Any]] = []
         self.stops: list[str] = []  # stop reasons of the next replies; then all end normally
         self.usage = _usage(output_tokens=5)
+        self.answer = ANSWER
         self.begin: asyncio.Event | None = None
         self.beta = SimpleNamespace(messages=SimpleNamespace(stream=self._stream))
 
@@ -61,7 +66,7 @@ class FakeClaude:
         reply = SimpleNamespace(
             stop_reason=self.stops.pop(0) if self.stops else "end_turn",
             model=request["model"],
-            content=[SimpleNamespace(type="text", text=ANSWER)],
+            content=[SimpleNamespace(type="text", text=self.answer)],
             usage=self.usage,
         )
         begin = self.begin
@@ -146,6 +151,33 @@ def test_notes_the_small_model_declines_are_written_by_the_reader_model() -> Non
     claude.stops = ["refusal"]
     notes = asyncio.run(_explainer(claude).digest(PAPER, DigestRequest(DigestStage.MAP)))
     assert notes == "A" and [c["model"] for c in claude.calls] == [HAIKU, SONNET]
+
+
+def test_abstracts_are_rated_first_by_the_small_model() -> None:
+    async def run() -> None:
+        claude = FakeClaude()
+        claude.answer = json.dumps({"ratings": []})
+        explainer = AnthropicExplainer(
+            claude,  # type: ignore[arg-type]
+            model=OPUS,
+            screen_model=HAIKU,
+            effort="medium",
+            max_tokens=16000,
+        )
+        request = ScreenRequest("q", [], [MapCandidate("T", [], 2020, "A.")])
+        assert (await explainer.screen_papers(request)).first_pass
+        assert not (await explainer.screen_papers(replace(request, closely=True))).first_pass
+        # What the small model declines, the strongest rates at once, so it needs no second look.
+        claude.stops = ["refusal"]
+        assert not (await explainer.screen_papers(request)).first_pass
+        assert [c["model"] for c in claude.calls] == [HAIKU, OPUS, HAIKU, OPUS]
+
+    asyncio.run(run())
+
+
+def test_an_empty_screen_model_in_env_means_the_default() -> None:
+    assert Settings(anthropic_screen_model="").anthropic_screen_model == HAIKU
+    assert Settings(anthropic_screen_model=OPUS).anthropic_screen_model == OPUS
 
 
 def test_a_reply_that_misses_the_schema_is_asked_for_once_more() -> None:

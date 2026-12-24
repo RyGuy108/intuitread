@@ -108,6 +108,26 @@ def test_upload_prepares_the_guide_and_summary_for_the_readers_level(
     assert sorted(explainer.calls) == ["deep", "guide", "map", "summary"]
 
 
+def test_papers_added_together_get_their_guide_when_opened(
+    client: TestClient, explainer: HeldExplainer
+) -> None:
+    link = {"link": "2608.00001", "one_of_several": True}
+    ids = [_upload(client, one_of_several="true")]
+    ids.append(client.post("/api/v1/papers/import", json=link).json()["id"])
+    _until(lambda: explainer.calls.count("deep") == 2)
+    # The library asks how far each has got while it looks up their details. That is not opening.
+    for paper_id in ids:
+        status = client.get(f"/api/v1/papers/{paper_id}/prep", params={"opened": False}).json()
+        assert (status["state"], status["writing"]) == ("ready", [])
+    assert sorted(set(explainer.calls)) == ["deep", "map"]
+    url = f"/api/v1/papers/{ids[0]}"
+    client.get(f"{url}/prep", params={"level": "expert"})
+    for name in ("prerequisites", "structured-summary"):
+        assert client.get(f"{url}/{name}", params={"wait": True}).json() is not None
+    assert (explainer.calls.count("guide"), explainer.calls.count("summary")) == (1, 1)
+    assert explainer.levels == ["expert", "expert"]
+
+
 def test_extras_wait_for_the_cached_paper_but_not_for_the_whole_read(
     client: TestClient, explainer: HeldExplainer
 ) -> None:

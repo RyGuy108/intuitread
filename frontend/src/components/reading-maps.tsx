@@ -404,7 +404,7 @@ function MapPreviewView({
           setSaving((s) => ({ ...s, [index]: { kind: "adding" } }));
           try {
             if (makeFolder && !folder) folder = await client.createFolder(preview.topic.slice(0, 120), null);
-            id = (await client.importLink(paper.link, folder?.id ?? null, storedLevel())).id;
+            id = (await client.importLink(paper.link, folder?.id ?? null, storedLevel(), { one_of_several: fresh > 1 })).id;
             filed += 1;
             setSaving((s) => ({ ...s, [index]: { kind: "added", id: id! } }));
           } catch (caught) {

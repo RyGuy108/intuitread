@@ -45,9 +45,9 @@ class Settings(BaseSettings):
     # The background reading notes. The cheapest model: they only help the reader model along.
     anthropic_notes_model: str = "claude-haiku-5-5"
     anthropic_effort: str = "medium"
-    # Literature reviews rate many abstracts. Set a cheaper model for that step alone, or leave
-    # it unset to use anthropic_model.
-    anthropic_screen_model: str | None = None
+    # Literature reviews rate many abstracts. This model goes through all of them first, then
+    # anthropic_model rates the strongest again. Name anthropic_model here to have it rate them all.
+    anthropic_screen_model: str = "claude-haiku-5-5"
     # Thinking counts towards this too, so a long paper's reading notes need the room.
     ai_max_output_tokens: int = Field(default=32_000, ge=1_024, le=64_000)
     ai_timeout_seconds: float = Field(default=120.0, gt=0, le=600)
@@ -80,8 +80,15 @@ class Settings(BaseSettings):
     provider_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
     allow_private_pdf_hosts: bool = False
 
+    @field_validator("anthropic_screen_model", mode="before")
+    @classmethod
+    def blank_screen_model_is_the_default(cls, value: object) -> object:
+        # .env files made from an earlier .env.example have the name with nothing after it.
+        if isinstance(value, str) and not value.strip():
+            return cls.model_fields["anthropic_screen_model"].default
+        return value
+
     @field_validator(
-        "anthropic_screen_model",
         "anthropic_api_key",
         "openalex_api_key",
         "semantic_scholar_api_key",

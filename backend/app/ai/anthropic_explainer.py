@@ -218,7 +218,7 @@ class AnthropicExplainer:
         self._reader_model = reader_model or model
         # The background reading notes.
         self._notes_model = notes_model or self._reader_model
-        # Screening reads many abstracts; a cheaper model can be set for it alone.
+        # The first pass over a review's abstracts. The strongest model then rates the best again.
         self._screen_model = screen_model or model
         self._effort = effort
         self._max_tokens = max_tokens
@@ -360,16 +360,29 @@ class AnthropicExplainer:
     async def screen_papers(self, request: ScreenRequest) -> ScreenDraft:
         system: list[dict[str, Any]] = [{"type": "text", "text": SCREEN_SYSTEM_PROMPT}]
         messages = [{"role": "user", "content": screen_instruction(request)}]
-        # Many short, independent judgements: low effort keeps a review of 100 papers quick.
-        return await self._send_as(
-            ScreenDraft,
-            SCREEN_SCHEMA,
-            system,
-            messages,
-            Task.REVIEW,
-            effort="low",
-            model=self._screen_model,
-        )
+
+        async def rate(model: str) -> ScreenDraft:
+            # Many short, independent judgements: low effort keeps a review of 100 papers quick.
+            draft = await self._send_as(
+                ScreenDraft,
+                SCREEN_SCHEMA,
+                system,
+                messages,
+                Task.REVIEW,
+                effort="low",
+                model=model,
+            )
+            return draft.model_copy(update={"first_pass": model != self._model})
+
+        if request.closely:
+            return await rate(self._model)
+        try:
+            return await rate(self._screen_model)
+        except AIRefusedError:
+            if self._screen_model == self._model:
+                raise
+            # The small model turns some biology papers away, and with them the whole batch.
+            return await rate(self._model)
 
     async def map_themes(self, request: ThemeRequest) -> ThemeDraft:
         system: list[dict[str, Any]] = [{"type": "text", "text": THEME_SYSTEM_PROMPT}]

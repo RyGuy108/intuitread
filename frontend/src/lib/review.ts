@@ -39,6 +39,25 @@ export function matching(papers: ReviewPaper[], query: string): ReviewPaper[] {
   });
 }
 
+/** How many papers are checked per click, as the server takes them. */
+export const CHECK_AT_ONCE = 20;
+
+/** What a closer look changed, in a sentence for the reader. */
+export function checkResult(before: ReviewPaper[], after: ReviewPaper[]): string {
+  const old = new Map(before.map((p) => [p.id, p]));
+  const checked = after.filter((p) => p.checked && !old.get(p.id)?.checked);
+  if (!checked.length) return "No paper could be checked. Try again in a moment.";
+  const names = { relevant: "Relevant", related: "Related", out: "Screened out" };
+  const moves = (["relevant", "related", "out"] as const)
+    .map((band) => ({
+      band,
+      count: checked.filter((p) => bandOf(p) === band && bandOf(old.get(p.id)!) !== band).length,
+    }))
+    .filter(({ count }) => count)
+    .map(({ band, count }) => `${count} moved to ${names[band]}`);
+  return `Checked ${checked.length} paper${checked.length === 1 ? "" : "s"}. ${moves.length ? `${moves.join(", ")}.` : "None changed list."}`;
+}
+
 export interface PaperGroup {
   /** Empty for the one group of an ungrouped list. */
   name: string;
@@ -46,7 +65,8 @@ export interface PaperGroup {
   papers: ReviewPaper[];
 }
 
-/** The papers in the groups to show, in order. The papers arrive best first and stay so. */
+/** The papers in the groups to show, in order. The papers arrive best first and stay so, except
+ * that ungrouped ones with only a first rating come after the rest. */
 export function grouped(papers: ReviewPaper[], by: Grouping, themes: Review["themes"]): PaperGroup[] {
   if (by === "theme" && themes.length) {
     const groups: PaperGroup[] = themes.map((theme) => ({
@@ -66,7 +86,15 @@ export function grouped(papers: ReviewPaper[], by: Grouping, themes: Review["the
       papers: papers.filter((p) => p.year === year),
     }));
   }
-  return papers.length ? [{ name: "", summary: "", papers }] : [];
+  const [checked, first] = [papers.filter((p) => p.checked), papers.filter((p) => !p.checked)];
+  return [
+    { name: "", summary: "", papers: checked },
+    {
+      name: "First rating only",
+      summary: "Rated once, by a smaller and faster model. Treat these ratings as rougher than the ones above.",
+      papers: first,
+    },
+  ].filter((group) => group.papers.length);
 }
 
 /** "2019 to 2024", "since 2019", "up to 2024" or "any year". */

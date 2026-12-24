@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ReviewPaper } from "./api";
-import { bandCounts, bandOf, grouped, inBand, lines, matching, parseYear, yearRange } from "./review";
+import { bandCounts, bandOf, checkResult, grouped, inBand, lines, matching, parseYear, yearRange } from "./review";
 
 const paper = (patch: Partial<ReviewPaper>): ReviewPaper => ({
   id: patch.title ?? "p",
@@ -18,6 +18,7 @@ const paper = (patch: Partial<ReviewPaper>): ReviewPaper => ({
   sources: ["openalex"],
   found_by: "search",
   score: 9,
+  checked: true,
   reason: "",
   quote: "",
   theme: "",
@@ -96,5 +97,26 @@ describe("form helpers", () => {
     expect(parseYear("19")).toBeNull();
     expect(parseYear("")).toBeNull();
     expect(lines(" a b \n\n c ")).toEqual(["a b", "c"]);
+  });
+});
+
+describe("first ratings", () => {
+  it("lists papers with only a first rating after the checked ones", () => {
+    const papers = [paper({ title: "A", checked: false }), paper({ title: "B", score: 8 })];
+    const groups = grouped(papers, "relevance", []);
+    expect(groups.map((g) => [g.name, g.papers.map((p) => p.title)])).toEqual([
+      ["", ["B"]],
+      ["First rating only", ["A"]],
+    ]);
+  });
+
+  it("says what a closer look changed", () => {
+    const before = [paper({ title: "A", score: 7, checked: false }), paper({ title: "B", score: 7, checked: false })];
+    const [a, b] = before;
+    expect(checkResult(before, [{ ...a, score: 5, checked: true }, { ...b, checked: true }])).toBe(
+      "Checked 2 papers. 1 moved to Related.",
+    );
+    expect(checkResult(before, [{ ...a, checked: true }])).toBe("Checked 1 paper. None changed list.");
+    expect(checkResult(before, before)).toMatch(/could be checked/);
   });
 });

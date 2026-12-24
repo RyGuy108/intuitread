@@ -191,6 +191,15 @@ async def check_topic(topic: str, finder: ReadingMapFinder, explainer: Explainer
         mixed = [*decoys[: DECOYS // 2], *right, *decoys[DECOYS // 2 :]]
         screen = await explainer.screen_papers(ScreenRequest(topic, criteria, mixed))
         scores = {r.number: r.score for r in screen.ratings}
+        first = dict(scores)
+        if screen.first_pass:
+            # As in a review: what the small model gives any score is rated again by the strongest.
+            again = [n for n in range(1, len(mixed) + 1) if first.get(n, 0) > 0]
+            close = ScreenRequest(topic, criteria, [mixed[n - 1] for n in again], closely=True)
+            closer = await explainer.screen_papers(close)
+            scores |= {
+                again[r.number - 1]: r.score for r in closer.ratings if 1 <= r.number <= len(again)
+            }
         result.lines += ["", "Literature review ratings:", ""]
         for number, paper in enumerate(mixed, 1):
             score = scores.get(number)
@@ -199,7 +208,9 @@ async def check_topic(topic: str, finder: ReadingMapFinder, explainer: Explainer
                 result.rated += score is not None and score >= RELEVANT
             else:
                 result.wrong += score is not None and score >= RELATED
-            result.lines.append(f"- {score} {'' if good else '(another field) '}{paper.title}")
+            before = f" (first pass {first.get(number)})" if screen.first_pass else ""
+            field = "" if good else "(another field) "
+            result.lines.append(f"- {score}{before} {field}{paper.title}")
     except (AIProviderError, NoResultsError, SearchUnavailableError) as error:
         result.lines.append(f"FAILED: {error}")
     return result
