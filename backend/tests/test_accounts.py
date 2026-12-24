@@ -12,7 +12,7 @@ from sqlalchemy import select
 
 from app.core.config import AccountsMode, AppEnvironment
 from app.core.viewer import LOCAL_USER_ID, acting_as
-from app.db.models import Paper, User
+from app.db.models import LiteratureReview, Paper, ReviewPaper, User
 from app.services.accounts import Accounts
 from tests.pdf_factory import make_pdf
 
@@ -259,6 +259,30 @@ def ada_and_bo(client: TestClient) -> Iterator[tuple[TestClient, dict[str, str]]
         "invite_id": seen["invites"][0]["id"],
         "user_id": seen["members"][0]["user_id"],
     }
+
+    async def finish_review() -> None:
+        with acting_as(ids["user_id"]):
+            session = client.app.state.session_factory()  # type: ignore[attr-defined]
+            review = await session.get_one(LiteratureReview, ids["review_id"])
+            review.status = "done"
+            session.add(
+                ReviewPaper(
+                    review_id=review.id, record={"title": "Secret find"}, found_by="search", score=9
+                )
+            )
+            await session.commit()
+            await session.close()
+
+    client.portal.call(finish_review)  # type: ignore[union-attr]
+    in_folder = f"/team-folders/{team_folder}"
+    shared_review = client.post(
+        f"{API}{in_folder}/reviews", json={"review_id": ids["review_id"]}
+    ).json()
+    ids |= {
+        "team_review_id": shared_review["id"],
+        "team_review_paper_id": shared_review["papers"][0]["id"],
+        "team_map_id": made(f"{in_folder}/maps", {"map_id": ids["map_id"]}),
+    }
     made("/library/chat", {"question": "secret?", "level": "grad"})
     made(f"/papers/{paper}/resources", {"url": "https://github.com/ada/secret"})
     sign_up(client, BO)
@@ -343,6 +367,9 @@ def test_nothing_of_someone_else_can_be_opened_or_changed(
         ("/team-papers/{team_paper_id}/details/lookup", {"query": "x"}),
         ("/team-papers/{team_paper_id}/notes", {"kind": "summary", "note_id": "{paper_id}"}),
         ("/shared-notes/{share_id}/replies", {"text": "x"}),
+        ("/team-folders/{team_folder_id}/reviews", {"review_id": "{review_id}"}),
+        ("/team-folders/{team_folder_id}/maps", {"map_id": "{map_id}"}),
+        ("/team-reviews/{team_review_id}/split", {"user_ids": []}),
     ],
 )  # fmt: skip
 def test_a_right_request_for_someone_elses_is_not_found(

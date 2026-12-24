@@ -198,25 +198,25 @@ class ReplyIn(BaseModel):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5_000)]
 
 
-def _missing(what: str) -> HTTPException:
+def missing(what: str) -> HTTPException:
     return HTTPException(status.HTTP_404_NOT_FOUND, f"{what} not found")
 
 
 async def _member(session: AsyncSession, team_id: str, *, owner: bool = False) -> TeamMember:
     member = await teams.membership(session, team_id)
     if member is None:
-        raise _missing("team")
+        raise missing("team")
     if owner and member.role != teams.OWNER:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only an owner of the team can do this.")
     return member
 
 
-async def _folder(
+async def team_folder(
     session: AsyncSession, folder_id: str, *, edit: bool = False, manage: bool = False
 ) -> TeamFolder:
     found = await teams.find_folder(session, folder_id)
     if found is None:
-        raise _missing("team folder")
+        raise missing("team folder")
     if edit and not teams.may_edit(*found):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You can view this folder, not change it.")
     if manage and not teams.runs(*found):
@@ -230,7 +230,7 @@ async def _folder(
 async def _team_paper(session: AsyncSession, team_paper_id: str) -> Found:
     found = await teams.find_team_paper(session, team_paper_id)
     if found is None:
-        raise _missing("paper")
+        raise missing("paper")
     return found
 
 
@@ -395,7 +395,7 @@ async def withdraw_invite(team_id: str, invite_id: str, session: SessionDep) -> 
     await _member(session, team_id, owner=True)
     invite = await session.get(Invite, invite_id)
     if invite is None or invite.team_id != team_id:
-        raise _missing("invitation")
+        raise missing("invitation")
     await session.delete(invite)
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -426,7 +426,7 @@ async def change_role(team_id: str, user_id: str, payload: RoleIn, session: Sess
     me = await _member(session, team_id, owner=True)
     member = await session.get(TeamMember, (team_id, user_id))
     if member is None:
-        raise _missing("member")
+        raise missing("member")
     if payload.role != teams.OWNER and await teams.is_last_owner(session, member):
         raise HTTPException(status.HTTP_409_CONFLICT, "A team needs an owner.")
     member.role = payload.role
@@ -440,7 +440,7 @@ async def remove_member(team_id: str, user_id: str, session: SessionDep) -> Resp
     await _member(session, team_id, owner=user_id != viewer_id())
     member = await session.get(TeamMember, (team_id, user_id))
     if member is None:
-        raise _missing("member")
+        raise missing("member")
     if await teams.is_last_owner(session, member):
         raise HTTPException(
             status.HTTP_409_CONFLICT,
@@ -472,7 +472,7 @@ async def create_team_folder(
 async def update_team_folder(
     team_folder_id: str, payload: TeamFolderUpdate, session: SessionDep
 ) -> TeamFolderOut:
-    folder = await _folder(session, team_folder_id, manage=True)
+    folder = await team_folder(session, team_folder_id, manage=True)
     if payload.name is not None:
         folder.name = payload.name
     if payload.access is not None:
@@ -495,7 +495,7 @@ async def delete_team_folder(
     team_folder_id: str, session: SessionDep, storage: StorageDep
 ) -> Response:
     """Members keep their own copies of the papers, and their notes."""
-    folder = await _folder(session, team_folder_id, manage=True)
+    folder = await team_folder(session, team_folder_id, manage=True)
     papers = await session.scalars(select(TeamPaper).where(TeamPaper.folder_id == team_folder_id))
     await teams.delete_team_papers(session, storage, papers.all())
     await session.flush()
@@ -507,7 +507,7 @@ async def delete_team_folder(
 # Papers
 
 
-async def _papers_out(session: AsyncSession, papers: list[TeamPaper]) -> list[TeamPaperOut]:
+async def papers_out(session: AsyncSession, papers: list[TeamPaper]) -> list[TeamPaperOut]:
     ids = [p.id for p in papers]
     names = await teams.names(session, {p.added_by for p in papers if p.added_by})
     mine = {
@@ -534,13 +534,13 @@ async def _papers_out(session: AsyncSession, papers: list[TeamPaper]) -> list[Te
 
 @router.get("/team-folders/{team_folder_id}/papers", response_model=list[TeamPaperOut])
 async def list_team_papers(team_folder_id: str, session: SessionDep) -> list[TeamPaperOut]:
-    await _folder(session, team_folder_id)
+    await team_folder(session, team_folder_id)
     papers = await session.scalars(
         select(TeamPaper)
         .where(TeamPaper.folder_id == team_folder_id)
         .order_by(TeamPaper.created_at.desc())
     )
-    return await _papers_out(session, list(papers.all()))
+    return await papers_out(session, list(papers.all()))
 
 
 @router.post("/team-folders/{team_folder_id}/papers", response_model=list[TeamPaperOut])
@@ -548,12 +548,12 @@ async def add_team_papers(
     team_folder_id: str, payload: AddPapersIn, session: SessionDep, storage: StorageDep
 ) -> list[TeamPaperOut]:
     """Share papers of the viewer's with a team. Their notes, chats and progress are not shared."""
-    folder = await _folder(session, team_folder_id, edit=True)
+    folder = await team_folder(session, team_folder_id, edit=True)
     papers = (await session.scalars(select(Paper).where(Paper.id.in_(payload.paper_ids)))).all()
     if len(papers) != len(set(payload.paper_ids)):
-        raise _missing("paper")
+        raise missing("paper")
     added = await teams.add_papers(session, storage, folder, papers, with_pdf=payload.with_pdf)
-    return await _papers_out(session, added)
+    return await papers_out(session, added)
 
 
 @router.delete("/team-papers/{team_paper_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -562,7 +562,7 @@ async def remove_team_paper(
 ) -> Response:
     """Take a paper out of the team folder. Members keep their own copies and notes."""
     found = await _team_paper(session, team_paper_id)
-    await _folder(session, found.folder.id, edit=True)
+    await team_folder(session, found.folder.id, edit=True)
     await teams.delete_team_papers(session, storage, [found.paper])
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -575,12 +575,12 @@ async def correct_team_paper(
     """Correct what the team cites the paper by. Members' own copies follow, except where someone
     has changed a detail on theirs."""
     found = await _team_paper(session, team_paper_id)
-    await _folder(session, found.folder.id, edit=True)
+    await team_folder(session, found.folder.id, edit=True)
     before = teams.reference(found.paper)
     correct_details(found.paper, payload)
     await teams.correct_copies(session, found.paper, before)
     await session.commit()
-    [paper] = await _papers_out(session, [found.paper])
+    [paper] = await papers_out(session, [found.paper])
     return paper
 
 
@@ -658,7 +658,7 @@ async def _in_team(session: AsyncSession, found: Found) -> PaperInTeamOut:
     copy = await session.get(TeamCopy, (found.paper.id, viewer_id()))
     # Someone without a copy sees no pages to place notes on.
     placed = copy is not None and copy.same_file
-    [paper] = await _papers_out(session, [found.paper])
+    [paper] = await papers_out(session, [found.paper])
     return PaperInTeamOut(
         team_paper=paper,
         team_name=team.name,
@@ -694,7 +694,7 @@ async def share_note(team_paper_id: str, payload: ShareIn, session: SessionDep) 
     if copy is None or not await teams.owns_note(
         session, payload.kind, payload.note_id, copy.paper_id
     ):
-        raise _missing("note")
+        raise missing("note")
     there = await session.scalar(
         select(NoteShare.id).where(
             NoteShare.team_paper_id == team_paper_id,
@@ -719,7 +719,7 @@ async def _share(session: AsyncSession, share_id: str) -> tuple[NoteShare, Found
     share = await session.get(NoteShare, share_id)
     found = await teams.find_team_paper(session, share.team_paper_id) if share else None
     if share is None or found is None:
-        raise _missing("note")
+        raise missing("note")
     return share, found
 
 
@@ -746,7 +746,7 @@ async def reply(share_id: str, payload: ReplyIn, session: SessionDep) -> PaperIn
 async def delete_reply(reply_id: str, session: SessionDep) -> PaperInTeamOut:
     row = await session.get(NoteReply, reply_id)
     if row is None:
-        raise _missing("reply")
+        raise missing("reply")
     _, found = await _share(session, row.share_id)
     if row.user_id != viewer_id() and found.member.role != teams.OWNER:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This reply is someone else’s.")

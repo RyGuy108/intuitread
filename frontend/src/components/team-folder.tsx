@@ -12,6 +12,7 @@ import { Dialog } from "./dialog";
 import { Download, FolderIcon, More, PeopleIcon, Plus, Search } from "./icons";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
+import { TeamListsTables } from "./team-lists";
 import { TeamNotes } from "./team-notes";
 import { TeamReferences } from "./team-references";
 import type { TeamPopup } from "./team-dialogs";
@@ -89,15 +90,27 @@ export function TeamList({
   );
 }
 
+type FolderTab = "papers" | "references" | "lists";
+const TABS: Array<[FolderTab, string]> = [
+  ["papers", "Papers"],
+  ["references", "References"],
+  ["lists", "Reviews and maps"],
+];
+
 export function TeamFolderView({
   team,
   folder,
+  view: first = "papers",
+  onOpenList,
   onPopup,
   onChanged,
   onDeleted,
 }: {
   team: Team;
   folder: TeamFolder;
+  /** What to show first. */
+  view?: FolderTab;
+  onOpenList: (list: "review" | "map", id: string) => void;
   onPopup: (popup: TeamPopup) => void;
   /** The number of papers may have changed, or a paper was added to the viewer's library. */
   onChanged: () => void;
@@ -106,7 +119,7 @@ export function TeamFolderView({
   const router = useRouter();
   const [papers, setPapers] = useState<TeamPaper[] | null>(null);
   const [query, setQuery] = useState("");
-  const [view, setView] = useState<"papers" | "references">("papers");
+  const [view, setView] = useState<FolderTab>(first);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -202,19 +215,19 @@ export function TeamFolderView({
         </p>
       )}
       <div className="listToolbar">
-        <label className="searchField">
-          <Search />
-          <span className="visuallyHidden">Search this folder</span>
-          <input type="search" placeholder="Search titles, authors or who added it" value={query} onChange={(event) => setQuery(event.target.value)} />
-        </label>
-        {!!papers?.length && (
-          <span className="segmented" role="group" aria-label="View">
-            {(["papers", "references"] as const).map((value) => (
-              <button key={value} type="button" className={view === value ? "active" : ""} aria-pressed={view === value} onClick={() => setView(value)}>
-                {value === "papers" ? "Papers" : "References"}
-              </button>
-            ))}
-          </span>
+        <span className="segmented" role="group" aria-label="View">
+          {TABS.map(([value, label]) => (
+            <button key={value} type="button" className={view === value ? "active" : ""} aria-pressed={view === value} onClick={() => setView(value)}>
+              {label}
+            </button>
+          ))}
+        </span>
+        {view !== "lists" && (
+          <label className="searchField">
+            <Search />
+            <span className="visuallyHidden">Search this folder</span>
+            <input type="search" placeholder="Search titles, authors or who added it" value={query} onChange={(event) => setQuery(event.target.value)} />
+          </label>
         )}
         {busy && (
           <span className="status" role="status">
@@ -227,7 +240,9 @@ export function TeamFolderView({
           </span>
         )}
       </div>
-      {!papers ? (
+      {view === "lists" ? (
+        <TeamListsTables folder={folder} onOpen={onOpenList} />
+      ) : !papers ? (
         !error && (
           <p className="emptyState small" role="status">
             Loading the papers…

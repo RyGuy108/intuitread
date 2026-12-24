@@ -59,6 +59,7 @@ import { ModelSettingsDialog } from "./model-settings";
 import { NewFolderDialog } from "./new-folder-dialog";
 import { TeamPopups, type TeamPopup } from "./team-dialogs";
 import { TeamFolderView, TeamList } from "./team-folder";
+import { TeamMapDetail, TeamReviewDetail } from "./team-lists";
 import { paperCount, SelectAll, SelectionBar, usePaperSelection } from "./paper-selection";
 import { DraftCheckDetail, DraftChecksHome } from "./draft-check";
 import { ReviewDetail, ReviewsHome } from "./literature-review";
@@ -108,7 +109,9 @@ export type View =
   | { kind: "all" }
   | { kind: "unfiled" }
   | { kind: "folder"; id: string }
-  | { kind: "teamFolder"; id: string }
+  | { kind: "teamFolder"; id: string; lists?: boolean }
+  | { kind: "teamReview"; id: string }
+  | { kind: "teamMap"; id: string }
   | { kind: "websites" }
   | { kind: "maps"; topic?: string }
   | { kind: "map"; id: string }
@@ -121,7 +124,11 @@ function viewFromParams(params: URLSearchParams): View {
   const folder = params.get("folder");
   if (folder) return { kind: "folder", id: folder };
   const teamFolder = params.get("team-folder");
-  if (teamFolder) return { kind: "teamFolder", id: teamFolder };
+  if (teamFolder) return { kind: "teamFolder", id: teamFolder, lists: params.get("show") === "lists" };
+  const teamReview = params.get("team-review");
+  if (teamReview) return { kind: "teamReview", id: teamReview };
+  const teamMap = params.get("team-map");
+  if (teamMap) return { kind: "teamMap", id: teamMap };
   const map = params.get("map");
   if (map) return { kind: "map", id: map };
   const review = params.get("review");
@@ -139,7 +146,9 @@ function viewFromParams(params: URLSearchParams): View {
 
 function viewToQuery(view: View): string {
   if (view.kind === "folder") return `?folder=${view.id}`;
-  if (view.kind === "teamFolder") return `?team-folder=${view.id}`;
+  if (view.kind === "teamFolder") return `?team-folder=${view.id}${view.lists ? "&show=lists" : ""}`;
+  if (view.kind === "teamReview") return `?team-review=${view.id}`;
+  if (view.kind === "teamMap") return `?team-map=${view.id}`;
   if (view.kind === "map") return `?map=${view.id}`;
   if (view.kind === "unfiled") return "?view=unfiled";
   if (view.kind === "websites") return "?view=websites";
@@ -738,9 +747,11 @@ export function Library() {
       {view.kind === "teamFolder" &&
         (openTeam && openTeamFolder ? (
           <TeamFolderView
-            key={view.id}
+            key={`${view.id}${view.lists ? "-lists" : ""}`}
             team={openTeam}
             folder={openTeamFolder}
+            view={view.lists ? "lists" : undefined}
+            onOpenList={(list, id) => go({ kind: list === "review" ? "teamReview" : "teamMap", id })}
             onPopup={openTeamPopup}
             onChanged={() => void loadTeams()}
             onDeleted={() => {
@@ -755,6 +766,25 @@ export function Library() {
             </p>
           </section>
         ))}
+
+      {view.kind === "teamReview" && (
+        <section className="libraryMain">
+          <TeamReviewDetail
+            key={view.id}
+            reviewId={view.id}
+            onFolder={(id) => go({ kind: "teamFolder", id, lists: true })}
+            onLibraryChanged={() => {
+              void reload();
+              void loadTeams();
+            }}
+          />
+        </section>
+      )}
+      {view.kind === "teamMap" && (
+        <section className="libraryMain">
+          <TeamMapDetail key={view.id} mapId={view.id} onFolder={(id) => go({ kind: "teamFolder", id, lists: true })} onChanged={() => void reload()} />
+        </section>
+      )}
 
       {view.kind === "websites" && (
         <section className="libraryMain" aria-labelledby="library-heading">
@@ -842,6 +872,7 @@ export function Library() {
             key={view.id}
             mapId={view.id}
             onBack={() => go({ kind: "maps" })}
+            onShare={canShare ? (map) => openTeamPopup({ kind: "shareList", list: "map", id: map.id }) : undefined}
             onChanged={() => void load()}
             onDeleted={async () => {
               await load();
@@ -875,6 +906,7 @@ export function Library() {
             }}
             onDeleted={() => go({ kind: "reviews" })}
             onLibraryChanged={reload}
+            onShare={canShare ? () => openTeamPopup({ kind: "shareList", list: "review", id: view.id }) : undefined}
           />
         </section>
       )}
@@ -1484,7 +1516,7 @@ export function Library() {
         </WithListChat>
       )}
       {teamPopup && (
-        <TeamPopups popup={teamPopup} teams={teams} onPopup={openTeamPopup} onChanged={loadTeams} onOpenFolder={(id) => go({ kind: "teamFolder", id })} />
+        <TeamPopups popup={teamPopup} teams={teams} onPopup={openTeamPopup} onChanged={loadTeams} onOpenFolder={(id, lists) => go({ kind: "teamFolder", id, lists })} />
       )}
       {creatingFolder && (
         <NewFolderDialog

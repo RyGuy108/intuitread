@@ -30,7 +30,7 @@ import {
 } from "@/lib/review";
 import { SOURCE_NAMES, listNames } from "@/lib/search-gaps";
 import { useOnReturn } from "@/lib/use-on-return";
-import { ArrowLeft, Check, ChevronDown, Close, Download, Plus, Search } from "./icons";
+import { ArrowLeft, Check, ChevronDown, Close, Download, PeopleIcon, Plus, Search } from "./icons";
 import { ConfirmButton } from "./inline-controls";
 import { AskButton, CHAT_COVERS, ListChat, WithListChat } from "./list-chat";
 import { MathText } from "./math-text";
@@ -301,12 +301,15 @@ export function ReviewDetail({
   onRunAgain,
   onDeleted,
   onLibraryChanged,
+  onShare,
 }: {
   reviewId: string;
   onBack: () => void;
   onRunAgain: (request: ReviewRequest) => void;
   onDeleted: () => void;
   onLibraryChanged: () => void;
+  /** Give a team a copy to screen together. Left out where there can be no teams. */
+  onShare?: () => void;
 }) {
   const [review, setReview] = useState<Review | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -471,41 +474,19 @@ export function ReviewDetail({
     setBulk(done === wanted.length ? null : `Added ${done} of ${wanted.length}. The others show why they failed.`);
   }
 
-  // Keyboard screening: J and K move, Y keeps, N skips, A opens the abstract.
-  useEffect(() => {
-    if (review?.status !== "done") return;
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
-      const key = event.key.toLowerCase();
-      if (!["j", "k", "y", "n", "a"].includes(key) || !order.length) return;
-      const at = current ? order.indexOf(current) : -1;
-      if (key === "j" || key === "k") {
-        const next = order[Math.max(0, Math.min(order.length - 1, at + (key === "j" ? 1 : at === -1 ? 1 : -1)))];
-        setCurrent(next);
-        list.current?.querySelector(`[data-paper="${next}"]`)?.scrollIntoView({ block: "nearest" });
-        event.preventDefault();
-        return;
-      }
-      const paper = papers.find((p) => p.id === current);
-      if (!paper || at === -1) return;
-      event.preventDefault();
-      if (key === "a") {
-        setOpen((ids) => toggled(ids, paper.id));
-        return;
-      }
-      void decide(paper, key === "y" ? "keep" : "skip");
-      // Move on, as a screener would, unless the paper just left this list.
-      const next = order[at + 1];
-      if (next && band !== "kept") {
-        setCurrent(next);
-        list.current?.querySelector(`[data-paper="${next}"]`)?.scrollIntoView({ block: "nearest" });
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [review?.status, order, current, papers, decide, band]);
+  useScreeningKeys({
+    enabled: review?.status === "done",
+    order,
+    current,
+    list,
+    stays: band !== "kept",
+    onMove: setCurrent,
+    onToggle: (id) => setOpen((ids) => toggled(ids, id)),
+    onDecide: (id, decision) => {
+      const paper = papers.find((p) => p.id === id);
+      if (paper) void decide(paper, decision);
+    },
+  });
 
   if (!review) {
     return (
@@ -576,6 +557,11 @@ export function ReviewDetail({
         <button className="button" onClick={() => onRunAgain(request)}>
           Edit search
         </button>
+        {canAsk && onShare && (
+          <button className="button" onClick={onShare}>
+            <PeopleIcon /> Share with team
+          </button>
+        )}
         {canAsk && <AskButton open={asking} onToggle={() => setAsking(!asking)} />}
         {canAsk && (
           <Menu
@@ -847,7 +833,55 @@ export function ReviewDetail({
   );
 }
 
-function toggled(ids: Set<string>, id: string): Set<string> {
+/** Keyboard screening: J and K move, Y keeps, N skips, A opens the abstract. */
+export function useScreeningKeys(screening: {
+  enabled: boolean;
+  /** The papers on the page, from top to bottom. */
+  order: string[];
+  current: string | null;
+  list: React.RefObject<HTMLElement | null>;
+  /** Whether to move on after a call, as a screener would. */
+  stays: boolean;
+  onMove: (id: string) => void;
+  onToggle: (id: string) => void;
+  /** Left out for someone who may only look. */
+  onDecide?: (id: string, decision: "keep" | "skip") => void;
+}) {
+  const latest = useRef(screening);
+  useEffect(() => {
+    latest.current = screening;
+  });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const { enabled, order, current, list, stays, onMove, onToggle, onDecide } = latest.current;
+      const target = event.target as HTMLElement | null;
+      if (!enabled || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      const key = event.key.toLowerCase();
+      if (!["j", "k", "y", "n", "a"].includes(key) || !order.length) return;
+      const at = current ? order.indexOf(current) : -1;
+      const move = (id: string) => {
+        onMove(id);
+        list.current?.querySelector(`[data-paper="${id}"]`)?.scrollIntoView({ block: "nearest" });
+      };
+      if (key === "j" || key === "k") {
+        move(order[Math.max(0, Math.min(order.length - 1, at + (key === "j" ? 1 : at === -1 ? 1 : -1)))]);
+        event.preventDefault();
+        return;
+      }
+      if (!current || at === -1) return;
+      event.preventDefault();
+      if (key === "a") return onToggle(current);
+      onDecide?.(current, key === "y" ? "keep" : "skip");
+      const next = order[at + 1];
+      if (next && stays) move(next);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+}
+
+export function toggled(ids: Set<string>, id: string): Set<string> {
   const next = new Set(ids);
   if (!next.delete(id)) next.add(id);
   return next;
@@ -886,7 +920,7 @@ function Progress({ review }: { review: Review }) {
   );
 }
 
-function PaperRow({
+export function PaperRow({
   paper,
   current,
   open,
@@ -897,6 +931,8 @@ function PaperRow({
   onToggle,
   onDecide,
   onAdd,
+  said,
+  add,
 }: {
   paper: ReviewPaper;
   current: boolean;
@@ -907,8 +943,13 @@ function PaperRow({
   showFirst: boolean;
   onFocus: () => void;
   onToggle: () => void;
-  onDecide: (decision: ReviewDecision) => void;
+  /** Left out for someone who may only look. */
+  onDecide?: (decision: ReviewDecision) => void;
   onAdd: () => void;
+  /** In a team: what its members say about the paper. */
+  said?: React.ReactNode;
+  /** In a team: takes the place of the link to the library. */
+  add?: React.ReactNode;
 }) {
   const band = bandOf(paper);
   return (
@@ -961,9 +1002,10 @@ function PaperRow({
           )}
           {adding?.kind === "failed" && <span className="error">Couldn&apos;t add: {adding.message}</span>}
         </span>
+        {said}
       </div>
       <div className="reviewActions">
-        <span className="decision" role="group" aria-label="Your call">
+        {onDecide && <span className="decision" role="group" aria-label="Your call">
           <button
             className={`button small ${paper.decision === "keep" ? "selected kept" : ""}`}
             aria-pressed={paper.decision === "keep"}
@@ -978,8 +1020,10 @@ function PaperRow({
           >
             {paper.decision === "skip" && <Close />} Skip
           </button>
-        </span>
-        {paper.library_paper_id ? (
+        </span>}
+        {add !== undefined ? (
+          add
+        ) : paper.library_paper_id ? (
           <Link className="textButton" href={`/papers/${paper.library_paper_id}`}>
             Open in library
           </Link>
@@ -1001,17 +1045,17 @@ function PaperRow({
   );
 }
 
-const published = (review: Review) =>
+export const published = (review: Pick<Review, "year_from" | "year_to">) =>
   review.year_from || review.year_to
     ? `Papers published ${yearRange(review.year_from, review.year_to)}.`
     : "Papers from any year.";
 
 /** The databases that answered, for the line under the question. */
-const searched = (stats: Review["stats"]) =>
+export const searched = (stats: Review["stats"]) =>
   listNames(Object.keys(stats.sources ?? {}).map((s) => SOURCE_NAMES[s] ?? s)) || "the literature";
 
 /** How many papers each step left, in the order a review's flow diagram reports them. */
-function SearchFlow({
+export function SearchFlow({
   stats,
   read,
   relevant,
@@ -1051,7 +1095,7 @@ function SearchFlow({
 }
 
 /** What was searched and how many papers each step left: enough to check or repeat the search. */
-function SearchRecord({ review, ref }: { review: Review; ref: React.Ref<HTMLDetailsElement> }) {
+export function SearchRecord({ review, ref }: { review: Omit<Review, "papers"> & { papers: ReviewPaper[] }; ref?: React.Ref<HTMLDetailsElement> }) {
   const stats = review.stats;
   const sources = Object.entries(stats.sources ?? {});
   const firstOnly = review.papers.filter((p) => !p.checked).length;
