@@ -13,6 +13,7 @@ import { Download, FolderIcon, More, PeopleIcon, Plus, Search } from "./icons";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
 import { TeamNotes } from "./team-notes";
+import { TeamReferences } from "./team-references";
 import type { TeamPopup } from "./team-dialogs";
 
 const DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -105,6 +106,7 @@ export function TeamFolderView({
   const router = useRouter();
   const [papers, setPapers] = useState<TeamPaper[] | null>(null);
   const [query, setQuery] = useState("");
+  const [view, setView] = useState<"papers" | "references">("papers");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -205,6 +207,15 @@ export function TeamFolderView({
           <span className="visuallyHidden">Search this folder</span>
           <input type="search" placeholder="Search titles, authors or who added it" value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
+        {!!papers?.length && (
+          <span className="segmented" role="group" aria-label="View">
+            {(["papers", "references"] as const).map((value) => (
+              <button key={value} type="button" className={view === value ? "active" : ""} aria-pressed={view === value} onClick={() => setView(value)}>
+                {value === "papers" ? "Papers" : "References"}
+              </button>
+            ))}
+          </span>
+        )}
         {busy && (
           <span className="status" role="status">
             {busy}
@@ -235,6 +246,13 @@ export function TeamFolderView({
         <p className="emptyState small" role="status">
           Nothing in this folder matches “{query}”.
         </p>
+      ) : view === "references" ? (
+        <TeamReferences
+          folder={folder}
+          papers={papers}
+          shown={shown}
+          onCorrected={(corrected) => setPapers(papers.map((paper) => (paper.id === corrected.id ? corrected : paper)))}
+        />
       ) : (
         <table className="paperTable teamTable">
           <thead>

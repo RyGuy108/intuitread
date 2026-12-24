@@ -14,6 +14,7 @@ import {
 } from "@/lib/citation";
 import { loadFormatter, type Formatter } from "@/lib/citation-engine";
 import { setCitePrefs, useCitePrefs } from "@/lib/cite-prefs";
+import { saveFile } from "@/lib/save-file";
 
 import { Check, Copy, Download, Pencil } from "./icons";
 
@@ -72,15 +73,6 @@ export function useFormatter(style: string): { format: Formatter | null; error: 
   return state.style === style ? state : { format: null, error: null };
 }
 
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 export function StyleSelect({ id }: { id?: string }) {
   const prefs = useCitePrefs();
   return (
@@ -91,6 +83,25 @@ export function StyleSelect({ id }: { id?: string }) {
         </option>
       ))}
     </select>
+  );
+}
+
+export function DialectSelect() {
+  const prefs = useCitePrefs();
+  return (
+    <span className="segmented" role="group" aria-label="Entry format">
+      {(["bibtex", "biblatex"] as const).map((value) => (
+        <button
+          key={value}
+          type="button"
+          className={prefs.dialect === value ? "active" : ""}
+          aria-pressed={prefs.dialect === value}
+          onClick={() => setCitePrefs({ dialect: value })}
+        >
+          {value === "bibtex" ? "BibTeX" : "BibLaTeX"}
+        </button>
+      ))}
+    </span>
   );
 }
 
@@ -195,27 +206,15 @@ export function CiteTools({ paper, onEdit }: { paper: Paper; onEdit: () => void 
           </div>
           <div className="citeRow">
             <dt>
-              <span className="segmented" role="group" aria-label="Entry format">
-                {(["bibtex", "biblatex"] as const).map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    className={prefs.dialect === value ? "active" : ""}
-                    aria-pressed={prefs.dialect === value}
-                    onClick={() => setCitePrefs({ dialect: value })}
-                  >
-                    {value === "bibtex" ? "BibTeX" : "BibLaTeX"}
-                  </button>
-                ))}
-              </span>
+              <DialectSelect />
               <span className="citeRowActions">
-                <button type="button" className="textButton" onClick={() => download(`${key}.bib`, `${out.bib}\n`)} title="Download as a .bib file">
+                <button type="button" className="textButton" onClick={() => saveFile(`${key}.bib`, `${out.bib}\n`)} title="Download as a .bib file">
                   <Download /> .bib
                 </button>
                 <button
                   type="button"
                   className="textButton"
-                  onClick={() => format && download(`${key}.ris`, format.ris(paper))}
+                  onClick={() => format && saveFile(`${key}.ris`, format.ris(paper))}
                   title="Download as RIS, for EndNote, Zotero or Mendeley"
                 >
                   <Download /> .ris

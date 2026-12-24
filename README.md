@@ -221,6 +221,10 @@ a team of several computers needs IntuitRead on a server ([docs/hosting.md](docs
   an AI answer shows it to the team, and takes it back. A shared note changes along with the original.
   Teammates see it on the page with its writer's name and in the reader's **Team** tab, where they can
   compare summaries and reply. **Export team notes** saves them as one Markdown file.
+- **One reference list.** A folder's **References** view lists its papers in the style you choose, with
+  one `.bib` or `.ris` file for all of them. Correcting a paper there corrects it in every member's
+  copy, except a detail they changed themselves. In the reader, correcting your own copy can correct
+  the team's too.
 - **Owners** manage people and see how many new papers the AI took on for each, never private notes.
 - Someone who leaves takes their shared notes along. Papers they added stay with the team, and
   everyone keeps their own copies.

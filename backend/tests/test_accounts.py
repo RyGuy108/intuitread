@@ -340,6 +340,7 @@ def test_nothing_of_someone_else_can_be_opened_or_changed(
         ("/teams/{team_id}/folders", {"name": "x"}),
         ("/team-folders/{team_folder_id}/papers", {"paper_ids": ["{paper_id}"]}),
         ("/team-papers/{team_paper_id}/open", None),
+        ("/team-papers/{team_paper_id}/details/lookup", {"query": "x"}),
         ("/team-papers/{team_paper_id}/notes", {"kind": "summary", "note_id": "{paper_id}"}),
         ("/shared-notes/{share_id}/replies", {"text": "x"}),
     ],

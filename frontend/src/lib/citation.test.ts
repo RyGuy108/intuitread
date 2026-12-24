@@ -11,7 +11,9 @@ import {
   latexCite,
   missingDetails,
   pageLocator,
+  inListOrder,
   parseName,
+  withUniqueKeys,
   printedPage,
   quoteWithCitation,
   sentenceCase,
@@ -81,6 +83,30 @@ describe("citeKey", () => {
   it("prefers the reader's own key", () => {
     expect(citeKey({ ...attention, cite_key: " Vaswani:2017 " })).toBe("Vaswani:2017");
     expect(toCsl({ ...attention, cite_key: "transformer" }).id).toBe("transformer");
+  });
+});
+
+describe("a team's reference list", () => {
+  const paper = (title: string, authors: string[], day: number, cite_key: string | null = null) => ({
+    title, authors, year: 2019, venue: null, doi: null, arxiv_id: null, source_url: null, cite_key, id: title, created_at: `2026-12-0${day}T00:00:00Z`,
+  });
+
+  it("gives every paper a key of its own, and earlier papers keep theirs", () => {
+    const first = paper("Generating Sequences", ["Rewon Child"], 1);
+    const later = paper("Generating Pictures", ["Ann Child"], 2);
+    const chosen = paper("Another", ["Bo Lee"], 3, "Child2019generating");
+    expect(withUniqueKeys([later, first]).map((p) => p.cite_key)).toEqual(["child2019generatingb", "child2019generating"]);
+    // A key someone chose is not changed.
+    expect(withUniqueKeys([first, later, chosen]).map((p) => p.cite_key)).toEqual([
+      "child2019generatingb",
+      "child2019generatingc",
+      "Child2019generating",
+    ]);
+  });
+
+  it("is sorted by the first author", () => {
+    const papers = [paper("B", ["Ashish Vaswani"], 1), paper("A", ["Zoe Adams"], 2), paper("Lone title", [], 3), paper("C", ["Bo Adams"], 4)];
+    expect(inListOrder(papers).map((p) => p.title)).toEqual(["C", "A", "Lone title", "B"]);
   });
 });
 

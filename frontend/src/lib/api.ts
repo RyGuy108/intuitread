@@ -208,7 +208,15 @@ export interface TeamPaper {
   abstract: string | null;
   doi: string | null;
   arxiv_id: string | null;
+  source_url: string | null;
   published_url: string | null;
+  volume: string | null;
+  issue: string | null;
+  page_range: string | null;
+  publisher: string | null;
+  entry_type: string | null;
+  cite_key: string | null;
+  details_source: string | null;
   page_count: number;
   created_at: string;
   added_by_name: string;
@@ -386,6 +394,9 @@ export type PaperDetails = Pick<
   Paper,
   "title" | "authors" | "year" | "venue" | "doi" | "arxiv_id" | "published_url" | "volume" | "issue" | "page_range" | "publisher" | "entry_type"
 >;
+
+/** What a reader corrects about a paper; what is left out stays. */
+export type DetailsPatch = Partial<PaperDetails & Pick<Paper, "cite_key" | "details_source">>;
 
 /** A record found by a lookup, not saved until the reader says so. */
 export type FoundDetails = PaperDetails & { source: string | null };
@@ -1159,6 +1170,10 @@ export const client = {
   addTeamPapers: (folderId: string, paperIds: string[], withPdf: boolean) =>
     request<TeamPaper[]>(`/team-folders/${folderId}/papers`, json("POST", { paper_ids: paperIds, with_pdf: withPdf })),
   removeTeamPaper: (id: string) => request<void>(`/team-papers/${id}`, { method: "DELETE" }),
+  /** For the whole team: members' copies follow, except details they have changed themselves. */
+  updateTeamPaper: (id: string, patch: DetailsPatch) => request<TeamPaper>(`/team-papers/${id}`, json("PATCH", patch)),
+  lookupTeamPaper: (id: string, query: string) =>
+    request<FoundDetails>(`/team-papers/${id}/details/lookup`, json("POST", { query })),
   /** The viewer's own copy, made the first time. */
   openTeamPaper: (id: string) => request<{ paper_id: string }>(`/team-papers/${id}/open`, { method: "POST" }),
   teamPaper: (id: string) => request<PaperInTeam>(`/team-papers/${id}`),

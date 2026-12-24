@@ -8,8 +8,9 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import SessionDep, StorageDep, load_paper
-from app.api.schemas import ORM, Name, Rect, Venue
+from app.api.deps import ImporterDep, SessionDep, StorageDep, load_paper
+from app.api.details import correct_details, find_details
+from app.api.schemas import ORM, DetailsLookupIn, DetailsUpdate, Name, PaperDetailsOut, Rect, Venue
 from app.api.security import AccountsDep
 from app.core.config import Settings
 from app.core.viewer import viewer_id
@@ -127,7 +128,15 @@ class TeamPaperOut(ORM):
     abstract: str | None
     doi: str | None
     arxiv_id: str | None
+    source_url: str | None
     published_url: str | None
+    volume: str | None
+    issue: str | None
+    page_range: str | None
+    publisher: str | None
+    entry_type: str | None
+    cite_key: str | None
+    details_source: str | None
     page_count: int
     created_at: datetime
     added_by_name: str = ""
@@ -557,6 +566,38 @@ async def remove_team_paper(
     await teams.delete_team_papers(session, storage, [found.paper])
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.patch("/team-papers/{team_paper_id}", response_model=TeamPaperOut)
+async def correct_team_paper(
+    team_paper_id: str, payload: DetailsUpdate, session: SessionDep
+) -> TeamPaperOut:
+    """Correct what the team cites the paper by. Members' own copies follow, except where someone
+    has changed a detail on theirs."""
+    found = await _team_paper(session, team_paper_id)
+    await _folder(session, found.folder.id, edit=True)
+    before = teams.reference(found.paper)
+    correct_details(found.paper, payload)
+    await teams.correct_copies(session, found.paper, before)
+    await session.commit()
+    [paper] = await _papers_out(session, [found.paper])
+    return paper
+
+
+@router.post("/team-papers/{team_paper_id}/details/lookup", response_model=PaperDetailsOut)
+async def look_up_team_paper(
+    team_paper_id: str,
+    payload: DetailsLookupIn,
+    session: SessionDep,
+    storage: StorageDep,
+    importer: ImporterDep,
+) -> PaperDetailsOut:
+    """Find its record, to check before saving it."""
+    paper = (await _team_paper(session, team_paper_id)).paper
+    pdf = storage.path(paper.pdf_key) if paper.pdf_key else None
+    # Without a PDF, what the team has on it is the next best thing to go by.
+    query = payload.query or ("" if pdf else paper.doi or paper.arxiv_id or paper.title)
+    return await find_details(importer, query, pdf)
 
 
 @router.post("/team-papers/{team_paper_id}/open", response_model=OpenedOut)

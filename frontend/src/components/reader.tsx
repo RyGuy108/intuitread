@@ -324,6 +324,7 @@ export function Reader({ paperId }: { paperId: string }) {
   useEffect(() => void loadPlaces(), [loadPlaces]);
   // Teammates may be reading along, so their notes and replies turn up while the paper is open.
   const inTeam = places.length > 0;
+  const correctable = places.filter((place) => place.can_edit);
   useEffect(() => {
     if (!inTeam) return;
     const timer = setInterval(() => document.visibilityState === "visible" && void loadPlaces(), TEAM_REFRESH_MS);
@@ -1564,12 +1565,16 @@ export function Reader({ paperId }: { paperId: string }) {
       {detailsOpen && (
         <PaperDetailsDialog
           paper={paper}
-          onClose={() => setDetailsOpen(false)}
-          onSaved={(updated) => {
-            setDetailsOpen(false);
+          team={[...new Set(correctable.map((place) => place.team_name))].join(" and ")}
+          onLookUp={(query) => client.lookupDetails(paper.id, query)}
+          onSave={async (details, forTeam) => {
+            const updated = await client.updatePaper(paper.id, details);
             setPaper(updated);
             if (updated.title !== paper.title) void refreshPaperTitles();
+            if (forTeam) for (const place of correctable) await client.updateTeamPaper(place.team_paper.id, forTeam);
+            setDetailsOpen(false);
           }}
+          onClose={() => setDetailsOpen(false)}
         />
       )}
       {showsTour && <Tour id="reader" steps={READER_TOUR} onClose={() => setTour("closed")} />}

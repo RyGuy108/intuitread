@@ -1,3 +1,4 @@
+import { fileName, saveFile } from "./save-file";
 import type { PaperInTeam, SharedKind, SharedNote, TeamPaper } from "./api";
 
 /** How many colors tell people apart on a page (--person-1 and up in globals.css). */
@@ -70,11 +71,4 @@ export function teamNotesMarkdown(heading: string, places: PaperInTeam[]): strin
   return `${[`# ${heading}`, ...papers].join("\n\n")}\n`;
 }
 
-export function saveMarkdown(name: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${name.replace(/[^\p{L}\p{N} _-]+/gu, " ").trim() || "Team notes"}.md`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+export const saveMarkdown = (name: string, text: string) => saveFile(fileName(name, "md"), text, "text/markdown");
