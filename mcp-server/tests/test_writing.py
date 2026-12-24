@@ -130,6 +130,17 @@ async def test_guide_uses_the_apps_levels(client: Client, fake: FakeWithWriting)
 
 
 @pytest.mark.anyio
+async def test_a_summary_carries_the_terms_it_explains(
+    client: Client, fake: FakeWithWriting
+) -> None:
+    fake.answers["/own-assistant/papers/p1/summary"] = {"points": [{}]}
+    term = {"term": "BLEU", "meaning": "Scores a translation.", "example": "100 is a copy."}
+    point = {"section": "results", "text": "BLEU rises.", "quotes": ["BLEU rises by 2."]}
+    await call(client, "save_ai_summary", paper_id="p1", points=[point], terms=[term])
+    assert fake.sent[0][1]["terms"] == [{**term, "in_paper": ""}]
+
+
+@pytest.mark.anyio
 async def test_replacing_tools_are_marked(client: Client) -> None:
     tools = {tool.name: tool for tool in (await client.list_tools()).tools}
     assert tools["save_guide"].annotations.destructive_hint is True  # type: ignore[union-attr]

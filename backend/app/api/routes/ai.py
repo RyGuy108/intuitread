@@ -703,7 +703,9 @@ def _default_label(target: Target) -> str:
 def _with_key_terms(explanation: str, key_terms: Sequence[KeyTerm]) -> str:
     if not key_terms:
         return explanation
-    terms = "\n".join(f"- **{t.term}**: {t.meaning}" for t in key_terms)
+    terms = "\n".join(
+        f"- **{t.term}**: {' '.join(filter(None, (t.meaning, t.example)))}" for t in key_terms
+    )
     return f"{explanation.rstrip()}\n\n**Key terms**\n\n{terms}"
 
 

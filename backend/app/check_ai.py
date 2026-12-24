@@ -20,7 +20,7 @@ import struct
 import sys
 import time
 import zlib
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -34,6 +34,7 @@ from app.ai.base import (
     ChatRequest,
     CiteRequest,
     CompareRequest,
+    ConceptRequest,
     ConnectRequest,
     DigestRequest,
     DigestStage,
@@ -43,6 +44,7 @@ from app.ai.base import (
     FolderContext,
     FolderRequest,
     FoundPapers,
+    KeyTerm,
     Level,
     ListChatRequest,
     ListContext,
@@ -73,6 +75,7 @@ from app.services.evidence_validator import comparable_text, validate_quotes
 from app.services.list_chat import check_quotes
 from app.services.literature_review import TITLE_ONLY_MAX, checked_quote
 from app.services.paper_check import normalize_title
+from app.services.passages import opening, paper_passages
 from app.services.pdf_text import extract_pdf
 from app.services.structured_summary import cite_points
 from app.services.take_comparison import TakeChecker
@@ -179,6 +182,18 @@ THEME_PAPERS = (
     MapCandidate("Calibration of Stated Confidence", [], 2023, "Tests if stated confidence holds."),
     MapCandidate("Search-Augmented Fact Checking", [], 2024, "Uses a search engine on claims."),
 )
+
+
+def _terms(terms: Sequence[KeyTerm]) -> str:
+    return "\n".join(
+        f"- **{t.term}**: {t.meaning} _Example:_ {t.example} _In this paper:_ {t.in_paper}"
+        for t in terms
+    )
+
+
+def _names(term: str) -> list[str]:
+    """ "Byte-pair encoding (BPE)" goes by either name."""
+    return [name.strip().lower() for name in re.split(r"[()]", term) if name.strip()]
 
 
 @dataclass
@@ -366,8 +381,8 @@ async def run_checks(
     await step("Cite: nothing to find", cite("How were human annotators paid?", None))
 
     async def summary(result: Result) -> None:
-        draft = await explainer.structured_summary(paper, SummaryRequest(Level.GRAD))
-        found = cite_points(list(paper.pages), draft.points, Level.GRAD)
+        draft = await explainer.structured_summary(paper, SummaryRequest(Level.UNDERGRAD))
+        found = cite_points(list(paper.pages), draft.points, Level.UNDERGRAD)
         lines: list[str] = []
         for section in SummarySection:
             points = [p for p in found.points if p.section is section]
@@ -379,8 +394,42 @@ async def run_checks(
             result.check(f"{section.value} has a cited point", bool(points))
         result.output = "\n".join(lines)
         result.check(f"no point dropped for its quotes ({found.dropped})", found.dropped == 0)
+        result.output += "\n\n" + _terms(draft.terms)
+        text = " ".join(p.text for p in found.points).lower()
+        used = [t for t in draft.terms if any(name in text for name in _names(t.term))]
+        result.check(f"4 to 8 terms explained ({len(draft.terms)})", 4 <= len(draft.terms) <= 8)
+        result.check(
+            f"terms stand in the points as written ({len(used)} of {len(draft.terms)})",
+            len(used) * 4 >= len(draft.terms) * 3,
+        )
+        result.check("explains BLEU", any("bleu" in t.term.lower() for t in draft.terms))
+        result.check("every term has an example", all(t.example for t in draft.terms))
 
     await step("AI summary", summary)
+
+    async def teach(result: Result) -> None:
+        term = "softmax"
+        request = ConceptRequest(
+            term=term,
+            level=Level.HIGH_SCHOOL,
+            title=paper.title,
+            opening=" ".join(opening(paper.pages[0][1])),
+            passages=paper_passages(paper.pages, term, max_chars=2_500),
+        )
+        usual = await explainer.teach(paper.paper_id, request)
+        simpler = await explainer.teach(paper.paper_id, replace(request, earlier=usual.answer))
+        result.output = (
+            f"{usual.answer}\n\nBuilds on: "
+            + "; ".join(f"**{idea.term}**: {idea.meaning}" for idea in usual.builds_on)
+            + f"\n\n**More simply**\n\n{simpler.answer}"
+        )
+        length = len(usual.answer.split())
+        result.check(f"short enough to read in place ({length} words)", 40 <= length <= 260)
+        result.check("gives an example", "example" in usual.answer.lower())
+        result.check("says where the paper uses it", "(p." in usual.answer)
+        result.check("another way in the second time", simpler.answer != usual.answer)
+
+    await step("A term taught step by step, novice", teach)
 
     async def comparison(result: Result) -> None:
         take = (
@@ -411,13 +460,15 @@ async def run_checks(
         draft = await explainer.prerequisites(paper, PrereqRequest(Level.UNDERGRAD))
         result.output = "\n".join(
             [draft.overview, ""]
-            + [f"- **{c.term}**: {c.meaning}" for c in draft.concepts]
+            + [_terms(draft.concepts)]
             + [""]
             + [f"- {p.title} ({p.first_author}, {p.year}): {p.reason}" for p in draft.papers]
         )
         body = normalize_title(" ".join(text for _, text in paper.pages)).replace(" ", "")
         cited = [p for p in draft.papers if normalize_title(p.title).replace(" ", "") in body]
         result.check("3 to 8 concepts", 3 <= len(draft.concepts) <= 8)
+        result.check("every concept has an example", all(c.example for c in draft.concepts))
+        result.check("says where the paper needs each", all(c.in_paper for c in draft.concepts))
         result.check("2 to 6 papers", 2 <= len(draft.papers) <= 6)
         result.check(
             f"most papers are in its references ({len(cited)} of {len(draft.papers)})",

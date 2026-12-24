@@ -23,6 +23,7 @@ class Task(StrEnum):
     COMPARE = "compare"
     KEEP_READY = "keep_ready"
     CONNECT = "connect"
+    CONCEPT = "concept"
     FOLDER = "folder"
     LIBRARY = "library"
     ORGANIZE = "organize"
@@ -74,6 +75,24 @@ LEVEL_GUIDE: dict[Level, str] = {
         "subtleties and limitations"
     ),
 }
+
+
+# Readers whom a term or idea of the field may stop: what is written for them has to explain some.
+NEW_TO_THE_FIELD = (Level.HIGH_SCHOOL, Level.UNDERGRAD)
+
+
+class KeyTerm(BaseModel):
+    """A term or idea, explained so that a reader who has never met it can go on reading."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    term: str
+    # What it is and what it is for, in plain words. Holds for any paper.
+    meaning: str
+    # Something small and concrete that shows it. Empty when the reader needs none.
+    example: str = ""
+    # Where this paper relies on it (the Guide and the summary).
+    in_paper: str = ""
 
 
 class Target(StrEnum):
@@ -178,6 +197,8 @@ class SummaryDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     points: list[SummaryPoint] = Field(default_factory=list)
+    # The terms and ideas the points rest on, explained.
+    terms: list[KeyTerm] = Field(default_factory=list)
     # Whether the cheaper model for first drafts wrote it.
     first_draft: bool = False
 
@@ -224,13 +245,6 @@ class DigestRequest:
     # Called once other calls on the paper need not wait for this one: when the model begins to
     # answer, as the paper is then in its prompt cache, or at once when they use another model.
     on_start: Callable[[], None] | None = None
-
-
-class KeyTerm(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    term: str
-    meaning: str
 
 
 class ExplainDraft(BaseModel):
@@ -285,6 +299,40 @@ class PrereqDraft(BaseModel):
     papers: list[PaperSuggestion] = Field(default_factory=list)
     # As in SummaryDraft.
     first_draft: bool = False
+
+
+@dataclass(frozen=True)
+class ConceptRequest:
+    """Teach one term or idea, from what the reader already knows up to its use in the paper."""
+
+    term: str
+    level: Level
+    title: str
+    # How the paper begins, and where it speaks of the term, as (page, text).
+    opening: str = ""
+    passages: Sequence[tuple[int, str]] = ()
+    # The short explanation the reader has seen, and the text they met the term in.
+    meaning: str = ""
+    context: str = ""
+    # The explanation that did not help, when they ask for a simpler one.
+    earlier: str = ""
+    on_text: AnswerWatcher | None = None
+
+
+class SimplerIdea(BaseModel):
+    """An idea that another one builds on."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    term: str
+    meaning: str
+
+
+class ConceptDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    answer: str
+    builds_on: list[SimplerIdea] = Field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -698,6 +746,8 @@ class Explainer(Protocol):
     async def compare_take(self, paper: PaperContext, request: CompareRequest) -> CompareDraft: ...
 
     async def prerequisites(self, paper: PaperContext, request: PrereqRequest) -> PrereqDraft: ...
+
+    async def teach(self, paper_id: str, request: ConceptRequest) -> ConceptDraft: ...
 
     async def library_chat(
         self, library: LibraryContext, request: LibraryChatRequest

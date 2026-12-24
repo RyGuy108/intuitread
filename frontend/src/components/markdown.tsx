@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useMemo } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
@@ -8,6 +9,8 @@ import remarkMath from "remark-math";
 
 import { markBareMath } from "@/lib/math-text";
 import { usePaperTitles } from "@/lib/paper-titles";
+import { linkTerms, TERM_SCHEME } from "@/lib/terms";
+import type { Term } from "@/lib/api";
 import { resolveWikiTarget, WIKI_SCHEME, wikilinksToMarkdown } from "@/lib/wikilinks";
 
 const remarkPlugins = [remarkGfm, remarkMath];
@@ -17,7 +20,7 @@ const rehypePlugins = [rehypeKatex];
 const PAPER_SCHEME = "paper:";
 /** Links to the passages that an answer cites, by their number. */
 const CITE_SCHEME = "cite:";
-const KEPT = [WIKI_SCHEME, PAPER_SCHEME, CITE_SCHEME];
+const KEPT = [WIKI_SCHEME, PAPER_SCHEME, CITE_SCHEME, TERM_SCHEME];
 
 function urlTransform(url: string): string {
   return KEPT.some((scheme) => url.startsWith(scheme)) ? url : defaultUrlTransform(url);
@@ -30,6 +33,8 @@ export function Markdown({
   renderPaper,
   renderCitation,
   renderQuote,
+  terms,
+  renderTerm,
 }: {
   text: string;
   className?: string;
@@ -40,13 +45,17 @@ export function Markdown({
   renderCitation?: (index: number, label: React.ReactNode) => React.ReactNode;
   /** Draws a block quote, given its Markdown; null leaves it as it is. */
   renderQuote?: (markdown: string) => React.ReactNode;
+  /** Terms that have an explanation. The first use of each is drawn by `renderTerm`. */
+  terms?: Term[];
+  renderTerm?: (index: number, words: React.ReactNode) => React.ReactNode;
 }) {
   const papers = usePaperTitles();
+  const plugins = useMemo(() => (terms?.length ? [...remarkPlugins, linkTerms(terms)] : remarkPlugins), [terms]);
   const source = wikilinksToMarkdown(markBareMath(text));
   return (
     <div className={`markdown ${className ?? ""}`}>
       <ReactMarkdown
-        remarkPlugins={remarkPlugins}
+        remarkPlugins={plugins}
         rehypePlugins={rehypePlugins}
         urlTransform={urlTransform}
         components={{
@@ -73,6 +82,9 @@ export function Markdown({
               const id = href.slice(PAPER_SCHEME.length);
               if (renderPaper) return <>{renderPaper(id, children)}</>;
               return papers.some((p) => p.id === id) ? <Link href={`/papers/${id}`}>{children}</Link> : <>{children}</>;
+            }
+            if (href?.startsWith(TERM_SCHEME)) {
+              return <>{renderTerm?.(Number(href.slice(TERM_SCHEME.length)), children) ?? children}</>;
             }
             if (href?.startsWith(CITE_SCHEME)) {
               return <>{renderCitation?.(Number(href.slice(CITE_SCHEME.length)), children) ?? children}</>;

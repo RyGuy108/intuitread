@@ -12,7 +12,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, ValidationError
 
-from app.ai.base import Level, SummaryPoint, SummarySection
+from app.ai.base import KeyTerm, Level, SummaryPoint, SummarySection
 from app.services.chat_memory import valid_id
 from app.services.evidence_validator import validate_quotes
 
@@ -37,6 +37,8 @@ class CitedPoint(BaseModel):
 class StructuredSummary(BaseModel):
     level: Level
     points: list[CitedPoint] = []
+    # The terms and ideas the points rest on. The app underlines them in the points.
+    terms: list[KeyTerm] = []
     # Points the AI wrote whose quotes could not be found in the paper, so were left out.
     dropped: int = 0
     # Written by the cheaper model for first drafts: the reader can ask for a deeper version.
@@ -81,6 +83,7 @@ def recite(pages: list[tuple[int, str]], summary: StructuredSummary) -> Structur
     return found.model_copy(
         update={
             "created_at": summary.created_at,
+            "terms": summary.terms,
             "dropped": summary.dropped + found.dropped,
             "first_draft": summary.first_draft,
             "by_assistant": summary.by_assistant,

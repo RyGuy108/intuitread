@@ -5,6 +5,7 @@ from sqlalchemy import select
 
 from app.api.deps import (
     ComparisonDep,
+    ConceptDep,
     DetailsDep,
     MemoryDep,
     PrepDep,
@@ -53,6 +54,7 @@ async def merge_duplicates(
     prereqs: PrereqDep,
     summaries: SummaryDep,
     comparisons: ComparisonDep,
+    concepts: ConceptDep,
 ) -> Paper:
     """Move the notes, highlights, chat and progress of ``merge_ids`` onto ``keep_id``, then
     delete those copies and their PDFs. This cannot be undone. Only copies that
@@ -90,4 +92,5 @@ async def merge_duplicates(
         prereqs.delete(paper_id)
         summaries.delete(paper_id)
         comparisons.delete(paper_id)
+        concepts.delete(paper_id)
     return kept

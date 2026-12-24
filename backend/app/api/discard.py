@@ -18,6 +18,7 @@ async def discard_paper(state: State, session: AsyncSession, paper: Paper) -> No
     state.prereqs.delete(paper_id)
     state.summaries.delete(paper_id)
     state.comparisons.delete(paper_id)
+    state.concepts.delete(paper_id)
 
 
 async def discard_account(state: State, session: AsyncSession, user: User) -> None:

@@ -9,9 +9,10 @@ from fastapi.responses import StreamingResponse
 
 from app.ai.base import AnswerWatcher
 from app.api.schemas import AnswerEvent, ChatMessageOut, ExplainOut, ListMessageOut
+from app.services.concepts import Lesson
 from app.services.take_comparison import TakeComparison
 
-Result = ExplainOut | list[ChatMessageOut] | list[ListMessageOut] | TakeComparison
+Result = ExplainOut | list[ChatMessageOut] | list[ListMessageOut] | TakeComparison | Lesson
 # Hears which searches are being run before an answer is written.
 SearchWatcher = Callable[[list[str]], None]
 # Hears what is being done in the library, when the reader asked for changes.

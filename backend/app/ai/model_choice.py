@@ -23,6 +23,8 @@ from app.ai.base import (
     CiteRequest,
     CompareDraft,
     CompareRequest,
+    ConceptDraft,
+    ConceptRequest,
     ConnectDraft,
     ConnectRequest,
     DigestRequest,
@@ -183,6 +185,9 @@ class ModelChoice:
 
     async def prerequisites(self, paper: PaperContext, request: PrereqRequest) -> PrereqDraft:
         return await self.current.prerequisites(paper, request)
+
+    async def teach(self, paper_id: str, request: ConceptRequest) -> ConceptDraft:
+        return await self.current.teach(paper_id, request)
 
     async def library_chat(
         self, library: LibraryContext, request: LibraryChatRequest

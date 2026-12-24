@@ -22,11 +22,13 @@ import {
   type ReadingStatus,
   type StructuredSummary,
   type SummarySection,
+  type Term,
 } from "@/lib/api";
 import { AttachmentError, MAX_ATTACHMENTS, readAttachment } from "@/lib/attachments";
 import { dropDraft, highlightDraft, keepDraft, marginDraft, readDraft } from "@/lib/drafts";
 import { ENTRY_TYPES, entryType } from "@/lib/citation";
 import type { Selected } from "@/lib/connect";
+import { mergeTerms } from "@/lib/terms";
 import { showable, type LiveAnswerStore } from "@/lib/live-answer";
 import { shortVersionSoFar } from "@/lib/short-version";
 import { PLAN_USAGE_URL } from "@/lib/model-choice";
@@ -40,6 +42,7 @@ import { Citations } from "./citations";
 import { CiteTools } from "./cite-tools";
 import { ConnectView } from "./connect-view";
 import { CompareTake } from "./compare-take";
+import { ConceptHelp, LookUpForm, TermList, TermMeaning, TermText, useConcept } from "./concept-help";
 import { FeatureLink } from "./feature-link";
 import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
@@ -349,33 +352,39 @@ export function SidePanel(props: SidePanelProps) {
       </div>
       {props.kept}
       <div className="panelBody" role="tabpanel" id={`panel-${props.tab}`} aria-labelledby={`tab-${props.tab}`}>
-        {props.tab === "overview" && <OverviewPanel {...props} />}
-        {props.tab === "guide" && (
-          <GuidePanel
-            paper={props.paper}
-            level={props.level}
-            onLevel={props.onLevel}
-            onExplain={(concept) => {
-              props.onTab("ask");
-              props.onAskMode("ask");
-              props.onAsk(`Before I read this paper: explain "${concept}" and how this paper relies on it.`);
-            }}
-          />
-        )}
-        {props.tab === "ask" && props.connecting && (
-          <ConnectView
-            paperId={props.paper.id}
-            selected={props.connecting}
-            level={props.level}
-            onJump={props.onJump}
-            onNote={props.onConnectNote}
-            onBack={props.onConnectClose}
-          />
-        )}
-        {props.tab === "ask" && !props.connecting && (
-          <AskPanel {...props} question={question} setQuestion={setQuestion} files={files} setFiles={setFiles} />
-        )}
-        {props.tab === "notes" && <NotesPanel {...props} />}
+        <ConceptHelp
+          key={props.paper.id}
+          paperId={props.paper.id}
+          level={props.level}
+          onAsk={(term) => {
+            props.onTab("ask");
+            props.onAskMode("ask");
+            props.onAsk(`Explain "${term}" and how this paper relies on it.`);
+          }}
+        >
+          {props.tab === "overview" && <OverviewPanel {...props} />}
+          {props.tab === "guide" && (
+            <GuidePanel
+              paper={props.paper}
+              level={props.level}
+              onLevel={props.onLevel}
+            />
+          )}
+          {props.tab === "ask" && props.connecting && (
+            <ConnectView
+              paperId={props.paper.id}
+              selected={props.connecting}
+              level={props.level}
+              onJump={props.onJump}
+              onNote={props.onConnectNote}
+              onBack={props.onConnectClose}
+            />
+          )}
+          {props.tab === "ask" && !props.connecting && (
+            <AskPanel {...props} question={question} setQuestion={setQuestion} files={files} setFiles={setFiles} />
+          )}
+          {props.tab === "notes" && <NotesPanel {...props} />}
+        </ConceptHelp>
       </div>
     </aside>
   );
@@ -1445,6 +1454,9 @@ function StructuredSummaryView({
   const [state, setState] = useState<"loading" | "none" | "working" | "ready" | "error">("loading");
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  // The Guide may explain a term that the summary uses and does not.
+  const [guideTerms, setGuideTerms] = useState<Term[]>([]);
+  const terms = useMemo(() => mergeTerms(found?.terms ?? [], guideTerms), [found, guideTerms]);
   const started = useRef(false);
 
   // Written again, it stays as deep as it was.
@@ -1479,6 +1491,10 @@ function StructuredSummaryView({
         setError(caught.message);
         setState("error");
       });
+    client.prerequisites(paperId).then(
+      (guide) => setGuideTerms(guide?.concepts ?? []),
+      () => undefined,
+    );
     // Runs once per paper; a level change offers a redo instead of spending a call by itself.
      
   }, [paperId]);
@@ -1561,7 +1577,7 @@ function StructuredSummaryView({
                   const refs = point.citations.filter((c, at, all) => all.findIndex((other) => pageLabel(other) === pageLabel(c)) === at);
                   return (
                     <li key={key}>
-                      <Markdown text={point.text} />
+                      <TermText text={point.text} terms={terms} />
                       <span className="pointRefs">
                         {refs.map((ref) => (
                           <button
@@ -1590,6 +1606,7 @@ function StructuredSummaryView({
           </div>
         );
       })}
+      <TermList terms={terms} />
       {found.dropped > 0 && (
         <p className="hint">
           {found.dropped} point{found.dropped > 1 ? "s" : ""} the AI wrote could not be matched to a sentence in the paper,
@@ -1781,13 +1798,12 @@ function GuidePanel({
   paper,
   level,
   onLevel,
-  onExplain,
 }: {
   paper: Paper;
   level: Level;
   onLevel: (level: Level) => void;
-  onExplain: (concept: string) => void;
 }) {
+  const explain = useConcept();
   const [found, setFound] = useState<Prerequisites | null>(null);
   const needed = found?.papers.filter((paper) => !paper.optional) ?? [];
   const optional = found?.papers.filter((paper) => paper.optional) ?? [];
@@ -1895,7 +1911,7 @@ function GuidePanel({
             </p>
           )}
           {found.first_draft && <GoDeeper what="Guide" onClick={() => void work(found.level, true)} />}
-          {found.overview && <Markdown text={found.overview} />}
+          {found.overview && <TermText text={found.overview} terms={found.concepts} />}
           <h3 className="guideSection">
             Key concepts {found.concepts.length > 0 && <span>{found.concepts.length}</span>}
           </h3>
@@ -1909,14 +1925,14 @@ function GuidePanel({
                     </span>
                     <button
                       className="textButton"
-                      aria-label={`Explain ${concept.term} further`}
-                      onClick={() => onExplain(concept.term)}
+                      aria-label={`Explain ${concept.term} step by step`}
+                      onClick={(event) => explain(concept, event.currentTarget)}
                     >
-                      Explain
+                      Explain more
                     </button>
                   </dt>
                   <dd>
-                    <Markdown text={concept.meaning} />
+                    <TermMeaning idea={concept} terms={found.concepts.filter((other) => other !== concept)} />
                   </dd>
                 </div>
               ))}
@@ -1924,6 +1940,7 @@ function GuidePanel({
           ) : (
             <p className="hint">Nothing beyond what this level already knows.</p>
           )}
+          <LookUpForm />
           <h3 className="guideSection">
             Read these first {needed.length > 0 && <span>{needed.length}</span>}
           </h3>
