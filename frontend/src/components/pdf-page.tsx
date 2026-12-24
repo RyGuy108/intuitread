@@ -7,6 +7,7 @@ import { findQuote, findQuotePart } from "@/lib/anchors";
 import type { Highlight, MarginNote, Rect } from "@/lib/api";
 import { dropDraft, highlightDraft, keepDraft, keepNewNote, marginDraft, newMarginDraft, readDraft, readNewNote } from "@/lib/drafts";
 import { textInside, toPageRects, type Box, type TextBox } from "@/lib/geometry";
+import type { PaperObject } from "@/lib/objects";
 import type { PageSize } from "@/lib/pdf";
 import { loadPdfJs } from "@/lib/pdf";
 import type { LinkTarget, PageLink } from "@/lib/references";
@@ -48,6 +49,10 @@ interface PdfPageProps extends PageActions {
   /** Where a link goes, and the reference entry it points at when it is a citation. */
   linkTarget?: (link: PageLink) => Promise<LinkTarget | null>;
   onFollow?: (link: PageLink) => void;
+  /** The pointer rests on words that name a figure, table or equation; null once it leaves them. */
+  onObject?: (object: PaperObject | null, words?: DOMRect) => void;
+  /** Something on this page to outline, as fractions of the page. */
+  outlined?: Rect | null;
   /** A highlight to open with its note editor, e.g. right after "Highlight + note". */
   openHighlightId: string | null;
   onOpenHandled: () => void;
@@ -77,18 +82,30 @@ export function PdfPage(props: PdfPageProps) {
   const [overLink, setOverLink] = useState<PageLink | null>(null);
   const [preview, setPreview] = useState<{ link: PageLink; target: LinkTarget } | null>(null);
   const linkTarget = props.linkTarget;
+  const onObject = useRef(props.onObject);
+  useEffect(() => {
+    onObject.current = props.onObject;
+  });
   useEffect(() => {
     if (!overLink || !linkTarget || overLink.url) return;
     let cancelled = false;
+    let named = false;
     // A short wait, so the preview does not flicker up while the pointer only passes over.
     const timer = setTimeout(() => {
       void linkTarget(overLink).then((target) => {
-        if (!cancelled && target) setPreview({ link: overLink, target });
+        if (cancelled || !target) return;
+        const page = surface.current?.getBoundingClientRect();
+        if (target.object && page && onObject.current) {
+          const { x, y, w, h } = overLink.rect;
+          named = true;
+          onObject.current(target.object, new DOMRect(page.left + x * page.width, page.top + y * page.height, w * page.width, h * page.height));
+        } else setPreview({ link: overLink, target });
       });
     }, 180);
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      if (named) onObject.current?.(null);
     };
   }, [overLink, linkTarget]);
 
@@ -426,6 +443,19 @@ export function PdfPage(props: PdfPageProps) {
                 style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` }}
               />
             ))}
+          </div>
+        )}
+        {props.outlined && (
+          <div className="highlightLayer" aria-hidden>
+            <div
+              className="objectOutline"
+              style={{
+                left: `${props.outlined.x * 100}%`,
+                top: `${props.outlined.y * 100}%`,
+                width: `${props.outlined.w * 100}%`,
+                height: `${props.outlined.h * 100}%`,
+              }}
+            />
           </div>
         )}
         {activeLink && (

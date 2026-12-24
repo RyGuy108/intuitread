@@ -3,86 +3,36 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useEffect, useMemo, useState } from "react";
 
-import { findCaptions, missingLabels, trimToInk, type CaptionEntry } from "@/lib/gallery";
+import { crop, cropObject, type Crop } from "@/lib/crops";
+import { findCaptions, missingLabels, type CaptionEntry } from "@/lib/gallery";
 import type { Box } from "@/lib/geometry";
+import type { PaperObject } from "@/lib/objects";
 import type { PageSize } from "@/lib/pdf";
 import type { Block } from "@/lib/structure";
 
-/** Crops are rendered at this many pixels per PDF unit: sharp on high-density screens. */
-const CROP_SCALE = 2.5;
-
-// Crops by document and region, so switching tabs or papers back and forth renders nothing twice.
-const crops = new WeakMap<PDFDocumentProxy, Map<string, Promise<string | null>>>();
-
 const EMPTY_BOX: Box = { left: 0, top: 0, right: 0, bottom: 0 };
-
-async function renderPage(doc: PDFDocumentProxy, pageNumber: number): Promise<HTMLCanvasElement> {
-  const page = await doc.getPage(pageNumber);
-  const viewport = page.getViewport({ scale: CROP_SCALE });
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.ceil(viewport.width);
-  canvas.height = Math.ceil(viewport.height);
-  await page.render({ canvas, viewport }).promise;
-  return canvas;
-}
-
-// One rendered page at a time is kept: the gallery walks the paper page by page.
-let lastPage: { doc: PDFDocumentProxy; page: number; canvas: Promise<HTMLCanvasElement> } | null = null;
-
-function pageCanvas(doc: PDFDocumentProxy, page: number): Promise<HTMLCanvasElement> {
-  if (lastPage?.doc !== doc || lastPage.page !== page) lastPage = { doc, page, canvas: renderPage(doc, page) };
-  return lastPage.canvas;
-}
-
-/** A PNG of one region of a page, trimmed to its ink when `trim` is set. */
-function crop(doc: PDFDocumentProxy, page: number, box: Box, trim: boolean): Promise<string | null> {
-  let byDoc = crops.get(doc);
-  if (!byDoc) crops.set(doc, (byDoc = new Map()));
-  const key = `${page}:${box.left},${box.top},${box.right},${box.bottom}:${trim}`;
-  let found = byDoc.get(key);
-  if (!found) {
-    found = pageCanvas(doc, page).then((canvas) => {
-      const x = Math.max(0, Math.floor(box.left * CROP_SCALE));
-      const y = Math.max(0, Math.floor(box.top * CROP_SCALE));
-      let region = {
-        x,
-        y,
-        w: Math.min(canvas.width, Math.ceil(box.right * CROP_SCALE)) - x,
-        h: Math.min(canvas.height, Math.ceil(box.bottom * CROP_SCALE)) - y,
-      };
-      if (region.w <= 0 || region.h <= 0) return null;
-      const context = canvas.getContext("2d", { willReadFrequently: true });
-      if (!context) return null;
-      if (trim) {
-        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-        const inked = trimToInk(pixels, canvas.width, region);
-        if (!inked || inked.h < 12) return null;
-        region = inked;
-      }
-      const out = document.createElement("canvas");
-      out.width = region.w;
-      out.height = region.h;
-      out.getContext("2d")?.drawImage(canvas, region.x, region.y, region.w, region.h, 0, 0, region.w, region.h);
-      return out.toDataURL("image/png");
-    });
-    byDoc.set(key, found);
-  }
-  return found;
-}
 
 /** What to cut out for an entry. One without a region gets no crop: the empty box is null at once. */
 const captionCrop = (entry: CaptionEntry): [number, Box, boolean] => [entry.page, entry.box ?? EMPTY_BOX, true];
 
-/** Cut every figure and table out ahead of time, one after the other, in the Figures view's order. */
+/**
+ * Cut every figure and table out ahead of time, one after the other, in the Figures view's order,
+ * and then the equations the text refers to, so their previews open at once.
+ */
 export async function prepareFigures(
   doc: PDFDocumentProxy,
   sizes: PageSize[],
   structure: Block[][],
+  mentioned: PaperObject[],
   stopped: () => boolean,
 ): Promise<void> {
   for (const entry of findCaptions(structure, sizes)) {
     if (stopped()) return;
     await crop(doc, ...captionCrop(entry)).catch(() => null);
+  }
+  for (const object of mentioned.filter((each) => each.kind === "equation").sort((a, b) => a.page - b.page)) {
+    if (stopped()) return;
+    await cropObject(doc, object).catch(() => null);
   }
 }
 
@@ -95,12 +45,14 @@ interface GalleryProps {
   onExplain: (image: string, page: number, label: string, text: string) => void;
   /** Attach a figure to the chat box, for a question of the reader's own. */
   onAsk: (image: string, page: number, label: string, text: string) => void;
+  /** Keep a figure open in the side panel while reading. */
+  onKeep: (label: string) => void;
 }
 
 /** Load crops in order, a few at a time, and show each as it arrives. */
 function useCrops<T>(doc: PDFDocumentProxy | null, items: T[], toCrop: (item: T) => [number, Box, boolean]) {
   // Images belong to one list of items; a new list starts empty.
-  const [state, setState] = useState<{ items: T[]; images: Array<string | null | undefined> }>({ items, images: [] });
+  const [state, setState] = useState<{ items: T[]; images: Array<Crop | null | undefined> }>({ items, images: [] });
   useEffect(() => {
     if (!doc || !items.length) return;
     let cancelled = false;
@@ -135,7 +87,7 @@ function Reading() {
 }
 
 /** Every figure and table in the paper, as a grid that takes the place of the pages. */
-export function FiguresView({ doc, sizes, structure, onJump, onExplain, onAsk, onBack }: GalleryProps & { onBack: () => void }) {
+export function FiguresView({ doc, sizes, structure, onJump, onExplain, onAsk, onKeep, onBack }: GalleryProps & { onBack: () => void }) {
   const [filter, setFilter] = useState<"all" | "figure" | "table">("all");
   const entries = useMemo(() => (structure ? findCaptions(structure, sizes) : []), [structure, sizes]);
   const images = useCrops<CaptionEntry>(doc, entries, captionCrop);
@@ -196,7 +148,7 @@ export function FiguresView({ doc, sizes, structure, onJump, onExplain, onAsk, o
               <button className="figureImage" onClick={() => onJump(entry.page)} title={`Go to ${entry.label} on page ${entry.page}`}>
                 {images[index] ? (
                   // eslint-disable-next-line @next/next/no-img-element -- a local data: URL, nothing to optimize
-                  <img src={images[index]!} alt={entry.label} />
+                  <img src={images[index]!.src} alt={entry.label} />
                 ) : images[index] === null || !entry.box ? (
                   <span className="hint">
                     {entry.source === "mention"
@@ -220,11 +172,14 @@ export function FiguresView({ doc, sizes, structure, onJump, onExplain, onAsk, o
                   </button>
                   {images[index] && (
                     <>
-                      <button className="textButton quiet" onClick={() => onExplain(images[index]!, entry.page, entry.label, entry.caption)}>
+                      <button className="textButton quiet" onClick={() => onExplain(images[index]!.src, entry.page, entry.label, entry.caption)}>
                         Explain
                       </button>
-                      <button className="textButton quiet" onClick={() => onAsk(images[index]!, entry.page, entry.label, entry.caption)}>
+                      <button className="textButton quiet" onClick={() => onAsk(images[index]!.src, entry.page, entry.label, entry.caption)}>
                         Ask about it
+                      </button>
+                      <button className="textButton quiet keepButton" onClick={() => onKeep(entry.label)} title="Show it in the side panel while you read">
+                        Keep open
                       </button>
                     </>
                   )}

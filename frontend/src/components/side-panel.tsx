@@ -72,6 +72,8 @@ export interface ChatState {
 }
 
 interface SidePanelProps {
+  /** A figure, table or equation kept in view above the tabs' content. */
+  kept?: React.ReactNode;
   tab: Tab;
   onTab: (tab: Tab) => void;
   paper: Paper;
@@ -320,6 +322,7 @@ export function SidePanel(props: SidePanelProps) {
           <Grip />
         </button>
       </div>
+      {props.kept}
       <div className="panelBody" role="tabpanel" id={`panel-${props.tab}`} aria-labelledby={`tab-${props.tab}`}>
         {props.tab === "overview" && <OverviewPanel {...props} />}
         {props.tab === "guide" && (

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { captionRegion, findCaptions, findEquations, missingLabels, trimToInk } from "./gallery";
+import { captionRegion, findCaptions, missingLabels, trimToInk, wipeNeighbours } from "./gallery";
 import { toRawItems, type Block } from "./structure";
 
 const PAGE = { width: 612, height: 792 };
@@ -45,22 +45,6 @@ describe("findCaptions", () => {
   });
 });
 
-describe("findEquations", () => {
-  it("keeps numbered equations with their number and page", () => {
-    const eq = (text: string, top: number): Block => ({ kind: "equation", text, box: { left: 150, right: 450, top, bottom: top + 20 } });
-    const found = findEquations([[eq("L = \u2211 x_i (1)", 100), eq("x", 200)], [eq("y = W x + b (2.3)", 50)]]);
-    expect(found.map((e) => [e.number, e.page])).toEqual([
-      ["1", 1],
-      ["2.3", 2],
-    ]);
-  });
-
-  it("falls back to substantial unnumbered equations", () => {
-    const found = findEquations([[{ kind: "equation", text: "a = b + c \u2212 d \u00d7 e", box: { left: 150, right: 450, top: 10, bottom: 30 } }]]);
-    expect(found[0].number).toBeNull();
-  });
-});
-
 describe("trimToInk", () => {
   it("shrinks a region to its dark pixels", () => {
     const width = 20;
@@ -73,13 +57,6 @@ describe("trimToInk", () => {
       pixels[i] = pixels[i + 1] = pixels[i + 2] = 0;
     }
     expect(trimToInk(pixels, width, { x: 0, y: 0, w: 20, h: 20 }, 1)).toEqual({ x: 4, y: 5, w: 7, h: 9 });
-  });
-});
-
-describe("equations written with words", () => {
-  it("takes a short numbered line with an equals sign", () => {
-    const block: Block = { kind: "paragraph", text: "Attn(Q, K, V) = softmax(QK / d) V (1)", box: { left: 80, right: 300, top: 10, bottom: 24 } };
-    expect(findEquations([[block]])[0].number).toBe("1");
   });
 });
 
@@ -156,5 +133,20 @@ describe("toRawItems", () => {
       { str: "sideways", transform: [0, 10, -10, 0, 100, 500], width: 40, height: 10 },
     ];
     expect(toRawItems(items, 792).map((i) => i.str)).toEqual(["upright"]);
+  });
+});
+
+describe("wipeNeighbours", () => {
+  it("wipes the feet of the line above but keeps a bracket that reaches out of the region", () => {
+    const width = 10;
+    const pixels = new Uint8ClampedArray(width * 20 * 4).fill(255);
+    const ink = (x: number, y: number) => pixels.fill(0, (y * width + x) * 4, (y * width + x) * 4 + 3);
+    ink(2, 3);
+    ink(2, 4); // a descender, above the region
+    for (let y = 4; y <= 14; y += 1) ink(6, y); // a tall bracket
+    wipeNeighbours(pixels, width, 5, 15);
+    const dark = (x: number, y: number) => pixels[(y * width + x) * 4] === 0;
+    expect(dark(2, 3) || dark(2, 4)).toBe(false);
+    expect(dark(6, 4) && dark(6, 14)).toBe(true);
   });
 });
