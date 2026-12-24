@@ -154,7 +154,7 @@ def test_asking_a_review(client: TestClient, explainer: GuidingExplainer) -> Non
         f"Start with [Linear Attention](paper:{ids[0]}), "
         f"then [Sparse Transformers](paper:{ids[1]})."
     )
-    assert answer["quotes"] == [{"quote": QUOTE, "paper_id": ids[0]}]
+    assert [(q["quote"], q["paper_id"]) for q in answer["quotes"]] == [(QUOTE, ids[0])]
     # The listed one is no suggestion, and the invented one has no record.
     assert [p["title"] for p in answer["papers"]] == ["Attention Is All You Need"]
     assert "Imaginary Transformers" in answer["extra"]["not_found"]

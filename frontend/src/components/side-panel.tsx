@@ -12,6 +12,7 @@ import {
   type Backlink,
   type ChatMessage,
   type Citation,
+  type Connection,
   type Highlight,
   type Level,
   type MarginNote,
@@ -25,12 +26,14 @@ import {
 import { AttachmentError, MAX_ATTACHMENTS, readAttachment } from "@/lib/attachments";
 import { dropDraft, highlightDraft, keepDraft, marginDraft, readDraft } from "@/lib/drafts";
 import { ENTRY_TYPES, entryType } from "@/lib/citation";
+import type { Selected } from "@/lib/connect";
 import { showable, type LiveAnswerStore } from "@/lib/live-answer";
 import { PLAN_USAGE_URL } from "@/lib/model-choice";
 import { pageLabel, shownQuote } from "@/lib/quotes";
 
 import { ArrowRight, BookIcon, Check, ChevronDown, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, RouteIcon, Search, Trash } from "./icons";
 import { CiteTools } from "./cite-tools";
+import { ConnectView } from "./connect-view";
 import { FeatureLink } from "./feature-link";
 import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
@@ -87,6 +90,10 @@ interface SidePanelProps {
   /** Ask or Find (kept as "cite" in code and in saved chats), the two modes of the Ask tab's box. */
   askMode: AskMode;
   onAskMode: (mode: AskMode) => void;
+  /** A passage being connected to the reader's other papers, shown in place of the chat. */
+  connecting: Selected | null;
+  onConnectClose: () => void;
+  onConnectNote: (connection: Connection) => Promise<boolean>;
   /** A passage from the paper attached to the next Explain or question. */
   attached: string | null;
   /** Where the attached passage came from, when not a selection ("Found: …"). */
@@ -346,7 +353,17 @@ export function SidePanel(props: SidePanelProps) {
             }}
           />
         )}
-        {props.tab === "ask" && (
+        {props.tab === "ask" && props.connecting && (
+          <ConnectView
+            paperId={props.paper.id}
+            selected={props.connecting}
+            level={props.level}
+            onJump={props.onJump}
+            onNote={props.onConnectNote}
+            onBack={props.onConnectClose}
+          />
+        )}
+        {props.tab === "ask" && !props.connecting && (
           <AskPanel {...props} question={question} setQuestion={setQuestion} files={files} setFiles={setFiles} />
         )}
         {props.tab === "notes" && <NotesPanel {...props} />}

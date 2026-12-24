@@ -12,7 +12,7 @@ import math
 import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 
 from sqlalchemy import select
@@ -34,6 +34,8 @@ MAX_WORDS = 24
 # Pages whose sentences are looked at, and how many of them may be of one paper.
 MAX_PAGES = 60
 PAGES_PER_PAPER = 5
+# Pages whose words are counted exactly, after a rough count of them all.
+RECOUNTED = 400
 PASSAGES_PER_PAGE = 2
 # A passage is a matching sentence with its neighbours, up to this long.
 PASSAGE_CHARS = 700
@@ -43,6 +45,11 @@ OPENING_CHARS = 900
 # A search this short is for a term, so a sentence that says what it means is worth more.
 TERM_WORDS = 5
 DEFINES = 1.6
+# How much of the selected words a passage must have to be about the same thing. Of a term's two or
+# three words, one alone says little.
+MIN_SHARE = 0.25
+MIN_TERM_SHARE = 0.5
+WHOLE_WORDS = 8
 # Each further passage of one paper counts for less, so that one paper does not crowd out the rest.
 REPEAT = 0.85
 
@@ -50,22 +57,25 @@ _STOP = frozenset(
     re.findall(
         r"\w+",
         "a about above across after again against all also although always among an and another "
-        "any are as at author authors based be because been before being below between both but by "
-        "can compare compared could describe did differ difference different do does done during "
-        "each either et etc even every explain fig figure folder for from further give given has "
-        "have having here how however i if in instead into is it its itself just know less "
-        "like made main make many may me might mine more most much must my nor not of often on one "
-        "only or other others our out over own paper papers per rather read research respectively "
-        "same say says section see several should show shown shows since so some study studies such table "
-        "tell than that the their them then there these they this those three through thus to two "
-        "under up upon us use used uses using very via was we well were what when where whether "
-        "which while who why will with within without work works would yet you your",
+        "any are as at author authors based be because been before being below between both but "
+        "by can compare compared could describe did differ difference different do does done "
+        "during each either et etc even every explain fig figure folder for from further give "
+        "given has have having here how however i if in instead into is it its itself just know "
+        "less like made main make many may me might mine more most much must my nor not of often "
+        "on one only or other others our out over own paper papers per rather read research "
+        "respectively same say says section see several should show shown shows since so some "
+        "study studies such table tell than that the their them then there these they this those "
+        "three through thus to two under up upon us use used uses using very via was we well were "
+        "what when where whether which while who why will with within without work works would "
+        "yet you your",
     )
 )
 _SUFFIXES = (
     "izations", "ization", "izing", "ized", "izes", "ize", "ations", "ation",
     "ings", "ing", "ies", "ed", "es", "ly", "s",
 )  # fmt: skip
+# A footnote's number may follow the full stop, but "0.96" ends a table's row.
+_ENDS = re.compile(r"[.!?:;][\"\u201d\u2019)\],\s]*$|[^\d\s][.!?]\d{1,3}$")
 _ABSTRACT = re.compile(r"(?im)^\s*abstract\b[\s.:\u2014-]*")
 _INTRODUCTION = re.compile(r"(?im)^\s*(?:1|I)?\.?\s*introduction\s*$")
 
@@ -86,7 +96,11 @@ class Found:
 
     @property
     def size(self) -> int:
-        return sum(map(len, self.sentences)) + len(self.note)
+        return len(self.text)
+
+    @property
+    def text(self) -> str:
+        return " ".join([*self.sentences, self.note]).strip()
 
 
 @lru_cache(maxsize=65_536)
@@ -109,26 +123,54 @@ def query_words(text: str) -> list[str]:
 class _Ranker:
     """Scores pages and sentences by the searched words in them."""
 
-    def __init__(self, query: str, pages: Sequence[tuple[str, int, str]]) -> None:
+    def __init__(
+        self, query: str, pages: Sequence[tuple[str, int, str]], own: Sequence[str] = ()
+    ) -> None:
         ordered = query_words(query)
-        wanted = set(ordered)
-        self.pages: list[tuple[str, int, dict[str, int], int]] = []
+        wanted = list(dict.fromkeys(ordered))
         having: Counter[str] = Counter()
+        rough: list[tuple[str, int, str, dict[str, int]]] = []
         for paper_id, number, text in pages:
-            counts, length = _count(text, wanted)
+            # Every stem is the start of its word, so this finds all that have it and few others.
+            # Going through the words of a large library one by one would take seconds.
+            padded = f" {text}"
+            counts = {w: n for w in wanted if (n := padded.count(f" {w}"))}
             if counts:
                 having.update(counts.keys())
-                self.pages.append((paper_id, number, counts, length))
-        total = len(pages)
-        rarity = {w: math.log(1 + (total - n + 0.5) / (n + 0.5)) for w, n in having.items()}
+                rough.append((paper_id, number, text, counts))
+        # The reader may have written a word that no paper has.
+        for text in own:
+            theirs = {stem(word) for word in search_text(text).split()}
+            having.update(w for w in wanted if w in theirs)
+        total = len(pages) + len(own)
+        rarity = {
+            w: math.log(1 + (total - having[w] + 0.5) / (having[w] + 0.5)) if total else 0.0
+            for w in wanted
+        }
         # A page of a long passage's rare words says more than one with all of its common ones.
-        kept = sorted(rarity, key=lambda w: (-rarity[w], w))[:MAX_WORDS]
+        kept = sorted((w for w in wanted if having[w]), key=lambda w: (-rarity[w], w))[:MAX_WORDS]
         self.rarity = {w: rarity[w] for w in kept}
         self.pairs = {
             pair for pair in zip(ordered, ordered[1:], strict=False) if set(pair) <= set(kept)
         }
+        # What the query itself would score: the words that no page has count too.
+        # Of a long passage only its rarest words, as no one sentence says all of it.
+        self.whole = sum(sorted(rarity.values(), reverse=True)[:WHOLE_WORDS])
+        rough.sort(
+            key=lambda page: (
+                -sum(self.rarity.get(w, 0) * n / (n + 1.2) for w, n in page[3].items()),
+                page[0],
+                page[1],
+            )
+        )
+        self.pages: list[tuple[str, int, dict[str, int], int]] = []
+        for paper_id, number, text, _ in rough[:RECOUNTED]:
+            counts, length = _count(text, set(kept))
+            if counts:
+                self.pages.append((paper_id, number, counts, length))
         words = tuple(search_text(query).split())
-        term = len(words) <= TERM_WORDS and "-" not in query
+        self.is_term = len(words) <= TERM_WORDS
+        term = self.is_term and "-" not in query
         self._defines = definition(Term(words).regex) if term else None
         self._usual = sum(length for *_, length in self.pages) / max(1, len(self.pages))
 
@@ -185,9 +227,11 @@ async def find_passages(
     *,
     without: str | None = None,
     max_chars: int,
+    only_close: bool = False,
 ) -> list[Found]:
     """The passages that share the most with ``query``, best first, and the reader's own notes and
-    highlights that do. ``without`` leaves one paper out."""
+    highlights that do. ``without`` leaves one paper out. ``only_close`` leaves
+    out those that share so few of its words that they are about something else."""
     if not query_words(query):
         return []
     where = scope.conditions()
@@ -199,8 +243,9 @@ async def find_passages(
         .where(PaperPage.search_text != "", *where)
     )
     pages = [(row.paper_id, row.page_number, row.search_text) for row in rows]
+    notes = await own_notes(session, scope, without=without)
     # Counting the words of a large library takes a moment: other requests go on meanwhile.
-    ranker = await asyncio.to_thread(_Ranker, query, pages)
+    ranker = await asyncio.to_thread(_Ranker, query, pages, [note.text for note in notes])
     best = ranker.best_pages()
     texts: dict[str, list[tuple[int, str]]] = defaultdict(list)
     # Whole papers, as the references may start pages before a match in them.
@@ -210,24 +255,11 @@ async def find_passages(
         .order_by(PaperPage.paper_id, PaperPage.page_number)
     ):
         texts[row.paper_id].append((row.page_number, row.text))
-    own = [
-        scored(found, ranker.sentence(f"{' '.join(found.sentences)} {found.note}"))
-        for found in await own_notes(session, scope, without=without)
-    ]
+    own = [replace(note, score=ranker.sentence(note.text)) for note in notes]
     cut = await asyncio.to_thread(_cut, ranker, best, texts)
-    return _spread([*cut, *(found for found in own if found.score > 0)], max_chars)
-
-
-def scored(found: Found, score: float) -> Found:
-    return Found(
-        found.paper_id,
-        found.page_number,
-        found.sentences,
-        found.kind,
-        found.best,
-        found.note,
-        score,
-    )
+    share = MIN_TERM_SHARE if ranker.is_term else MIN_SHARE
+    enough = share * ranker.whole if only_close else 0
+    return _spread([f for f in [*cut, *own] if f.score > 0 and f.score >= enough], max_chars)
 
 
 def _cut(
@@ -264,10 +296,14 @@ def readable_sentences(
 ) -> list[str]:
     """Whole sentences of running text: no headings, table rows or strings of symbols."""
     found: list[str] = []
-    for start, end in sentence_spans(shown):
+    spans = sentence_spans(shown)
+    for start, end in spans:
         if skip_from is not None and start >= skip_from and (skip_to is None or start < skip_to):
             continue
         text = " ".join(shown[start:end].split())
+        # Only the page's last sentence may stop halfway: it goes on over the page.
+        if not _ENDS.search(text) and (start, end) != spans[-1]:
+            continue
         letters = sum(char.isalpha() for char in text)
         if len(text.split()) < 5 or letters < 0.65 * len(text):
             continue

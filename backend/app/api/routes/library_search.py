@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import SessionDep
 from app.api.routes.library import descendants
@@ -31,10 +32,7 @@ async def search_inside_papers(
     """Passages of the papers, and of the reader's notes on them, that have every word of ``q``.
     Words in double quotes are looked for as a phrase. A folder includes the folders inside it.
     With ``paper_id``, all the passages of that paper rather than the first few. Uses no AI."""
-    folder_ids = None
-    if folder_id:
-        folders = list((await session.scalars(select(Folder))).all())
-        folder_ids = [folder_id, *descendants(folders, folder_id)]
+    folder_ids = await with_subfolders(session, folder_id) if folder_id else None
     scope = Scope(folder_ids, unfiled, status, paper_id)
     hits = await search_library(session, parse_search(q), scope)
     return LibrarySearchOut(
@@ -49,6 +47,11 @@ async def search_inside_papers(
         total_papers=hits.total_papers,
         without_text=hits.without_text,
     )
+
+
+async def with_subfolders(session: AsyncSession, folder_id: str) -> list[str]:
+    folders = list((await session.scalars(select(Folder))).all())
+    return [folder_id, *sorted(descendants(folders, folder_id))]
 
 
 def _passage_out(passage: Passage) -> PassageOut:

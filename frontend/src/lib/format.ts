@@ -11,6 +11,11 @@ export function shortAuthors(authors: string[]): string {
   return authors.length > 2 ? `${surname(authors[0])} et al.` : authors.map(surname).join(" and ");
 }
 
+/** "Vaswani et al. (2017)": how a paper is named in running text. */
+export function authorsAndYear(authors: string[], year: number | null): string {
+  return `${shortAuthors(authors)}${year ? ` (${year})` : ""}`;
+}
+
 /** "Vaswani et al. · 2017": the short author line used in the library. */
 export function authorLine(authors: string[], year: number | null): string {
   const names = shortAuthors(authors);

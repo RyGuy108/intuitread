@@ -15,9 +15,12 @@ const rehypePlugins = [rehypeKatex];
 
 /** Links to the papers of a literature review or reading map, in an answer about that list. */
 const PAPER_SCHEME = "paper:";
+/** Links to the passages that an answer cites, by their number. */
+const CITE_SCHEME = "cite:";
+const KEPT = [WIKI_SCHEME, PAPER_SCHEME, CITE_SCHEME];
 
 function urlTransform(url: string): string {
-  return url.startsWith(WIKI_SCHEME) || url.startsWith(PAPER_SCHEME) ? url : defaultUrlTransform(url);
+  return KEPT.some((scheme) => url.startsWith(scheme)) ? url : defaultUrlTransform(url);
 }
 
 /** Markdown with LaTeX math and [[links]] to other papers in the library. */
@@ -25,11 +28,14 @@ export function Markdown({
   text,
   className,
   renderPaper,
+  renderCitation,
 }: {
   text: string;
   className?: string;
   /** Draws a link to a paper of the list the text is about, given its id and title. */
   renderPaper?: (id: string, title: React.ReactNode) => React.ReactNode;
+  /** Draws a link to the nth passage the text cites. */
+  renderCitation?: (index: number, label: React.ReactNode) => React.ReactNode;
 }) {
   const papers = usePaperTitles();
   return (
@@ -55,6 +61,9 @@ export function Markdown({
             }
             if (href?.startsWith(PAPER_SCHEME)) {
               return <>{renderPaper?.(href.slice(PAPER_SCHEME.length), children) ?? children}</>;
+            }
+            if (href?.startsWith(CITE_SCHEME)) {
+              return <>{renderCitation?.(Number(href.slice(CITE_SCHEME.length)), children) ?? children}</>;
             }
             return (
               <a href={href} target="_blank" rel="noreferrer">

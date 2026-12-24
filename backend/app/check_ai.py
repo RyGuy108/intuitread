@@ -5,7 +5,7 @@
 The tests never call Claude, so they can't say whether its answers are any good. This does: it
 runs each feature on "Attention Is All You Need", checks what can be checked by machine (known
 answers, quotes that are really in the paper, saying so when the paper has no answer), and prints
-every output in full so a person can judge the rest. It makes about 20 calls to whatever AI
+every output in full so a person can judge the rest. It makes about 22 calls to whatever AI
 is chosen in the app (Claude, ChatGPT or your own model), and says what they cost. To
 compare models, choose another in the app and run it again. Your own model can take hours on a
 laptop. Nothing is added to the library.
@@ -32,10 +32,14 @@ from app.ai.base import (
     AIUse,
     ChatRequest,
     CiteRequest,
+    ConnectRequest,
     DigestRequest,
     DigestStage,
+    Excerpt,
     Explainer,
     ExplainRequest,
+    FolderContext,
+    FolderRequest,
     FoundPapers,
     Level,
     ListChatRequest,
@@ -45,8 +49,10 @@ from app.ai.base import (
     PaperContext,
     PrereqRequest,
     ReadingMapRequest,
+    Relation,
     ReviewPlanRequest,
     ScreenRequest,
+    SourcePaper,
     SummaryRequest,
     SummarySection,
     Target,
@@ -186,6 +192,28 @@ class Result:
         self.check(f"all {len(quotes)} quotes are in the paper", not found.rejected)
         if at_least:
             self.check(f"at least {at_least} supporting quote", len(found.citations) >= at_least)
+
+
+# Two papers that disagree under the same conditions, and a sentence that only shares a word.
+FOLDER_PAPERS = [
+    SourcePaper(
+        "Searching Wider for Translation",
+        ["Ana Ruiz"],
+        2019,
+        Excerpt(1, 1, 1, ["We study how the width of the beam changes translation quality."]),
+    ),
+    SourcePaper(
+        "Narrow Beams Suffice",
+        ["Ben Cole"],
+        2020,
+        Excerpt(2, 1, 2, ["We revisit beam search for neural machine translation."]),
+    ),
+]
+FOLDER_EXCERPTS = [
+    Excerpt(1, 5, 3, ["On WMT14 English-German, BLEU rises with the beam width up to 100."]),
+    Excerpt(2, 4, 4, ["On WMT14 English-German, BLEU falls steadily once the beam exceeds 5."]),
+    Excerpt(2, 9, 5, ["The steel beam of the test rig was fixed at both ends."]),
+]
 
 
 async def run_checks(
@@ -489,6 +517,42 @@ async def run_checks(
         )
 
     await step("Ask about something beyond the list", beyond_the_list)
+
+    async def folder(result: Result) -> None:
+        question = "Do these papers agree on whether beam search needs a wide beam?"
+        draft = await explainer.ask_folder(
+            FolderContext("Decoding", FOLDER_PAPERS),
+            FolderRequest(question, Level.GRAD, FOLDER_EXCERPTS),
+        )
+        result.output = f"**{question}**\n\n{draft.answer}"
+        cited = {int(n) for n in re.findall(r"E(\d+)", draft.answer)}
+        result.check("answers at once", bool(draft.answer.strip()) and not draft.look_for)
+        result.check("cites both sides", {3, 4} <= cited)
+        result.check("cites only sentences it was shown", cited <= {1, 2, 3, 4, 5})
+        result.check("does not copy sentences out", '"' not in draft.answer)
+
+    await step("Ask a folder", folder)
+
+    async def connect(result: Result) -> None:
+        draft = await explainer.connect(
+            paper.paper_id,
+            ConnectRequest(
+                Level.GRAD,
+                "Quality keeps rising with the width of the beam, up to a width of 100.",
+                4,
+                "Wide Beams for Translation",
+                FOLDER_PAPERS,
+                FOLDER_EXCERPTS[1:],
+            ),
+        )
+        result.output = "\n".join(
+            f"- [E{c.sentence}] **{c.relation.value}**: {c.note}" for c in draft.connections
+        )
+        found = {c.sentence: c.relation for c in draft.connections}
+        result.check("sees the contradiction", found.get(4) is Relation.CONTRADICTS)
+        result.check("leaves out the unrelated sentence", 5 not in found)
+
+    await step("Connect a passage to other papers", connect)
 
     async def themes(result: Result) -> None:
         draft = await explainer.map_themes(ThemeRequest(REVIEW_QUESTION, THEME_PAPERS))

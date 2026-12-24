@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Passage } from "./api";
-import { passageHref, readPassageTarget } from "./passage-link";
+import { passageHref, readPassageTarget, sourceHref } from "./passage-link";
 
 const passage: Passage = {
   kind: "text",
@@ -25,6 +25,7 @@ describe("links to a passage", () => {
       page: 4,
       quote: "We use attention & more.",
       back: "/?folder=f&q=self+attention",
+      backLabel: "Back to search results",
     });
   });
 
@@ -33,7 +34,18 @@ describe("links to a passage", () => {
   });
 
   it("goes to a margin note's page only", () => {
-    expect(open(passageHref("p1", { ...passage, kind: "note" }, ""))).toEqual({ page: 4, quote: null, back: "/" });
+    expect(open(passageHref("p1", { ...passage, kind: "note" }, ""))).toEqual({ page: 4, quote: null, back: "/", backLabel: "Back to library" });
+  });
+
+  it("goes from an answer to the sentence it cites, and back to the answer", () => {
+    const source = { paper_id: "p1", page_number: 2, page_end: 3, quote: "A claim.", kind: "text" as const, note: "" };
+    expect(open(sourceHref(source, "folder=f&ask=1"))).toEqual({
+      page: 2,
+      quote: "A claim.",
+      back: "/?folder=f&ask=1",
+      backLabel: "Back to your question",
+    });
+    expect(open(sourceHref({ ...source, kind: "summary", page_number: null }, "folder=f&ask=1")).quote).toBeNull();
   });
 
   it("never leads back outside the library", () => {

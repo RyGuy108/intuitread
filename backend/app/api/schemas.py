@@ -10,7 +10,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.ai.base import Level, Target
+from app.ai.base import Level, Relation, Target
 from app.ai.hosted_models import Effort, Provider
 from app.domain.venue import proceedings_volume, tidy_venue
 from app.services.library_search import Meaning, PassageKind
@@ -397,12 +397,55 @@ class ListChatIn(BaseModel):
 
 class ListQuoteOut(BaseModel):
     quote: str
-    # The listed paper whose abstract it is from.
+    # The listed paper whose abstract it is from. In a folder's chat, the paper it is in.
     paper_id: str
+    # The rest only in a folder's chat, where the nth quote is what "cite:<n>" in the answer
+    # leads to. The first page it is on, and the last when it runs over a page break.
+    page_number: int | None = None
+    page_end: int | None = None
+    # Whose words these are: the paper's, or those of a note, a highlight or a summary.
+    kind: PassageKind = PassageKind.TEXT
+    # What the reader noted on the highlight.
+    note: str = ""
+
+
+class ConnectIn(BaseModel):
+    """What the reader selected in a paper."""
+
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5_000)]
+    page_number: int = Field(ge=1)
+    level: Level = Level.UNDERGRAD
+
+
+class ConnectedPassage(BaseModel):
+    """A passage of another paper, or of the reader's notes on it."""
+
+    paper_id: str
+    title: str
+    authors: list[str]
+    year: int | None
+    page_number: int | None
+    page_end: int | None
+    quote: str
+    kind: PassageKind
+    note: str
+
+
+class NearbyOut(BaseModel):
+    # How many other papers the library holds.
+    searched: int
+    passages: list[ConnectedPassage]
+
+
+class ConnectionOut(BaseModel):
+    relation: Relation
+    # The AI's one sentence on how the passage bears on the one selected.
+    note: str
+    passage: ConnectedPassage
 
 
 class ListMessageOut(BaseModel):
-    """A message in the chat of a literature review or a reading map."""
+    """A message in the chat of a literature review, a reading map or a folder."""
 
     id: str
     role: str

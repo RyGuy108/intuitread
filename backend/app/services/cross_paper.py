@@ -22,9 +22,8 @@ from app.services.library_search import PassageKind
 from app.services.passages import Found, opening
 from app.services.pdf_text import clean_pages
 
-# How much of the papers' text goes with a question, and with a passage to connect.
+# How much of the papers' text goes with a question.
 QUESTION_CHARS = 30_000
-CONNECT_CHARS = 14_000
 # The openings of all the papers together: a large folder gets a shorter one for each.
 OPENINGS_CHARS = 60_000
 MIN_OPENING_CHARS = 250
@@ -180,33 +179,31 @@ class Sources:
         """The model's text with every "[P3]" and "[E12]" as a link, and what the links to
         sentences lead to: "cite:<n>" is the nth of them, from 0."""
         cited: list[Cited] = []
+        # The paper last named, and where: "Vaswani et al. (2017) scale it (p. 4)" needs no second
+        # name until another paper or the next line comes.
+        named, named_at = "", 0
 
         def replace_match(match: re.Match[str]) -> str:
+            nonlocal named, named_at
             links: list[str] = []
-            last: Cited | None = None
-            for letter, number in _numbers(match.group(2)):
+            if "\n" in text[named_at : match.start()]:
+                named = ""
+            for letter, numbers in _runs(_numbers(match.group(2))):
                 if letter == "P":
-                    paper = self.paper(number)
-                    if paper:
-                        links.append(f"[{paper.label}](paper:{paper.id})")
+                    papers = [paper for n in numbers if (paper := self.paper(n))]
+                    links += [f"[{paper.label}](paper:{paper.id})" for paper in papers]
+                    # After two papers, a page alone could be of either.
+                    named = papers[0].id if len(papers) == 1 else ""
                     continue
-                found = self.sentence(number)
-                if found is None:
-                    continue
-                if last and _follows(last, found) and cited:
-                    # Sentences that stand together are cited as one, with one link.
-                    before = cited[-1]
-                    if found.quote not in before.quote:
-                        joined = replace(before, quote=f"{before.quote} {found.quote}")
-                        cited[-1] = joined
-                    last = found
-                    continue
-                if found not in cited:
-                    cited.append(found)
-                page = _page(found)
-                name = f"{self.label(found.paper_id)}{page}"
-                links.append(f"[{name}](cite:{cited.index(found)})")
-                last = found
+                for found in self._joined(numbers):
+                    if found not in cited:
+                        cited.append(found)
+                    name = _place(found)
+                    if found.paper_id != named:
+                        name = f"{self.label(found.paper_id)}, {name}"
+                    named = found.paper_id
+                    links.append(f"[{name}](cite:{cited.index(found)})")
+            named_at = match.end()
             if not links:
                 return ""
             papers_only = all("(paper:" in link for link in links)
@@ -215,22 +212,52 @@ class Sources:
 
         return _CITED.sub(replace_match, text), cited
 
+    def _joined(self, numbers: Sequence[int]) -> list[Cited]:
+        """The sentences with these numbers, which follow on from each other, as one for each
+        passage: they are cited together, so they take one link."""
+        joined: list[Cited] = []
+        before = 0
+        for number in numbers:
+            found = self._sentences.get(number)
+            if found is None:
+                continue
+            last = joined[-1] if joined else None
+            if (
+                last
+                and before == number - 1
+                and last.passage == found.passage
+                and (last.page_number, last.page_end) == (found.page_number, found.page_end)
+            ):
+                joined[-1] = replace(last, quote=f"{last.quote} {found.quote}")
+            else:
+                joined.append(found)
+            before = number
+        return joined
+
     def link_so_far(self, text: str) -> str:
         return self.link(_UNFINISHED.sub("", text))[0]
 
 
-def _follows(last: Cited, found: Cited) -> bool:
-    return last.passage == found.passage and last.page_end is None and found.page_end is None
-
-
-def _page(cited: Cited) -> str:
+def _place(cited: Cited) -> str:
     if cited.kind is PassageKind.SUMMARY:
-        return ", your summary"
-    if cited.kind is PassageKind.NOTE:
-        return f", your note, p. {cited.page_number}"
+        return "your summary"
+    # A space that does not break, so that "p." never ends a line.
+    page = f"p.\u00a0{cited.page_number}"
     if cited.page_end:
-        return f", pp. {cited.page_number}\u2013{cited.page_end}"
-    return f", p. {cited.page_number}"
+        page = f"pp.\u00a0{cited.page_number}\u2013{cited.page_end}"
+    own = {PassageKind.NOTE: "your note, ", PassageKind.HIGHLIGHT: "your highlight, "}
+    return own.get(cited.kind, "") + page
+
+
+def _runs(numbers: Sequence[tuple[str, int]]) -> list[tuple[str, list[int]]]:
+    """Neighbours with the same letter, together."""
+    runs: list[tuple[str, list[int]]] = []
+    for letter, number in numbers:
+        if runs and runs[-1][0] == letter:
+            runs[-1][1].append(number)
+        else:
+            runs.append((letter, [number]))
+    return runs
 
 
 def _numbers(text: str) -> list[tuple[str, int]]:

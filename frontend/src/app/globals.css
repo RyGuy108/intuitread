@@ -6113,6 +6113,33 @@ kbd {
   margin-top: 4px;
   font-size: 12px;
 }
+.withChat {
+  min-width: 0;
+}
+.citeRef {
+  color: var(--accent-text);
+}
+.citeRef:hover {
+  text-decoration: underline;
+}
+.citedPassages {
+  margin-top: 10px;
+}
+.citedPassages summary {
+  color: var(--fg-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.citedPassages .passageText,
+.connectView .passageText {
+  font-size: 13px;
+}
+.passageNote {
+  display: block;
+  margin-top: 2px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
 @media (max-width: 960px) {
   .withChat.chatOpen {
     display: block;
@@ -6198,6 +6225,62 @@ kbd {
   border-radius: 2px;
   background: var(--hl-yellow);
   color: inherit;
+}
+
+/* A passage and the reader's other papers ------------------------------------- */
+
+.connectView h2 {
+  margin: 10px 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.connectView h3 {
+  margin: 18px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.connectSource {
+  display: block;
+  width: 100%;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--quote-bg);
+  color: inherit;
+  font-family: var(--serif);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+}
+.connections {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.connections > li {
+  padding: 8px 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+.connections > li:last-child {
+  border-bottom: 0;
+}
+.connections .markdown {
+  font-size: 14px;
+}
+.connections .passage {
+  margin: 4px -8px;
+}
+.connections .textButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.connectTitle {
+  display: block;
+  color: var(--heading);
 }
 
 /* Websites ------------------------------------------------------------------ */

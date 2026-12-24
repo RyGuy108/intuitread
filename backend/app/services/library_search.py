@@ -34,7 +34,9 @@ _ABBREVIATION = re.compile(
 _UNMENDED = re.compile(r"[\x02\ufffe]")
 _REFERENCES = re.compile(r"(?im)^\s*(?:\d+\.?\s+)?(?:references|bibliography|literature cited)\s*$")
 _AFTER_REFERENCES = re.compile(
-    r"(?m)^\s*(?:(?i:appendix|appendices|supplementary|supplemental)\b|[A-H]\.?\s+[A-Z][a-z]+)"
+    # "A. Proofs" starts an appendix, "A. Vaswani, N. Shazeer" is one more reference.
+    r"(?m)^\s*(?:(?i:appendix|appendices|supplementary|supplemental)\b"
+    r"|[A-H]\.?\s+[A-Z][a-z]+\b(?!,|\.|\s+and\s+[A-Z]\b))"
 )
 
 # "Pre-training is an important factor" says nothing of what it is.
