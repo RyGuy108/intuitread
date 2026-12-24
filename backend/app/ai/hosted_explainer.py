@@ -222,6 +222,18 @@ FOLDER_SCHEMA: dict[str, Any] = {
     "required": ["organize", "look_for", "answer"],
     "additionalProperties": False,
 }
+
+# The fields with which a reply can put the answer off.
+PUTS_OFF = ("organize", "searches", "look_for")
+
+
+def answer_only(schema: dict[str, Any]) -> dict[str, Any]:
+    """The format without the ways to put an answer off (see ``must_answer``). Not used for every
+    answer that must be one, as another format loses the cached papers."""
+    fields = {k: v for k, v in schema["properties"].items() if k not in PUTS_OFF}
+    return schema | {"properties": fields, "required": list(fields)}
+
+
 # The answer comes last, so that it says what the changes are and not what they might be.
 ORGANIZE_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -667,7 +679,12 @@ class HostedExplainer(ABC):
         question = Question(list_chat_instruction(request))
         task = Task.REVIEW if listed.kind == "review" else Task.MAP
         return await self._send_as(
-            ListChatDraft, LIST_SCHEMA, system, question, task, on_text=request.on_text
+            ListChatDraft,
+            answer_only(LIST_SCHEMA) if request.must_answer else LIST_SCHEMA,
+            system,
+            question,
+            task,
+            on_text=request.on_text,
         )
 
     async def ask_folder(self, folder: FolderContext, request: FolderRequest) -> FolderDraft:
@@ -675,7 +692,7 @@ class HostedExplainer(ABC):
         system = [Block(FOLDER_SYSTEM_PROMPT), Block(folder_block(folder), Keep.LONG)]
         return await self._send_as(
             FolderDraft,
-            FOLDER_SCHEMA,
+            answer_only(FOLDER_SCHEMA) if request.must_answer else FOLDER_SCHEMA,
             system,
             Question(folder_instruction(request)),
             Task.FOLDER,

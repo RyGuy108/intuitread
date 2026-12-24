@@ -332,14 +332,14 @@ async def _ask(
             queries = clean_searches(draft.searches)
             on_search(queries)
             found = await look_further(search, queries, asked.years, asked.entries)
-            draft = await explainer.list_chat(
-                asked.context,
-                replace(
-                    ask,
-                    found=found.for_model(),
-                    on_text=linking_watcher(on_text, listed, found.candidates),
-                ),
+            ask = replace(
+                ask,
+                found=found.for_model(),
+                on_text=linking_watcher(on_text, listed, found.candidates),
             )
+            draft = await explainer.list_chat(asked.context, ask)
+        if not draft.answer.strip():
+            draft = await explainer.list_chat(asked.context, replace(ask, must_answer=True))
         if not draft.answer.strip():
             raise AIProviderError("the AI wrote no answer. Try asking again")
     except AIRefusedError as error:

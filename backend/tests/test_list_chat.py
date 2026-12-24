@@ -43,12 +43,16 @@ class GuidingExplainer(DemoExplainer):
         self.draft = ListChatDraft(answer="Start with [P1].")
         # Asked for before the answer, the first time a question is put.
         self.searches: list[str] = []
+        self.empty = 0  # replies with nothing in them before an answer
         self.error: Exception | None = None
 
     async def list_chat(self, listed: ListContext, request: ListChatRequest) -> ListChatDraft:
         self.asked.append((listed, request))
         if self.searches and request.found is None:
             return ListChatDraft(searches=self.searches)
+        if self.empty:
+            self.empty -= 1
+            return ListChatDraft()
         if request.on_text:
             request.on_text(self.draft.answer[:-3])
             request.on_text(self.draft.answer)
@@ -229,6 +233,18 @@ def test_it_still_answers_when_every_search_service_is_down(
     answer = ask(client, f"reviews/{add_review(client)}")[-1]["result"][1]
     assert answer["content"].startswith("Start with [Linear Attention]")
     assert answer["extra"]["search_failed"] == ["every paper database"]
+
+
+def test_a_reply_without_an_answer_is_asked_for_again(
+    client: TestClient, explainer: GuidingExplainer
+) -> None:
+    _search_with(client, FakeTopicSearch(TOPIC_RESULTS))
+    explainer.searches = ["sparse attention"]
+    explainer.empty = 1
+    answer = ask(client, f"reviews/{add_review(client)}")[-1]["result"][1]
+    assert answer["content"].startswith("Start with")
+    assert [r.must_answer for _, r in explainer.asked] == [False, False, True]
+    assert explainer.asked[2][1].found is explainer.asked[1][1].found
 
 
 def test_an_empty_answer_is_an_error(client: TestClient, explainer: GuidingExplainer) -> None:

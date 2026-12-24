@@ -681,13 +681,27 @@ async def run_checks(
 
     async def folder(result: Result) -> None:
         question = "Do these papers agree on whether beam search needs a wide beam?"
-        draft = await explainer.ask_folder(
-            FolderContext("Decoding", FOLDER_PAPERS),
-            FolderRequest(question, Level.GRAD, FOLDER_EXCERPTS),
-        )
-        result.output = f"**{question}**\n\n{draft.answer}"
+        context = FolderContext("Decoding", FOLDER_PAPERS)
+        ask = FolderRequest(question, Level.GRAD, FOLDER_EXCERPTS)
+        first = draft = await explainer.ask_folder(context, ask)
+        result.output = f"**{question}**\n\n"
+        if not first.answer.strip():
+            # What the app does: a search brings up nothing new here, then it insists.
+            why = (
+                f"asked to look for {'; '.join(first.look_for)}"
+                if first.look_for
+                else "took it for a request to change the library"
+                if first.organize
+                else "sent an empty reply"
+            )
+            result.output += f"First reply: {why}.\n\n"
+            draft = await explainer.ask_folder(
+                context, replace(ask, looked_for=first.look_for, must_answer=True)
+            )
+        result.output += draft.answer
         cited = {int(n) for n in re.findall(r"E(\d+)", draft.answer)}
-        result.check("answers at once", bool(draft.answer.strip()) and not draft.look_for)
+        result.check("answers at once", bool(first.answer.strip()) and not first.look_for)
+        result.check("ends in an answer", bool(draft.answer.strip()))
         result.check("cites both sides", {3, 4} <= cited)
         result.check("cites only sentences it was shown", cited <= {1, 2, 3, 4, 5})
         result.check("does not copy sentences out", '"' not in draft.answer)

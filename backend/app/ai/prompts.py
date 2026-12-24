@@ -683,6 +683,12 @@ def _listed_entry(number: int, paper: ListedPaper, scale: float, letter: str = "
     return "\n".join(lines)
 
 
+ANSWER_NOW = (
+    "This is a question to answer now, from what is shown above. Nothing more can be looked up. If "
+    "it does not settle the question, say what it does show and what stays open.\n\n"
+)
+
+
 def list_chat_instruction(request: ListChatRequest) -> str:
     earlier = (
         f"<conversation>\n{request.conversation}\n</conversation>\n"
@@ -692,7 +698,8 @@ def list_chat_instruction(request: ListChatRequest) -> str:
     )
     return (
         f"{earlier}{request.state}\n\nAnswer for {LEVEL_GUIDE[request.level]}.\n\n"
-        f"{found_block(request.found)}Message: {request.question}"
+        f"{found_block(request.found)}{ANSWER_NOW if request.must_answer else ''}"
+        f"Message: {request.question}"
     )
 
 
@@ -728,11 +735,14 @@ most with it, found by a word search, and what the reader highlighted or wrote. 
 a number such as [E12].
 
 Looking again:
-- The search goes by words, so it misses a paper that says the same in other words. When the \
-passages do not settle the question but the papers may well do, put 1 to 4 short searches in \
-`look_for`, in the words such papers would use, and leave `answer` empty. The app looks inside the \
-papers again and asks you once more. Do this only when needed: the reader is waiting.
-- Otherwise leave `look_for` empty and answer.
+- The search goes by words, so it misses a paper that says the same in other words. When \
+nothing you were shown bears on the question, or nothing on a paper it is about, put 1 to 4 \
+short searches in `look_for`, in the words such papers would use, and leave `answer` empty. The \
+app looks inside the papers again and asks you once more.
+- Otherwise leave `look_for` empty and answer: the reader is waiting. A sentence on each side is \
+enough to say whether papers agree. Do not look again for more detail or to be surer; say in the \
+answer what stays open.
+- `look_for` and `answer` are never both empty, unless `organize` is true.
 - """
     + ASKS_FOR_CHANGES
     + """
@@ -1029,6 +1039,7 @@ def folder_instruction(request: FolderRequest) -> str:
     found = _excerpts(request.excerpts) or "Nothing in the papers shares words with the question."
     return (
         f"{earlier}<passages>\n{found}\n</passages>\n\n{again}"
+        f"{ANSWER_NOW if request.must_answer else ''}"
         f"Answer for {LEVEL_GUIDE[request.level]}.\n\nQuestion: {request.question}"
     )
 

@@ -157,9 +157,10 @@ async def _ask(
             on_search(looked_for)
             more = [*await look(looked_for), *ask.excerpts]
             await session.commit()
-            draft = await explainer.ask_folder(
-                context, replace(ask, excerpts=more, looked_for=looked_for)
-            )
+            ask = replace(ask, excerpts=more, looked_for=looked_for)
+            draft = await explainer.ask_folder(context, ask)
+        if not draft.answer.strip():
+            draft = await explainer.ask_folder(context, replace(ask, must_answer=True))
         if not draft.answer.strip():
             raise AIProviderError("the AI wrote no answer. Try asking again")
     except AIRefusedError as error:
@@ -200,7 +201,8 @@ async def ask_folder(
 ) -> StreamingResponse:
     """Ask about all the papers in a folder and in the folders inside it, sent as it is written (see
     ``AnswerEvent``). The papers and the reader's notes are searched first, which uses no AI, then
-    there is one AI call, or two when the first asks for other words to be looked for. In the answer
+    there is one AI call, or two when the first asks for other words to be looked for. A reply
+    without an answer is asked for once more. In the answer
     "cite:<n>" links to the nth of its quotes, and "paper:<id>" to a paper."""
 
     async def work(
