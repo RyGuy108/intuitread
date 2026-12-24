@@ -291,7 +291,7 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
                     {busy === "check"
                       ? "Asking it two questions about a short sample text. The first answer can take a few minutes while the model loads."
                       : check
-                        ? `${failed ? `${failed} of ${check.trials.length} checks failed` : "Passed all checks"} in ${Math.max(1, Math.round(check.seconds))} s. A full paper takes much longer.`
+                        ? `${failed ? `${failed} of ${check.trials.length} checks failed` : "Passed all checks"} in ${Math.max(1, Math.round(check.seconds))} s. This is a short, easy text: on a full paper a model is much slower and makes more mistakes.`
                         : "Asks two questions with known answers about a short sample text."}
                   </p>
                   {check && (

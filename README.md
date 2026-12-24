@@ -76,6 +76,8 @@ What to know:
 - Your key is kept in the app's storage folder and sent only to the address it was entered for.
 - To see how a model does on every feature, choose it in the app and run the check under
   [Checks](#checks). It can take hours on a laptop.
+- **Which model.** Use the largest your computer runs comfortably, 4B or more. A 1.7B model answered
+  simple questions about a real paper but got summaries, reading order and exact quotes wrong.
 
 ## Use IntuitRead from Claude
 
