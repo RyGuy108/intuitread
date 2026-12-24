@@ -93,7 +93,9 @@ async def _papers(session: SessionDep, review_id: str) -> list[ReviewPaper]:
     return list(rows.all())
 
 
-async def _out(request: Request, session: SessionDep, review: LiteratureReview) -> ReviewOut:
+async def _out(
+    request: Request, session: SessionDep, runner: ReviewRunnerDep, review: LiteratureReview
+) -> ReviewOut:
     papers = await _papers(session, review.id)
     library = await _library(session)
     scores = [p.score for p in papers]
@@ -106,7 +108,8 @@ async def _out(request: Request, session: SessionDep, review: LiteratureReview) 
         **_summary(review, counts).model_dump(),
         queries=review.queries,
         criteria=review.criteria,
-        stats=review.stats,
+        # A review that is still running also says how far its current stage is.
+        stats=review.stats | (runner.live(review.id) if review.status == "running" else {}),
         themes=review.themes,
         papers=[_paper_out(p, library) for p in papers],
     )
@@ -159,14 +162,14 @@ async def start_review(
     session.add(review)
     await session.commit()
     runner.start(review.id)
-    return await _out(request, session, review)
+    return await _out(request, session, runner, review)
 
 
 @router.get("/reviews/{review_id}", response_model=ReviewOut)
 async def get_review(
     review_id: str, request: Request, session: SessionDep, runner: ReviewRunnerDep
 ) -> ReviewOut:
-    return await _out(request, session, await _load(session, runner, review_id))
+    return await _out(request, session, runner, await _load(session, runner, review_id))
 
 
 @router.delete("/reviews/{review_id}", status_code=status.HTTP_204_NO_CONTENT)

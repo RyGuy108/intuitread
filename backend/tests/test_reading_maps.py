@@ -1,4 +1,6 @@
 import asyncio
+import json
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -64,6 +66,48 @@ def test_preview_only_shows_searched_papers_in_the_ais_order(
     assert topic_search.queries[0][0] == "long documents"  # the reader's words are searched too
     assert explainer.requests[0].count == 3
     assert explainer.requests[0].candidates[1].citation_count == 100000
+
+
+def stream(client: TestClient, topic: str = "long documents") -> list[dict[str, Any]]:
+    response = client.post("/api/v1/reading-maps/preview/stream", json={"topic": topic, "count": 3})
+    assert response.status_code == 200, response.text
+    return [json.loads(line) for line in response.text.splitlines()]
+
+
+def test_streamed_preview_says_what_it_is_doing_then_gives_the_papers(client: TestClient) -> None:
+    *lines, last = stream(client)
+    progress = [line["progress"] for line in lines]
+    steps = list(dict.fromkeys(p["step"] for p in progress))
+    assert steps == ["planning", "searching", "citations", "checking", "choosing"]
+    searching = [p["services"]["fake"] for p in progress if p["services"]]
+    assert searching[0] == {"state": "searching", "query": "long documents", "found": 0}
+    assert searching[-1] == {"state": "done", "query": "", "found": 4}
+    assert (progress[-1]["unique"], progress[-1]["shortlist"]) == (4, 4)
+    plain = client.post(
+        "/api/v1/reading-maps/preview", json={"topic": "long documents", "count": 3}
+    ).json()
+    assert last["preview"] == plain
+
+
+def test_streamed_preview_ends_with_the_reason_it_failed(
+    client: TestClient, topic_search: FakeTopicSearch
+) -> None:
+    topic_search.results = []
+    last = stream(client, "nothing here")[-1]
+    assert last["status"] == 404
+    assert "No papers found" in last["error"]
+
+
+def test_streamed_preview_reports_a_crash_without_its_details(
+    client: TestClient, topic_search: FakeTopicSearch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(*_: Any) -> None:
+        raise RuntimeError("secret detail")
+
+    monkeypatch.setattr(topic_search, "follow_citations", broken)
+    last = stream(client)[-1]
+    assert last["status"] == 500
+    assert "secret" not in last["error"]
 
 
 def test_preview_marks_papers_already_in_the_library(client: TestClient, paper_id: str) -> None:

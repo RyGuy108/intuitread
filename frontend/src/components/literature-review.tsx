@@ -30,7 +30,7 @@ import { ConfirmButton } from "./inline-controls";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
 import { Byline, RecordTitle } from "./paper-record";
-import { SOURCE_NAMES } from "./reading-maps";
+import { SearchSteps, ServiceList, SOURCE_NAMES } from "./search-progress";
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 const NUMBER = new Intl.NumberFormat();
@@ -743,33 +743,28 @@ function toggled(ids: Set<string>, id: string): Set<string> {
 }
 
 function Progress({ review }: { review: Review }) {
-  const at = Math.max(0, STAGES.findIndex((stage) => stage.key === review.stage));
-  const stats = review.stats;
+  const { stage, stats } = review;
+  const readSoFar = stats.to_read ? `${stats.read ?? 0} of ${plural(stats.to_read, "abstract")} read` : null;
+  const details: Record<string, string | null> = {
+    planning: review.queries.length ? `${review.queries.length} written` : null,
+    searching: stats.unique !== undefined ? `${plural(stats.unique, "paper")} found` : null,
+    screening: stage === "screening" ? readSoFar : stats.screening ? `${stats.screening} read` : null,
+    citations: stage === "citations" ? readSoFar : null,
+  };
   return (
-    <div className="reviewProgress" role="status">
-      <ol>
-        {STAGES.map((stage, index) => (
-          <li key={stage.key} className={index < at ? "done" : index === at ? "now" : ""}>
-            <span className="stageMark" aria-hidden>
-              {index < at ? <Check /> : index === at ? <span className="spinner" /> : null}
-            </span>
-            <span>
-              {stage.label}
-              {stage.key === "searching" && index < at && stats.unique !== undefined && (
-                <span className="hint"> {plural(stats.unique, "paper")} found</span>
-              )}
-              {stage.key === "screening" && index === at && stats.screening !== undefined && (
-                <span className="hint"> {stats.screening} to read</span>
-              )}
-            </span>
-          </li>
-        ))}
-      </ol>
+    <SearchSteps
+      current={stage}
+      steps={STAGES.map((step) => ({
+        ...step,
+        detail: details[step.key],
+        body: step.key === "searching" && stats.services && <ServiceList services={stats.services} />,
+      }))}
+    >
       {review.queries.length > 0 && (
         <p className="hint">Searches: {review.queries.map((q) => `“${q}”`).join(", ")}</p>
       )}
       <p className="hint">You can leave this page. The search keeps running and is saved when it finishes.</p>
-    </div>
+    </SearchSteps>
   );
 }
 
