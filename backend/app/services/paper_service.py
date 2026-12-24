@@ -2,6 +2,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Paper, PaperPage
 from app.domain.paper import PaperMetadata
+from app.domain.search_text import search_text
 from app.services.pdf_text import ExtractedPdf, extract_pdf, guess_title
 from app.services.storage import PdfStorage
 
@@ -34,7 +35,8 @@ async def create_paper(
     if metadata is not None:
         paper.set_details(metadata)
     paper.pages = [
-        PaperPage(page_number=index + 1, text=text) for index, text in enumerate(extracted.pages)
+        PaperPage(page_number=index + 1, text=text, search_text=search_text(text))
+        for index, text in enumerate(extracted.pages)
     ]
     session.add(paper)
     try:

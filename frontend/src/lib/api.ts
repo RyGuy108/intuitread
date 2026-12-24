@@ -506,7 +506,8 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(`${api}${path}`, { ...init, headers });
-  } catch {
+  } catch (caught) {
+    if (init.signal?.aborted) throw caught;
     throw new ApiError("Can't reach the IntuitRead server. Is the API running?", 0);
   }
   if (!response.ok) {
@@ -527,6 +528,41 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await send(path, init);
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
+}
+
+export interface Passage {
+  kind: "text" | "reference" | "highlight" | "note" | "summary";
+  page_number: number | null;
+  /** The passage in pieces; the hits are what was searched for. */
+  parts: Array<{ text: string; hit: boolean }>;
+  /** Whether it says what the term means, or what it is short for. */
+  meaning: "definition" | "abbreviation" | null;
+  /** The highlighted sentence, when it was the note on it that matched. */
+  quote: string | null;
+  cut_start: boolean;
+  cut_end: boolean;
+}
+
+export interface PaperPassages {
+  paper_id: string;
+  passages: Passage[];
+  /** How many there are, of which the first few are sent. */
+  total: number;
+}
+
+export interface LibrarySearch {
+  papers: PaperPassages[];
+  total_papers: number;
+  /** Papers whose PDF holds no text, such as a scan. */
+  without_text: number;
+}
+
+export interface SearchScope {
+  folder_id?: string;
+  unfiled?: boolean;
+  status?: ReadingStatus;
+  /** Every passage of this one paper. */
+  paper_id?: string;
 }
 
 const INTERRUPTED = "The connection to the IntuitRead server was lost while searching. Try again.";
@@ -611,6 +647,12 @@ export const client = {
     if (params.q) query.set("q", params.q);
     const suffix = query.size ? `?${query}` : "";
     return request<PaperSummary[]>(`/papers${suffix}`);
+  },
+  /** Passages inside the papers, and in the reader's notes on them. Uses no AI. */
+  searchInside: (q: string, scope: SearchScope, signal?: AbortSignal) => {
+    const query = new URLSearchParams({ q });
+    for (const [key, value] of Object.entries(scope)) if (value) query.set(key, String(value));
+    return request<LibrarySearch>(`/search?${query}`, { signal });
   },
   paper: (id: string) => request<Paper>(`/papers/${id}`),
   /** `level` is the one the paper's Guide and summary are written for, right after the upload. */

@@ -705,7 +705,8 @@ textarea {
   pointer-events: none;
 }
 .searchField input {
-  width: 280px;
+  width: 320px;
+  max-width: 100%;
   padding-left: 31px;
 }
 .toolbarHint {
@@ -5976,4 +5977,78 @@ kbd {
     width: min(420px, 100vw);
     box-shadow: var(--shadow-float);
   }
+}
+
+/* Search inside papers ----------------------------------------------------- */
+
+.insidePapers {
+  padding: 20px 24px 40px;
+  scroll-margin-top: 8px;
+  transition: opacity 120ms;
+}
+.insidePapers.stale {
+  opacity: 0.6;
+}
+.insidePapers h2 {
+  margin: 0 0 4px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.insidePapers ol,
+.passages {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.insidePapers ol > li {
+  max-width: 820px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.insidePapers ol > li:last-child {
+  border-bottom: 0;
+}
+.insideError {
+  padding: 12px 24px;
+}
+.passages {
+  margin: 6px 0 4px -8px;
+}
+.passage {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--radius);
+  color: inherit;
+}
+.passage:hover {
+  background: var(--bg-row-hover);
+}
+.passagePage {
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 21px;
+  white-space: nowrap;
+}
+.passageText {
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.passageQuote {
+  font-family: var(--serif);
+}
+.passageLabel {
+  display: block;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.passage mark {
+  border-radius: 2px;
+  background: var(--hl-yellow);
+  color: inherit;
 }

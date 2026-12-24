@@ -12,6 +12,7 @@ from pydantic import (
 
 from app.ai.base import Level, Target
 from app.domain.venue import proceedings_volume, tidy_venue
+from app.services.library_search import Meaning, PassageKind
 from app.services.paper_check import CheckedPaper
 from app.services.reading_map import MapProgress
 
@@ -729,3 +730,35 @@ class ReadingMapOut(BaseModel):
     folder_id: str | None
     created_at: datetime
     papers: list[ReadingMapPaperOut]
+
+
+class PassagePart(BaseModel):
+    text: str
+    # Whether this piece is what was searched for.
+    hit: bool
+
+
+class PassageOut(BaseModel):
+    kind: PassageKind
+    page_number: int | None
+    parts: list[PassagePart]
+    # Whether it says what the term means, or what it is short for.
+    meaning: Meaning | None
+    # The highlighted sentence, when it was the note on it that matched.
+    quote: str | None
+    # Whether the sentence goes on before or after what is shown.
+    cut_start: bool
+    cut_end: bool
+
+
+class PaperPassagesOut(BaseModel):
+    paper_id: str
+    passages: list[PassageOut]
+    # How many passages there are, of which the first few are sent.
+    total: int
+
+
+class LibrarySearchOut(BaseModel):
+    papers: list[PaperPassagesOut]
+    total_papers: int
+    without_text: int

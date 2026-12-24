@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -26,6 +27,7 @@ import {
   type Rect,
 } from "@/lib/api";
 import { pageLocator } from "@/lib/citation";
+import { readPassageTarget } from "@/lib/passage-link";
 import { dropDraft, highlightDraft, marginDraft, readDraft } from "@/lib/drafts";
 import { ownModelNotice } from "@/lib/model-choice";
 import { readPageSelection, snapToWords, type PageSegment } from "@/lib/page-selection";
@@ -225,6 +227,10 @@ export function Reader({ paperId }: { paperId: string }) {
   // A page to go to once the pages are on screen: where the reader left off last time, or the
   // page a figure is on after the Figures view closes.
   const [pendingPage, setPendingPage] = useState<number | null>(null);
+  // Opened from a search result: the passage to show, and the results to go back to.
+  const address = useSearchParams();
+  const [arrival] = useState(() => readPassageTarget(address.toString()));
+  const pendingQuote = useRef(arrival.quote);
 
   useEffect(() => {
     client.aiStatus(paperId).then(setAiStatus, () => undefined);
@@ -254,8 +260,9 @@ export function Reader({ paperId }: { paperId: string }) {
         setBacklinks(backlinkData);
         setChat({ messages: chatData, queue: [], error: null, images: {} });
         // Mark it opened (In progress, for Continue reading) at the page it was left on.
-        if (paperData.last_page && paperData.last_page > 1) setPendingPage(paperData.last_page);
-        client.opened(paperId, paperData.last_page ?? 1).then(
+        const page = Math.min(arrival.page ?? paperData.last_page ?? 1, Math.max(1, paperData.page_count));
+        if (page > 1 || arrival.quote) setPendingPage(page);
+        client.opened(paperId, page).then(
           (updated) => !cancelled && setPaper((current) => (current ? { ...current, reading_status: updated.reading_status } : updated)),
           () => undefined,
         );
@@ -267,7 +274,7 @@ export function Reader({ paperId }: { paperId: string }) {
       cancelled = true;
       void opening.then((opened) => opened.destroy(), () => undefined);
     };
-  }, [paperId]);
+  }, [paperId, arrival]);
 
   // Read the text structure once the PDF is open: it feeds the outline and equation detection.
   useEffect(() => {
@@ -329,10 +336,17 @@ export function Reader({ paperId }: { paperId: string }) {
     if (!doc || !pendingPage || figuresOpen) return;
     const frame = requestAnimationFrame(() => {
       jumpTo(pendingPage, false);
+      if (pendingQuote.current) setFlash({ page: pendingPage, quote: pendingQuote.current, key: Date.now() });
+      if (arrival.page) {
+        // Reloading the page later should open it where the reader was by then.
+        const back = arrival.back === "/" ? "" : `?${new URLSearchParams({ back: arrival.back.slice(2) })}`;
+        window.history.replaceState(null, "", `${window.location.pathname}${back}`);
+      }
+      pendingQuote.current = null;
       setPendingPage(null);
     });
     return () => cancelAnimationFrame(frame);
-  }, [doc, pendingPage, figuresOpen]);
+  }, [doc, pendingPage, figuresOpen, arrival]);
 
   // Deleting shows an Undo in the Notes tab for a few seconds, which re-creates the item.
   const [undo, setUndo] = useState<{ label: string; run: () => void } | null>(null);
@@ -768,20 +782,21 @@ export function Reader({ paperId }: { paperId: string }) {
     return (
       <div className="readerError">
         <p className="error" role="alert">{error}</p>
-        <Link href="/">Back to the library</Link>
+        <Link href={arrival.back}>Back to the library</Link>
       </div>
     );
   }
   if (!paper) return <p className="status loadingPage">Opening paper…</p>;
 
   const scale = SCALES[scaleIndex];
+  const backLabel = arrival.back === "/" ? "Back to library" : "Back to search results";
 
   const ownModel = aiStatus && ownModelNotice(aiStatus);
 
   return (
     <div className="reader">
       <div className="readerBar">
-        <Link href="/" className="iconButton" aria-label="Back to library" title="Back to library">
+        <Link href={arrival.back} className="iconButton" aria-label={backLabel} title={backLabel}>
           <ChevronLeft />
         </Link>
         {editingTitle ? (
