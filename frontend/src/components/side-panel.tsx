@@ -1437,13 +1437,13 @@ function StructuredSummaryView({
   return (
     <section className="structuredSummary" aria-label="Structured summary">
       <div className="chatHead">
-        <span className="hint">Every point is cited. Written for: {levelLabel(found.level)}.</span>
+        <span className="hint">Every point is cited. Level: {levelLabel(found.level)}.</span>
         <button
           className="textButton"
           onClick={() => void work(level)}
-          title={found.level === level ? "Write it again" : `Redo for ${levelLabel(level)}, the level in the toolbar`}
+          title={found.level === level ? "Write it again" : `Redo at the ${levelLabel(level)} level, set in the toolbar`}
         >
-          {found.level === level ? "Refresh" : `Redo for ${levelLabel(level)}`}
+          {found.level === level ? "Refresh" : `Redo at ${levelLabel(level)} level`}
         </button>
       </div>
       {SECTIONS.map(({ id, title }) => {
@@ -1765,9 +1765,9 @@ function GuidePanel({
         <>
           {found.level !== level && (
             <p className="levelNote">
-              Written for {levelLabel(found.level)}.{" "}
+              Written at {levelLabel(found.level)} level.{" "}
               <button className="textButton" onClick={() => void work(level)}>
-                Redo for {levelLabel(level)}
+                Redo at {levelLabel(level)} level
               </button>
             </p>
           )}
