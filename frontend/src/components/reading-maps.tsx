@@ -2,7 +2,7 @@
 
 import { storedLevel } from "@/lib/ahead";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   client,
@@ -17,6 +17,7 @@ import { placeByYear } from "@/lib/reading-order";
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, Close, FolderIcon, Minus, More, Pencil, Plus, Search, Trash } from "./icons";
 import { MathText } from "./math-text";
 import { ConfirmButton, InlineInput } from "./inline-controls";
+import { AskButton, CHAT_COVERS, ListChat, WithListChat } from "./list-chat";
 import { Menu } from "./menu";
 import { Byline, RecordTitle } from "./paper-record";
 import { MapSearchProgress, SOURCE_NAMES } from "./search-progress";
@@ -568,6 +569,13 @@ function MapPreviewView({
   );
 }
 
+const MAP_STARTERS = [
+  "How do these papers build on each other?",
+  "I only have time for two. Which ones?",
+  "What should I know before the first paper?",
+  "What important work is not on this map?",
+];
+
 /** A saved map: the papers in order, each with its reading status. */
 export function ReadingMapDetail({
   mapId,
@@ -584,6 +592,18 @@ export function ReadingMapDetail({
   const [map, setMap] = useState<ReadingMap | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
+  const [asking, setAsking] = useState(false);
+  // The paper last pointed at from the chat.
+  const [pointed, setPointed] = useState<string | null>(null);
+  const list = useRef<HTMLOListElement>(null);
+
+  const showPaper = useCallback((id: string) => {
+    setPointed(id);
+    list.current?.querySelector(`[data-paper="${id}"]`)?.scrollIntoView({ block: "center" });
+    // On a narrow window the chat covers the list.
+    if (window.matchMedia(CHAT_COVERS).matches) setAsking(false);
+  }, []);
+  const chatPapers = useMemo(() => (map?.papers ?? []).map((p) => ({ ...p, id: p.paper_id })), [map]);
 
   useEffect(() => {
     client.readingMap(mapId).then(setMap, (caught: Error) => setError(caught.message));
@@ -651,6 +671,23 @@ export function ReadingMapDetail({
   };
 
   return (
+    <WithListChat
+      open={asking && map.papers.length > 0}
+      chat={
+        <ListChat
+          path={`reading-maps/${map.id}`}
+          open={asking}
+          papers={chatPapers}
+          intro="Ask for guidance on this map. Answers link to the papers they mention."
+          sees="Knows the abstracts and reading notes."
+          starters={MAP_STARTERS}
+          folderId={map.folder_id}
+          onShowPaper={showPaper}
+          onAdded={onChanged}
+          onClose={() => setAsking(false)}
+        />
+      }
+    >
     <div className="mapsPage">
       <header className="pageHeader">
         <button className="iconButton" onClick={onBack} aria-label="Back to reading maps" title="Back to reading maps">
@@ -665,6 +702,7 @@ export function ReadingMapDetail({
             void client.deleteReadingMap(map.id).then(onDeleted, (caught: Error) => setError(caught.message))
           }
         />
+        {map.papers.length > 0 && <AskButton open={asking} onToggle={() => setAsking(!asking)} />}
         {next && (
           <button className="button primary" onClick={() => router.push(`/papers/${next.paper_id}`)}>
             {readLabel(map)} <ArrowRight />
@@ -710,11 +748,12 @@ export function ReadingMapDetail({
         {map.papers.length === 0 ? (
           <p className="emptyState small">Every paper in this map has been deleted from your library.</p>
         ) : (
-          <ol className="mapPath">
+          <ol className="mapPath" ref={list}>
             {map.papers.map((paper, index) => (
               <li
                 key={paper.paper_id}
-                className={`${next?.paper_id === paper.paper_id ? "upNext" : ""} ${paper.reading_status === "read" ? "read" : ""}`}
+                data-paper={paper.paper_id}
+                className={`${pointed === paper.paper_id ? "current" : ""} ${next?.paper_id === paper.paper_id ? "upNext" : ""} ${paper.reading_status === "read" ? "read" : ""}`}
               >
                 <span className="mapStep" aria-hidden>
                   {paper.reading_status === "read" ? <Check /> : index + 1}
@@ -789,5 +828,6 @@ export function ReadingMapDetail({
         <p className="hint mapFoot">Opening a paper marks it in progress. Mark it read when you&apos;re done, here or from the paper.</p>
       </div>
     </div>
+    </WithListChat>
   );
 }

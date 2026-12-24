@@ -327,6 +327,23 @@ export interface ReadingMap {
   papers: ReadingMapPaper[];
 }
 
+/** The literature review or reading map a chat is about, as its place in the API. */
+export type ListPath = `reviews/${string}` | `reading-maps/${string}`;
+
+/** A message in the chat of a literature review or a reading map. */
+export interface ListMessage {
+  id: string;
+  role: "user" | "assistant";
+  /** Markdown, where a paper of the list is a link to "paper:<its id>". */
+  content: string;
+  /** Sentences checked to be in that listed paper's abstract (or first page, without one). */
+  quotes: Array<{ quote: string; paper_id: string }>;
+  /** Papers suggested from outside the list, each found in a paper database. */
+  papers: CheckedPaper[];
+  extra: { not_found?: string[]; unchecked?: string[] };
+  created_at: string;
+}
+
 export type ReviewDepth = "quick" | "thorough";
 export type ReviewDecision = "keep" | "skip" | null;
 
@@ -631,6 +648,11 @@ export const client = {
   askLibrary: (question: string, level: Level) =>
     request<LibraryMessage[]>("/library/chat", json("POST", { question, level })),
   clearLibraryChat: () => request<void>("/library/chat", { method: "DELETE" }),
+
+  listChat: (path: ListPath) => request<ListMessage[]>(`/${path}/chat`),
+  askList: (path: ListPath, question: string, level: Level, onText: (text: string) => void) =>
+    streamAnswer<ListMessage[]>(`/${path}/chat/stream`, { question, level }, onText),
+  clearListChat: (path: ListPath) => request<void>(`/${path}/chat`, { method: "DELETE" }),
 
   previewReadingMap,
   readingMaps: () => request<ReadingMap[]>("/reading-maps"),

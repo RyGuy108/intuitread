@@ -24,6 +24,9 @@ from app.ai.base import (
     LibraryChatDraft,
     LibraryChatRequest,
     LibraryContext,
+    ListChatDraft,
+    ListChatRequest,
+    ListContext,
     MapPick,
     PaperContext,
     PaperSuggestion,
@@ -44,6 +47,7 @@ from app.ai.base import (
 )
 from app.ai.prompts import (
     LIBRARY_SYSTEM_PROMPT,
+    LIST_SYSTEM_PROMPT,
     READING_MAP_SYSTEM_PROMPT,
     REVIEW_PLAN_SYSTEM_PROMPT,
     SCREEN_SYSTEM_PROMPT,
@@ -55,6 +59,8 @@ from app.ai.prompts import (
     explain_instruction,
     library_block,
     library_chat_instruction,
+    list_block,
+    list_chat_instruction,
     paper_block,
     prerequisites_instruction,
     reading_map_instruction,
@@ -262,6 +268,17 @@ class AnthropicExplainer:
         messages = [{"role": "user", "content": library_chat_instruction(request)}]
         out = await self._send(system, messages)
         return LibraryChatDraft(answer=out.answer, papers=out.papers)
+
+    async def list_chat(self, listed: ListContext, request: ListChatRequest) -> ListChatDraft:
+        # The list stays the same between questions; what the reader has done with it does not,
+        # so that goes with the question.
+        system: list[dict[str, Any]] = [
+            {"type": "text", "text": LIST_SYSTEM_PROMPT},
+            {"type": "text", "text": list_block(listed), "cache_control": self._cache},
+        ]
+        messages = [{"role": "user", "content": list_chat_instruction(request)}]
+        out = await self._send_as(_Output, OUTPUT_SCHEMA, system, messages, on_text=request.on_text)
+        return ListChatDraft(answer=out.answer, quotes=out.quotes, papers=out.papers)
 
     async def reading_map(self, request: ReadingMapRequest) -> ReadingMapDraft:
         system: list[dict[str, Any]] = [{"type": "text", "text": READING_MAP_SYSTEM_PROMPT}]

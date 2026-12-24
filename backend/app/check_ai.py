@@ -5,7 +5,7 @@
 The tests never call Claude, so they can't say whether its answers are any good. This does: it
 runs each feature on "Attention Is All You Need", checks what can be checked by machine (known
 answers, quotes that are really in the paper, saying so when the paper has no answer), and prints
-every output in full so a person can judge the rest. It makes about 19 calls to Claude, billed to
+every output in full so a person can judge the rest. It makes about 20 calls to Claude, billed to
 ANTHROPIC_API_KEY. Nothing is added to the library.
 
 Pass the path of the paper's PDF to skip the download.
@@ -35,6 +35,9 @@ from app.ai.base import (
     Explainer,
     ExplainRequest,
     Level,
+    ListChatRequest,
+    ListContext,
+    ListedPaper,
     MapCandidate,
     PaperContext,
     PrereqRequest,
@@ -49,6 +52,7 @@ from app.ai.base import (
 from app.ai.factory import build_explainer
 from app.core.config import AIProviderName, get_settings
 from app.services.evidence_validator import validate_quotes
+from app.services.list_chat import check_quotes
 from app.services.literature_review import checked_quote
 from app.services.paper_check import normalize_title
 from app.services.pdf_text import extract_pdf
@@ -405,6 +409,28 @@ async def run_checks(
         )
 
     await step("Literature review: screening abstracts", screen)
+
+    async def list_chat(result: Result) -> None:
+        listed = [
+            ListedPaper(str(n), p.title, p.authors, p.year, text=p.abstract)
+            for n, p in enumerate(REVIEW_PAPERS, 1)
+        ]
+        question = "Which paper should I read first, and which can I skip?"
+        draft = await explainer.list_chat(
+            ListContext("review", f"Research question: {REVIEW_QUESTION}", listed),
+            ListChatRequest(question, Level.GRAD),
+        )
+        result.output = f"**{question}**\n\n{draft.answer}"
+        named = {int(n) for n in re.findall(r"P(\d+)", draft.answer)}
+        result.check("names papers by number", bool(named))
+        result.check("names only listed papers", named <= set(range(1, len(listed) + 1)))
+        result.check(
+            "every quote is in an abstract",
+            len(check_quotes(listed, draft.quotes)) == len(draft.quotes),
+        )
+        result.check("suggests no outside papers unasked", not draft.papers)
+
+    await step("Ask about a list of papers", list_chat)
 
     async def themes(result: Result) -> None:
         draft = await explainer.map_themes(ThemeRequest(REVIEW_QUESTION, THEME_PAPERS))

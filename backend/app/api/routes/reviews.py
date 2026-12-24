@@ -3,7 +3,7 @@
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
-from sqlalchemy import case, func, select
+from sqlalchemy import case, delete, func, select
 
 from app.api.deps import ReviewRunnerDep, SessionDep
 from app.api.schemas import (
@@ -13,7 +13,7 @@ from app.api.schemas import (
     ReviewPaperOut,
     ReviewSummaryOut,
 )
-from app.db.models import LiteratureReview, ReviewPaper
+from app.db.models import ListMessage, LiteratureReview, ReviewPaper
 from app.domain.paper import PaperMetadata
 from app.services.literature_review import RELATED, RELEVANT
 from app.services.paper_check import LibraryEntry, import_link, library_owner
@@ -177,6 +177,7 @@ async def delete_review(review_id: str, session: SessionDep, runner: ReviewRunne
     """Delete the review and its screening. Papers added to the library stay there."""
     review = await _load(session, runner, review_id)
     runner.cancel(review_id)
+    await session.execute(delete(ListMessage).where(ListMessage.review_id == review_id))
     for paper in await _papers(session, review_id):
         await session.delete(paper)
     await session.delete(review)
