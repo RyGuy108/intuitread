@@ -14,6 +14,7 @@ from uuid import uuid4
 from sqlalchemy import Column, Table, delete, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.viewer import LOCAL_USER_ID
 from app.db.base import Base
 from app.db.models import Folder, Paper, ReadingMap, WebLink
 
@@ -99,6 +100,16 @@ class DeletedItems:
             if place.stat().st_mtime < oldest:
                 shutil.rmtree(place, ignore_errors=True)
 
+    async def forget(self, user_id: str) -> None:
+        """Really delete what someone deleted: their account is gone."""
+
+        def clear() -> None:
+            for rows in self._root.glob(f"*/{ROWS}"):
+                if json.loads(rows.read_text(encoding="utf-8"))["row"].get("user_id") == user_id:
+                    shutil.rmtree(rows.parent, ignore_errors=True)
+
+        await asyncio.to_thread(clear)
+
     async def restore(self, session: AsyncSession, key: str) -> bool:
         """Put an item back as it was. False when it is no longer kept."""
         place = self._root / key
@@ -108,6 +119,8 @@ class DeletedItems:
             return False
         table = Base.metadata.tables[saved["table"]]
         row = _values(table, saved["row"])
+        # Kept from before there were accounts, when everything was one person's.
+        row.setdefault("user_id", LOCAL_USER_ID)
         if await session.scalar(select(table.c.id).where(table.c.id == row["id"])):
             return True
         for foreign in table.foreign_keys:
@@ -137,4 +150,5 @@ class DeletedItems:
 
 async def _insert_all(session: AsyncSession, table: Table, rows: Sequence[dict[str, Any]]) -> None:
     if rows:
-        await session.execute(insert(table), [_values(table, row) for row in rows])
+        before = {"user_id": LOCAL_USER_ID} if "user_id" in table.c else {}
+        await session.execute(insert(table), [before | _values(table, row) for row in rows])

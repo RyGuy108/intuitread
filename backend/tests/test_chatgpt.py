@@ -33,7 +33,7 @@ from app.ai.base import (
 from app.ai.hosted_explainer import Models
 from app.ai.openai_explainer import OpenAIExplainer
 from app.ai.pricing import Tokens, cost_usd
-from app.core.config import AppEnvironment, Settings
+from app.core.config import AccountsMode, AppEnvironment, Settings
 from app.main import create_app
 
 PAPER = PaperContext("p1", "A Paper", ["Ada"], [(1, "First page.")])
@@ -273,6 +273,7 @@ def _client(tmp_path: Path, server: FakeOpenAI, **env: Any) -> TestClient:
         app_env=AppEnvironment.TEST,
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'x.db'}",
         storage_dir=tmp_path / "storage",
+        accounts=AccountsMode.OFF,  # these tests have no database
         **{"anthropic_api_key": None, "openai_api_key": None, **env},
     )
     return TestClient(create_app(settings, hosted_http=server.http()))

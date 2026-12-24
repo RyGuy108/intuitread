@@ -29,7 +29,7 @@ export interface OpenedPdf {
 
 export async function openPdf(url: string): Promise<OpenedPdf> {
   const pdfjs = await loadPdfJs();
-  const task = pdfjs.getDocument({ url });
+  const task = pdfjs.getDocument({ url, withCredentials: true });
   const doc = await task.promise;
   // Ask for every page at once: one round trip to the worker per page, in parallel, instead of
   // waiting for each page before asking for the next.

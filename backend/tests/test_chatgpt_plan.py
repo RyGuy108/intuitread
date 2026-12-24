@@ -24,7 +24,7 @@ from app.ai.base import AIProviderError, ChatRequest, Level
 from app.ai.chatgpt_plan import PLAN_SCOPES, SCOPES, ChatGPTPlan
 from app.ai.hosted_models import name_of
 from app.ai.pricing import Tokens
-from app.core.config import AppEnvironment, Settings
+from app.core.config import AccountsMode, AppEnvironment, Settings
 from app.main import create_app
 from tests.test_chatgpt import ASTRA, LUNA, PAPER, SOL, FakeOpenAI
 
@@ -119,6 +119,7 @@ def _client(tmp_path: Path, server: FakeOpenAI, host: str = "localhost:8000", **
         app_env=AppEnvironment.TEST,
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'x.db'}",
         storage_dir=tmp_path / "storage",
+        accounts=AccountsMode.OFF,  # these tests have no database
         **{"anthropic_api_key": None, "openai_api_key": None, **env},
     )
     return TestClient(create_app(settings, hosted_http=server.http()), base_url=f"http://{host}")

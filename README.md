@@ -185,8 +185,24 @@ stopped, and you can ask Claude to carry on with it.
 To get new tools after updating IntuitRead, rebuild the app (`docker compose up --build`), quit Claude Desktop fully and open it again (in Claude
 Code, start a new session).
 
-If you set `WRITE_API_KEY` in `.env`, add `"env": {"INTUITREAD_API_KEY": "<the same key>"}` to the
-`intuitread` entry. The full list of tools is in [mcp-server/README.md](mcp-server/README.md).
+If you made an account in IntuitRead, Claude needs a key: open **Account settings** at the foot of
+the sidebar, make one under **Use from Claude**, and put the line it gives you in the `intuitread`
+entry, `"env": {"INTUITREAD_API_KEY": "ir_..."}`. Without an account, a key is needed only if you
+set `WRITE_API_KEY` in `.env`; use that one. The full list of tools is in [mcp-server/README.md](mcp-server/README.md).
+
+## Accounts
+
+On your own computer IntuitRead needs no account. **Create an account** at the foot of the sidebar
+makes one: the papers, notes and folders already there become that account's, and IntuitRead asks
+people to sign in from then on. Anyone else who makes an account gets an empty library of their own.
+People see only what is theirs, in the app and through the API.
+
+- To use IntuitRead from Claude with an account, make a key in **Account settings** (see above).
+- Forgot a password? `docker compose exec backend python -m app.reset_password you@example.com`
+  prints a link that sets a new one. It works once, for two hours.
+- **Stop using an account**, in Account settings, goes back to opening without signing in and keeps
+  the library. It is offered while you have the only account.
+- Under "AI model", the first account chooses the AI for everyone who uses this copy.
 
 ## What the MVP does
 
@@ -369,10 +385,10 @@ stops if the searches can't be covered.
 
 ## Known gaps
 
-- No accounts yet: anyone who can reach the API can read the library. `WRITE_API_KEY` guards
-  changes but is a stopgap. Do not host it publicly before adding auth.
-- Under "AI model", one reader's choice, key or address is used for everyone. Set
-  `OWN_MODEL_ENABLED=false` before hosting the app for others, so that only `.env` counts.
+- Not ready to host publicly yet: until someone makes an account, or `ACCOUNTS=on` is set, anyone who
+  can reach the API can read the library, and anyone who can reach it can make an account.
+- The first account's choice under "AI model" is used for everyone. Set `OWN_MODEL_ENABLED=false`
+  before hosting the app for others, so that only `.env` counts.
 - PDFs live on local disk; move to object storage (S3/R2) before hosting.
 - Scanned PDFs without a text layer only work with the snip tool.
 - A highlight that spans two pages is saved on the first page only.

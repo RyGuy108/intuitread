@@ -66,7 +66,9 @@ class IntuitReadApi:
             raise ApiError("IntuitRead took too long to answer. Try again.") from error
         if response.status_code == 401:
             raise ApiError(
-                "IntuitRead refused the change: set INTUITREAD_API_KEY to the app's WRITE_API_KEY."
+                "IntuitRead asked for a key. Ask the user to open Account settings in IntuitRead, "
+                "make a key under Use from Claude, set it as INTUITREAD_API_KEY for this server, "
+                "and start Claude again. (Without an account, the key is the app's WRITE_API_KEY.)"
             )
         # The app's own 404s say what is missing. This is its answer to an address it doesn't have.
         if response.status_code == 404 and _detail(response) == "Not Found":

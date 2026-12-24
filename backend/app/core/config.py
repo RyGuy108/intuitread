@@ -20,6 +20,12 @@ class AIProviderName(StrEnum):
     DEMO = "demo"
 
 
+class AccountsMode(StrEnum):
+    AUTO = "auto"
+    ON = "on"
+    OFF = "off"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
@@ -28,6 +34,9 @@ class Settings(BaseSettings):
     app_env: AppEnvironment = AppEnvironment.DEVELOPMENT
     api_prefix: str = "/api/v1"
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+    # Whether people sign in. "auto", for one's own computer: once someone has made an account.
+    accounts: AccountsMode = AccountsMode.AUTO
+    # Asked for with every change while accounts are off.
     write_api_key: SecretStr | None = None
 
     database_url: str = "postgresql+asyncpg://intuitread:intuitread@localhost:5432/intuitread"

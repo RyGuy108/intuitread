@@ -16,7 +16,7 @@ const fetched = new Set<string>();
 export function fetchPdfAhead(paperId: string): void {
   if (fetched.has(paperId)) return;
   fetched.add(paperId);
-  void fetch(pdfUrl(paperId), { priority: "low" })
+  void fetch(pdfUrl(paperId), { priority: "low", credentials: "include" })
     .then((response) => {
       if (!response.ok) throw new Error(String(response.status));
       return response.arrayBuffer();

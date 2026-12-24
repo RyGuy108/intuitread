@@ -445,7 +445,8 @@ async def get_pdf(paper_id: str, session: SessionDep, storage: StorageDep) -> Fi
     return FileResponse(
         path,
         media_type="application/pdf",
-        headers={"Cache-Control": "private, max-age=604800, immutable"},
+        # Someone else signing in to the browser does.
+        headers={"Cache-Control": "private, max-age=604800, immutable", "Vary": "Cookie"},
     )
 
 

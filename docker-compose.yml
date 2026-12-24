@@ -44,6 +44,7 @@ services:
       ANTHROPIC_SCREEN_MODEL: ${ANTHROPIC_SCREEN_MODEL:-claude-haiku-5-5}
       SEMANTIC_SCHOLAR_API_KEY: ${SEMANTIC_SCHOLAR_API_KEY:-}
       WRITE_API_KEY: ${WRITE_API_KEY:-}
+      ACCOUNTS: ${ACCOUNTS:-auto}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

@@ -12,9 +12,16 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from app.core.viewer import LOCAL_USER_ID
+
 NOTES_HEADING = "## Notes for the assistant"
 CONVERSATION_HEADING = "## Conversation"
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def library_memory_id(user_id: str) -> str:
+    """Whose library chat a memory file is of. Paper ids are 32 hex digits, so none is the same."""
+    return "library" if user_id == LOCAL_USER_ID else f"library-{user_id}"
 
 
 def valid_id(paper_id: str) -> bool:

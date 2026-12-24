@@ -27,18 +27,15 @@ from app.api.deps import (
 from app.api.routes.ai import require_text, write_for_reader
 from app.api.schemas import LibraryChatIn, LibraryMessageOut, PrereqIn
 from app.core.config import Settings
+from app.core.viewer import viewer_id
 from app.db.models import LibraryMessage, Paper
-from app.services.chat_memory import ChatMemory, MemoryTurn, render
+from app.services.chat_memory import ChatMemory, MemoryTurn, library_memory_id, render
 from app.services.paper_check import CheckedPaper, LibraryEntry, mark_owned
 from app.services.paper_extras import GUIDE, library_entries
 from app.services.paper_prep import PaperPrep
 from app.services.prerequisites import Prerequisites
 
 router = APIRouter(tags=["discover"])
-
-# The library chat's memory file, next to the per-paper ones (paper ids are 32 hex digits).
-LIBRARY_MEMORY_ID = "library"
-
 
 # Prerequisites ------------------------------------------------------------------------------
 
@@ -110,7 +107,9 @@ def _turn(message: LibraryMessage) -> MemoryTurn:
 
 
 def _write_memory(memory: ChatMemory, messages: list[LibraryMessage]) -> str:
-    return memory.write(LIBRARY_MEMORY_ID, "Your library", [_turn(m) for m in messages])
+    return memory.write(
+        library_memory_id(viewer_id()), "Your library", [_turn(m) for m in messages]
+    )
 
 
 async def _library_context(session: AsyncSession, prep: PaperPrep) -> LibraryContext:
@@ -150,7 +149,7 @@ async def library_chat(
     settings: Settings = request.app.state.settings
     earlier = await _messages(session)
     recent = earlier[-settings.chat_history_limit :]
-    notes = memory.notes(LIBRARY_MEMORY_ID)
+    notes = memory.notes(library_memory_id(viewer_id()))
     remembered = (
         render(
             "Your library", notes, [_turn(m) for m in recent], omitted=len(earlier) - len(recent)

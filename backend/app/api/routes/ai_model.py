@@ -29,6 +29,7 @@ from app.api.schemas import (
     PlanSignInIn,
     PlanSignInOut,
 )
+from app.api.security import runs_this_app
 
 router = APIRouter(prefix="/ai/model", tags=["ai"])
 # Where OpenAI's page sends the browser back to. That visit can't carry the write key; the state in
@@ -89,6 +90,17 @@ def _plan_out(request: Request, hosted: HostedModels) -> PlanOut:
 
 def _settings_out(request: Request, choice: ModelChoice) -> ModelSettingsOut:
     hosted: HostedModels = request.app.state.hosted
+    if not runs_this_app():
+        # What it is set to is the owner's, down to the account they signed in to ChatGPT with.
+        nothing = PlanOut(available=False, signed_in=False, email=None, known=False, notice=None)
+        return ModelSettingsOut(
+            enabled=False,
+            active=choice.own is not None,
+            default_provider=choice.default.name,
+            hosted=[_hosted_out(hosted, provider) for provider in Provider],
+            plan=nothing,
+            own=None,
+        )
     saved = choice.saved
     return ModelSettingsOut(
         enabled=choice.connector.enabled,

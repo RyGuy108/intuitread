@@ -1,7 +1,9 @@
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import State
 
-from app.db.models import Paper
+from app.db.models import LiteratureReview, Paper, User
+from app.services.chat_memory import library_memory_id
 
 
 async def discard_paper(state: State, session: AsyncSession, paper: Paper) -> None:
@@ -17,3 +19,17 @@ async def discard_paper(state: State, session: AsyncSession, paper: Paper) -> No
     state.summaries.delete(paper_id)
     state.comparisons.delete(paper_id)
     state.concepts.delete(paper_id)
+
+
+async def discard_account(state: State, session: AsyncSession, user: User) -> None:
+    """Delete someone's account and everything of theirs. The viewer has to be them. Commits."""
+    user_id = user.id
+    for review_id in await session.scalars(select(LiteratureReview.id)):
+        state.reviews.cancel(review_id)
+    for paper in (await session.scalars(select(Paper))).all():
+        await discard_paper(state, session, paper)
+    # The database deletes the rest of what is theirs with them.
+    await session.execute(delete(User).where(User.id == user_id))
+    await session.commit()
+    state.memory.delete(library_memory_id(user_id))
+    await state.deleted.forget(user_id)
