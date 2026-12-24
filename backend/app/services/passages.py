@@ -15,7 +15,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from functools import lru_cache
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Highlight, MarginNote, Paper, PaperPage
@@ -237,29 +237,87 @@ async def find_passages(
     where = scope.conditions()
     if without:
         where.append(Paper.id != without)
-    rows = await session.execute(
-        select(PaperPage.paper_id, PaperPage.page_number, PaperPage.search_text)
-        .join(Paper, Paper.id == PaperPage.paper_id)
-        .where(PaperPage.search_text != "", *where)
-    )
-    pages = [(row.paper_id, row.page_number, row.search_text) for row in rows]
+    pages = await _pages(session, where)
     notes = await own_notes(session, scope, without=without)
     # Counting the words of a large library takes a moment: other requests go on meanwhile.
     ranker = await asyncio.to_thread(_Ranker, query, pages, [note.text for note in notes])
     best = ranker.best_pages()
-    texts: dict[str, list[tuple[int, str]]] = defaultdict(list)
-    # Whole papers, as the references may start pages before a match in them.
-    for row in await session.execute(
-        select(PaperPage.paper_id, PaperPage.page_number, PaperPage.text)
-        .where(PaperPage.paper_id.in_({paper_id for paper_id, _ in best}))
-        .order_by(PaperPage.paper_id, PaperPage.page_number)
-    ):
-        texts[row.paper_id].append((row.page_number, row.text))
+    texts = await _texts(session, {paper_id for paper_id, _ in best})
     own = [replace(note, score=ranker.sentence(note.text)) for note in notes]
     cut = await asyncio.to_thread(_cut, ranker, best, texts)
     share = MIN_TERM_SHARE if ranker.is_term else MIN_SHARE
     enough = share * ranker.whole if only_close else 0
     return _spread([f for f in [*cut, *own] if f.score > 0 and f.score >= enough], max_chars)
+
+
+async def _pages(
+    session: AsyncSession, where: Sequence[ColumnElement[bool]]
+) -> list[tuple[str, int, str]]:
+    rows = await session.execute(
+        select(PaperPage.paper_id, PaperPage.page_number, PaperPage.search_text)
+        .join(Paper, Paper.id == PaperPage.paper_id)
+        .where(PaperPage.search_text != "", *where)
+    )
+    return [(row.paper_id, row.page_number, row.search_text) for row in rows]
+
+
+async def _texts(session: AsyncSession, paper_ids: set[str]) -> dict[str, list[tuple[int, str]]]:
+    """Whole papers, as the references may start pages before a match in them."""
+    texts: dict[str, list[tuple[int, str]]] = defaultdict(list)
+    for row in await session.execute(
+        select(PaperPage.paper_id, PaperPage.page_number, PaperPage.text)
+        .where(PaperPage.paper_id.in_(paper_ids))
+        .order_by(PaperPage.paper_id, PaperPage.page_number)
+    ):
+        texts[row.paper_id].append((row.page_number, row.text))
+    return texts
+
+
+class PassageSearch:
+    """Many searches of the same papers, one after another: their pages are read once. Finds the
+    papers' own words only, not the reader's notes."""
+
+    def __init__(self, pages: Sequence[tuple[str, int, str]]) -> None:
+        self._pages: dict[str, list[tuple[str, int, str]]] = defaultdict(list)
+        for page in pages:
+            self._pages[page[0]].append(page)
+        self._texts: dict[str, list[tuple[int, str]]] = {}
+
+    @classmethod
+    async def load(cls, session: AsyncSession) -> "PassageSearch":
+        return cls(await _pages(session, []))
+
+    @property
+    def readable(self) -> set[str]:
+        """The papers with any text to look in: a scan has none."""
+        return set(self._pages)
+
+    async def find(
+        self,
+        session: AsyncSession,
+        query: str,
+        papers: Iterable[str],
+        *,
+        max_chars: int,
+    ) -> list[Found]:
+        """As ``find_passages``, in these papers."""
+        pages = [page for paper_id in papers for page in self._pages.get(paper_id, [])]
+        if not pages or not query_words(query):
+            return []
+        ranker = await asyncio.to_thread(_Ranker, query, pages)
+        best = ranker.best_pages()
+        if missing := {paper_id for paper_id, _ in best} - self._texts.keys():
+            self._texts |= await _texts(session, missing)
+        found = await asyncio.to_thread(_cut, ranker, best, self._texts)
+        return _spread([f for f in found if f.score > 0], max_chars)
+
+    async def opening(self, session: AsyncSession, paper_id: str, max_chars: int) -> Found | None:
+        """How the paper begins."""
+        if paper_id not in self._texts:
+            self._texts |= await _texts(session, {paper_id})
+        pages = self._texts.get(paper_id)
+        sentences = opening(pages[0][1], max_chars) if pages else ()
+        return Found(paper_id, pages[0][0], sentences) if pages and sentences else None
 
 
 def paper_passages(

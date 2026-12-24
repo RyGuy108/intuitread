@@ -235,6 +235,7 @@ def ada_and_bo(client: TestClient) -> Iterator[tuple[TestClient, dict[str, str]]
         "map_id": made("/reading-maps", {"topic": "Secret map", "items": [{"paper_id": paper}]}),
         "message_id": made(f"/papers/{paper}/chat", {"question": "secret?", "level": "grad"}),
         "review_id": made("/reviews", {"question": "A secret question here?", "depth": "quick"}),
+        "manuscript_id": made("/manuscripts", {"text": "This secret draft cites nothing at all."}),
     }
     team = made("/teams", {"name": "Secret team"})
     team_folder = made(f"/teams/{team}/folders", {"name": "Secret team folder"})

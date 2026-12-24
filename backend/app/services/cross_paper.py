@@ -38,7 +38,7 @@ _PAPER_LINK = re.compile(r"\[([^\]]*)\]\(paper:([A-Za-z0-9]+)\)")
 _MARKDOWN = re.compile(r"[\[\]()$*_`\\<>|]")
 
 
-def _surname(author: str) -> str:
+def surname(author: str) -> str:
     """ "Vaswani, Ashish" and "Ashish Vaswani" are both Vaswani."""
     return author.split(",")[0].split()[-1] if author.split(",")[0].split() else author.strip()
 
@@ -54,7 +54,7 @@ class Listed:
 
     @property
     def label(self) -> str:
-        names = [_MARKDOWN.sub("", _surname(author)) for author in self.authors if author.strip()]
+        names = [_MARKDOWN.sub("", surname(author)) for author in self.authors if author.strip()]
         if not names:
             words = _MARKDOWN.sub("", self.title).split()
             name = " ".join(words[:5]) + ("\u2026" if len(words) > 5 else "")

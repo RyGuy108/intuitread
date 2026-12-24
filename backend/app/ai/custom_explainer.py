@@ -11,6 +11,7 @@ import re
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, replace
+from functools import partial
 from itertools import chain, zip_longest
 from typing import Any
 
@@ -23,8 +24,12 @@ from app.ai.base import (
     AnswerWatcher,
     ChatDraft,
     ChatRequest,
+    CheckClaimsRequest,
     CiteDraft,
     CiteRequest,
+    ClaimCheck,
+    ClaimChecksDraft,
+    ClaimsDraft,
     CompareDraft,
     CompareRequest,
     ConceptDraft,
@@ -34,9 +39,11 @@ from app.ai.base import (
     DigestRequest,
     ExplainDraft,
     ExplainRequest,
+    FindClaimsRequest,
     FolderContext,
     FolderDraft,
     FolderRequest,
+    FoundClaim,
     KeyTerm,
     LibraryChatDraft,
     LibraryChatRequest,
@@ -66,6 +73,8 @@ from app.ai.base import (
     ThemeRequest,
 )
 from app.ai.hosted_explainer import (
+    CHECKS_SCHEMA,
+    CLAIMS_SCHEMA,
     CONCEPT_SCHEMA,
     CONNECT_SCHEMA,
     FOLDER_SCHEMA,
@@ -80,7 +89,9 @@ from app.ai.hosted_explainer import (
 )
 from app.ai.model_server import ModelClient, ModelServer, Prompt, PromptTooLongError, ServerKind
 from app.ai.prompts import (
+    CHECK_CLAIMS_SYSTEM_PROMPT,
     CITE_LIMIT,
+    CLAIMS_SYSTEM_PROMPT,
     CONCEPT_SYSTEM_PROMPT,
     CONNECT_SYSTEM_PROMPT,
     FOLDER_SYSTEM_PROMPT,
@@ -93,7 +104,9 @@ from app.ai.prompts import (
     SYSTEM_PROMPT,
     THEME_SYSTEM_PROMPT,
     chat_instruction,
+    check_claims_instruction,
     cite_instruction,
+    claims_instruction,
     compare_instruction,
     concept_instruction,
     connect_instruction,
@@ -131,6 +144,8 @@ FOUND_PAPERS = 12
 FOUND_CHARS = 350
 # A small model loses count in a long list, so it rates a few papers at a time.
 SCREEN_BATCH = 6
+# The same goes for the sentences of a draft.
+CLAIM_SENTENCES = 20
 # When a prompt turns out too long after all, it is tried again this much smaller.
 SCALES = (1.0, 0.75, 0.5, 0.35)
 
@@ -364,6 +379,32 @@ class CustomExplainer:
 
         return await self._send(ConnectDraft, CONNECT_SCHEMA, build)
 
+    async def find_claims(self, request: FindClaimsRequest) -> ClaimsDraft:
+        claims: list[FoundClaim] = []
+        for start in range(0, len(request.sentences), CLAIM_SENTENCES):
+            part = replace(request, sentences=request.sentences[start : start + CLAIM_SENTENCES])
+            prompt = (CLAIMS_SYSTEM_PROMPT, claims_instruction(part))
+            draft = await self._send(ClaimsDraft, CLAIMS_SCHEMA, partial(_as_is, prompt))
+            claims += draft.claims
+        return ClaimsDraft(claims=claims)
+
+    async def check_claims(self, request: CheckClaimsRequest) -> ClaimChecksDraft:
+        """One claim at a time: a small model mixes up the passages of several."""
+        checks: list[ClaimCheck] = []
+        errors: list[AIProviderError] = []
+        for number, claim in enumerate(request.claims, 1):
+            try:
+                draft = await self._send(
+                    ClaimChecksDraft, CHECKS_SCHEMA, _checking(replace(request, claims=[claim]))
+                )
+            except AIProviderError as error:
+                errors.append(error)  # this claim stays unchecked
+                continue
+            checks += [check.model_copy(update={"claim": number}) for check in draft.checks[:1]]
+        if errors and len(errors) == len(request.claims):
+            raise errors[0]
+        return ClaimChecksDraft(checks=checks)
+
     async def reading_map(self, request: ReadingMapRequest) -> ReadingMapDraft:
         def build(room: int) -> tuple[str, str]:
             shown = request
@@ -515,6 +556,24 @@ class CustomExplainer:
             raise AIProviderError(
                 f"{self.model} did not answer in the format IntuitRead needs"
             ) from error
+
+
+def _as_is(prompt: tuple[str, str], _room: int) -> tuple[str, str]:
+    return prompt
+
+
+def _checking(request: CheckClaimsRequest) -> Callable[[int], tuple[str, str]]:
+    def build(room: int) -> tuple[str, str]:
+        asked, claim = request, request.claims[0]
+        while (
+            len(CHECK_CLAIMS_SYSTEM_PROMPT) + len(check_claims_instruction(asked)) > room
+            and len(claim.excerpts) > 1
+        ):
+            claim = replace(claim, excerpts=claim.excerpts[: len(claim.excerpts) * 3 // 4])
+            asked = replace(asked, claims=[claim])
+        return CHECK_CLAIMS_SYSTEM_PROMPT, check_claims_instruction(asked)
+
+    return build
 
 
 def _screening(request: ScreenRequest) -> Callable[[int], tuple[str, str]]:

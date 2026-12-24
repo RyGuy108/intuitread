@@ -17,6 +17,7 @@ from app.services.details_lookup import DetailsLookup
 from app.services.importer import LinkImporter
 from app.services.literature_review import ReviewRunner
 from app.services.literature_search import LiteratureSearch
+from app.services.manuscript_check import ManuscriptChecker
 from app.services.organizer import Organizer
 from app.services.paper_check import PaperChecker
 from app.services.paper_extras import GuideExtra
@@ -111,6 +112,11 @@ def get_review_runner(request: Request) -> ReviewRunner:
     return runner
 
 
+def get_manuscripts(request: Request) -> ManuscriptChecker:
+    manuscripts: ManuscriptChecker = request.app.state.manuscripts
+    return manuscripts
+
+
 def get_assisted_reviews(request: Request) -> AssistedReviews:
     reviews: AssistedReviews = request.app.state.assisted_reviews
     return reviews
@@ -142,6 +148,7 @@ def get_organizer(request: Request) -> Organizer:
 OrganizerDep = Annotated[Organizer, Depends(get_organizer)]
 AnswersDep = Annotated[AnswerStreams, Depends(get_answers)]
 ReviewRunnerDep = Annotated[ReviewRunner, Depends(get_review_runner)]
+ManuscriptsDep = Annotated[ManuscriptChecker, Depends(get_manuscripts)]
 AssistedReviewsDep = Annotated[AssistedReviews, Depends(get_assisted_reviews)]
 GuideDep = Annotated[GuideExtra, Depends(get_guides)]
 MapFinderDep = Annotated[ReadingMapFinder, Depends(get_map_finder)]
