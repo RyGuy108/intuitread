@@ -111,7 +111,7 @@ def test_streamed_preview_reports_a_crash_without_its_details(
 
 
 def test_preview_marks_papers_already_in_the_library(client: TestClient, paper_id: str) -> None:
-    explainer = client.app.state.explainer  # type: ignore[attr-defined]
+    explainer = client.app.state.explainer.default  # type: ignore[attr-defined]
     explainer.picks = [MapPick(number=3, reason="yours")]
     body = client.post("/api/v1/reading-maps/preview", json={"topic": "sparse"}).json()
     assert body["papers"][0]["library_paper_id"] == paper_id

@@ -21,7 +21,7 @@ ahead of time instead of redoing it.
 import asyncio
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -126,7 +126,7 @@ class PaperPrep:
         explainer: Explainer,
         session_factory: async_sessionmaker[AsyncSession],
         *,
-        enabled: bool = True,
+        enabled: Callable[[], bool] = lambda: True,
         concurrency: int = 2,
         extras: Sequence[Extra] = (),
     ) -> None:
@@ -166,7 +166,7 @@ class PaperPrep:
             return PrepStatus(PrepState.READY, done, total)
         if paper_id in self._working or paper_id in self._tasks:
             return PrepStatus(PrepState.READING, done, total, stage=self._working.get(paper_id))
-        if not self._enabled or paper_id in self._no_text:
+        if not self._enabled() or paper_id in self._no_text:
             return PrepStatus(PrepState.OFF, done, total)
         if paper_id in self._failed:
             return PrepStatus(PrepState.FAILED, done, total, error=self._failed[paper_id][1])
@@ -274,6 +274,8 @@ class PaperPrep:
             return  # it would fail the same way; the reader can still ask for it
         async with self._sessions() as session:
             context = await load_context(session, paper_id, self.digest(paper_id))
+        if ahead and not self._enabled():
+            return  # turned off since; the reader can still ask for it
         await self._extras[name].write(context, level)
 
     async def wait(self, paper_id: str) -> PrepStatus:
@@ -317,6 +319,8 @@ class PaperPrep:
                     if not any(text.strip() for _, text in context.pages):
                         self._no_text.add(paper_id)
                         return
+                    if not self._enabled():
+                        return  # turned off since, by a switch to a model that is slow at this
                     started = time.monotonic()
                     notes = await self._explainer.digest(
                         context, DigestRequest(stage, on_start=cached.set)

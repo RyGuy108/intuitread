@@ -465,6 +465,68 @@ class PaperCostOut(BaseModel):
 class AIStatusOut(BaseModel):
     provider: str
     model: str | None
+    # With the reader's own model: how many of the open paper's pages it can read for one answer,
+    # when that is not all of them.
+    pages_read: int | None = None
+    pages_total: int | None = None
+
+
+class ModelServerIn(BaseModel):
+    """A model of the reader's own. ``api_key`` left out keeps the saved key, as long as the
+    address is still the one it was saved for; "" removes it."""
+
+    address: str = Field(min_length=1, max_length=500)
+    model: str | None = Field(default=None, max_length=300)
+    api_key: str | None = Field(default=None, max_length=1_000)
+    context_tokens: int | None = Field(default=None, ge=4_096, le=200_000)
+
+
+class OwnModelIn(ModelServerIn):
+    model: str = Field(min_length=1, max_length=300)
+    prepare_ahead: bool = False
+
+
+class OwnModelOut(BaseModel):
+    address: str
+    model: str
+    # The key itself is never sent back.
+    has_key: bool
+    context_tokens: int | None
+    context_used: int
+    prepare_ahead: bool
+    vision: bool | None
+    # Where paper text goes: "computer", "network" or "internet".
+    location: str
+
+
+class ModelSettingsOut(BaseModel):
+    # False when the server's owner has turned the feature off.
+    enabled: bool
+    active: bool
+    # What answers when the reader's own model is not in use: "anthropic" or "demo".
+    default_provider: str
+    default_model: str | None
+    own: OwnModelOut | None
+
+
+class ModelFoundOut(BaseModel):
+    server: str
+    model: str
+    models: list[str]
+    context_used: int
+    vision: bool | None
+    location: str
+
+
+class ModelTrialOut(BaseModel):
+    name: str
+    passed: bool
+    detail: str
+
+
+class ModelCheckOut(ModelFoundOut):
+    trials: list[ModelTrialOut]
+    seconds: float
 
 
 ZoteroUserId = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\d{1,12}$")]

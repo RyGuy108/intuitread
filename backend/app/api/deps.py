@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.base import Explainer
+from app.ai.model_choice import ModelChoice
 from app.api.answer_stream import AnswerStreams
 from app.db.models import Paper
 from app.db.session import get_session
@@ -32,8 +32,8 @@ def get_memory(request: Request) -> ChatMemory:
     return memory
 
 
-def get_explainer(request: Request) -> Explainer:
-    explainer: Explainer = request.app.state.explainer
+def get_explainer(request: Request) -> ModelChoice:
+    explainer: ModelChoice = request.app.state.explainer
     return explainer
 
 
@@ -95,7 +95,7 @@ PrereqDep = Annotated[PrereqStore, Depends(get_prereqs)]
 SummaryDep = Annotated[SummaryStore, Depends(get_summaries)]
 StorageDep = Annotated[PdfStorage, Depends(get_storage)]
 MemoryDep = Annotated[ChatMemory, Depends(get_memory)]
-ExplainerDep = Annotated[Explainer, Depends(get_explainer)]
+ExplainerDep = Annotated[ModelChoice, Depends(get_explainer)]
 PrepDep = Annotated[PaperPrep, Depends(get_prep)]
 DetailsDep = Annotated[DetailsLookup, Depends(get_details)]
 ImporterDep = Annotated[LinkImporter, Depends(get_importer)]

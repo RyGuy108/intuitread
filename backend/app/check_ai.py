@@ -7,7 +7,8 @@ runs each feature on "Attention Is All You Need", checks what can be checked by 
 answers, quotes that are really in the paper, saying so when the paper has no answer), and prints
 every output in full so a person can judge the rest. It makes about 20 calls to Claude, billed to
 ANTHROPIC_API_KEY, and says what they cost. To compare another model on the same questions, set
-ANTHROPIC_READER_MODEL for the run. Nothing is added to the library.
+ANTHROPIC_READER_MODEL for the run. When the app is set to use your own model, that is what is
+checked instead, which can take hours on a laptop. Nothing is added to the library.
 
 Pass the path of the paper's PDF to skip the download.
 """
@@ -51,9 +52,9 @@ from app.ai.base import (
     Target,
     ThemeRequest,
 )
-from app.ai.factory import build_explainer
+from app.ai.factory import build_choice, build_explainer
 from app.ai.pricing import cost_usd
-from app.core.config import AIProviderName, get_settings
+from app.core.config import get_settings
 from app.services.evidence_validator import validate_quotes
 from app.services.list_chat import check_quotes
 from app.services.literature_review import checked_quote
@@ -530,8 +531,18 @@ def main() -> int:
         print(text, file=sys.stderr, flush=True)
 
     settings = get_settings()
-    if settings.resolved_ai_provider is not AIProviderName.ANTHROPIC:
-        say("No ANTHROPIC_API_KEY is set. Add it to .env, run 'docker compose up -d', try again.")
+    uses: list[AIUse] = []
+
+    async def record(use: AIUse) -> None:
+        uses.append(use)
+
+    # The model chosen in the app: Claude, or the reader's own.
+    choice = build_choice(settings, httpx.AsyncClient(), build_explainer(settings, record))
+    if choice.name == "demo":
+        say(
+            "No AI is set up. Add ANTHROPIC_API_KEY to .env and run 'docker compose up -d', or "
+            "choose your own model in the app, then try again."
+        )
         return 2
     if path is not None:
         data = path.read_bytes()
@@ -539,17 +550,14 @@ def main() -> int:
         response = httpx.get(PDF_URL, follow_redirects=True, timeout=60)
         response.raise_for_status()
         data = response.content
-    uses: list[AIUse] = []
-
-    async def record(use: AIUse) -> None:
-        uses.append(use)
-
-    explainer = build_explainer(settings, record)
+    explainer = choice.own or choice.default
     results = asyncio.run(run_checks(explainer, load_paper(data), page_png(data, 3), say))
     usage = dict(explainer.usage) if isinstance(explainer, AnthropicExplainer) else {}
     models = (
-        f"{settings.anthropic_reader_model} for the paper, {settings.anthropic_notes_model} for "
-        f"notes, {settings.anthropic_model} for maps and reviews"
+        choice.own.model
+        if choice.own
+        else f"{settings.anthropic_reader_model} for the paper, {settings.anthropic_notes_model} "
+        f"for notes, {settings.anthropic_model} for maps and reviews"
     )
     print(report(results, models, usage, uses))
     failed = sum(not passed for result in results for _, passed in result.checks)

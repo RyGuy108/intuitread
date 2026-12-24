@@ -11,6 +11,7 @@ import {
   client,
   exportUrl,
   pdfUrl,
+  type AIStatus,
   type Attachment,
   type ReadingStatus,
   type Backlink,
@@ -26,6 +27,7 @@ import {
 } from "@/lib/api";
 import { pageLocator } from "@/lib/citation";
 import { dropDraft, highlightDraft, marginDraft, readDraft } from "@/lib/drafts";
+import { ownModelNotice } from "@/lib/model-choice";
 import { readPageSelection, snapToWords, type PageSegment } from "@/lib/page-selection";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 import { openPdf, readOutline, readStructure, type PageSize } from "@/lib/pdf";
@@ -180,7 +182,7 @@ export function Reader({ paperId }: { paperId: string }) {
   const [cameFrom, setCameFrom] = useState<{ page: number; top: number } | null>(null);
   const [citing, setCiting] = useState<string[]>([]);
   const [citeError, setCiteError] = useState<string | null>(null);
-  const [provider, setProvider] = useState<string | null>(null);
+  const [aiStatus, setAiStatus] = useState<AIStatus | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
   const [openHighlight, setOpenHighlight] = useState<string | null>(null);
   // On narrow screens the panel covers the paper, so it starts closed there.
@@ -225,8 +227,8 @@ export function Reader({ paperId }: { paperId: string }) {
   const [pendingPage, setPendingPage] = useState<number | null>(null);
 
   useEffect(() => {
-    client.aiStatus().then((status) => setProvider(status.provider), () => undefined);
-  }, []);
+    client.aiStatus(paperId).then(setAiStatus, () => undefined);
+  }, [paperId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -774,6 +776,8 @@ export function Reader({ paperId }: { paperId: string }) {
 
   const scale = SCALES[scaleIndex];
 
+  const ownModel = aiStatus && ownModelNotice(aiStatus);
+
   return (
     <div className="reader">
       <div className="readerBar">
@@ -979,10 +983,11 @@ export function Reader({ paperId }: { paperId: string }) {
           <SidebarRight />
         </button>
       </div>
-      {provider === "demo" && (
+      {ownModel && <p className="demoBanner">{ownModel}</p>}
+      {aiStatus?.provider === "demo" && (
         <p className="demoBanner">
           Demo mode. Explanations are placeholders built from the paper&rsquo;s own sentences. Set{" "}
-          <code>ANTHROPIC_API_KEY</code> on the API server to use Claude.
+          <code>ANTHROPIC_API_KEY</code> on the API server to use Claude, or choose your own model under <strong>AI model</strong> in the library.
         </p>
       )}
       {error && (
@@ -1138,6 +1143,7 @@ export function Reader({ paperId }: { paperId: string }) {
           onAsk={ask}
           onCancelQueued={cancelQueued}
           prep={prep}
+          ownModel={!!ownModel}
           onExplainAttached={() => {
             if (!attached) return;
             const passage = attached;

@@ -48,6 +48,37 @@ To stop the app, press `Ctrl+C` in the terminal. To start it again later, run
 If something goes wrong: make sure Docker Desktop is open, and that nothing else is using ports
 3000, 8000 or 5432 (a database already installed on your computer often uses 5432; quit it first).
 
+## Use your own model (experimental)
+
+IntuitRead can answer with a model of your own instead of Claude: one that runs on your computer, or
+a hosted one you have a key for. Claude stays the recommended choice. Smaller models make more
+mistakes, above all with equations and long papers, and are slow on a laptop.
+
+1. **Run a model.** The simplest way is [Ollama](https://ollama.com/download). Install it, then run
+   `ollama pull qwen3:4b` in a terminal. [LM Studio](https://lmstudio.ai) works too: load a model,
+   give it a context length of 16,000 or more, and start its local server.
+2. **Choose it in IntuitRead.** Open **AI model** at the bottom of the library's sidebar and pick
+   **Your own model**. Click **Find models**, choose one, click **Test this model**, then **Use this
+   model**. For a hosted model, enter the base URL of its OpenAI-compatible API and your key.
+
+What to know:
+
+- **Privacy.** With a model on your computer, the AI sends no paper text, notes or questions off it.
+  Titles, DOIs and search topics still go to arXiv, Crossref, OpenAlex and Semantic Scholar. Claude
+  reads each paper as it is added, so switch before adding one you want to keep off the internet.
+  IntuitRead never falls back to Claude by itself: if your model fails, you see the error.
+- **Long papers.** A model that can't hold the whole paper gets the pages that matter most to each
+  question, and a line above the paper says so. Find still searches every page. Raise **Context
+  size** to fit more, if your computer has the memory.
+- **Snips** need a model that reads images, such as `gemma3:4b`.
+- **On Linux with Docker**, Ollama has to accept connections from the container: start it with
+  `OLLAMA_HOST=0.0.0.0 ollama serve`, behind a firewall. Mac and Windows need nothing extra.
+- Your key is kept in the app's storage folder and sent only to the address it was entered for.
+- To see how a model does on every feature, choose it in the app and run the check under
+  [Checks](#checks). It can take hours on a laptop.
+- **Which model.** Use the largest your computer runs comfortably, 4B or more. A 1.7B model answered
+  simple questions about a real paper but got summaries, reading order and exact quotes wrong.
+
 ## Use IntuitRead from Claude
 
 IntuitRead comes with an MCP server, so Claude can work in your library for you. You can ask
@@ -124,6 +155,7 @@ If you set `WRITE_API_KEY` in `.env`, add `"env": {"INTUITREAD_API_KEY": "<the s
 | Library | All papers, Unfiled and nested folders (click a selected folder again to leave it), a Continue reading card, search, status filter and sort. Each paper has a reading status and remembers its last page. Add papers from one menu: upload, arXiv/DOI/link, or Zotero. |
 | Overview | The first reader tab: paper details, reading status, the cited AI summary (written ahead of time), your own summary with bold, italic, lists and equations, the abstract, and the same citation tools as the Cite button. |
 | Ask with files | Attach up to five PDFs or text/Markdown files to a question in Ask. The assistant can use them but never quotes them as the paper. Ask and Find share one stream; Find answers show as exact quotes with Copy and a page link. |
+| Your own model | Experimental. **AI model** in the library's sidebar switches from Claude to a model in Ollama or LM Studio, or a hosted one, and tests it first. See [Use your own model](#use-your-own-model-experimental). |
 | Use from Claude | An MCP server lets Claude Desktop and Claude Code search the library, add papers, read them and leave highlights and notes. See [Use IntuitRead from Claude](#use-intuitread-from-claude). |
 | AI cost | At the bottom of the Overview tab: what the AI has really cost on this paper, by task and model, and the average over your papers. |
 | Your notes, your files | Notes are Markdown. `[[Paper title]]` links notes to papers, each paper lists its backlinks, and you can export a paper's notes as a `.md` file. |
@@ -171,6 +203,10 @@ Out of scope for now: two-way Zotero sync, the mind-map view, accounts.
 - **Frontend** (`frontend/`): Next.js and React. pdf.js renders pages with a selectable text layer;
   highlights are stored as page-relative rectangles so they survive zoom. Markdown and LaTeX math
   render with react-markdown and KaTeX.
+- **Your own model** (`app/ai/model_choice.py`, `custom_explainer.py`, `model_server.py`): every
+  feature calls one `ModelChoice`, which passes it on to Claude or to the reader's model. Ollama is
+  spoken to in its own API, because its OpenAI-compatible one can't set the context size; anything
+  else in the OpenAI chat completions API.
 - **Demo mode**: with no `ANTHROPIC_API_KEY`, a stand-in explainer quotes the paper's own
   sentences so every flow works offline and in tests. The reader shows a banner when this is on.
 
@@ -236,6 +272,8 @@ topics (3 Claude calls per topic). `--search-only` checks the search alone and c
 
 - No accounts yet: anyone who can reach the API can read the library. `WRITE_API_KEY` guards
   changes but is a stopgap. Do not host it publicly before adding auth.
+- With "Your own model", the server calls whatever address the reader enters. Set
+  `OWN_MODEL_ENABLED=false` before hosting the app for others.
 - PDFs live on local disk; move to object storage (S3/R2) before hosting.
 - Scanned PDFs without a text layer only work with the snip tool.
 - A highlight that spans two pages is saved on the first page only.

@@ -11,6 +11,7 @@ import {
   type ReviewDecision,
   type ReviewDepth,
   type ReviewPaper,
+  type AIStatus,
   type ReviewRequest,
   type ReviewSummary,
 } from "@/lib/api";
@@ -88,10 +89,10 @@ export function ReviewsHome({
   const [criteria, setCriteria] = useState(prefill?.criteria.join("\n") ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [demo, setDemo] = useState(false);
+  const [ai, setAi] = useState<AIStatus | null>(null);
 
   useEffect(() => {
-    client.aiStatus().then((status) => setDemo(status.provider === "demo"), () => undefined);
+    client.aiStatus().then(setAi, () => undefined);
     client.reviews().then(setReviews, (caught: Error) => setError(caught.message));
   }, []);
 
@@ -133,7 +134,13 @@ export function ReviewsHome({
           }}
         >
           <h2 className="formTitle">New search</h2>
-          {demo && (
+          {ai?.provider === "custom" && (
+            <p className="reviewNote">
+              Experimental: your own model, {ai.model}, will write the searches and rate the papers. On a laptop this can take many
+              minutes, and smaller models rate papers less reliably.
+            </p>
+          )}
+          {ai?.provider === "demo" && (
             <p className="reviewNote">
               Demo mode: no Claude API key is set. The searches are real, but they use your question&apos;s own words and
               the ratings only count shared words. Add ANTHROPIC_API_KEY to .env for real screening.

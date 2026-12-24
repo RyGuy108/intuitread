@@ -8,7 +8,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from starlette.responses import Response
 
 from app.ai.base import Explainer
-from app.ai.factory import build_explainer
+from app.ai.factory import build_choice, build_explainer
 from app.api.answer_stream import AnswerStreams
 from app.api.router import api_router
 from app.core.config import Settings, get_settings
@@ -70,6 +70,9 @@ def create_app(
     scholar_client = httpx.AsyncClient(
         base_url=resolved.semantic_scholar_base_url, timeout=timeout, headers=headers
     )
+    # The reader's own model. Its address is theirs to choose, so a reply that sends the paper
+    # on to somewhere else is not followed.
+    model_client = httpx.AsyncClient(headers=headers, follow_redirects=False)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -85,6 +88,7 @@ def create_app(
         await pdf_client.aclose()
         await zotero_client.aclose()
         await scholar_client.aclose()
+        await model_client.aclose()
         await engine.dispose()
 
     application = FastAPI(
@@ -99,9 +103,12 @@ def create_app(
     application.state.answers = AnswerStreams()
     application.state.storage = PdfStorage(resolved.storage_dir)
     application.state.memory = ChatMemory(resolved.storage_dir)
-    application.state.explainer = explainer or build_explainer(
-        resolved, CostLog(application.state.session_factory).record
+    choice = build_choice(
+        resolved,
+        model_client,
+        explainer or build_explainer(resolved, CostLog(application.state.session_factory).record),
     )
+    application.state.explainer = choice
     arxiv = ArxivProvider(arxiv_client)
     # OpenAlex answers without a key too, on a smaller daily allowance.
     openalex = OpenAlexProvider(
@@ -160,7 +167,11 @@ def create_app(
         resolved.storage_dir,
         application.state.explainer,
         application.state.session_factory,
-        enabled=resolved.prep_on_upload,
+        enabled=lambda: (
+            choice.saved is not None and choice.saved.prepare_ahead
+            if choice.own
+            else resolved.prep_on_upload
+        ),
         extras=[
             GuideExtra(
                 application.state.explainer,

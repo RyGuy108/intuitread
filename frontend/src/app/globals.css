@@ -4605,6 +4605,119 @@ code.citeValue {
   }
 }
 
+/* AI model settings */
+.modelDialog:focus {
+  outline: none;
+}
+.modelPick {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+.modelPick label,
+.detailsForm .modelToggle {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  align-items: start;
+}
+.modelPick label {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.modelPick label:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+.modelPick label.disabled {
+  cursor: default;
+  color: var(--fg-muted);
+}
+.modelPick input,
+.modelDialog .modelToggle input {
+  width: auto;
+  margin: 2px 0 0;
+}
+.modelPick small,
+.modelToggle small,
+.modelTest small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--fg-muted);
+}
+.modelPresets {
+  display: flex;
+  gap: 8px;
+}
+.modelPresets [aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.modelName {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.modelName label {
+  flex: 1;
+  min-width: 0;
+}
+.modelDialog .lookupFound {
+  margin: -4px 0 0;
+  overflow-wrap: anywhere;
+}
+.modelTest {
+  padding: 12px;
+  background: var(--bg-sidebar);
+  border-radius: var(--radius);
+}
+.modelTest .hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.modelTest ul {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.modelTest li {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  gap: 8px;
+}
+.modelTest .passed svg {
+  color: var(--ok-text);
+}
+.modelTest .failed svg {
+  color: var(--danger-text);
+}
+.modelLimits h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+.modelLimits ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.modelDialog .detailsActions {
+  margin-top: 16px;
+}
+
 /* Links in the paper: citations, cross-references, web addresses */
 .pdfPage.overLink .textLayer,
 .pdfPage.overLink .textLayer :is(span, br) {

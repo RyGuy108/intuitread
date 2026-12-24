@@ -21,6 +21,7 @@ import { tourSeen } from "@/lib/tour";
 import {
   ArrowRight,
   ChevronDown,
+  ChipIcon,
   Close,
   DocIcon,
   Download,
@@ -42,6 +43,7 @@ import { ThemePicker } from "./theme-picker";
 import { InlineInput } from "./inline-controls";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
+import { ModelSettingsDialog } from "./model-settings";
 import { paperCount, SelectAll, SelectionBar, usePaperSelection } from "./paper-selection";
 import { ReviewDetail, ReviewsHome } from "./literature-review";
 import { LIBRARY_TOUR, Tour } from "./tour";
@@ -133,6 +135,7 @@ export function Library() {
   const [copies, setCopies] = useState<DuplicateGroup[]>([]);
   // On a narrow window the sidebar is a drawer over the page.
   const [drawer, setDrawer] = useState<"menu" | "tour" | null>(null);
+  const [modelOpen, setModelOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const sidebar = useRef<HTMLElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -478,6 +481,16 @@ export function Library() {
           >
             <HelpIcon />
             Show the tour
+          </button>
+          <button
+            className="navLink"
+            onClick={() => {
+              setDrawer(null);
+              setModelOpen(true);
+            }}
+          >
+            <ChipIcon />
+            AI model
           </button>
           <ThemePicker />
         </div>
@@ -981,6 +994,7 @@ export function Library() {
           />
         </section>
       )}
+      {modelOpen && <ModelSettingsDialog onClose={() => setModelOpen(false)} />}
       {showsTour && (
         <Tour
           id="library"

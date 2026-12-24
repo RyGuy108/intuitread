@@ -101,6 +101,8 @@ interface SidePanelProps {
   onCancelQueued: (id: string) => void;
   /** How far IntuitRead has read the paper ahead of questions. */
   prep: Prep | null;
+  /** The reader's own model answers: there is no stronger one to turn to. */
+  ownModel: boolean;
   onExplainAttached: () => void;
   onClearChat: () => void;
   /** Go to a page, and flash the quoted sentence on it when there is one. */
@@ -852,6 +854,7 @@ function AskPanel({
   onClearChat,
   onJump,
   prep,
+  ownModel,
   question,
   setQuestion,
   files,
@@ -1197,10 +1200,12 @@ function AskPanel({
                   <input type="checkbox" checked={outside} onChange={(event) => setOutside(event.target.checked)} />
                   Outside papers
                 </label>
-                <label className="scopeToggle" title="Tick to have Claude's strongest model answer this one question. Slower, and costs several times as much.">
-                  <input type="checkbox" checked={hard} onChange={(event) => setHard(event.target.checked)} />
-                  Think harder
-                </label>
+                {!ownModel && (
+                  <label className="scopeToggle" title="Tick to have Claude's strongest model answer this one question. Slower, and costs several times as much.">
+                    <input type="checkbox" checked={hard} onChange={(event) => setHard(event.target.checked)} />
+                    Think harder
+                  </label>
+                )}
               </>
             )}
             <span className="pushRight composerActions">
