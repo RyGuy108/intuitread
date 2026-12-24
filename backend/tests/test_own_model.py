@@ -259,7 +259,7 @@ def test_a_prompt_that_turns_out_too_long_is_tried_again_smaller() -> None:
     asyncio.run(explainer(server).chat(LONG, ChatRequest("q", Level.GRAD)))
     sizes = [len(b["messages"][0]["content"]) for b in server.bodies]
     assert sizes[1] < sizes[0]
-    server.refusals = [(400, "exceeds the context length")] * 3
+    server.refusals = [(400, "exceeds the context length")] * 4
     with pytest.raises(AIProviderError, match="Raise the context size"):
         asyncio.run(explainer(server).chat(LONG, ChatRequest("q", Level.GRAD)))
 
@@ -351,7 +351,7 @@ def test_long_lists_are_shortened_to_fit() -> None:
     candidates = [MapCandidate(f"T{n}", [], 2020, text) for n in range(60)]
     asyncio.run(model.reading_map(ReadingMapRequest("t", candidates, 5, Level.GRAD)))
     for body in server.bodies:
-        assert sum(len(m["content"]) for m in body["messages"]) < 8_192 * 3
+        assert sum(len(m["content"]) for m in body["messages"]) < 8_192 * 4
         assert "T59" in "".join(m["content"] for m in body["messages"])
 
 

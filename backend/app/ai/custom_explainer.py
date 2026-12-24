@@ -58,7 +58,7 @@ from app.ai.base import (
     ThemeDraft,
     ThemeRequest,
 )
-from app.ai.model_server import ModelClient, ModelServer, Prompt, PromptTooLongError
+from app.ai.model_server import ModelClient, ModelServer, Prompt, PromptTooLongError, ServerKind
 from app.ai.prompts import (
     CITE_LIMIT,
     LIBRARY_SYSTEM_PROMPT,
@@ -86,8 +86,9 @@ from app.ai.prompts import (
     theme_instruction,
 )
 
-# English runs at about four characters a token; papers, with their symbols and tables, at fewer.
-CHARS_PER_TOKEN = 3.0
+# How many characters of a paper go into a token: a real one measured 4.2. Ollama refuses a prompt
+# that is too long, so it can be filled to the brim; other servers may cut it off without a word.
+CHARS_PER_TOKEN = {ServerKind.OLLAMA: 4.0, ServerKind.OPENAI: 3.3}
 IMAGE_TOKENS = 1_500
 # Below this much of a paper an answer is not worth giving.
 MIN_PAPER_CHARS = 2_500
@@ -96,7 +97,7 @@ MIN_NOTES_CHARS = 600
 # A small model loses count in a long list, so it rates a few papers at a time.
 SCREEN_BATCH = 6
 # When a prompt turns out too long after all, it is tried again this much smaller.
-SCALES = (1.0, 0.65, 0.4)
+SCALES = (1.0, 0.75, 0.5, 0.35)
 
 Pages = Sequence[tuple[int, str]]
 
@@ -133,7 +134,8 @@ class CustomExplainer:
         self._client = client
         self.server = server
         self._answer_tokens = max(1_024, min(8_192, server.context_tokens // 4))
-        self._room = int((server.context_tokens - self._answer_tokens) * CHARS_PER_TOKEN)
+        self._per_token = CHARS_PER_TOKEN[server.kind]
+        self._room = int((server.context_tokens - self._answer_tokens) * self._per_token)
 
     @property
     def model(self) -> str:
@@ -301,7 +303,7 @@ class CustomExplainer:
         keep_partial: bool = False,
     ) -> _Output:
         bare = record_block(replace(paper, digest=""))
-        image_chars = int(IMAGE_TOKENS * CHARS_PER_TOKEN) if image else 0
+        image_chars = int(IMAGE_TOKENS * self._per_token) if image else 0
 
         def build(room: int) -> tuple[str, str]:
             space = room - len(SYSTEM_PROMPT) - len(bare) - len(instruction) - image_chars - 400
