@@ -176,7 +176,7 @@ export function Reader({ paperId }: { paperId: string }) {
   }
   const [pulsePage, setPulsePage] = useState<number | null>(null);
   // A sentence to flash on its page after a jump from a citation.
-  const [flash, setFlash] = useState<{ page: number; quote?: string; box?: Rect; key: number } | null>(null);
+  const [flash, setFlash] = useState<{ page: number; pageEnd?: number | null; quote?: string; box?: Rect; key: number } | null>(null);
   // The paper's links (citations above all), and where the reader was before following one.
   const [links, setLinks] = useState<LinkReader | null>(null);
   const [cameFrom, setCameFrom] = useState<{ page: number; top: number } | null>(null);
@@ -640,11 +640,11 @@ export function Reader({ paperId }: { paperId: string }) {
     }
   }
 
-  function jumpTo(page: number, smooth = true, quote?: string) {
+  function jumpTo(page: number, smooth = true, quote?: string, pageEnd?: number | null) {
     const element = pagesRef.current?.querySelector<HTMLElement>(`[data-page="${page}"]`);
     element?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
     // A newer jump wins: an earlier citation must not scroll back once its page re-renders.
-    setFlash(quote && smooth ? { page, quote, key: Date.now() } : null);
+    setFlash(quote && smooth ? { page, pageEnd, quote, key: Date.now() } : null);
     if (!smooth) return;
     setPulsePage(page);
     setTimeout(() => setPulsePage(null), 1500);
@@ -1033,7 +1033,7 @@ export function Reader({ paperId }: { paperId: string }) {
                   scale={scale}
                   mode={mode}
                   pulse={pulsePage === number}
-                  flash={flash?.page === number ? flash : null}
+                  flash={flash && number >= flash.page && number <= (flash.pageEnd ?? flash.page) ? flash : null}
                   links={links?.index.pages[index]}
                   linkTarget={links?.target}
                   onFollow={(link) => void followLink(link)}
@@ -1124,7 +1124,7 @@ export function Reader({ paperId }: { paperId: string }) {
               }));
             }, reportError)
           }
-          onJump={(page, quote) => jumpTo(page, true, quote)}
+          onJump={(page, quote, pageEnd) => jumpTo(page, true, quote, pageEnd)}
           onSummary={saveSummary}
           onEditDetails={() => setDetailsOpen(true)}
           highlights={highlights}

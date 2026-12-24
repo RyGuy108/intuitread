@@ -19,6 +19,7 @@ interface Form {
   publisher: string;
   doi: string;
   arxiv_id: string;
+  published_url: string;
   cite_key: string;
 }
 
@@ -37,6 +38,7 @@ function toForm(paper: Paper): Form {
     publisher: paper.publisher ?? "",
     doi: paper.doi ?? "",
     arxiv_id: paper.arxiv_id ?? "",
+    published_url: paper.published_url ?? "",
     cite_key: paper.cite_key ?? "",
   };
 }
@@ -88,6 +90,7 @@ export function PaperDetailsDialog({
       doi: record.doi ?? "",
       // A published record rarely names the arXiv copy; keep the one already known.
       arxiv_id: record.arxiv_id ?? current.arxiv_id,
+      published_url: record.published_url ?? "",
     }));
     setSource(record.source ?? "manual");
     setFound(`Found in ${SOURCE_NAMES[record.source ?? ""] ?? "the record"}. Check the details below, then save.`);
@@ -109,6 +112,7 @@ export function PaperDetailsDialog({
     .filter(Boolean);
   const year = form.year.trim() ? Number(form.year) : null;
   const yearBad = year !== null && (!Number.isInteger(year) || year < 1000 || year > 2200);
+  const linkBad = !/^(https?:\/\/\S+)?$/.test(form.published_url.trim());
   const keyBad = !/^[A-Za-z0-9_:.+/-]*$/.test(form.cite_key.trim());
   const type = ENTRY_TYPES.find((t) => t.value === form.entry_type) ?? ENTRY_TYPES[0];
   const automaticKey = defaultCiteKey({ title: form.title, authors, year: yearBad ? null : year, venue: null, doi: null, arxiv_id: null, source_url: null });
@@ -116,7 +120,7 @@ export function PaperDetailsDialog({
   const changed = (Object.keys(form) as Array<keyof Form>).filter((field) => form[field].trim() !== before[field].trim());
 
   function save() {
-    if (!form.title.trim() || yearBad || keyBad) return;
+    if (!form.title.trim() || yearBad || linkBad || keyBad) return;
     if (!changed.length) {
       onClose();
       return;
@@ -137,6 +141,7 @@ export function PaperDetailsDialog({
         publisher: form.publisher.trim(),
         doi: form.doi.trim(),
         arxiv_id: form.arxiv_id.trim(),
+        published_url: form.published_url.trim(),
         cite_key: form.cite_key.trim(),
         ...(detailsChanged ? { details_source: source ?? "manual" } : {}),
       })
@@ -194,7 +199,7 @@ export function PaperDetailsDialog({
             </button>
           </div>
           <p className="hint">
-            Searches Crossref and arXiv. Leave it empty to search with this PDF&rsquo;s own DOI and title. To cite the published
+            Searches Crossref, arXiv and OpenAlex. Leave it empty to search with this PDF&rsquo;s own DOI and title. To cite the published
             version of a preprint, paste its DOI.
           </p>
           {found && (
@@ -266,6 +271,22 @@ export function PaperDetailsDialog({
             <input value={form.arxiv_id} onChange={set("arxiv_id")} maxLength={50} spellCheck={false} placeholder="1706.03762" />
           </label>
           <label className="wide">
+            <span>Published page</span>
+            <input
+              value={form.published_url}
+              onChange={set("published_url")}
+              maxLength={1000}
+              spellCheck={false}
+              placeholder="https://proceedings.neurips.cc/…"
+              aria-invalid={linkBad}
+            />
+            {linkBad ? (
+              <small className="fieldError">Enter a full web address, starting with https://.</small>
+            ) : (
+              <small>For a paper with no DOI: its page in the proceedings, cited instead of the arXiv copy.</small>
+            )}
+          </label>
+          <label className="wide">
             <span>BibTeX key</span>
             <input value={form.cite_key} onChange={set("cite_key")} maxLength={120} spellCheck={false} placeholder={automaticKey} aria-invalid={keyBad} />
             {keyBad ? (
@@ -283,7 +304,7 @@ export function PaperDetailsDialog({
             <button type="button" className="button" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="button primary" disabled={saving || !form.title.trim() || yearBad || keyBad}>
+            <button type="submit" className="button primary" disabled={saving || !form.title.trim() || yearBad || linkBad || keyBad}>
               {saving ? "Saving…" : "Save details"}
             </button>
           </div>

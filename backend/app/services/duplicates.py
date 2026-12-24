@@ -31,29 +31,40 @@ async def find_by_link(session: AsyncSession, link: str) -> Paper | None:
 async def find_copy(
     session: AsyncSession, storage: PdfStorage, data: bytes, metadata: PaperMetadata | None
 ) -> Paper | None:
-    """The library's copy of a PDF: the same file, or the same paper going by its details."""
+    """The library's copy of a PDF: the same paper going by its details, or the same file."""
     if metadata is not None:
-        if metadata.arxiv_id:
-            found = await _first(session, func.lower(Paper.arxiv_id) == metadata.arxiv_id.lower())
-            if found is not None:
-                return found
-        if metadata.doi:
-            found = await _first(session, func.lower(Paper.doi) == metadata.doi.lower())
-            if found is not None:
-                return found
-    rows = (
-        await session.execute(
-            select(Paper.id, Paper.title, Paper.year, Paper.pdf_key).order_by(Paper.created_at)
-        )
-    ).all()
-    title = normalize_title(metadata.title) if metadata is not None else ""
-    for row in rows:
+        found = await find_record(session, metadata)
+        if found is not None:
+            return found
+    rows = await session.execute(select(Paper.id, Paper.pdf_key).order_by(Paper.created_at))
+    for row in rows.all():
         if storage.holds(row.pdf_key, data):
             return await session.get(Paper, row.id)
-        if len(title.split()) < MIN_TITLE_WORDS or normalize_title(row.title) != title:
-            continue
-        year = metadata.year if metadata is not None else None
-        if year is None or row.year is None or abs(year - row.year) <= MAX_YEARS_APART:
+    return None
+
+
+async def find_record(session: AsyncSession, metadata: PaperMetadata) -> Paper | None:
+    """The library's copy of a paper, by arXiv ID, DOI, or title and year."""
+    if metadata.arxiv_id:
+        found = await _first(session, func.lower(Paper.arxiv_id) == metadata.arxiv_id.lower())
+        if found is not None:
+            return found
+    if metadata.doi:
+        found = await _first(session, func.lower(Paper.doi) == metadata.doi.lower())
+        if found is not None:
+            return found
+    title = normalize_title(metadata.title)
+    if len(title.split()) < MIN_TITLE_WORDS:
+        return None
+    rows = await session.execute(
+        select(Paper.id, Paper.title, Paper.year).order_by(Paper.created_at)
+    )
+    for row in rows.all():
+        if normalize_title(row.title) == title and (
+            metadata.year is None
+            or row.year is None
+            or abs(metadata.year - row.year) <= MAX_YEARS_APART
+        ):
             return await session.get(Paper, row.id)
     return None
 

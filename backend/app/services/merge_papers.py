@@ -1,0 +1,292 @@
+"""Brings several copies of one paper in the library together.
+
+A paper can be added more than once: from arXiv and again as an upload, or as a preprint and its
+published version. The reader's notes, chat and progress are then split between the copies. Merging
+moves all of it onto the copy the reader keeps, and only then removes the others.
+"""
+
+from collections import defaultdict
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models import ChatMessage, Highlight, MarginNote, Paper, PaperPage, ReadingMap
+from app.services.chat_memory import ChatMemory
+from app.services.duplicates import MAX_YEARS_APART, MIN_TITLE_WORDS
+from app.services.evidence_validator import comparable_text, validate_quotes
+from app.services.paper_check import normalize_title
+from app.services.pdf_text import clean_pages
+from app.services.prerequisites import PrereqStore
+from app.services.structured_summary import SummaryStore, recite
+from app.services.wikilinks import title_key
+
+STATUS_ORDER = ("not_started", "in_progress", "read")
+# Filled in from another copy when the kept one has nothing there.
+DETAILS = (
+    "year", "venue", "abstract", "doi", "arxiv_id", "source_url", "published_url", "volume",
+    "issue", "page_range", "publisher", "entry_type", "cite_key",
+)  # fmt: skip
+
+Pages = list[tuple[int, str]]
+
+
+@dataclass(frozen=True)
+class Copy:
+    paper: Paper
+    highlights: int = 0
+    margin_notes: int = 0
+    messages: int = 0
+
+    @property
+    def work(self) -> tuple[int, int, float]:
+        """How much of the reader's work this copy holds, to suggest the one to keep."""
+        paper = self.paper
+        marks = self.highlights + self.margin_notes + self.messages + 3 * bool(paper.summary)
+        opened = paper.last_opened_at.timestamp() if paper.last_opened_at else 0.0
+        return marks, STATUS_ORDER.index(paper.reading_status), opened
+
+
+def same_paper(a: Paper, b: Paper) -> bool:
+    if a.arxiv_id and b.arxiv_id:
+        return a.arxiv_id.lower() == b.arxiv_id.lower()
+    if a.doi and b.doi and a.doi.lower() == b.doi.lower():
+        return True
+    title = normalize_title(a.title)
+    if len(title.split()) < MIN_TITLE_WORDS or title != normalize_title(b.title):
+        return False
+    return a.year is None or b.year is None or abs(a.year - b.year) <= MAX_YEARS_APART
+
+
+async def find_copies(session: AsyncSession) -> list[list[Copy]]:
+    """Papers the library has more than once, the copy with the most work in it first."""
+    papers = list((await session.scalars(select(Paper).order_by(Paper.created_at))).all())
+    # Only papers that share an ID or a title are compared, so a large library stays quick.
+    buckets: dict[str, list[Paper]] = defaultdict(list)
+    for paper in papers:
+        title = normalize_title(paper.title)
+        for key in (title, paper.doi, paper.arxiv_id):
+            if key:
+                buckets[key.lower()].append(paper)
+    group_of: dict[str, list[Paper]] = {paper.id: [paper] for paper in papers}
+    for bucket in buckets.values():
+        for i, a in enumerate(bucket):
+            for b in bucket[i + 1 :]:
+                left, right = group_of[a.id], group_of[b.id]
+                # Every copy must match every other: a record with few details would otherwise
+                # tie two different papers together.
+                if left is right or not all(same_paper(x, y) for x in left for y in right):
+                    continue
+                left.extend(right)
+                for paper in right:
+                    group_of[paper.id] = left
+    groups = {id(g): g for g in group_of.values() if len(g) > 1}.values()
+    ids = [paper.id for group in groups for paper in group]
+    if not ids:
+        return []
+    highlights = await _counts(session, Highlight, ids)
+    notes = await _counts(session, MarginNote, ids)
+    messages = await _counts(session, ChatMessage, ids)
+    return [
+        sorted(
+            (
+                Copy(p, highlights.get(p.id, 0), notes.get(p.id, 0), messages.get(p.id, 0))
+                for p in g
+            ),
+            key=lambda copy: copy.work,
+            reverse=True,
+        )
+        for g in groups
+    ]
+
+
+async def _counts(
+    session: AsyncSession, model: type[Highlight | MarginNote | ChatMessage], ids: Sequence[str]
+) -> dict[str, int]:
+    rows = await session.execute(
+        select(model.paper_id, func.count()).where(model.paper_id.in_(ids)).group_by(model.paper_id)
+    )
+    return {paper_id: count for paper_id, count in rows}
+
+
+async def merge_into(
+    session: AsyncSession,
+    kept: Paper,
+    others: Sequence[Paper],
+    *,
+    prereqs: PrereqStore,
+    summaries: SummaryStore,
+) -> None:
+    """Move everything the reader made in ``others`` onto ``kept`` and delete those rows. The
+    caller commits, and then removes the files of the deleted copies."""
+    pages = await _pages(session, kept.id)
+    for other in others:
+        await _move_annotations(session, kept, pages, other)
+        _add_summary(kept, other)
+        _carry_progress(kept, other)
+        _fill_details(kept, other)
+        _carry_saved_ai(kept, pages, other, prereqs, summaries)
+    await _update_maps(session, kept.id, {p.id for p in others})
+    await _update_links(session, kept, others)
+    # A paper's rows are deleted with it, so what was moved has to be saved first.
+    await session.flush()
+    for other in others:
+        await session.delete(other)
+    await session.flush()
+
+
+def merged_memory_notes(memory: ChatMemory, kept: Paper, others: Iterable[Paper]) -> str:
+    """The reader's notes for the assistant from every copy, each once."""
+    notes = [memory.notes(paper.id) for paper in (kept, *others)]
+    return "\n\n".join(dict.fromkeys(note for note in notes if note))
+
+
+async def _pages(session: AsyncSession, paper_id: str) -> Pages:
+    rows = (
+        await session.execute(
+            select(PaperPage.page_number, PaperPage.text)
+            .where(PaperPage.paper_id == paper_id)
+            .order_by(PaperPage.page_number)
+        )
+    ).all()
+    texts = clean_pages([row.text for row in rows])
+    return [(row.page_number, text) for row, text in zip(rows, texts, strict=True)]
+
+
+async def _move_annotations(session: AsyncSession, kept: Paper, pages: Pages, other: Paper) -> None:
+    ours = dict(pages)
+    theirs = dict(await _pages(session, other.id))
+    # A page with the same words is laid out the same way, so marks keep their exact place.
+    same = {
+        number
+        for number, text in theirs.items()
+        if number in ours and comparable_text(text) == comparable_text(ours[number])
+    }
+    last_page = max(1, kept.page_count)
+
+    for highlight in await session.scalars(select(Highlight).where(Highlight.paper_id == other.id)):
+        if highlight.page_number in same:
+            highlight.paper_id = kept.id
+            continue
+        found = _find(pages, highlight.quote)
+        if found is not None:
+            highlight.paper_id = kept.id
+            highlight.page_number = found[0]
+            highlight.rects = []  # the reader then finds the words on the page
+            continue
+        # This version words it differently: keep the passage and the note in the margin.
+        note = f"“{highlight.quote.strip()}”\n\n{highlight.note}".strip()
+        session.add(
+            MarginNote(
+                paper_id=kept.id,
+                page_number=min(highlight.page_number, last_page),
+                y=highlight.rects[0]["y"] if highlight.rects else 0.1,
+                text=note,
+                created_at=highlight.created_at,
+            )
+        )
+
+    for margin_note in await session.scalars(
+        select(MarginNote).where(MarginNote.paper_id == other.id)
+    ):
+        margin_note.paper_id = kept.id
+        margin_note.page_number = min(margin_note.page_number, last_page)
+
+    all_same = len(same) == len(theirs) == len(ours)
+    for message in await session.scalars(
+        select(ChatMessage).where(ChatMessage.paper_id == other.id)
+    ):
+        message.paper_id = kept.id
+        if message.citations and not all_same:
+            message.citations = [_relocated(pages, c) for c in message.citations]
+
+
+def _find(pages: Pages, quote: str) -> tuple[int, int | None] | None:
+    citations = validate_quotes(pages, [quote]).citations
+    return (citations[0].page_number, citations[0].page_end) if citations else None
+
+
+def _relocated(pages: Pages, citation: dict[str, object]) -> dict[str, object]:
+    """A chat citation with its page in the kept copy, or as it was when the words differ."""
+    found = _find(pages, str(citation.get("quote", "")))
+    if found is None:
+        return citation
+    moved = {k: v for k, v in citation.items() if k != "page_end"} | {"page_number": found[0]}
+    return moved | ({"page_end": found[1]} if found[1] else {})
+
+
+def _add_summary(kept: Paper, other: Paper) -> None:
+    text = other.summary.strip()
+    if text and text not in kept.summary:
+        kept.summary = f"{kept.summary.rstrip()}\n\n{text}".strip()
+
+
+def _carry_progress(kept: Paper, other: Paper) -> None:
+    kept.reading_status = max(kept.reading_status, other.reading_status, key=STATUS_ORDER.index)
+    opened = [p for p in (kept, other) if p.last_opened_at is not None]
+    if opened:
+        latest = max(opened, key=lambda p: p.last_opened_at.timestamp() if p.last_opened_at else 0)
+        kept.last_opened_at = latest.last_opened_at
+        kept.last_page = min(latest.last_page or 1, max(1, kept.page_count))
+    if kept.folder_id is None:
+        kept.folder_id = other.folder_id
+
+
+def _fill_details(kept: Paper, other: Paper) -> None:
+    if kept.details_source == "pdf" and other.details_source not in (None, "pdf"):
+        # Read off the file, so incomplete: the other copy has a real record.
+        for field in ("title", "authors", *DETAILS, "details_source"):
+            if getattr(other, field):
+                setattr(kept, field, getattr(other, field))
+    for field in DETAILS:
+        if getattr(kept, field) in (None, ""):
+            setattr(kept, field, getattr(other, field))
+    if not kept.authors:
+        kept.authors = list(other.authors)
+
+
+def _carry_saved_ai(
+    kept: Paper, pages: Pages, other: Paper, prereqs: PrereqStore, summaries: SummaryStore
+) -> None:
+    """Keep a summary or Guide that was paid for, when the kept copy has none."""
+    if summaries.read(kept.id) is None and (summary := summaries.read(other.id)) is not None:
+        checked = recite(pages, summary)
+        if checked.points:
+            summaries.write(kept.id, checked)
+    if prereqs.read(kept.id) is None and (guide := prereqs.read(other.id)) is not None:
+        prereqs.write(kept.id, guide)
+
+
+async def _update_maps(session: AsyncSession, kept_id: str, gone: set[str]) -> None:
+    for reading_map in await session.scalars(select(ReadingMap)):
+        if not any(item["paper_id"] in gone for item in reading_map.items):
+            continue
+        items: dict[str, dict[str, object]] = {}
+        for item in reading_map.items:
+            paper_id = kept_id if item["paper_id"] in gone else item["paper_id"]
+            items.setdefault(paper_id, {**item, "paper_id": paper_id})
+        reading_map.items = list(items.values())  # a new list, so the JSON column sees it
+
+
+async def _update_links(session: AsyncSession, kept: Paper, others: Sequence[Paper]) -> None:
+    """Point [[links]] in the reader's notes at the kept copy."""
+    swaps = [(f"[[paper:{p.id}", f"[[paper:{kept.id}") for p in others]
+    swaps += [
+        (f"[[{p.title}{end}", f"[[{kept.title}{end}")
+        for p in others
+        if title_key(p.title) != title_key(kept.title)
+        for end in ("]]", "|")
+    ]
+
+    def swapped(text: str) -> str:
+        for old, new in swaps:
+            text = text.replace(old, new)
+        return text
+
+    for paper in await session.scalars(select(Paper).where(Paper.summary.contains("[["))):
+        paper.summary = swapped(paper.summary)
+    for highlight in await session.scalars(select(Highlight).where(Highlight.note.contains("[["))):
+        highlight.note = swapped(highlight.note)
+    for note in await session.scalars(select(MarginNote).where(MarginNote.text.contains("[["))):
+        note.text = swapped(note.text)

@@ -2,6 +2,7 @@ import asyncio
 import logging
 from dataclasses import dataclass
 
+from app.domain.letters import with_accents
 from app.domain.paper import PaperMetadata
 from app.domain.printed_venue import with_printed_venue
 from app.providers.arxiv import ArxivProvider
@@ -24,9 +25,13 @@ IDENTIFY_SECONDS = 12.0
 # or when enough papers cite it. Crossref also holds reposts and copies under the same title.
 WELL_CITED = 20
 PUBLISHED = {"article-journal", "paper-conference", "chapter", "book"}
+# How long to look for a conference paper's own page, volume and pages.
+PROCEEDINGS_SECONDS = 8.0
 # How long to look for a downloadable copy of a DOI's paper, and how many links to try.
 OPEN_COPY_SECONDS = 60.0
 MAX_COPIES = 6
+# A preprint and the published version are a few years apart at most.
+MAX_YEARS_APART = 3
 _FAILED = (PaperNotFoundError, ProviderResponseError)
 
 
@@ -65,7 +70,9 @@ class LinkImporter:
             data = await self._fetcher.fetch(pdf_url)
             return ImportedPdf(
                 data,
-                _with_printed_venue(await self._published(metadata), data),
+                await self._with_proceedings(
+                    _with_printed_venue(await self._published(metadata), data)
+                ),
                 metadata.landing_page_url or pdf_url,
                 f"{parsed.value}.pdf",
             )
@@ -153,10 +160,16 @@ class LinkImporter:
         except TimeoutError:
             logger.info("identify.failed", extra={"reason": "timeout"})
             return None
-        return with_printed_venue(found, extracted.pages[0]) if found else None
+        if found is None:
+            return None
+        return await self._with_proceedings(with_printed_venue(found, extracted.pages[0]))
 
     async def lookup(self, query: str) -> PaperMetadata | None:
         """The record for a DOI, an arXiv ID or link, or a title that a reader typed in."""
+        found = await self._lookup(query)
+        return await self._with_proceedings(found) if found else None
+
+    async def _lookup(self, query: str) -> PaperMetadata | None:
         try:
             parsed = parse_link(query)
         except UnsupportedLinkError:
@@ -258,6 +271,37 @@ class LinkImporter:
             return preprint
         return _merge(record, preprint)
 
+    async def _with_proceedings(self, record: PaperMetadata) -> PaperMetadata:
+        """A paper without a DOI, completed from the proceedings it appeared in. NeurIPS, ICML and
+        ICLR register no DOIs, so Crossref does not know them; OpenAlex has their pages. It also
+        has authors' accents, which arXiv often drops."""
+        if record.doi or self._openalex is None:
+            return record
+        try:
+            async with asyncio.timeout(PROCEEDINGS_SECONDS):
+                found = await self._openalex.search_title(record.title)
+        except (TimeoutError, *_FAILED) as error:
+            logger.info("import.proceedings_failed", extra={"reason": str(error)})
+            return record
+        same = [r for r in found if _same_work(record, r)]
+        if not same:
+            return record
+        authors = with_accents(record.authors, tuple(a for r in same for a in r.authors))
+        record = record.model_copy(update={"authors": authors})
+        known = next((r for r in same if r.published_url), None)
+        if known is None or record.entry_type not in (None, "article", "paper-conference"):
+            return record
+        return record.model_copy(
+            update={
+                "venue": record.venue or known.venue,
+                "year": record.year if record.venue else known.year or record.year,
+                "volume": record.volume or known.volume,
+                "page_range": record.page_range or known.page_range,
+                "published_url": known.published_url,
+                "entry_type": "paper-conference",
+            }
+        )
+
     async def _crossref_doi(self, doi: str) -> PaperMetadata | None:
         if self._crossref is None:
             return None
@@ -266,6 +310,17 @@ class LinkImporter:
         except _FAILED as error:
             logger.info("identify.failed", extra={"reason": str(error)})
             return None
+
+
+def _same_work(ours: PaperMetadata, theirs: PaperMetadata) -> bool:
+    if title_match(ours.title, theirs.title) < 0.97:
+        return False
+    if ours.year and theirs.year and abs(ours.year - theirs.year) > MAX_YEARS_APART:
+        return False
+    if ours.arxiv_id and theirs.arxiv_id:
+        return ours.arxiv_id == theirs.arxiv_id
+    first = normalize_title(ours.authors[0]) if ours.authors else ""
+    return bool(first) and first in {normalize_title(a) for a in theirs.authors}
 
 
 def _with_printed_venue(record: PaperMetadata, data: bytes) -> PaperMetadata:

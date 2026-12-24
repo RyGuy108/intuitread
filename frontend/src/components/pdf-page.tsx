@@ -3,7 +3,7 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { findQuote } from "@/lib/anchors";
+import { findQuote, findQuotePart } from "@/lib/anchors";
 import type { Highlight, MarginNote, Rect } from "@/lib/api";
 import { dropDraft, highlightDraft, keepDraft, keepNewNote, marginDraft, newMarginDraft, readDraft, readNewNote } from "@/lib/drafts";
 import { textInside, toPageRects, type Box, type TextBox } from "@/lib/geometry";
@@ -41,8 +41,8 @@ interface PdfPageProps extends PageActions {
   blocks?: Block[];
   showMargin: boolean;
   pulse: boolean;
-  /** A sentence to find on this page, flash and scroll to (from a citation). */
-  flash?: { quote?: string; box?: Rect; key: number } | null;
+  /** A sentence to find, flash and scroll to (from a citation). It may run on to `pageEnd`. */
+  flash?: { page: number; pageEnd?: number | null; quote?: string; box?: Rect; key: number } | null;
   /** What can be clicked on this page: citations, links inside the paper, web links. */
   links?: PageLink[];
   /** Where a link goes, and the reference entry it points at when it is a citation. */
@@ -213,11 +213,11 @@ export function PdfPage(props: PdfPageProps) {
     // A place on the page is known at once; a sentence has to wait for the page's text.
     if (!props.flash.box && (!textVersion || !layer || !props.flash.quote)) return;
     flashed.current = props.flash.key;
-    const rects = props.flash.box ? [props.flash.box] : quoteRects(layer!, page, props.flash.quote!);
+    const rects = props.flash.box ? [props.flash.box] : quoteRects(layer!, page, props.flash.quote!, flashPart(props.flash, pageNumber));
     setFlashRects(rects);
     const root = wrapper.current?.closest(".pages");
     // Following a link has already scrolled to its box; a second scroll could only move it away.
-    if (rects.length && root && !props.flash.box) {
+    if (rects.length && root && !props.flash.box && pageNumber === props.flash.page) {
       // Where the sentence is now, in the scroll container's coordinates; this replaces the
       // scroll to the top of the page that may still be under way.
       const sentenceTop = page.top + rects[0].y * height;
@@ -805,7 +805,13 @@ function MarginColumn({
   );
 }
 
-function quoteRects(layer: HTMLElement, page: DOMRect, quote: string): Rect[] {
+/** Which part of a quote that runs over a page break stands on this page. */
+function flashPart(flash: { page: number; pageEnd?: number | null }, page: number): "start" | "end" | null {
+  if (!flash.pageEnd || flash.pageEnd === flash.page) return null;
+  return page === flash.page ? "start" : "end";
+}
+
+function quoteRects(layer: HTMLElement, page: DOMRect, quote: string, part: "start" | "end" | null = null): Rect[] {
   const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
   const starts: number[] = [];
@@ -815,7 +821,7 @@ function quoteRects(layer: HTMLElement, page: DOMRect, quote: string): Rect[] {
     nodes.push(node as Text);
     joined += `${node.textContent ?? ""} `;
   }
-  const found = findQuote(joined, quote);
+  const found = findQuote(joined, quote) ?? (part && findQuotePart(joined, quote, part));
   if (!found) return [];
   const locate = (offset: number): [Text, number] => {
     let index = starts.length - 1;

@@ -61,6 +61,8 @@ class Candidate:
     sources: set[str] = field(default_factory=set)
     score: float = 0.0
     found_by: str = "search"
+    # How many of the closest matches cite it, when counted (reading maps).
+    cited_here: int = 0
 
 
 @dataclass
