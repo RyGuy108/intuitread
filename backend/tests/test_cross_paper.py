@@ -55,12 +55,16 @@ class ScriptedExplainer(DemoExplainer):
         self.answer = "Full attention is slow [{0}]."
         self.cites: list[str] = [FULL]
         self.look_for: list[str] = []
+        self.empty = 0  # replies with nothing in them before an answer
         self.relations: list[tuple[str, Relation]] = []
         self.error: Exception | None = None
 
     async def ask_folder(self, folder: FolderContext, request: FolderRequest) -> FolderDraft:
         self.folders.append((folder, request))
         if self.look_for and not request.looked_for:
+            return FolderDraft(look_for=self.look_for)
+        if self.empty:
+            self.empty -= 1
             return FolderDraft(look_for=self.look_for)
         if self.error:
             raise self.error
@@ -253,6 +257,27 @@ def test_other_words_are_looked_for_when_asked(
     assert answer["quotes"][0]["page_number"] == 2
 
 
+@pytest.mark.parametrize("look_for", [[], ["whole books"]])
+def test_a_reply_without_an_answer_is_asked_for_again(
+    client: TestClient, explainer: ScriptedExplainer, look_for: list[str]
+) -> None:
+    """Also when it asks to look again after the app has looked."""
+    top = folder(client)
+    add(client, SLOW_PAPER, "Slow", folder_id=top)
+    explainer.look_for = look_for
+    explainer.empty = 1
+    last = ask(client, top, "Is attention slow?")[-1]
+    assert last["error"] is None
+    assert last["result"][1]["content"].startswith("Full attention is slow")
+    *before, insisting = [request for _, request in explainer.folders]
+    assert insisting.must_answer and not any(request.must_answer for request in before)
+    assert list(insisting.looked_for) == look_for
+    assert insisting.excerpts == before[-1].excerpts
+
+    explainer.empty = 2
+    assert "wrote no answer" in ask(client, top, "Is attention slow?")[-1]["error"]
+
+
 def test_the_readers_own_words_count(client: TestClient, explainer: ScriptedExplainer) -> None:
     top = folder(client)
     paper = add(client, SLOW_PAPER, "Slow", folder_id=top)
@@ -353,6 +378,16 @@ def test_the_folder_is_cached_and_the_passages_are_not() -> None:
     assert "[P1] On Attention (A, B, C et al., 2017)\n[E1] One." in sent["system"][-1]["text"]
     assert sent["system"][-1]["cache_control"]
     assert "[P1], p. 4, noted: [E2] Two. [E3] Three." in json.dumps(sent["messages"])
+
+
+def test_an_answer_that_must_come_cannot_be_put_off() -> None:
+    client = FakeClient(json.dumps({"answer": "Yes [E1]."}))
+    request = FolderRequest("Is it?", Level.GRAD, [], must_answer=True)
+    draft = asyncio.run(_explainer(client).ask_folder(FolderContext("Mine", PAPERS), request))
+    assert draft.answer == "Yes [E1]."
+    sent = client.calls[0]
+    assert sent["output_config"]["format"]["schema"]["required"] == ["answer"]
+    assert "a question to answer now" in json.dumps(sent["messages"])
 
 
 def test_connecting_asks_for_a_quick_answer() -> None:

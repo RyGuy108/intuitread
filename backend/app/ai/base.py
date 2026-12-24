@@ -419,6 +419,8 @@ class ListChatRequest:
     conversation: str = ""
     # Set when the model asked for searches and they have been run: now it must answer.
     found: FoundPapers | None = None
+    # Set after a reply with no answer in it: there is then no field but the answer to fill in.
+    must_answer: bool = False
     on_text: AnswerWatcher | None = None
 
 
@@ -480,6 +482,8 @@ class FolderRequest:
     conversation: str = ""
     # The other wordings the model asked for, once they have been looked for: now it must answer.
     looked_for: Sequence[str] = ()
+    # Set after a reply with no answer in it: there is then no field but the answer to fill in.
+    must_answer: bool = False
     on_text: AnswerWatcher | None = None
 
 

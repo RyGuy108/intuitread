@@ -84,6 +84,7 @@ from app.ai.hosted_explainer import (
     PLAN_SCHEMA,
     SCREEN_SCHEMA,
     THEME_SCHEMA,
+    answer_only,
     picks_from_titles,
     point_watcher,
 )
@@ -326,7 +327,8 @@ class CustomExplainer:
             space = room - len(LIST_SYSTEM_PROMPT) - len(user)
             return f"{LIST_SYSTEM_PROMPT}\n\n{_list(listed, space)}", user
 
-        return await self._send(ListChatDraft, LIST_SCHEMA, build, on_text=request.on_text)
+        schema = answer_only(LIST_SCHEMA) if request.must_answer else LIST_SCHEMA
+        return await self._send(ListChatDraft, schema, build, on_text=request.on_text)
 
     async def ask_folder(self, folder: FolderContext, request: FolderRequest) -> FolderDraft:
         brief = replace(request, conversation=request.conversation[-MEMORY_CHARS:])
@@ -348,7 +350,8 @@ class CustomExplainer:
                 else:
                     return system, user
 
-        return await self._send(FolderDraft, FOLDER_SCHEMA, build, on_text=request.on_text)
+        schema = answer_only(FOLDER_SCHEMA) if request.must_answer else FOLDER_SCHEMA
+        return await self._send(FolderDraft, schema, build, on_text=request.on_text)
 
     async def organize(self, request: OrganizeRequest) -> OrganizeDraft:
         brief = replace(request, conversation=request.conversation[-MEMORY_CHARS:])
