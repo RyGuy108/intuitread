@@ -3,7 +3,7 @@ import asyncio
 import httpx
 
 from app.ai.demo_explainer import DemoExplainer
-from app.check_recommendations import TOPICS, check_topic, openalex_problem, report
+from app.check_recommendations import TOPICS, Outcome, check_topic, openalex_problem, report
 from app.domain.paper import PaperMetadata
 from app.providers.openalex import OpenAlexProvider
 from app.services.reading_map import ReadingMapFinder
@@ -49,7 +49,9 @@ def test_says_when_another_service_failed() -> None:
     )
     outcome = asyncio.run(check_topic(TOPIC, ReadingMapFinder(search), None))  # type: ignore[arg-type]
     assert outcome.untested == "" and outcome.offered == 1
-    assert "- Semantic Scholar did not answer any search." in report([outcome], with_model=False)
+    fine = Outcome("another topic", [])
+    text = report([outcome, fine], with_model=False)
+    assert "- In 1 of 2 topics, Semantic Scholar did not answer any search." in text
 
 
 def _problem(response: httpx.Response, topics: int) -> str | None:
