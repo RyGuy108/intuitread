@@ -183,24 +183,8 @@ class PaperChecker:
         if found is None or isinstance(found, str):
             return found or "not_found"
         source, record = found
-        return CheckedPaper(
-            title=record.title,
-            authors=list(record.authors),
-            year=record.year,
-            venue=record.venue,
-            abstract=record.abstract,
-            arxiv_id=record.arxiv_id,
-            doi=record.doi,
-            url=record.landing_page_url
-            or (f"https://arxiv.org/abs/{record.arxiv_id}" if record.arxiv_id else None)
-            or (f"https://doi.org/{record.doi}" if record.doi else None),
-            source=source,
-            reason=suggestion.reason,
-            link=import_link(record),
-            library_paper_id=library_owner(library, record),
-            retracted=record.retracted,
-            optional=suggestion.optional,
-        )
+        checked = from_record(record, source, suggestion.reason, library)
+        return checked.model_copy(update={"optional": suggestion.optional})
 
     async def _lookup(self, suggestion: PaperSuggestion) -> tuple[str, PaperMetadata] | str | None:
         key = (
@@ -235,6 +219,34 @@ class PaperChecker:
         if len(self._cache) > 2000:
             self._cache.clear()
         self._cache[key] = value
+
+
+def record_url(record: PaperMetadata) -> str | None:
+    return (
+        record.landing_page_url
+        or (f"https://arxiv.org/abs/{record.arxiv_id}" if record.arxiv_id else None)
+        or (f"https://doi.org/{record.doi}" if record.doi else None)
+    )
+
+
+def from_record(
+    record: PaperMetadata, source: str, reason: str, library: Sequence[LibraryEntry]
+) -> CheckedPaper:
+    return CheckedPaper(
+        title=record.title,
+        authors=list(record.authors),
+        year=record.year,
+        venue=record.venue,
+        abstract=record.abstract,
+        arxiv_id=record.arxiv_id,
+        doi=record.doi,
+        url=record_url(record),
+        source=source,
+        reason=reason,
+        link=import_link(record),
+        library_paper_id=library_owner(library, record),
+        retracted=record.retracted,
+    )
 
 
 def import_link(record: PaperMetadata) -> str | None:

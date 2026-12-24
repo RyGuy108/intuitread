@@ -36,6 +36,7 @@ from app.ai.base import (
     DigestStage,
     Explainer,
     ExplainRequest,
+    FoundPapers,
     Level,
     ListChatRequest,
     ListContext,
@@ -79,6 +80,28 @@ CANDIDATES = (
     ),
     MapCandidate("A Field Guide to the Mosses of Oregon", ["A. Botanist"], 1998, ""),
     MapCandidate(TITLE, ["Ashish Vaswani"], 2017, ""),
+)
+
+# A question the review's own papers can't settle, and what a search for it finds.
+GAP_QUESTION = "Is a benchmark of Hindu religious texts for language models a gap? Give me a topic."
+GAP_FOUND = (
+    ListedPaper(
+        "",
+        "SANSKRITI: A Comprehensive Benchmark for Evaluating Language Models' Knowledge of Indian "
+        "Culture",
+        ["Arijit Maji"],
+        2025,
+        text="We present a benchmark of question-answer pairs on Indian culture, covering rituals, "
+        "history, tourism, cuisine, dance, costume, language, art, festivals and religion.",
+    ),
+    ListedPaper(
+        "",
+        "KGQA4HS: A Knowledge Graph Question Answering Model for Hindu Scriptures",
+        [],
+        2026,
+        text="We build a knowledge graph from Hindu scriptures and answer questions over it.",
+    ),
+    ListedPaper("", "A Field Guide to the Mosses of Oregon", ["A. Botanist"], 1998),
 )
 
 REVIEW_QUESTION = (
@@ -441,6 +464,31 @@ async def run_checks(
         result.check("suggests no outside papers unasked", not draft.papers)
 
     await step("Ask about a list of papers", list_chat)
+
+    async def beyond_the_list(result: Result) -> None:
+        listed = [
+            ListedPaper(str(n), p.title, p.authors, p.year, text=p.abstract)
+            for n, p in enumerate(REVIEW_PAPERS, 1)
+        ]
+        context = ListContext("review", f"Research question: {REVIEW_QUESTION}", listed)
+        ask = ListChatRequest(GAP_QUESTION, Level.GRAD)
+        first = await explainer.list_chat(context, ask)
+        result.check("asks for searches first", bool(first.searches) and not first.answer.strip())
+        found = FoundPapers(first.searches or ["Hindu scripture language models"], GAP_FOUND)
+        draft = await explainer.list_chat(context, replace(ask, found=found))
+        result.output = (
+            f"**{GAP_QUESTION}**\n\nSearches: {'; '.join(first.searches)}\n\n{draft.answer}"
+        )
+        result.check("then answers", bool(draft.answer.strip()) and not draft.searches)
+        result.check("names a paper it found", bool(re.search(r"\bS[12]\b", draft.answer)))
+        result.check(
+            "does not send the reader off to search",
+            not re.search(
+                r"(?i)\b(run|try) (a|another|the) search|before you commit", draft.answer
+            ),
+        )
+
+    await step("Ask about something beyond the list", beyond_the_list)
 
     async def themes(result: Result) -> None:
         draft = await explainer.map_themes(ThemeRequest(REVIEW_QUESTION, THEME_PAPERS))

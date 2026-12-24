@@ -471,7 +471,13 @@ export interface ListMessage {
   quotes: Array<{ quote: string; paper_id: string }>;
   /** Papers suggested from outside the list, each found in a paper database. */
   papers: CheckedPaper[];
-  extra: { not_found?: string[]; unchecked?: string[] };
+  extra: {
+    not_found?: string[];
+    unchecked?: string[];
+    /** The searches run to answer it, and the services that did not answer them. */
+    searched?: string[];
+    search_failed?: string[];
+  };
   created_at: string;
 }
 
@@ -663,6 +669,7 @@ async function previewReadingMap(
 }
 
 interface AnswerEvent<T> {
+  searching: string[] | null;
   text: string | null;
   restart: boolean;
   result: T | null;
@@ -670,8 +677,16 @@ interface AnswerEvent<T> {
   status: number | null;
 }
 
-/** Ask for an answer, hearing the whole of it so far each time more has been written. */
-async function streamAnswer<T>(path: string, body: unknown, onText: (text: string) => void): Promise<T> {
+/**
+ * Ask for an answer, hearing the whole of it so far each time more has been written, and any
+ * searches run before it.
+ */
+async function streamAnswer<T>(
+  path: string,
+  body: unknown,
+  onText: (text: string) => void,
+  onSearch?: (queries: string[]) => void,
+): Promise<T> {
   const response = await send(path, json("POST", body));
   let text = "";
   try {
@@ -679,6 +694,12 @@ async function streamAnswer<T>(path: string, body: unknown, onText: (text: strin
       for await (const event of readLines<AnswerEvent<T>>(response.body)) {
         if (event.error !== null) throw new ApiError(event.error, event.status ?? 500);
         if (event.result !== null) return event.result;
+        if (event.searching) {
+          text = "";
+          onText(text);
+          onSearch?.(event.searching);
+          continue;
+        }
         text = event.restart ? (event.text ?? "") : text + (event.text ?? "");
         onText(text);
       }
@@ -849,8 +870,13 @@ export const client = {
   clearLibraryChat: () => request<void>("/library/chat", { method: "DELETE" }),
 
   listChat: (path: ListPath) => request<ListMessage[]>(`/${path}/chat`),
-  askList: (path: ListPath, question: string, level: Level, onText: (text: string) => void) =>
-    streamAnswer<ListMessage[]>(`/${path}/chat/stream`, { question, level }, onText),
+  askList: (
+    path: ListPath,
+    question: string,
+    level: Level,
+    onText: (text: string) => void,
+    onSearch: (queries: string[]) => void,
+  ) => streamAnswer<ListMessage[]>(`/${path}/chat/stream`, { question, level }, onText, onSearch),
   clearListChat: (path: ListPath) => request<void>(`/${path}/chat`, { method: "DELETE" }),
 
   previewReadingMap,

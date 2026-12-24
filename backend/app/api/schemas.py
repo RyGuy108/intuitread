@@ -370,8 +370,10 @@ class ListMessageOut(BaseModel):
 
 
 class AnswerEvent(BaseModel):
-    """One line of a streamed answer: exactly one of text, result and error."""
+    """One line of a streamed answer: exactly one of searching, text, result and error."""
 
+    # The searches being run before the answer is written.
+    searching: list[str] | None = None
     text: str | None = None
     # The text replaces what was sent before: another model took over and began again.
     restart: bool = False

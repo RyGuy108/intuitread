@@ -541,7 +541,7 @@ export function ReviewDetail({
           open={asking}
           papers={papers}
           intro="Ask for guidance on these results. Answers link to the papers they mention."
-          sees="Knows the abstracts, not the full papers."
+          sees="Knows the abstracts, and searches for more when needed."
           starters={REVIEW_STARTERS}
           onShowPaper={showPaper}
           onAdded={onLibraryChanged}

@@ -296,6 +296,16 @@ class ListContext:
 
 
 @dataclass(frozen=True)
+class FoundPapers:
+    """What the searches run for one question found: real records that are not in the list."""
+
+    queries: Sequence[str]
+    papers: Sequence[ListedPaper]
+    # Services that did not answer, so that finding nothing there proves nothing.
+    failed: Sequence[str] = ()
+
+
+@dataclass(frozen=True)
 class ListChatRequest:
     question: str
     level: Level
@@ -303,14 +313,19 @@ class ListChatRequest:
     state: str = ""
     # The chat so far.
     conversation: str = ""
+    # Set when the model asked for searches and they have been run: now it must answer.
+    found: FoundPapers | None = None
     on_text: AnswerWatcher | None = None
 
 
 class ListChatDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    # Names listed papers by number, as "[P3]".
-    answer: str
+    # Searches to run before answering, when the list can't settle the question. The answer is
+    # then empty, and the model is asked again with what they found.
+    searches: list[str] = Field(default_factory=list)
+    # Names listed papers by number, as "[P3]", and papers just found as "[S3]".
+    answer: str = ""
     # Sentences copied from the listed papers.
     quotes: list[str] = Field(default_factory=list)
     # Papers from outside the list, when the reader asks for some.

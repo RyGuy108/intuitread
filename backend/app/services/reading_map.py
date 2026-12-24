@@ -16,7 +16,6 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from app.ai.base import Explainer, Level, MapCandidate, ReadingMapRequest, ReviewPlanRequest
-from app.domain.paper import PaperMetadata
 from app.services.literature_review import clean_queries
 from app.services.literature_search import (
     Candidate,
@@ -29,8 +28,7 @@ from app.services.literature_search import (
 from app.services.paper_check import (
     CheckedPaper,
     LibraryEntry,
-    import_link,
-    library_owner,
+    from_record,
     normalize_title,
 )
 
@@ -242,20 +240,4 @@ def _landmarks_first(
 
 
 def _checked(candidate: Candidate, reason: str, library: Sequence[LibraryEntry]) -> CheckedPaper:
-    record: PaperMetadata = candidate.record
-    return CheckedPaper(
-        title=record.title,
-        authors=list(record.authors),
-        year=record.year,
-        venue=record.venue,
-        abstract=record.abstract,
-        arxiv_id=record.arxiv_id,
-        doi=record.doi,
-        url=record.landing_page_url
-        or (f"https://arxiv.org/abs/{record.arxiv_id}" if record.arxiv_id else None)
-        or (f"https://doi.org/{record.doi}" if record.doi else None),
-        source=min(candidate.sources),
-        reason=reason,
-        link=import_link(record),
-        library_paper_id=library_owner(library, record),
-    )
+    return from_record(candidate.record, min(candidate.sources), reason, library)

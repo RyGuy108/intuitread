@@ -678,7 +678,7 @@ export function ReadingMapDetail({
           open={asking}
           papers={chatPapers}
           intro="Ask for guidance on this map. Answers link to the papers they mention."
-          sees="Knows the abstracts and reading notes."
+          sees="Knows the abstracts and notes, and searches for more when needed."
           starters={MAP_STARTERS}
           folderId={map.folder_id}
           onShowPaper={showPaper}

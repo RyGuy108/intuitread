@@ -12,6 +12,7 @@ from app.services.chat_memory import ChatMemory
 from app.services.details_lookup import DetailsLookup
 from app.services.importer import LinkImporter
 from app.services.literature_review import ReviewRunner
+from app.services.literature_search import LiteratureSearch
 from app.services.paper_check import PaperChecker
 from app.services.paper_prep import PaperPrep
 from app.services.prerequisites import PrereqStore
@@ -77,6 +78,11 @@ def get_map_finder(request: Request) -> ReadingMapFinder:
     return finder
 
 
+def get_list_search(request: Request) -> LiteratureSearch:
+    search: LiteratureSearch = request.app.state.list_search
+    return search
+
+
 def get_review_runner(request: Request) -> ReviewRunner:
     runner: ReviewRunner = request.app.state.reviews
     return runner
@@ -90,6 +96,7 @@ def get_answers(request: Request) -> AnswerStreams:
 AnswersDep = Annotated[AnswerStreams, Depends(get_answers)]
 ReviewRunnerDep = Annotated[ReviewRunner, Depends(get_review_runner)]
 MapFinderDep = Annotated[ReadingMapFinder, Depends(get_map_finder)]
+ListSearchDep = Annotated[LiteratureSearch, Depends(get_list_search)]
 CheckerDep = Annotated[PaperChecker, Depends(get_checker)]
 PrereqDep = Annotated[PrereqStore, Depends(get_prereqs)]
 SummaryDep = Annotated[SummaryStore, Depends(get_summaries)]

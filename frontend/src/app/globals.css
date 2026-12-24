@@ -6075,6 +6075,9 @@ kbd {
 .listChatStatus {
   margin-left: 0;
 }
+.listSearched {
+  margin: 10px 0 0;
+}
 .paperRef {
   display: inline;
   padding: 0;

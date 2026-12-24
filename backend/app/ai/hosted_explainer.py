@@ -138,6 +138,17 @@ OUTPUT_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 
+# The chat about a list caches the list, not a paper, so it has a format of its own. `searches`
+# comes first: whether to look further is decided before a word of the answer is written.
+LIST_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "searches": {"type": "array", "items": {"type": "string"}},
+        **{name: OUTPUT_SCHEMA["properties"][name] for name in ("answer", "quotes", "papers")},
+    },
+    "required": ["searches", "answer", "quotes", "papers"],
+    "additionalProperties": False,
+}
 
 # Literature reviews send no paper to cache, so they can use formats of their own.
 PLAN_SCHEMA: dict[str, Any] = {
@@ -386,10 +397,9 @@ class HostedExplainer(ABC):
         system = [Block(LIST_SYSTEM_PROMPT), Block(list_block(listed), Keep.LONG)]
         question = Question(list_chat_instruction(request))
         task = Task.REVIEW if listed.kind == "review" else Task.MAP
-        out = await self._send_as(
-            Output, OUTPUT_SCHEMA, system, question, task, on_text=request.on_text
+        return await self._send_as(
+            ListChatDraft, LIST_SCHEMA, system, question, task, on_text=request.on_text
         )
-        return ListChatDraft(answer=out.answer, quotes=out.quotes, papers=out.papers)
 
     async def reading_map(self, request: ReadingMapRequest) -> ReadingMapDraft:
         system = [Block(READING_MAP_SYSTEM_PROMPT)]
