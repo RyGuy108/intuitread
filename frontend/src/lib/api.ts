@@ -152,6 +152,8 @@ export interface Usage {
   /** From 0 to 1. */
   budget_used: number | null;
   renews_at: string | null;
+  /** Whether the plan includes checking drafts. True where nothing is limited. */
+  draft_checks: boolean;
   /** How many share the papers included: more than one in a team on a plan of its own. */
   people: number;
 }

@@ -9,6 +9,7 @@ from typing import Annotated
 from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile, status
 from sqlalchemy import select
 
+from app.ai.base import AILimitError
 from app.api.deps import ManuscriptsDep, SessionDep
 from app.api.schemas import (
     MAX_DRAFT_CHARS,
@@ -21,6 +22,7 @@ from app.db.models import Folder, ManuscriptCheck, Paper
 from app.services.manuscript import UnreadableDraftError, draft_title, read_draft
 from app.services.manuscript_check import CheckedClaim
 from app.services.pdf_text import InvalidPdfError
+from app.services.plans import allow_draft_check
 
 router = APIRouter(tags=["drafts"])
 
@@ -111,11 +113,15 @@ async def list_manuscripts(
 
 @router.post("/manuscripts", response_model=ManuscriptOut, status_code=status.HTTP_202_ACCEPTED)
 async def check_manuscript(
-    payload: ManuscriptIn, session: SessionDep, checker: ManuscriptsDep
+    payload: ManuscriptIn, request: Request, session: SessionDep, checker: ManuscriptsDep
 ) -> ManuscriptOut:
     """Start checking a draft. Read it again until ``status`` is no longer "running": its
     ``claims`` fill in meanwhile. Uses AI: one call for every 120 sentences, and one for every six
     claims."""
+    try:
+        await allow_draft_check(session, request.app.state.settings)
+    except AILimitError as error:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(error)) from error
     if payload.folder_id and await session.get(Folder, payload.folder_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
     check = ManuscriptCheck(

@@ -33,13 +33,13 @@ the most, and it runs on your key: a person can cost up to the amount in the tab
 A hosted copy limits the AI by plan. There are no payments yet, so everyone starts on Free and
 `set_plan` changes it. On your own computer nothing is limited.
 
-| Plan | New papers a month | Most the AI can cost a month |
-|---|---|---|
-| Free | 5 | $0.75 |
-| Plus | 30 | $5.25 |
-| Pro | 66 | $11.55 |
-| Max | 175 | $30.63 |
-| Enterprise | 100 | $17.50 |
+| Plan | New papers a month | Most the AI can cost a month | Check a draft |
+|---|---|---|---|
+| Free | 5 | $0.75 | No |
+| Plus | 30 | $5.25 | Yes |
+| Pro | 66 | $11.55 | Yes |
+| Max | 175 | $30.63 | Yes |
+| Enterprise | 100 | $17.50 | Yes |
 
 A call already running when the limit is reached is finished, so someone can go a little over. Set a
 monthly spending limit with Anthropic or OpenAI too, as the last safeguard.

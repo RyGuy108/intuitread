@@ -28,10 +28,12 @@ class Plan:
     papers: int
     # The most the AI may cost in a month.
     budget_usd: float
+    # One check of a whole draft can cost most of what Free may cost in a month.
+    draft_checks: bool = True
 
 
 PLANS = {
-    "free": Plan("Free", 5, 0.75),
+    "free": Plan("Free", 5, 0.75, draft_checks=False),
     "plus": Plan("Plus", 30, 5.25),
     "pro": Plan("Pro", 66, 11.55),
     "max": Plan("Max", 175, 30.63),
@@ -49,6 +51,8 @@ class UsageOut(BaseModel):
     # How much of what the plan's AI may cost is used, from 0 to 1.
     budget_used: float | None = None
     renews_at: datetime | None = None
+    # Whether drafts can be checked against the library.
+    draft_checks: bool = True
 
 
 def _month(now: datetime) -> tuple[datetime, datetime]:
@@ -123,7 +127,20 @@ async def month_so_far(session: AsyncSession, settings: Settings, user: User) ->
         papers_included=plan.papers,
         budget_used=min(spent / plan.budget_usd, 1.0),
         renews_at=after,
+        draft_checks=plan.draft_checks,
     )
+
+
+async def allow_draft_check(session: AsyncSession, settings: Settings) -> None:
+    """Raises AILimitError when the viewer's plan has no draft checks."""
+    if not settings.in_production:
+        return
+    plan, _ = await _allowance(session, await session.get_one(User, viewer_id()))
+    if not plan.draft_checks:
+        raise AILimitError(
+            f"Checking a draft is part of the Plus plan and up, and you are on {plan.label}. "
+            "Drafts you have checked before stay open to you."
+        )
 
 
 class PlanLimits:

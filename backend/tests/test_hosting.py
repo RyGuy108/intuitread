@@ -181,3 +181,28 @@ def test_nothing_is_limited_on_ones_own_computer(client: TestClient) -> None:
 
     asyncio.run(work())
     assert client.get(f"{API}/account/usage").json()["papers_included"] is None
+
+
+def test_free_has_no_draft_checks(client: TestClient) -> None:
+    _, user_id = on_plan(client, "free")
+    sign_in = client.post(f"{API}/account/sign-in", json=ADA)
+    signed = {"Cookie": f"intuitread_session={sign_in.cookies['intuitread_session']}"}
+    draft = {"text": "Attention replaced recurrence in most of the models."}
+
+    def start() -> Any:
+        return client.post(f"{API}/manuscripts", json=draft, headers=signed)
+
+    def included() -> Any:
+        return client.get(f"{API}/account/usage", headers=signed).json()["draft_checks"]
+
+    refused = start()
+    assert refused.status_code == 403 and "Plus plan" in refused.json()["detail"]
+    assert included() is False
+    assert client.get(f"{API}/manuscripts", headers=signed).json() == []
+    for plan in ("plus", "pro", "max", "enterprise"):
+        put_on_plan(client, user_id, plan)
+        assert start().status_code == 202 and included() is True
+
+    put_on_plan(client, user_id, "free")
+    client.app.state.settings.app_env = AppEnvironment.DEVELOPMENT  # type: ignore[attr-defined]
+    assert start().status_code == 202 and included() is True
