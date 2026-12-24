@@ -83,6 +83,7 @@ async def _load_review(session: AsyncSession, review_id: str) -> _List:
             text=record.abstract or "",
             facts=[
                 "not rated" if row.score is None else f"rated {row.score}/10: {row.reason}",
+                "" if row.checked else "that rating is only a quick first one",
                 f"theme: {row.theme}" if row.theme else "",
                 f"cited by {record.citation_count}" if record.citation_count else "",
                 "RETRACTED by the journal" if record.retracted else "",

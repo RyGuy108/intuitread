@@ -110,9 +110,10 @@ async def prep_status(
 ) -> PrepOut:
     """How far IntuitRead has got with the paper ahead of questions. Starts what is missing: the
     reading notes, and the Guide and summary for ``level``. An ``opened`` paper goes ahead of
-    others in line; pass false to only look."""
+    others in line. Pass false to look without opening it: the Guide and summary of a paper added
+    along with others wait for the reader."""
     await load_paper(session, paper_id)
-    found = prep.start(paper_id, level, opened=opened)
+    found = prep.start(paper_id, level, extras=opened, opened=opened)
     return _prep_out(found, prep.writing(paper_id), details.running(paper_id))
 
 

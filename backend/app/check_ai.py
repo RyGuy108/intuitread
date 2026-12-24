@@ -351,7 +351,9 @@ async def run_checks(
 
     async def qualifier(result: Result) -> None:
         draft = await explainer.screen_papers(
-            ScreenRequest("How can attention use less memory on long inputs?", [], [HEDGED])
+            ScreenRequest(
+                "How can attention use less memory on long inputs?", [], [HEDGED], closely=True
+            )
         )
         reason = draft.ratings[0].reason if draft.ratings else ""
         result.output = reason
@@ -375,10 +377,10 @@ async def run_checks(
 
     await step("Literature review: wording the searches", plan)
 
-    async def screen(result: Result) -> None:
+    async def screen(result: Result, *, closely: bool = False) -> None:
         criteria = ["Proposes or evaluates a way to detect hallucinations", "Needs no internals"]
         draft = await explainer.screen_papers(
-            ScreenRequest(REVIEW_QUESTION, criteria, REVIEW_PAPERS)
+            ScreenRequest(REVIEW_QUESTION, criteria, REVIEW_PAPERS, closely=closely)
         )
         scores = {r.number: r for r in draft.ratings if 1 <= r.number <= len(REVIEW_PAPERS)}
         lines: list[str] = []
@@ -412,7 +414,10 @@ async def run_checks(
             ),
         )
 
-    await step("Literature review: screening abstracts", screen)
+    await step("Literature review: first pass over the abstracts", screen)
+    await step(
+        "Literature review: the strongest model's ratings", lambda r: screen(r, closely=True)
+    )
 
     async def list_chat(result: Result) -> None:
         listed = [

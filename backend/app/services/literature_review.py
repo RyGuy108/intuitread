@@ -8,7 +8,8 @@ do by hand:
 2. search: every search runs in OpenAlex, Semantic Scholar and arXiv (app.services
    .literature_search), so every candidate is a real record;
 3. screen: the AI reads each candidate's title and abstract and rates it against the question,
-   with a reason and a sentence from the abstract that is checked to be there;
+   with a reason and a sentence from the abstract that is checked to be there. A small model goes
+   through all of them, then the strongest model rates the best of them again;
 4. follow citations: what the best papers cite, and what cites them, is screened the same way,
    and the publisher's details of the papers that belong are fetched from Crossref;
 5. map: the relevant papers are grouped into the strands of work in the field.
@@ -20,7 +21,7 @@ their counts and the rules are saved with the review, so it can be checked and r
 import asyncio
 import logging
 from collections.abc import Callable, Sequence
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -50,9 +51,27 @@ from app.services.paper_check import title_match
 
 logger = logging.getLogger(__name__)
 
+
+@dataclass(frozen=True)
+class Rated:
+    """A candidate with its rating, or None where the model gave none."""
+
+    candidate: Candidate
+    rating: PaperRating | None
+    # The rating is not just the smaller model's first one.
+    checked: bool = True
+
+    @property
+    def score(self) -> int:
+        return self.rating.score if self.rating else -1
+
+
 # How many papers are screened: (from the searches, from following citations).
 DEPTHS: dict[str, tuple[int, int]] = {"quick": (60, 30), "thorough": (120, 60)}
-SCREEN_BATCH = 20
+# How many of each are then rated again by the strongest model. The reader can ask for more.
+CHECKED: dict[str, tuple[int, int]] = {"quick": (20, 10), "thorough": (40, 20)}
+# Small, because batches run side by side and the reader waits for the slowest.
+SCREEN_BATCH = 10
 MAX_QUERIES = 8
 # Ratings of 7 and up answer the question; 4 to 6 are related; below that is screened out.
 RELEVANT = 7
@@ -102,6 +121,16 @@ def checked_quote(abstract: str | None, quote: str) -> str:
     return found[0].quote if found else ""
 
 
+def _best_first(rated: Rated) -> int:
+    return -rated.score
+
+
+def _set_rating(paper: ReviewPaper, rating: PaperRating) -> None:
+    paper.score = max(0, min(10, rating.score))
+    paper.reason = " ".join(rating.reason.split())[:600]
+    paper.quote = checked_quote(paper.record.get("abstract"), rating.quote)
+
+
 class ReviewRunner:
     def __init__(
         self,
@@ -110,7 +139,7 @@ class ReviewRunner:
         session_factory: async_sessionmaker[AsyncSession],
         *,
         crossref: CrossrefProvider | None = None,
-        concurrency: int = 4,
+        concurrency: int = 6,
     ) -> None:
         self._search = search
         self._explainer = explainer
@@ -134,7 +163,8 @@ class ReviewRunner:
 
     def live(self, review_id: str) -> dict[str, Any]:
         """Progress within the current stage: ``services`` (each search service's state, current
-        search and records so far) and ``read`` of ``to_read`` abstracts."""
+        search and records so far), ``read`` of ``to_read`` abstracts, and ``rechecked`` of
+        ``to_recheck`` rated again by the strongest model."""
         return dict(self._live.get(review_id, {}))
 
     def running(self, review_id: str) -> bool:
@@ -189,8 +219,8 @@ class ReviewRunner:
         def searching(services: dict[str, ServiceProgress]) -> None:
             live["services"] = {name: asdict(service) for name, service in services.items()}
 
-        def read(count: int) -> None:
-            live["read"] += count
+        def read(count: int, *, again: bool = False) -> None:
+            live["rechecked" if again else "read"] += count
 
         pool, report = await self._search.search(queries, years, searching)
         if not len(pool):
@@ -203,6 +233,7 @@ class ReviewRunner:
                 "The searches found no papers. Try a broader question or a wider range of years."
             )
         first_limit, cited_limit = DEPTHS.get(depth, DEPTHS["quick"])
+        first_checks, cited_checks = CHECKED.get(depth, CHECKED["quick"])
         ranked = pool.ranked()
         first = ranked[:first_limit]
         await self._search.confirm_arxiv(first)
@@ -215,19 +246,26 @@ class ReviewRunner:
             "unique": len(pool),
             "screening": len(first),
         }
-        live.update(read=0, to_read=len(first))
+        live.update(read=0, to_read=len(first), rechecked=0, to_recheck=0)
         await self._update(review_id, stats)
 
-        rated = await self._screen(question, criteria, first, read)
-        best = sorted(rated, key=lambda item: -(item[1].score if item[1] else -1))
+        async def rate(candidates: Sequence[Candidate], checks: int) -> list[Rated]:
+            rated = await self._screen(question, criteria, candidates, read)
+            # Best first; papers rated the same stay in the order the searches ranked them.
+            unsure = sorted((r for r in rated if not r.checked and r.score > 0), key=_best_first)
+            live.update(rechecked=0, to_recheck=len(unsure[:checks]))
+            return await self._check(question, criteria, rated, unsure[:checks], read)
+
+        rated = await rate(first, first_checks)
+        # The strongest model's ratings go first: every citation followed starts from these.
         seeds = [
-            c.record
-            for c, r in best
-            if r is not None and r.score >= RELEVANT and not c.record.retracted
+            r.candidate.record
+            for r in sorted(rated, key=lambda r: (not r.checked, -r.score))
+            if r.score >= RELEVANT and not r.candidate.record.retracted
         ]
         extra: list[Candidate] = []
         if seeds and cited_limit:
-            live.update(read=0, to_read=0)
+            live.update(read=0, to_read=0, rechecked=0, to_recheck=0)
             await self._update(review_id, {**stats, "stage": "citations"})
             topic = " ".join([question, *queries])
             screened = CandidatePool()
@@ -241,12 +279,10 @@ class ReviewRunner:
                 if earlier is not None:
                     candidate.sources |= earlier.sources
             live.update(read=0, to_read=len(extra))
-            rated += await self._screen(question, criteria, extra, read)
+            rated += await rate(extra, cited_checks)
 
-        await self._use_publisher_details(
-            [c for c, r in rated if r is not None and r.score >= RELATED]
-        )
-        papers = [self._paper(review_id, candidate, rating) for candidate, rating in rated]
+        await self._use_publisher_details([r.candidate for r in rated if r.score >= RELATED])
+        papers = [self._paper(review_id, r) for r in rated]
         await self._update(review_id, {**stats, "stage": "themes"})
         themes = await self._themes(question, papers)
 
@@ -274,15 +310,18 @@ class ReviewRunner:
         criteria: Sequence[str],
         candidates: Sequence[Candidate],
         on_read: Callable[[int], None],
-    ) -> list[tuple[Candidate, PaperRating | None]]:
-        """Each candidate with its rating, or None where the model gave none."""
+        *,
+        closely: bool = False,
+    ) -> list[Rated]:
         batches = [
             candidates[start : start + SCREEN_BATCH]
             for start in range(0, len(candidates), SCREEN_BATCH)
         ]
 
-        async def one(batch: Sequence[Candidate]) -> dict[int, PaperRating]:
-            request = ScreenRequest(question, criteria, [_as_candidate(c) for c in batch])
+        async def one(batch: Sequence[Candidate]) -> list[Rated]:
+            request = ScreenRequest(
+                question, criteria, [_as_candidate(c) for c in batch], closely=closely
+            )
             async with self._slots:
                 draft = await self._explainer.screen_papers(request)
             on_read(len(batch))
@@ -290,7 +329,10 @@ class ReviewRunner:
             for rating in draft.ratings:
                 if 1 <= rating.number <= len(batch):
                     ratings.setdefault(rating.number, rating)
-            return ratings
+            return [
+                Rated(c, ratings.get(n), checked=not draft.first_pass or n not in ratings)
+                for n, c in enumerate(batch, 1)
+            ]
 
         outcomes = await asyncio.gather(*(one(b) for b in batches), return_exceptions=True)
         errors = [o for o in outcomes if isinstance(o, BaseException)]
@@ -299,11 +341,49 @@ class ReviewRunner:
                 raise error
         if batches and len(errors) == len(batches):
             raise errors[0]  # nothing could be rated: say why rather than show an empty review
-        rated: list[tuple[Candidate, PaperRating | None]] = []
+        rated: list[Rated] = []
         for batch, outcome in zip(batches, outcomes, strict=True):
-            ratings = outcome if isinstance(outcome, dict) else {}
-            rated += [(c, ratings.get(n)) for n, c in enumerate(batch, 1)]
+            rated += outcome if isinstance(outcome, list) else [Rated(c, None) for c in batch]
         return rated
+
+    async def _check(
+        self,
+        question: str,
+        criteria: Sequence[str],
+        rated: list[Rated],
+        chosen: Sequence[Rated],
+        on_read: Callable[..., None],
+    ) -> list[Rated]:
+        """``rated``, with the strongest model's rating of the ``chosen`` in place of the first
+        one. Where it gives none, the first rating stands and stays marked as such."""
+        try:
+            again = await self._screen(
+                question,
+                criteria,
+                [r.candidate for r in chosen],
+                lambda count: on_read(count, again=True),
+                closely=True,
+            )
+        except AIProviderError:
+            logger.info("review.check_failed")
+            return rated
+        better = {id(r.candidate): r for r in again if r.rating is not None}
+        return [better.get(id(r.candidate), r) for r in rated]
+
+    async def check_papers(self, review: LiteratureReview, papers: Sequence[ReviewPaper]) -> None:
+        """Have the strongest model rate saved papers that only have a first rating. Raises
+        AIProviderError when it rates none of them."""
+        chosen = [
+            Candidate(PaperMetadata.model_validate(p.record), set(p.sources), found_by=p.found_by)
+            for p in papers
+        ]
+        rated = await self._screen(
+            review.question, review.criteria, chosen, lambda _: None, closely=True
+        )
+        for paper, result in zip(papers, rated, strict=True):
+            if result.rating is not None:
+                _set_rating(paper, result.rating)
+                paper.checked = True
 
     async def _use_publisher_details(self, candidates: Sequence[Candidate]) -> None:
         """Replace what a reference is made of with the publisher's own record from Crossref. The
@@ -342,23 +422,25 @@ class ReviewRunner:
                 }
             )
 
-    def _paper(
-        self, review_id: str, candidate: Candidate, rating: PaperRating | None
-    ) -> ReviewPaper:
-        record = candidate.record
-        return ReviewPaper(
+    def _paper(self, review_id: str, rated: Rated) -> ReviewPaper:
+        candidate, record = rated.candidate, rated.candidate.record
+        paper = ReviewPaper(
             review_id=review_id,
             record=record.model_dump(mode="json", exclude={"references"}),
             sources=sorted(candidate.sources),
             found_by=candidate.found_by,
-            score=max(0, min(10, rating.score)) if rating else None,
+            score=None,
+            checked=rated.checked,
             # Papers found by citations are scored on another scale; among equal ratings they
             # come after the ones the searches found.
             search_score=candidate.score * (0.01 if candidate.found_by == "citations" else 1),
-            reason=" ".join(rating.reason.split())[:600] if rating else "",
-            quote=checked_quote(record.abstract, rating.quote) if rating else "",
+            reason="",
+            quote="",
             theme="",
         )
+        if rated.rating is not None:
+            _set_rating(paper, rated.rating)
+        return paper
 
     async def _themes(self, question: str, papers: Sequence[ReviewPaper]) -> list[dict[str, str]]:
         """Group the relevant and related papers, setting each one's theme. A failure here only

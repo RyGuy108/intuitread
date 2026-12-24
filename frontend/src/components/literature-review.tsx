@@ -18,6 +18,8 @@ import {
 import {
   bandCounts,
   bandOf,
+  CHECK_AT_ONCE,
+  checkResult,
   grouped,
   inBand,
   lines,
@@ -46,7 +48,7 @@ const DEPTHS: Record<ReviewDepth, { label: string; hint: string }> = {
 const STAGES: Array<{ key: string; label: string }> = [
   { key: "planning", label: "Wording the searches" },
   { key: "searching", label: "Searching OpenAlex, Semantic Scholar and arXiv" },
-  { key: "screening", label: "Reading abstracts and rating each paper" },
+  { key: "screening", label: "Rating every abstract, then the strongest again" },
   { key: "citations", label: "Following citations from the best matches" },
   { key: "themes", label: "Grouping the relevant papers into themes" },
 ];
@@ -233,6 +235,7 @@ export function ReviewsHome({
             <li>Your question is worded as several database searches, with criteria for what belongs.</li>
             <li>Each search runs in OpenAlex, Semantic Scholar and arXiv, and duplicates are merged.</li>
             <li>Every abstract is rated from 0 to 10 against your question, with a reason and a sentence quoted from it.</li>
+            <li>The strongest papers are rated again by the best model. You can have more of them checked afterwards.</li>
             <li>Citations of the best matches are followed to catch papers the searches missed.</li>
           </ol>
           <p>Every result is a real record. The searches and counts are saved, so you can report them or run them again.</p>
@@ -328,6 +331,8 @@ export function ReviewDetail({
   const [asking, setAsking] = useState(false);
   // A paper the chat was asked to show, until its row is on screen.
   const [sought, setSought] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [checkNote, setCheckNote] = useState<string | null>(null);
   const folder = useRef<string | null>(null);
   // True while the folder was made here and nothing has landed in it yet.
   const madeFolder = useRef(false);
@@ -353,7 +358,11 @@ export function ReviewDetail({
 
   const papers = useMemo(() => review?.papers ?? [], [review]);
   const counts = useMemo(() => bandCounts(papers), [papers]);
-  const banded = useMemo(() => papers.filter((p) => inBand(p, band)), [papers, band]);
+  const banded = useMemo(
+    // Best first, also after a closer look has changed some ratings.
+    () => papers.filter((p) => inBand(p, band)).sort((a, b) => (b.score ?? -1) - (a.score ?? -1)),
+    [papers, band],
+  );
   const shown = useMemo(
     () => matching(theme ? banded.filter((p) => p.theme === theme) : banded, query),
     [banded, theme, query],
@@ -379,6 +388,23 @@ export function ReviewDetail({
     },
     [patch, reviewId],
   );
+
+  /** Have the best model rate papers that only have a quick first rating. */
+  const checkMore = async (chosen: ReviewPaper[]) => {
+    setChecking(true);
+    setCheckNote(null);
+    try {
+      const after = await client.checkReviewPapers(reviewId, chosen.map((p) => p.id));
+      // Only the rating: the reader may have kept or added a paper meanwhile.
+      for (const { id, score, checked, reason, quote } of after) patch(id, { score, checked, reason, quote });
+      setCheckNote(checkResult(chosen, after));
+      setError(null);
+    } catch (caught) {
+      setError((caught as Error).message);
+    } finally {
+      setChecking(false);
+    }
+  };
 
   /** Bring a paper named in the chat into view, whichever tab, theme or filter hides it. */
   const showPaper = useCallback(
@@ -414,11 +440,11 @@ export function ReviewDetail({
     return folder.current;
   }
 
-  async function add(paper: ReviewPaper, question: string): Promise<boolean> {
+  async function add(paper: ReviewPaper, question: string, one_of_several = false): Promise<boolean> {
     if (!paper.link || paper.library_paper_id) return false;
     setAdding((state) => ({ ...state, [paper.id]: { kind: "adding" } }));
     try {
-      const added = await client.importLink(paper.link, await reviewFolder(question), storedLevel());
+      const added = await client.importLink(paper.link, await reviewFolder(question), storedLevel(), { one_of_several });
       madeFolder.current = false;
       patch(paper.id, { library_paper_id: added.id });
       setAdding((state) => {
@@ -448,7 +474,7 @@ export function ReviewDetail({
     // One at a time: each add downloads a PDF, and arXiv asks for gentle traffic.
     for (const [index, paper] of wanted.entries()) {
       setBulk(`Adding ${index + 1} of ${wanted.length}…`);
-      if (await add(paper, question)) done += 1;
+      if (await add(paper, question, wanted.length > 1)) done += 1;
     }
     setBulk(done === wanted.length ? null : `Added ${done} of ${wanted.length}. The others show why they failed.`);
   }
@@ -515,6 +541,7 @@ export function ReviewDetail({
   };
   const canAsk = review.status === "done" && papers.length > 0;
   const stats = review.stats;
+  const unchecked = order.flatMap((id) => shown.filter((p) => p.id === id && !p.checked));
   const toAdd = papers.filter((p) => p.decision === "keep" && p.link && !p.library_paper_id).length;
   const download = (kind: "bib" | "ris" | "csv", which: "kept" | "all") => {
     window.location.href = reviewExportUrl(review.id, kind, which);
@@ -634,6 +661,7 @@ export function ReviewDetail({
                           setBand(key);
                           setTheme(null);
                           setCurrent(null);
+                          setCheckNote(null);
                         }}
                       >
                         {label} <span className="count">{counts[key]}</span>
@@ -719,6 +747,7 @@ export function ReviewDetail({
                               open={open.has(paper.id)}
                               adding={adding[paper.id]}
                               showTheme={grouping !== "theme"}
+                              showFirst={grouping !== "relevance"}
                               onFocus={() => setCurrent(paper.id)}
                               onToggle={() => setOpen((ids) => toggled(ids, paper.id))}
                               onDecide={(decision) => void decide(paper, decision)}
@@ -730,6 +759,29 @@ export function ReviewDetail({
                     ))
                   )}
                 </div>
+                {(unchecked.length > 0 || checkNote) && (
+                  <div className="checkMore">
+                    {unchecked.length > 0 && (
+                      <>
+                        <p>
+                          {plural(unchecked.length, "paper")} here {unchecked.length === 1 ? "has" : "have"} only a first rating.
+                        </p>
+                        <button className="button" disabled={checking} onClick={() => void checkMore(unchecked.slice(0, CHECK_AT_ONCE))}>
+                          {checking
+                            ? "Checking…"
+                            : unchecked.length === 1
+                              ? "Check it closely"
+                              : `Check ${unchecked.length > CHECK_AT_ONCE ? `the next ${CHECK_AT_ONCE}` : `all ${unchecked.length}`} closely`}
+                        </button>
+                      </>
+                    )}
+                    {checkNote && (
+                      <p className="hint" role="status">
+                        {checkNote}
+                      </p>
+                    )}
+                  </div>
+                )}
                 {groups.length > 0 && (
                   <p className="hint reviewKeys">
                     Keyboard: <kbd>J</kbd> <kbd>K</kbd> move, <kbd>Y</kbd> keep, <kbd>N</kbd> skip, <kbd>A</kbd> abstract.
@@ -807,11 +859,13 @@ function toggled(ids: Set<string>, id: string): Set<string> {
 function Progress({ review }: { review: Review }) {
   const { stage, stats } = review;
   const readSoFar = stats.to_read ? `${stats.read ?? 0} of ${plural(stats.to_read, "abstract")} read` : null;
+  const again = stats.to_recheck ? `${stats.rechecked ?? 0} of ${stats.to_recheck} rated again` : null;
+  const ratedSoFar = again ?? readSoFar;
   const details: Record<string, string | null> = {
     planning: review.queries.length ? `${review.queries.length} written` : null,
     searching: stats.unique !== undefined ? `${plural(stats.unique, "paper")} found` : null,
-    screening: stage === "screening" ? readSoFar : stats.screening ? `${stats.screening} read` : null,
-    citations: stage === "citations" ? readSoFar : null,
+    screening: stage === "screening" ? ratedSoFar : stats.screening ? `${stats.screening} read` : null,
+    citations: stage === "citations" ? ratedSoFar : null,
   };
   return (
     <SearchSteps
@@ -836,6 +890,7 @@ function PaperRow({
   open,
   adding,
   showTheme,
+  showFirst,
   onFocus,
   onToggle,
   onDecide,
@@ -846,6 +901,8 @@ function PaperRow({
   open: boolean;
   adding: AddState | undefined;
   showTheme: boolean;
+  /** Say on the paper itself that it has only a first rating. */
+  showFirst: boolean;
   onFocus: () => void;
   onToggle: () => void;
   onDecide: (decision: ReviewDecision) => void;
@@ -885,6 +942,9 @@ function PaperRow({
             <span className="pill retracted" title="The journal withdrew this paper. Don&apos;t rely on its findings.">
               Retracted
             </span>
+          )}
+          {showFirst && !paper.checked && (
+            <span title="Rated once, by a smaller and faster model.">First rating only</span>
           )}
           {showTheme && paper.theme && <span>{paper.theme}</span>}
           {paper.found_by === "citations" && (
@@ -992,6 +1052,7 @@ function SearchFlow({
 function SearchRecord({ review, ref }: { review: Review; ref: React.Ref<HTMLDetailsElement> }) {
   const stats = review.stats;
   const sources = Object.entries(stats.sources ?? {});
+  const firstOnly = review.papers.filter((p) => !p.checked).length;
   return (
     <details className="searchRecord" ref={ref}>
       <summary>
@@ -1064,6 +1125,12 @@ function SearchRecord({ review, ref }: { review: Review; ref: React.Ref<HTMLDeta
                   <td>Rated related (4 to 6)</td>
                   <td>{NUMBER.format(review.related)}</td>
                 </tr>
+                {firstOnly > 0 && (
+                  <tr>
+                    <td>Of those read, with only a first rating by the smaller model</td>
+                    <td>{NUMBER.format(firstOnly)}</td>
+                  </tr>
+                )}
                 {!!stats.not_screened && (
                   <tr>
                     <td>Found but not read (lower search matches)</td>

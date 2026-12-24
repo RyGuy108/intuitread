@@ -127,6 +127,8 @@ class PaperImport(BaseModel):
     allow_duplicate: bool = False
     # The reading level its Guide and summary are written for.
     level: Level = Level.UNDERGRAD
+    # Added together with others: its Guide and summary wait until it is opened.
+    one_of_several: bool = False
 
 
 ReadingStatus = Literal["not_started", "in_progress", "read"]
@@ -637,6 +639,12 @@ class ReviewDecision(BaseModel):
     decision: Literal["keep", "skip"] | None
 
 
+class ReviewCheck(BaseModel):
+    """Papers for the strongest model to rate, in place of their first rating."""
+
+    paper_ids: list[str] = Field(min_length=1, max_length=20)
+
+
 class ReviewPaperOut(BaseModel):
     id: str
     title: str
@@ -656,6 +664,8 @@ class ReviewPaperOut(BaseModel):
     found_by: str
     # 0-10 against the question; null when it could not be rated.
     score: int | None
+    # False while the rating is only the quick first one, by the smaller model.
+    checked: bool
     reason: str
     # A sentence from the abstract, checked to be there word for word.
     quote: str
