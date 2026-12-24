@@ -29,6 +29,8 @@ from app.ai.base import (
     CiteRequest,
     CompareDraft,
     CompareRequest,
+    ConceptDraft,
+    ConceptRequest,
     ConnectDraft,
     ConnectRequest,
     DigestRequest,
@@ -71,6 +73,7 @@ from app.ai.base import (
 )
 from app.ai.pricing import Tokens
 from app.ai.prompts import (
+    CONCEPT_SYSTEM_PROMPT,
     CONNECT_SYSTEM_PROMPT,
     FOLDER_SYSTEM_PROMPT,
     LIBRARY_SYSTEM_PROMPT,
@@ -84,6 +87,7 @@ from app.ai.prompts import (
     chat_instruction,
     cite_instruction,
     compare_instruction,
+    concept_instruction,
     connect_instruction,
     digest_instruction,
     draft_prerequisites_instruction,
@@ -124,8 +128,13 @@ OUTPUT_SCHEMA: dict[str, Any] = {
             "type": "array",
             "items": {
                 "type": "object",
-                "properties": {"term": {"type": "string"}, "meaning": {"type": "string"}},
-                "required": ["term", "meaning"],
+                "properties": {
+                    "term": {"type": "string"},
+                    "meaning": {"type": "string"},
+                    "example": {"type": "string"},
+                    "in_paper": {"type": "string"},
+                },
+                "required": ["term", "meaning", "example", "in_paper"],
                 "additionalProperties": False,
             },
         },
@@ -249,6 +258,23 @@ CONNECT_SCHEMA: dict[str, Any] = {
         },
     },
     "required": ["connections"],
+    "additionalProperties": False,
+}
+CONCEPT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "answer": {"type": "string"},
+        "builds_on": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"term": {"type": "string"}, "meaning": {"type": "string"}},
+                "required": ["term", "meaning"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["answer", "builds_on"],
     "additionalProperties": False,
 }
 
@@ -492,7 +518,7 @@ class HostedExplainer(ABC):
             first=draft_summary_instruction(request),
             usual=summary_instruction(request),
         )
-        return SummaryDraft(points=out.points, first_draft=first_draft)
+        return SummaryDraft(points=out.points, terms=out.key_terms, first_draft=first_draft)
 
     async def compare_take(self, paper: PaperContext, request: CompareRequest) -> CompareDraft:
         question = Question(compare_instruction(request))
@@ -519,6 +545,21 @@ class HostedExplainer(ABC):
             concepts=out.key_terms,
             papers=out.papers,
             first_draft=first_draft,
+        )
+
+    async def teach(self, paper_id: str, request: ConceptRequest) -> ConceptDraft:
+        # A few passages go along and not the paper, which would cost some ten times as much.
+        # Most terms are well known, so the first try is a quick one.
+        return await self._send_as(
+            ConceptDraft,
+            CONCEPT_SCHEMA,
+            [Block(CONCEPT_SYSTEM_PROMPT)],
+            Question(concept_instruction(request)),
+            Task.CONCEPT,
+            effort=self.usual_effort if request.earlier else LOW,
+            model=self._reader_model,
+            paper_id=paper_id,
+            on_text=request.on_text,
         )
 
     async def _draft(

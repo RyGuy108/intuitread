@@ -12,6 +12,7 @@ from app.db.session import get_session
 from app.providers.zotero import ZoteroClient
 from app.services.assisted_review import AssistedReviews
 from app.services.chat_memory import ChatMemory
+from app.services.concepts import ConceptStore
 from app.services.details_lookup import DetailsLookup
 from app.services.importer import LinkImporter
 from app.services.literature_review import ReviewRunner
@@ -90,6 +91,11 @@ def get_comparisons(request: Request) -> ComparisonStore:
     return comparisons
 
 
+def get_concepts(request: Request) -> ConceptStore:
+    concepts: ConceptStore = request.app.state.concepts
+    return concepts
+
+
 def get_map_finder(request: Request) -> ReadingMapFinder:
     finder: ReadingMapFinder = request.app.state.map_finder
     return finder
@@ -144,6 +150,7 @@ CheckerDep = Annotated[PaperChecker, Depends(get_checker)]
 PrereqDep = Annotated[PrereqStore, Depends(get_prereqs)]
 SummaryDep = Annotated[SummaryStore, Depends(get_summaries)]
 ComparisonDep = Annotated[ComparisonStore, Depends(get_comparisons)]
+ConceptDep = Annotated[ConceptStore, Depends(get_concepts)]
 StorageDep = Annotated[PdfStorage, Depends(get_storage)]
 MemoryDep = Annotated[ChatMemory, Depends(get_memory)]
 ExplainerDep = Annotated[ModelChoice, Depends(get_explainer)]

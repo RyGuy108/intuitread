@@ -9,6 +9,7 @@ import json
 import math
 import re
 from collections.abc import Awaitable, Callable, Iterator, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from itertools import chain, zip_longest
 from typing import Any
@@ -17,6 +18,7 @@ from pydantic import BaseModel, ValidationError
 from pydantic_core import from_json
 
 from app.ai.base import (
+    NEW_TO_THE_FIELD,
     AIProviderError,
     AnswerWatcher,
     ChatDraft,
@@ -25,6 +27,8 @@ from app.ai.base import (
     CiteRequest,
     CompareDraft,
     CompareRequest,
+    ConceptDraft,
+    ConceptRequest,
     ConnectDraft,
     ConnectRequest,
     DigestRequest,
@@ -62,6 +66,7 @@ from app.ai.base import (
     ThemeRequest,
 )
 from app.ai.hosted_explainer import (
+    CONCEPT_SCHEMA,
     CONNECT_SCHEMA,
     FOLDER_SCHEMA,
     LIST_SCHEMA,
@@ -76,6 +81,7 @@ from app.ai.hosted_explainer import (
 from app.ai.model_server import ModelClient, ModelServer, Prompt, PromptTooLongError, ServerKind
 from app.ai.prompts import (
     CITE_LIMIT,
+    CONCEPT_SYSTEM_PROMPT,
     CONNECT_SYSTEM_PROMPT,
     FOLDER_SYSTEM_PROMPT,
     LIBRARY_SYSTEM_PROMPT,
@@ -89,6 +95,7 @@ from app.ai.prompts import (
     chat_instruction,
     cite_instruction,
     compare_instruction,
+    concept_instruction,
     connect_instruction,
     digest_instruction,
     explain_instruction,
@@ -107,6 +114,7 @@ from app.ai.prompts import (
     review_plan_instruction,
     screen_instruction,
     summary_instruction,
+    terms_instruction,
     theme_instruction,
 )
 
@@ -231,8 +239,17 @@ class CustomExplainer:
     async def structured_summary(
         self, paper: PaperContext, request: SummaryRequest
     ) -> SummaryDraft:
-        out = await self._on_paper(paper, summary_instruction(request), _fields("points"))
-        return SummaryDraft(points=out.points)
+        out = await self._on_paper(
+            paper, summary_instruction(request), _fields("points", "key_terms")
+        )
+        terms = out.key_terms
+        if out.points and not terms and request.level in NEW_TO_THE_FIELD:
+            # A small model may forget the second half of what it was asked.
+            asked = terms_instruction(request.level, [point.text for point in out.points])
+            # Failing that, the summary is still worth having: the reader can look up any word.
+            with suppress(AIProviderError):
+                terms = (await self._on_paper(paper, asked, _fields("key_terms"))).key_terms
+        return SummaryDraft(points=out.points, terms=terms)
 
     async def compare_take(self, paper: PaperContext, request: CompareRequest) -> CompareDraft:
         fields = _fields("comparison")
@@ -256,6 +273,18 @@ class CustomExplainer:
             paper, prerequisites_instruction(request), _fields("answer", "key_terms", "papers")
         )
         return PrereqDraft(overview=out.answer, concepts=out.key_terms, papers=out.papers)
+
+    async def teach(self, paper_id: str, request: ConceptRequest) -> ConceptDraft:
+        def build(room: int) -> tuple[str, str]:
+            asked = request
+            while (
+                len(CONCEPT_SYSTEM_PROMPT) + len(concept_instruction(asked)) > room
+                and asked.passages
+            ):
+                asked = replace(asked, passages=asked.passages[:-1])
+            return CONCEPT_SYSTEM_PROMPT, concept_instruction(asked)
+
+        return await self._send(ConceptDraft, CONCEPT_SCHEMA, build, on_text=request.on_text)
 
     async def library_chat(
         self, library: LibraryContext, request: LibraryChatRequest

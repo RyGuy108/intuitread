@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { placePreview } from "./preview-place";
+import { placeCard, placePreview } from "./preview-place";
 
 const VIEW = { width: 1400, height: 900 };
 const at = (left: number, top: number) => ({ left, right: left + 60, top, bottom: top + 14 });
@@ -26,4 +26,13 @@ describe("placePreview", () => {
     const place = placePreview(at(1350, 200), { width: 600, height: 200 }, 100, VIEW);
     expect(place.left + place.width).toBeLessThanOrEqual(1388);
   });
+});
+
+it("a card opens under its word, or over it when there is more room there", () => {
+  const view = { width: 1000, height: 800 };
+  const word = (top: number, left = 500) => ({ left, right: left + 50, top, bottom: top + 20 });
+  expect(placeCard(word(100), 380, view)).toEqual({ left: 488, width: 380, top: 126, maxHeight: 662 });
+  expect(placeCard(word(700), 380, view)).toEqual({ left: 488, width: 380, bottom: 106, maxHeight: 682 });
+  expect(placeCard(word(100, 950), 380, view).left).toBe(608);
+  expect(placeCard(word(100, 5), 380, { width: 320, height: 800 })).toMatchObject({ left: 12, width: 296 });
 });

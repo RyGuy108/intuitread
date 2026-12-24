@@ -292,9 +292,30 @@ export interface Citation {
   page_end?: number | null;
 }
 
+/** A term or idea explained by the Guide or the summary. */
+export interface Term {
+  term: string;
+  meaning: string;
+  /** A small concrete case that shows it. */
+  example?: string;
+  /** Where the paper relies on it. */
+  in_paper?: string;
+}
+
+/** A term taught step by step, once the short explanation was not enough. */
+export interface Lesson {
+  term: string;
+  level: Level;
+  simpler: boolean;
+  explanation: string;
+  /** More basic ideas it leans on. */
+  builds_on: Array<{ term: string; meaning: string }>;
+  created_at: string;
+}
+
 export interface Explanation {
   explanation: string;
-  key_terms: Array<{ term: string; meaning: string }>;
+  key_terms: Term[];
   citations: Citation[];
   unverified_quotes: number;
   provider: string;
@@ -361,6 +382,8 @@ export type SummarySection = "problem" | "method" | "results" | "limitations";
 export interface StructuredSummary {
   level: Level;
   points: Array<{ section: SummarySection; text: string; citations: Citation[] }>;
+  /** The terms and ideas the points rest on. */
+  terms: Term[];
   /** Written by the cheaper model for first drafts, so a deeper version can be asked for. */
   first_draft?: boolean;
   /** Written by the reader's own assistant, through the MCP server. */
@@ -452,7 +475,7 @@ export interface CheckedPaper {
 export interface Prerequisites {
   level: Level;
   overview: string;
-  concepts: Array<{ term: string; meaning: string }>;
+  concepts: Term[];
   papers: CheckedPaper[];
   /** Titles the AI suggested that no source had a record of, so they were left out. */
   not_found: string[];
@@ -1019,6 +1042,12 @@ export const client = {
     request<StructuredSummary | null>(`/papers/${paperId}/structured-summary?wait=true`),
   writeStructuredSummary: (paperId: string, level: Level, deeper: boolean) =>
     request<StructuredSummary>(`/papers/${paperId}/structured-summary`, json("POST", { level, deeper })),
+  /** Teach a term step by step (one short AI call the first time), hearing it as it is written. */
+  teach: (
+    paperId: string,
+    body: { term: string; meaning: string; context: string; level: Level; simpler: boolean },
+    onText: (text: string) => void,
+  ) => streamAnswer<Lesson>(`/papers/${paperId}/concepts/stream`, body, onText),
   /** The last comparison of the reader's summary with the paper; null before the first. */
   comparison: (paperId: string) => request<TakeComparison | null>(`/papers/${paperId}/comparison`),
   compareTake,

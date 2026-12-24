@@ -262,6 +262,19 @@ async def find_passages(
     return _spread([f for f in [*cut, *own] if f.score > 0 and f.score >= enough], max_chars)
 
 
+def paper_passages(
+    pages: Sequence[tuple[int, str]], query: str, *, max_chars: int
+) -> list[tuple[int, str]]:
+    """The passages of one paper that speak of a term, best first, as (page, text)."""
+    if not query_words(query):
+        return []
+    ranker = _Ranker(query, [("", number, search_text(text)) for number, text in pages])
+    found = _cut(ranker, ranker.best_pages(), {"": list(pages)})
+    enough = MIN_TERM_SHARE * ranker.whole
+    close = [f for f in found if f.score > 0 and f.score >= enough]
+    return [(f.page_number or 0, f.text) for f in _spread(close, max_chars)]
+
+
 def _cut(
     ranker: _Ranker, best: Iterable[tuple[str, int]], texts: dict[str, list[tuple[int, str]]]
 ) -> list[Found]:

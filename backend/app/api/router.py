@@ -5,6 +5,7 @@ from app.api.routes import (
     ai_model,
     annotations,
     assistant,
+    concepts,
     cross_paper,
     discover,
     duplicates,
@@ -32,6 +33,7 @@ api_router.include_router(duplicates.router, dependencies=[Depends(require_write
 api_router.include_router(annotations.router, dependencies=[Depends(require_write_access)])
 api_router.include_router(ai.router, dependencies=[Depends(require_write_access)])
 api_router.include_router(take.router, dependencies=[Depends(require_write_access)])
+api_router.include_router(concepts.router, dependencies=[Depends(require_write_access)])
 api_router.include_router(ai_model.router, dependencies=[Depends(require_write_access)])
 api_router.include_router(discover.router, dependencies=[Depends(require_write_access)])
 api_router.include_router(zotero.router, dependencies=[Depends(require_write_access)])

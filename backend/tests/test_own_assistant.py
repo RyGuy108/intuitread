@@ -102,6 +102,7 @@ def test_guide_recommends_only_papers_that_exist(
 ) -> None:
     body = {
         "overview": "Builds on attention.",
+        "level": "grad",
         "concepts": [{"term": "Attention", "meaning": "Weighs tokens (p. 1)."}],
         "papers": [
             {"title": "Attention Is All You Need", "first_author": "Vaswani", "reason": "Basis."},
@@ -114,6 +115,25 @@ def test_guide_recommends_only_papers_that_exist(
     assert saved["not_found"] == ["A Paper Nobody Ever Wrote"]
     assert saved["by_assistant"]
     assert importer.prefetched == ["1706.03762"]
+
+
+def test_what_a_newcomer_reads_must_explain_its_terms(client: TestClient, paper_id: str) -> None:
+    term = {"term": "global tokens", "meaning": "Words that every other word can see."}
+    explained = {**term, "example": "Like a notice board in a hallway."}
+    point = {"section": "results", "text": "It needs global tokens.", "quotes": [QUOTE]}
+    path = f"/papers/{paper_id}/summary"
+    for level in ("high_school", "undergrad"):
+        refused = post(client, path, {"level": level, "points": [point]}, 422)
+        assert "`terms`" in refused["detail"]
+    post(client, path, {"level": "undergrad", "points": [point], "terms": [explained]})
+    saved = get(client, f"/papers/{paper_id}/structured-summary")
+    assert saved["terms"] == [{**explained, "in_paper": ""}]
+
+    guide = {"level": "high_school", "overview": "Builds on attention.", "papers": []}
+    path = f"/papers/{paper_id}/guide"
+    refused = post(client, path, {**guide, "concepts": [explained, term]}, 422)
+    assert "`example`" in refused["detail"]
+    post(client, path, {**guide, "concepts": [explained]})
 
 
 def test_answers_explanations_and_finds_join_the_papers_chat(
