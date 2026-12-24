@@ -385,10 +385,8 @@ stops if the searches can't be covered.
 
 ## Known gaps
 
-- Not ready to host publicly yet: until someone makes an account, or `ACCOUNTS=on` is set, anyone who
-  can reach the API can read the library, and anyone who can reach it can make an account.
-- The first account's choice under "AI model" is used for everyone. Set `OWN_MODEL_ENABLED=false`
-  before hosting the app for others, so that only `.env` counts.
-- PDFs live on local disk; move to object storage (S3/R2) before hosting.
+- Putting IntuitRead online is prepared but has not been done yet: see [docs/hosting.md](docs/hosting.md)
+  for how, what it costs and what is still missing. Don't expose the ordinary `docker compose up` to
+  the internet.
 - Scanned PDFs without a text layer only work with the snip tool.
 - A highlight that spans two pages is saved on the first page only.

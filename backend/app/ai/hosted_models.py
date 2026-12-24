@@ -19,7 +19,7 @@ import openai
 from pydantic import BaseModel, SecretStr, ValidationError
 
 from app.ai.anthropic_explainer import AnthropicExplainer
-from app.ai.base import AIProviderError, Explainer, UseRecorder
+from app.ai.base import AIProviderError, Explainer, UseLimiter, UseRecorder
 from app.ai.chatgpt_plan import ChatGPTPlan
 from app.ai.demo_explainer import DemoExplainer
 from app.ai.hosted_explainer import MEDIUM, RECOMMENDED, Models
@@ -97,11 +97,13 @@ class HostedModels:
         self,
         settings: Settings,
         record: UseRecorder | None = None,
+        allow: UseLimiter | None = None,
         *,
         http: httpx2.AsyncClient | None = None,
     ) -> None:
         self._settings = settings
         self._record = record
+        self._allow = allow
         self._http = http
         self._path = settings.storage_dir / "settings" / "assistant.json"
         self.plan = ChatGPTPlan(settings.storage_dir / "settings" / "chatgpt.json", http)
@@ -226,6 +228,7 @@ class HostedModels:
                 max_tokens=s.ai_max_output_tokens,
                 cache_ttl=s.anthropic_cache_ttl,
                 record=self._record,
+                allow=self._allow,
             )
         return OpenAIExplainer(
             self._chatgpt(key),
@@ -238,6 +241,7 @@ class HostedModels:
             effort=tuning.effort,
             max_tokens=s.ai_max_output_tokens,
             record=self._record,
+            allow=self._allow,
         )
 
     def _plan_explainer(self) -> Explainer:
@@ -252,6 +256,7 @@ class HostedModels:
             effort=tuning.effort,
             max_tokens=self._settings.ai_max_output_tokens,
             record=self._record,
+            allow=self._allow,
         )
 
     def _claude(self, key: str) -> anthropic.AsyncAnthropic:

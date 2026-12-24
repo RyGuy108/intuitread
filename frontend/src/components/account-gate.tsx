@@ -20,7 +20,7 @@ export function AccountGate({ children }: { children: React.ReactNode }) {
     loadAccount().catch(() => setUnreachable(true));
   }, []);
 
-  if (path === "/reset") return children;
+  if (path === "/reset" || path === "/join") return children;
   if (account) return mustSignIn(account) ? <SignInPage /> : children;
   // The pages say themselves that the server can't be reached.
   return open || unreachable ? children : null;

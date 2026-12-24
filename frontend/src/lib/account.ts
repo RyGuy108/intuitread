@@ -38,7 +38,14 @@ export async function loadAccount(): Promise<void> {
 
 /** Nobody is signed in any more: here, or in another tab. */
 export function signedOut(): void {
-  setAccount({ on: true, user: null, available: true, takes_over: false, can_turn_off: false, owner: false });
+  setAccount({
+    ...(current ?? { available: true, invited_only: false, sends_mail: false }),
+    on: true,
+    user: null,
+    takes_over: false,
+    can_turn_off: false,
+    owner: false,
+  });
 }
 whenSignedOut(signedOut);
 

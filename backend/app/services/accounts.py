@@ -23,13 +23,14 @@ from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core.config import AccountsMode, AppEnvironment, Settings
+from app.core.config import AccountsMode, Settings, SignUps
 from app.core.viewer import LOCAL_USER_ID
-from app.db.models import AccessKey, PasswordReset, SignIn, User
+from app.db.models import AccessKey, Invite, PasswordReset, SignIn, User
 
 SIGNED_IN_FOR = timedelta(days=60)
 RENEW_AFTER = timedelta(days=1)
 RESET_WITHIN = timedelta(hours=2)
+INVITED_FOR = timedelta(days=14)
 KEY_PREFIX = "ir_"
 MAX_KEYS = 20
 MIN_PASSWORD = 10
@@ -118,6 +119,7 @@ class Accounts:
         self._any: bool | None = None
         self._by_email = Tries(10, 15 * 60)
         self._by_address = Tries(60, 15 * 60)
+        self._resets = Tries(3, 60 * 60)
 
     async def on(self) -> bool:
         """Whether people have to sign in."""
@@ -132,7 +134,7 @@ class Accounts:
 
     async def takes_over(self, session: AsyncSession) -> bool:
         """Whether the next account made gets the library that is here."""
-        if self._settings.app_env is AppEnvironment.PRODUCTION:
+        if self._settings.in_production:
             return False
         return bool(
             await session.scalar(
@@ -142,10 +144,26 @@ class Accounts:
 
     # Signing up and in
 
-    async def sign_up(self, session: AsyncSession, name: str, email: str, password: str) -> User:
+    async def sign_up(
+        self,
+        session: AsyncSession,
+        name: str,
+        email: str,
+        password: str,
+        address: str,
+        invitation: str | None = None,
+    ) -> User:
         if self._settings.accounts is AccountsMode.OFF:
             raise AccountError("Accounts are turned off on this server.")
+        self._by_address.count(address)
         email = tidy_email(email)
+        invite = await self.invite(session, invitation) if invitation else None
+        if invitation and invite is None:
+            raise AccountError("This invitation is too old or was used. Ask for a new one.")
+        if invite and invite.email != email:
+            raise AccountError(f"This invitation is for {invite.email}. Use that address.")
+        if invite is None and self._settings.sign_ups is SignUps.INVITED:
+            raise AccountError("You need an invitation to make an account here.")
         password_hash = await _hash_password(password, email)
         details = {"name": name, "email": email, "password_hash": password_hash}
         try:
@@ -160,6 +178,7 @@ class Accounts:
             if user is None:
                 user = User(**details)
                 session.add(user)
+            await session.execute(delete(Invite).where(Invite.email == email))
             await session.commit()
         except IntegrityError as error:
             raise AccountError("There is an account with this email already. Sign in.") from error
@@ -218,6 +237,24 @@ class Accounts:
         await session.execute(delete(SignIn).where(SignIn.token_hash == _hashed(token)))
         await session.commit()
 
+    # Invitations
+
+    async def make_invite(self, session: AsyncSession, email: str) -> str:
+        """What goes in a link with which someone can make an account."""
+        email = tidy_email(email)
+        if await session.scalar(select(exists().where(User.email == email))):
+            raise AccountError(f"{email} has an account already.")
+        token = secrets.token_urlsafe(32)
+        now = datetime.now(UTC)
+        await session.execute(delete(Invite).where(Invite.expires_at < now))
+        session.add(Invite(token_hash=_hashed(token), email=email, expires_at=now + INVITED_FOR))
+        await session.commit()
+        return token
+
+    async def invite(self, session: AsyncSession, token: str) -> Invite | None:
+        found = await session.scalar(select(Invite).where(Invite.token_hash == _hashed(token)))
+        return found if found and _aware(found.expires_at) > datetime.now(UTC) else None
+
     # Passwords
 
     async def confirm(self, user: User, password: str) -> None:
@@ -255,6 +292,11 @@ class Accounts:
         )
         await session.commit()
         return user, token
+
+    def count_reset(self, email: str, address: str) -> None:
+        """Keeps someone from having many emails sent."""
+        self._by_address.count(address)
+        self._resets.count(email.strip().lower())
 
     async def finish_reset(self, session: AsyncSession, token: str, password: str) -> User:
         found = await session.get(PasswordReset, _hashed(token))

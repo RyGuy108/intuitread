@@ -69,6 +69,7 @@ from app.ai.base import (
     Task,
     ThemeDraft,
     ThemeRequest,
+    UseLimiter,
     UseRecorder,
 )
 from app.ai.pricing import Tokens
@@ -428,6 +429,7 @@ class HostedExplainer(ABC):
         long_term: float,
         short_term: float,
         record: UseRecorder | None = None,
+        allow: UseLimiter | None = None,
     ) -> None:
         self.models = models
         self._model = models.strong
@@ -442,6 +444,7 @@ class HostedExplainer(ABC):
         # Tokens used since this model was chosen, by kind.
         self.usage: Counter[str] = Counter()
         self._record = record
+        self._allow = allow
         # By model, effort and paper: when the cached paper was last used, and the call loading it
         # now.
         self._used_at: dict[tuple[str, str, str], float] = {}
@@ -843,6 +846,8 @@ class HostedExplainer(ABC):
         read: Callable[[str], str] | None = None,
     ) -> Reply:
         """One request, with its tokens recorded whatever came of it."""
+        if self._allow is not None:
+            await self._allow(paper_id)
         effort = effort or self._effort_for(model)
         # Thinking counts as output, and the highest efforts think at length.
         room = max(self._max_tokens, 64_000) if effort in DEEP_EFFORTS else self._max_tokens

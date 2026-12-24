@@ -6806,3 +6806,7 @@ kbd {
   flex: 1;
   min-width: 0;
 }
+.signInCard input[readonly] {
+  color: var(--fg-muted);
+  background: var(--bg-hover);
+}
