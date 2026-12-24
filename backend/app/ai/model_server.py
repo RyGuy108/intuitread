@@ -135,6 +135,7 @@ class ModelClient:
         # What this server turned out not to accept, learned from its first refusal.
         self._no_schema = False
         self._completion_tokens = False
+        self._no_effort = False
         # A model on the reader's computer takes one request at a time. They wait here, rather than
         # at the server, so that waiting does not count towards the time limit.
         self._turn = asyncio.Lock()
@@ -273,7 +274,7 @@ class ModelClient:
     ) -> Reply:
         if server.kind is ServerKind.OLLAMA:
             return await self._read(server, "/api/chat", _ollama_body(server, prompt), on_text)
-        for _ in range(3):
+        for _ in range(4):
             try:
                 return await self._read(
                     server, "/chat/completions", self._openai_body(server, prompt), on_text
@@ -284,6 +285,8 @@ class ModelClient:
                     self._completion_tokens = True
                 elif not self._no_schema and re.search(r"response_format|schema|grammar", said):
                     self._no_schema = True
+                elif not self._no_effort and re.search(r"reasoning|effort", said):
+                    self._no_effort = True
                 else:
                     raise
         raise AIProviderError("the model's server did not accept the request")
@@ -317,6 +320,10 @@ class ModelClient:
                 "type": "json_schema",
                 "json_schema": {"name": "reply", "strict": True, "schema": prompt.schema},
             }
+        # Thinking first makes a model on the reader's own computer many times slower. A hosted
+        # one is quick enough to be left to its own default.
+        if server.location is not Location.INTERNET and not self._no_effort:
+            body["reasoning_effort"] = "none"
         return body
 
     async def _read(

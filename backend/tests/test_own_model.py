@@ -253,6 +253,15 @@ def test_newer_hosted_models_take_the_other_length_limit() -> None:
     assert "max_completion_tokens" in server.bodies[1] and "max_tokens" not in server.bodies[1]
 
 
+def test_a_local_model_answers_without_thinking_first_where_the_server_allows_it() -> None:
+    server = FakeServer("openai")
+    server.refusals = [(400, "reasoning_effort: 'none' is not supported")]
+    model = explainer(server)
+    for _ in range(2):
+        asyncio.run(model.chat(LONG, ChatRequest("q", Level.GRAD)))
+    assert [b.get("reasoning_effort") for b in server.bodies] == ["none", None, None]
+
+
 def test_a_prompt_that_turns_out_too_long_is_tried_again_smaller() -> None:
     server = FakeServer("ollama")
     server.refusals = [(400, "the input length exceeds the context length")]
