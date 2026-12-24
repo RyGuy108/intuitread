@@ -1,0 +1,18 @@
+{$DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000"
+
+	# The largest PDF the app takes is 50 MB.
+	request_body {
+		max_size 60MB
+	}
+
+	handle /api/* {
+		reverse_proxy backend:8000 {
+			# Answers are sent on as they are written.
+			flush_interval -1
+		}
+	}
+	handle {
+		reverse_proxy frontend:3000
+	}
+}

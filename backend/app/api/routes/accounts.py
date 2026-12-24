@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 
@@ -17,7 +17,7 @@ from app.api.security import (
     browser_user,
     check_origin,
 )
-from app.core.config import AccountsMode, AppEnvironment, Settings
+from app.core.config import AccountsMode, Settings, SignUps
 from app.core.viewer import LOCAL_USER_ID
 from app.db.models import AccessKey, User
 from app.services.accounts import (
@@ -27,6 +27,8 @@ from app.services.accounts import (
     TooManyTriesError,
     WrongPasswordError,
 )
+from app.services.mailer import Mailer, reset_mail
+from app.services.plans import UsageOut, month_so_far
 
 router = APIRouter(prefix="/account", tags=["account"])
 
@@ -53,12 +55,18 @@ class AccountOut(BaseModel):
     can_turn_off: bool = False
     # Whether this is the person whose computer the app runs on, who chooses its AI model.
     owner: bool = False
+    # Nobody can make an account without an invitation.
+    invited_only: bool = False
+    # A link for a forgotten password can be emailed.
+    sends_mail: bool = False
 
 
 class SignUpIn(BaseModel):
     name: Name
     email: Email
     password: Password
+    # What an invitation's link carries.
+    invitation: Annotated[str | None, Field(max_length=200)] = None
 
 
 class SignInIn(BaseModel):
@@ -82,6 +90,18 @@ class ConfirmIn(BaseModel):
 class ResetIn(BaseModel):
     token: Annotated[str, Field(max_length=200)]
     password: Password
+
+
+class ForgotIn(BaseModel):
+    email: Email
+
+
+class InvitationIn(BaseModel):
+    token: Annotated[str, Field(max_length=200)]
+
+
+class InvitationOut(BaseModel):
+    email: str
 
 
 class KeyIn(BaseModel):
@@ -110,6 +130,10 @@ def _failed(error: AccountError) -> HTTPException:
     return HTTPException(code, str(error))
 
 
+def _address(request: Request) -> str:
+    return request.client.host if request.client else ""
+
+
 def _remember(request: Request, response: Response, token: str) -> None:
     settings: Settings = request.app.state.settings
     response.set_cookie(
@@ -118,7 +142,7 @@ def _remember(request: Request, response: Response, token: str) -> None:
         max_age=int(SIGNED_IN_FOR.total_seconds()),
         httponly=True,
         samesite="lax",
-        secure=settings.app_env is AppEnvironment.PRODUCTION,
+        secure=settings.in_production,
     )
 
 
@@ -133,6 +157,8 @@ async def _state(
         user=PersonOut.model_validate(user) if user else None,
         available=settings.accounts is not AccountsMode.OFF,
         takes_over=user is None and await accounts.takes_over(session),
+        invited_only=settings.sign_ups is SignUps.INVITED,
+        sends_mail=request.app.state.mailer.on,
         can_turn_off=user is not None and await accounts.can_turn_off(session, user),
     )
 
@@ -162,7 +188,14 @@ async def sign_up(
     gets the library that is there, and from then on people have to sign in."""
     check_origin(request)
     try:
-        user = await accounts.sign_up(session, payload.name, payload.email, payload.password)
+        user = await accounts.sign_up(
+            session,
+            payload.name,
+            payload.email,
+            payload.password,
+            _address(request),
+            payload.invitation,
+        )
     except AccountError as error:
         raise _failed(error) from error
     _remember(request, response, await accounts.start(session, user))
@@ -178,9 +211,10 @@ async def sign_in(
     accounts: AccountsDep,
 ) -> AccountOut:
     check_origin(request)
-    address = request.client.host if request.client else ""
     try:
-        user = await accounts.check_password(session, payload.email, payload.password, address)
+        user = await accounts.check_password(
+            session, payload.email, payload.password, _address(request)
+        )
     except AccountError as error:
         raise _failed(error) from error
     _remember(request, response, await accounts.start(session, user))
@@ -195,6 +229,49 @@ async def sign_out(request: Request, session: SessionDep, accounts: AccountsDep)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     response.delete_cookie(SESSION_COOKIE)
     return response
+
+
+@router.post("/invitation", response_model=InvitationOut)
+async def invitation(
+    payload: InvitationIn, session: SessionDep, accounts: AccountsDep
+) -> InvitationOut:
+    """Whom an invitation is for."""
+    found = await accounts.invite(session, payload.token)
+    if found is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "This invitation is too old or was used. Ask for a new one."
+        )
+    return InvitationOut(email=found.email)
+
+
+@router.post("/forgot", status_code=status.HTTP_204_NO_CONTENT)
+async def forgot_password(
+    payload: ForgotIn,
+    request: Request,
+    later: BackgroundTasks,
+    session: SessionDep,
+    accounts: AccountsDep,
+) -> Response:
+    """Email a link that sets a new password. Says the same whether or not there is an account."""
+    check_origin(request)
+    mailer: Mailer = request.app.state.mailer
+    if not mailer.on:
+        raise HTTPException(status.HTTP_409_CONFLICT, "this server sends no email")
+    try:
+        accounts.count_reset(payload.email, _address(request))
+    except AccountError as error:
+        raise _failed(error) from error
+    made = await accounts.start_reset(session, payload.email)
+    if made and made[0].email:
+        settings: Settings = request.app.state.settings
+        later.add_task(mailer.send, *reset_mail(settings, made[0].email, made[1]))
+    return Response(status_code=status.HTTP_204_NO_CONTENT, background=later)
+
+
+@router.get("/usage", response_model=UsageOut)
+async def usage(request: Request, session: SessionDep, user: PersonDep) -> UsageOut:
+    """What the signed-in person has used of the AI this month."""
+    return await month_so_far(session, request.app.state.settings, user)
 
 
 @router.post("/reset", response_model=AccountOut)

@@ -45,6 +45,7 @@ services:
       SEMANTIC_SCHOLAR_API_KEY: ${SEMANTIC_SCHOLAR_API_KEY:-}
       WRITE_API_KEY: ${WRITE_API_KEY:-}
       ACCOUNTS: ${ACCOUNTS:-auto}
+      SIGN_UPS: ${SIGN_UPS:-open}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

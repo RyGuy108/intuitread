@@ -45,6 +45,8 @@ class AIUse:
 
 
 UseRecorder = Callable[[AIUse], Awaitable[None]]
+# Asked before each call, with the paper it is about. Raises AILimitError to stop the call.
+UseLimiter = Callable[[str | None], Awaitable[None]]
 
 
 class Level(StrEnum):
@@ -792,6 +794,10 @@ class AIProviderError(RuntimeError):
 
 class AIRefusedError(AIProviderError):
     """The model declined the request."""
+
+
+class AILimitError(AIProviderError):
+    """The person has used what their plan includes. The message is shown to them."""
 
 
 class Explainer(Protocol):

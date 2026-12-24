@@ -6894,3 +6894,7 @@ kbd {
 .claimEvidence .passage:hover {
   text-decoration: none;
 }
+.signInCard input[readonly] {
+  color: var(--fg-muted);
+  background: var(--bg-hover);
+}

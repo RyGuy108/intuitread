@@ -1,7 +1,7 @@
 """drafts checked against the library
 
 Revision ID: 20261224_30
-Revises: 20261224_10
+Revises: 20261224_11
 Create Date: 2026-12-24 23:00:00
 """
 
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "20261224_30"
-down_revision: str | None = "20261224_10"
+down_revision: str | None = "20261224_11"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
