@@ -31,8 +31,9 @@ You need about 10 minutes and 3 GB of free disk space. These steps work on Mac, 
    ```
 
    You can leave it as it is. The app then runs in demo mode, where explanations are placeholders.
-   For real AI explanations, open `.env` in any text editor and paste a Claude API key after
-   `ANTHROPIC_API_KEY=` (get one at https://console.anthropic.com). Calls are billed to that key.
+   For real AI explanations, start the app and enter a Claude or OpenAI API key under **AI model**
+   (see below), or put it in `.env` after `ANTHROPIC_API_KEY=` or `OPENAI_API_KEY=`. Calls are
+   billed to that key.
 5. **Start the app:**
 
    ```bash
@@ -47,6 +48,22 @@ To stop the app, press `Ctrl+C` in the terminal. To start it again later, run
 
 If something goes wrong: make sure Docker Desktop is open, and that nothing else is using ports
 3000, 8000 or 5432 (a database already installed on your computer often uses 5432; quit it first).
+
+## Choose the AI: Claude or ChatGPT, model and effort
+
+Open **AI model** at the bottom of the library's sidebar, or click the model's name above a chat.
+
+- **Claude** (recommended) needs a key from [platform.claude.com](https://platform.claude.com/settings/keys).
+- **ChatGPT** needs a key from [platform.openai.com](https://platform.openai.com/api-keys). A ChatGPT
+  Plus or Pro subscription does not include API use.
+- **Model for reading papers** writes the Guide, summary, explanations and answers. **Model for harder
+  work** does Think harder, reading maps and literature reviews. Each is listed with its price.
+- **Effort** is how long they think before they answer: low, medium, high, extra high or max. More is
+  slower and costs more. Background notes stay on the cheapest model.
+
+IntuitRead checks the key with its maker, for free, before it saves it. The key is kept in the app's
+storage folder, is sent only to that maker, and is never shown again. What is chosen here wins over
+`.env`. If the chosen AI fails you see the error; papers are never sent to another one instead.
 
 ## Use your own model (experimental)
 
@@ -195,7 +212,12 @@ Nearly all the cost of a paper is loading it into Claude and what Claude writes.
   exchanges are sent in full. The paper is never shortened, as quotes must match it word for word.
 
 The **AI cost** section of the Overview tab shows what each paper really cost, from the tokens every
-call used. Prices are in `backend/app/ai/pricing.py`; update them there when Claude's change.
+call used. Prices are in `backend/app/ai/pricing.py`; update them there when Anthropic's or OpenAI's
+change. The models that can be chosen are listed in `backend/app/ai/hosted_models.py`.
+
+ChatGPT has the same four jobs: `OPENAI_NOTES_MODEL` and `OPENAI_SCREEN_MODEL` (GPT-6 Luna),
+`OPENAI_READER_MODEL` (GPT-6.2 Sol) and `OPENAI_MODEL` (GPT-6.3 Astra, at twice the price of Opus).
+OpenAI forgets a paper 30 minutes after its last use instead of an hour.
 
 Out of scope for now: two-way Zotero sync, the mind-map view, accounts.
 
@@ -211,10 +233,10 @@ Out of scope for now: two-way Zotero sync, the mind-map view, accounts.
   highlights are stored as page-relative rectangles so they survive zoom. Markdown and LaTeX math
   render with react-markdown and KaTeX.
 - **Your own model** (`app/ai/model_choice.py`, `custom_explainer.py`, `model_server.py`): every
-  feature calls one `ModelChoice`, which passes it on to Claude or to the reader's model. Ollama is
+  feature calls one `ModelChoice`, which passes it on to Claude, ChatGPT or the reader's model. Ollama is
   spoken to in its own API, because its OpenAI-compatible one can't set the context size; anything
   else in the OpenAI chat completions API.
-- **Demo mode**: with no `ANTHROPIC_API_KEY`, a stand-in explainer quotes the paper's own
+- **Demo mode**: with no key, a stand-in explainer quotes the paper's own
   sentences so every flow works offline and in tests. The reader shows a banner when this is on.
 
 Reused from [research-atlas](https://github.com/RyGuy108/research-atlas): the FastAPI/Next.js/Postgres
@@ -255,16 +277,16 @@ make check   # ruff, mypy, pytest, eslint, tsc, vitest, next build, and the MCP 
 ```
 
 Tests never call the real API: they use fakes and the demo explainer. To see whether the real
-answers are good, set `ANTHROPIC_API_KEY` in `.env`, start the app and run:
+answers are good, choose Claude, ChatGPT or your own model in the app and run:
 
 ```bash
 docker compose exec backend python -m app.check_ai > ai-check.md
 ```
 
-It tries every AI feature on *Attention Is All You Need* (about 20 Claude calls, billed to your
+It tries every AI feature on *Attention Is All You Need* (about 20 calls, billed to your
 key), checks known answers and that every quote is in the paper, and saves all the outputs in
-`ai-check.md` for you to read, with what the run cost. To compare models, run it again with
-`docker compose exec -e ANTHROPIC_READER_MODEL=claude-opus-5-5 backend ...`.
+`ai-check.md` for you to read, with what the run cost. To compare models, choose
+another one in the app and run it again.
 
 To measure the recommendations in reading maps and literature reviews, run:
 
@@ -273,14 +295,14 @@ docker compose exec backend python -m app.check_recommendations > recommendation
 ```
 
 It counts how many papers that experts would expect are found, picked and rated relevant on nine
-topics (4 Claude calls per topic). `--search-only` checks the search alone and costs nothing.
+topics (4 AI calls per topic). `--search-only` checks the search alone and costs nothing.
 
 ## Known gaps
 
 - No accounts yet: anyone who can reach the API can read the library. `WRITE_API_KEY` guards
   changes but is a stopgap. Do not host it publicly before adding auth.
-- With "Your own model", the server calls whatever address the reader enters. Set
-  `OWN_MODEL_ENABLED=false` before hosting the app for others.
+- Under "AI model", one reader's choice, key or address is used for everyone. Set
+  `OWN_MODEL_ENABLED=false` before hosting the app for others, so that only `.env` counts.
 - PDFs live on local disk; move to object storage (S3/R2) before hosting.
 - Scanned PDFs without a text layer only work with the snip tool.
 - A highlight that spans two pages is saved on the first page only.

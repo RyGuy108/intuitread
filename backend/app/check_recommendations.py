@@ -21,7 +21,6 @@ from dataclasses import dataclass
 
 import httpx
 
-from app.ai.anthropic_explainer import AnthropicExplainer
 from app.ai.base import (
     AIProviderError,
     Explainer,
@@ -31,7 +30,8 @@ from app.ai.base import (
     ReviewPlanRequest,
     ScreenRequest,
 )
-from app.ai.factory import build_explainer
+from app.ai.hosted_explainer import HostedExplainer
+from app.ai.hosted_models import HostedModels
 from app.core.config import get_settings
 from app.providers.arxiv import ArxivProvider
 from app.providers.openalex import OpenAlexProvider
@@ -244,9 +244,9 @@ async def main() -> int:
         print(f"No such topic. There are: {', '.join(TOPICS)}", file=sys.stderr)
         return 2
     settings = get_settings()
-    explainer = None if args.search_only else build_explainer(settings)
-    if explainer is not None and not isinstance(explainer, AnthropicExplainer):
-        print("Set ANTHROPIC_API_KEY in .env first, or use --search-only.", file=sys.stderr)
+    explainer = None if args.search_only else HostedModels(settings).explainer()
+    if explainer is not None and not isinstance(explainer, HostedExplainer):
+        print("Choose Claude or ChatGPT under AI model in the app first, or use --search-only.", file=sys.stderr)
         return 2
 
     def secret(value: object) -> str | None:

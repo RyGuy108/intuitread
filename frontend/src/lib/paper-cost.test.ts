@@ -7,6 +7,10 @@ describe("paper cost", () => {
     expect([0, 0.0004, 0.0146, 0.5, 1.234].map(dollars)).toEqual(["$0.000", "under $0.001", "$0.015", "$0.500", "$1.23"]);
   });
 
+  it("names ChatGPT models the way people do", () => {
+    expect(["gpt-6.3-astra", "gpt-6-luna", "gpt-oss:20b"].map(modelName)).toEqual(["GPT-6.3 Astra", "GPT-6 Luna", "gpt-oss:20b"]);
+  });
+
   it("names Claude models the way people do, and leaves others alone", () => {
     expect(["claude-sonnet-5-6", "claude-opus-5", "llama3.3:70b"].map(modelName)).toEqual(["Sonnet 5.6", "Opus 5", "llama3.3:70b"]);
   });

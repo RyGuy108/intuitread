@@ -16,6 +16,7 @@ class AppEnvironment(StrEnum):
 class AIProviderName(StrEnum):
     AUTO = "auto"
     ANTHROPIC = "anthropic"
+    OPENAI = "openai"
     DEMO = "demo"
 
 
@@ -33,7 +34,8 @@ class Settings(BaseSettings):
     storage_dir: Path = Path("storage")
     max_pdf_bytes: int = Field(default=50 * 1024 * 1024, ge=1024)
 
-    # AI. "auto" uses Claude when ANTHROPIC_API_KEY is set and the offline demo explainer otherwise.
+    # AI, until something else is chosen in the app. "auto" uses Claude when ANTHROPIC_API_KEY is
+    # set, else ChatGPT when OPENAI_API_KEY is, and the offline demo explainer otherwise.
     ai_provider: AIProviderName = AIProviderName.AUTO
     anthropic_api_key: SecretStr | None = None
     # The strongest model: "Think harder" questions, reading maps and literature reviews.
@@ -48,6 +50,13 @@ class Settings(BaseSettings):
     # Literature reviews rate many abstracts. This model goes through all of them first, then
     # anthropic_model rates the strongest again. Name anthropic_model here to have it rate them all.
     anthropic_screen_model: str = "claude-haiku-5-5"
+    # The same four jobs and effort when ChatGPT (an OpenAI API key) answers.
+    openai_api_key: SecretStr | None = None
+    openai_model: str = "gpt-6.3-astra"
+    openai_reader_model: str = "gpt-6.2-sol"
+    openai_notes_model: str = "gpt-6-luna"
+    openai_screen_model: str = "gpt-6-luna"
+    openai_effort: str = "medium"
     # Thinking counts towards this too, so a long paper's reading notes need the room.
     ai_max_output_tokens: int = Field(default=32_000, ge=1_024, le=64_000)
     ai_timeout_seconds: float = Field(default=120.0, gt=0, le=600)
@@ -57,8 +66,9 @@ class Settings(BaseSettings):
     anthropic_cache_ttl: Literal["5m", "1h"] = "1h"
     # Read each paper and write reading notes as soon as it is added, before anyone asks.
     prep_on_upload: bool = True
-    # Lets the reader connect a model of their own in the app (experimental). The server then calls
-    # whatever address they enter, so turn it off before hosting IntuitRead for others.
+    # Lets the reader choose the AI in the app: the model, the effort, a key, or a model of their
+    # own (experimental). The server then uses whatever key and address they enter, for everyone,
+    # so turn it off before hosting IntuitRead for others.
     own_model_enabled: bool = True
     # What this computer is called from inside the container ("localhost" is the container itself).
     localhost_alias: str | None = None
@@ -90,6 +100,7 @@ class Settings(BaseSettings):
 
     @field_validator(
         "anthropic_api_key",
+        "openai_api_key",
         "openalex_api_key",
         "semantic_scholar_api_key",
         "write_api_key",
@@ -106,7 +117,9 @@ class Settings(BaseSettings):
     def resolved_ai_provider(self) -> AIProviderName:
         if self.ai_provider is not AIProviderName.AUTO:
             return self.ai_provider
-        return AIProviderName.ANTHROPIC if self.anthropic_api_key else AIProviderName.DEMO
+        if self.anthropic_api_key:
+            return AIProviderName.ANTHROPIC
+        return AIProviderName.OPENAI if self.openai_api_key else AIProviderName.DEMO
 
 
 @lru_cache

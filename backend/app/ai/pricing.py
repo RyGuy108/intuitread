@@ -1,6 +1,7 @@
-"""What a call to Claude costs, from the tokens it used and Claude's list prices.
+"""What an AI call costs, from the tokens it used and the maker's list prices.
 
-Prices are from https://platform.claude.com/docs/en/about-claude/pricing, read on 24 December 2026.
+Prices are from https://platform.claude.com/docs/en/about-claude/pricing and
+https://developers.openai.com/api/docs/pricing (standard tier), read on 24 December 2026.
 Update them there and here when they change; calls already recorded keep the cost they had.
 """
 
@@ -9,7 +10,8 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Price:
-    """US dollars per million tokens."""
+    """US dollars per million tokens. Both makers sell a short and a long cache term: 5 minutes or
+    an hour at Anthropic, 30 minutes or 12 hours at OpenAI, which goes in the same two places."""
 
     input: float
     cache_write_5m: float
@@ -28,11 +30,20 @@ PRICES: dict[str, Price] = {
     "claude-sonnet-5-5": SONNET,
     "claude-haiku-5-5": Price(0.10, 0.125, 0.20, 0.01, 0.50),
     "claude-fable-5-2": Price(8.0, 10.0, 16.0, 0.20, 40.0),
+    "gpt-6.3-astra": Price(8.0, 10.0, 20.0, 0.40, 40.0),
+    "gpt-6.2-astra": Price(8.0, 10.0, 20.0, 0.40, 40.0),
+    "gpt-6.2-sol": Price(2.0, 2.5, 5.0, 0.10, 10.0),
+    "gpt-6.1-terra": Price(1.0, 1.25, 2.5, 0.05, 5.0),
+    "gpt-6-luna": Price(0.10, 0.125, 0.25, 0.01, 0.50),
 }
-# Haiku 5.5 charges more for the whole request when its prompt is over 100,000 tokens.
-LONG_PROMPT_TOKENS = 100_000
-LONG_PROMPT_PRICES: dict[str, Price] = {
-    "claude-haiku-5-5": Price(0.50, 0.625, 1.0, 0.05, 2.50),
+# Some models charge more for the whole request when its prompt is over so many tokens.
+LONG_PROMPT_PRICES: dict[str, tuple[int, Price]] = {
+    "claude-haiku-5-5": (100_000, Price(0.50, 0.625, 1.0, 0.05, 2.50)),
+    "gpt-6.3-astra": (272_000, Price(16.0, 20.0, 40.0, 0.80, 60.0)),
+    "gpt-6.2-astra": (272_000, Price(16.0, 20.0, 40.0, 0.80, 60.0)),
+    "gpt-6.2-sol": (272_000, Price(4.0, 5.0, 10.0, 0.20, 15.0)),
+    "gpt-6.1-terra": (272_000, Price(2.0, 2.5, 5.0, 0.10, 7.50)),
+    "gpt-6-luna": (272_000, Price(0.20, 0.25, 0.50, 0.02, 0.75)),
 }
 
 
@@ -52,8 +63,10 @@ class Tokens:
 def cost_usd(model: str, tokens: Tokens) -> float | None:
     """The cost of a call in US dollars, or None for a model whose price is not listed here."""
     price = PRICES.get(model)
-    if tokens.prompt > LONG_PROMPT_TOKENS:
-        price = LONG_PROMPT_PRICES.get(model, price)
+    if model in LONG_PROMPT_PRICES:
+        threshold, dearer = LONG_PROMPT_PRICES[model]
+        if tokens.prompt > threshold:
+            price = dearer
     if price is None:
         return None
     return (

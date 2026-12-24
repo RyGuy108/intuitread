@@ -16,13 +16,6 @@ from typing import Any
 from pydantic import BaseModel, ValidationError
 from pydantic_core import from_json
 
-from app.ai.anthropic_explainer import (
-    OUTPUT_SCHEMA,
-    PLAN_SCHEMA,
-    SCREEN_SCHEMA,
-    THEME_SCHEMA,
-    picks_from_titles,
-)
 from app.ai.base import (
     AIProviderError,
     AnswerWatcher,
@@ -57,6 +50,13 @@ from app.ai.base import (
     SummaryRequest,
     ThemeDraft,
     ThemeRequest,
+)
+from app.ai.hosted_explainer import (
+    OUTPUT_SCHEMA,
+    PLAN_SCHEMA,
+    SCREEN_SCHEMA,
+    THEME_SCHEMA,
+    picks_from_titles,
 )
 from app.ai.model_server import ModelClient, ModelServer, Prompt, PromptTooLongError, ServerKind
 from app.ai.prompts import (

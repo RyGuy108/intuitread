@@ -11,7 +11,6 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.ai.anthropic_explainer import OUTPUT_SCHEMA
 from app.ai.base import (
     AIProviderError,
     ChatRequest,
@@ -39,6 +38,7 @@ from app.ai.custom_explainer import (
     conform,
     parse_reply,
 )
+from app.ai.hosted_explainer import OUTPUT_SCHEMA
 from app.ai.model_choice import ModelChoice
 from app.ai.model_server import (
     Location,

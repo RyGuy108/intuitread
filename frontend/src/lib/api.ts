@@ -15,9 +15,12 @@ export const LEVELS: Array<{ value: Level; label: string }> = [
 ];
 
 export interface AIStatus {
-  /** "anthropic", "demo", or "custom" for the reader's own model. */
+  /** "anthropic", "openai", "demo", or "custom" for the reader's own model. */
   provider: string;
   model: string | null;
+  /** With Claude or ChatGPT: the effort, and the model behind "Think harder". */
+  effort?: Effort | null;
+  strong_model?: string | null;
   pages_read: number | null;
   pages_total: number | null;
 }
@@ -47,11 +50,46 @@ export interface ModelCheck extends ModelFound {
   seconds: number;
 }
 
+export type HostedProvider = "anthropic" | "openai";
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+
+export interface HostedTuning {
+  /** Everything about one paper: the Guide, summary, explanations and answers. */
+  reader_model: string;
+  /** "Think harder" questions, reading maps and literature reviews. */
+  strong_model: string;
+  effort: Effort;
+}
+
+export interface HostedModel {
+  id: string;
+  name: string;
+  note: string;
+  /** US dollars per million tokens. */
+  input_price: number | null;
+  output_price: number | null;
+}
+
+/** Claude or ChatGPT, as it can be set in the app. */
+export interface Hosted {
+  provider: HostedProvider;
+  label: string;
+  key_from: "app" | "env" | null;
+  /** Whether .env has a key to go back to when the one entered in the app is removed. */
+  env_key: boolean;
+  models: HostedModel[];
+  chosen: HostedTuning;
+  recommended: HostedTuning;
+  small_model: string;
+}
+
 export interface ModelSettings {
   enabled: boolean;
+  /** The reader's own model answers. */
   active: boolean;
+  /** What answers when it does not: "anthropic", "openai" or "demo". */
   default_provider: string;
-  default_model: string | null;
+  hosted: Hosted[];
   own: {
     address: string;
     model: string;
@@ -644,7 +682,9 @@ export const client = {
   checkModel: (server: ModelServer) => request<ModelCheck>("/ai/model/check", json("POST", server)),
   useOwnModel: (body: ModelServer & { model: string; prepare_ahead: boolean }) =>
     request<ModelSettings>("/ai/model/own", json("PUT", body)),
-  useDefaultModel: () => request<ModelSettings>("/ai/model/default", { method: "PUT" }),
+  /** `api_key` left out keeps the saved key; "" removes it. */
+  useHostedModel: (body: HostedTuning & { provider: HostedProvider; api_key?: string }) =>
+    request<ModelSettings>("/ai/model/hosted", json("PUT", body)),
 
   folders: () => request<Folder[]>("/folders"),
   createFolder: (name: string, parent_id: string | null) =>

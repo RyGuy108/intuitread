@@ -105,6 +105,12 @@ interface SidePanelProps {
   prep: Prep | null;
   /** The reader's own model answers: there is no stronger one to turn to. */
   ownModel: boolean;
+  /** Which model answers and at what effort, or null in demo mode. */
+  answeredBy: string | null;
+  /** The model behind "Think harder". */
+  strongModel: string | null;
+  /** Open the AI model settings. */
+  onModel: () => void;
   onExplainAttached: () => void;
   onClearChat: () => void;
   /** Go to a page, and flash the quoted sentence on it when there is one. */
@@ -858,6 +864,9 @@ function AskPanel({
   onJump,
   prep,
   ownModel,
+  answeredBy,
+  strongModel,
+  onModel,
   question,
   setQuestion,
   files,
@@ -949,6 +958,13 @@ function AskPanel({
           )}
         </span>
       </div>
+      {answeredBy && (
+        <p className="answeredBy">
+          <button className="textButton quiet" onClick={onModel} title="Change the AI model or its effort">
+            {answeredBy}
+          </button>
+        </p>
+      )}
       <PrepLine prep={prep} />
       <div className="messages" aria-live="polite">
         {messages.length === 0 && !busy && citing.length === 0 && (
@@ -1204,7 +1220,7 @@ function AskPanel({
                   Outside papers
                 </label>
                 {!ownModel && (
-                  <label className="scopeToggle" title="Tick to have Claude's strongest model answer this one question. Slower, and costs several times as much.">
+                  <label className="scopeToggle" title={`Tick to have ${strongModel ?? "the strongest model"} answer this one question. Slower, and usually costs several times as much.`}>
                     <input type="checkbox" checked={hard} onChange={(event) => setHard(event.target.checked)} />
                     Think harder
                   </label>

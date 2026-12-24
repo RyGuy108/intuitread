@@ -29,7 +29,8 @@ import {
 import { pageLocator } from "@/lib/citation";
 import { readPassageTarget } from "@/lib/passage-link";
 import { dropDraft, highlightDraft, marginDraft, readDraft } from "@/lib/drafts";
-import { ownModelNotice } from "@/lib/model-choice";
+import { answeredBy, ownModelNotice } from "@/lib/model-choice";
+import { modelName } from "@/lib/paper-cost";
 import { readPageSelection, snapToWords, type PageSegment } from "@/lib/page-selection";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 import { openPdf, readOutline, readStructure, type PageSize } from "@/lib/pdf";
@@ -64,6 +65,7 @@ import { KeptObject, ObjectPreview } from "./object-preview";
 import { Menu } from "./menu";
 import { ThemePicker } from "./theme-picker";
 import { ContentsPanel } from "./contents-panel";
+import { ModelSettingsDialog } from "./model-settings";
 import { PdfPage, type Mode } from "./pdf-page";
 import {
   MAX_PANEL,
@@ -256,9 +258,12 @@ export function Reader({ paperId }: { paperId: string }) {
   const [arrival] = useState(() => readPassageTarget(address.toString()));
   const pendingQuote = useRef(arrival.quote);
 
+  const [modelOpen, setModelOpen] = useState(false);
+
+  // Again when the AI model dialog closes, as it may have been changed there.
   useEffect(() => {
-    client.aiStatus(paperId).then(setAiStatus, () => undefined);
-  }, [paperId]);
+    if (!modelOpen) client.aiStatus(paperId).then(setAiStatus, () => undefined);
+  }, [paperId, modelOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -573,7 +578,7 @@ export function Reader({ paperId }: { paperId: string }) {
   }, [paperId]);
 
   // While someone is reading, the server is told so every minute. It uses the paper once more
-  // shortly before Claude would forget it (an hour), so the next question is still quick and cheap.
+  // shortly before the model would forget it, so the next question is still quick and cheap.
   useEffect(() => keepWhileReading(() => void client.keepReady(paperId).catch(() => undefined)), [paperId]);
 
   // Cite searches run side by side with the chat: they are quick and read nothing but the paper.
@@ -1082,11 +1087,14 @@ export function Reader({ paperId }: { paperId: string }) {
           <SidebarRight />
         </button>
       </div>
+      {modelOpen && <ModelSettingsDialog onClose={() => setModelOpen(false)} />}
       {ownModel && <p className="demoBanner">{ownModel}</p>}
       {aiStatus?.provider === "demo" && (
         <p className="demoBanner">
-          Demo mode. Explanations are placeholders built from the paper&rsquo;s own sentences. Set{" "}
-          <code>ANTHROPIC_API_KEY</code> on the API server to use Claude, or choose your own model under <strong>AI model</strong> in the library.
+          Demo mode. Explanations are placeholders built from the paper&rsquo;s own sentences. {" "}
+          <button className="textButton" onClick={() => setModelOpen(true)}>
+            Choose Claude, ChatGPT or your own model
+          </button>
         </p>
       )}
       {error && (
@@ -1272,6 +1280,9 @@ export function Reader({ paperId }: { paperId: string }) {
           onCancelQueued={cancelQueued}
           prep={prep}
           ownModel={!!ownModel}
+          answeredBy={answeredBy(aiStatus)}
+          strongModel={aiStatus?.strong_model ? modelName(aiStatus.strong_model) : null}
+          onModel={() => setModelOpen(true)}
           onExplainAttached={() => {
             if (!attached) return;
             const passage = attached;

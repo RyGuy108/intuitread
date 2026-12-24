@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from app.ai import anthropic_explainer
+from app.ai import hosted_explainer
 from app.ai.anthropic_explainer import AnthropicExplainer
 from app.ai.base import (
     AIProviderError,
@@ -249,7 +249,7 @@ def test_an_open_paper_is_used_again_just_before_it_is_forgotten(
 ) -> None:
     now = 0.0
     monkeypatch.setattr(
-        anthropic_explainer, "time", SimpleNamespace(monotonic=lambda: now), raising=True
+        hosted_explainer, "time", SimpleNamespace(monotonic=lambda: now), raising=True
     )
     claude, uses = FakeClaude(), []  # type: ignore[var-annotated]
     explainer = _explainer(claude, uses)

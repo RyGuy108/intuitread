@@ -11,6 +11,7 @@ from pydantic import (
 )
 
 from app.ai.base import Level, Target
+from app.ai.hosted_models import Effort, Provider
 from app.domain.venue import proceedings_volume, tidy_venue
 from app.services.library_search import Meaning, PassageKind
 from app.services.paper_check import CheckedPaper
@@ -468,6 +469,9 @@ class PaperCostOut(BaseModel):
 class AIStatusOut(BaseModel):
     provider: str
     model: str | None
+    # With Claude or ChatGPT: the effort, and the model behind "Think harder".
+    effort: str | None = None
+    strong_model: str | None = None
     # With the reader's own model: how many of the open paper's pages it can read for one answer,
     # when that is not all of them.
     pages_read: int | None = None
@@ -502,13 +506,52 @@ class OwnModelOut(BaseModel):
     location: str
 
 
+class HostedModelOut(BaseModel):
+    id: str
+    name: str
+    note: str
+    # US dollars per million tokens read and written; None when the price is not known.
+    input_price: float | None
+    output_price: float | None
+
+
+class HostedTuning(BaseModel):
+    # Everything about one paper: the Guide, summary, explanations and answers.
+    reader_model: str = Field(min_length=1, max_length=200)
+    # "Think harder" questions, reading maps and literature reviews.
+    strong_model: str = Field(min_length=1, max_length=200)
+    effort: Effort
+
+
+class HostedOut(BaseModel):
+    provider: Provider
+    label: str
+    # Where the key comes from: "app", "env", or None without one. It is never sent back.
+    key_from: str | None
+    # Whether .env has a key to go back to when the one entered in the app is removed.
+    env_key: bool
+    models: list[HostedModelOut]
+    # What it is set to, and what IntuitRead (or .env) recommends.
+    chosen: HostedTuning
+    recommended: HostedTuning
+    # The model that writes background notes and rates abstracts first.
+    small_model: str
+
+
+class HostedIn(HostedTuning):
+    provider: Provider
+    # Left out keeps the saved key; "" removes it.
+    api_key: str | None = Field(default=None, max_length=1_000)
+
+
 class ModelSettingsOut(BaseModel):
-    # False when the server's owner has turned the feature off.
+    # False when the server's owner has turned choosing in the app off.
     enabled: bool
+    # Whether the reader's own model is the one that answers.
     active: bool
-    # What answers when the reader's own model is not in use: "anthropic" or "demo".
+    # What answers when it is not: "anthropic", "openai" or "demo".
     default_provider: str
-    default_model: str | None
+    hosted: list[HostedOut]
     own: OwnModelOut | None
 
 

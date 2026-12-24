@@ -1,4 +1,38 @@
-import type { AIStatus, ModelLocation } from "./api";
+import type { AIStatus, Effort, Hosted, HostedModel, HostedTuning, ModelLocation } from "./api";
+import { modelName } from "./paper-cost";
+
+export const EFFORTS: Array<{ value: Effort; label: string }> = [
+  { value: "low", label: "Low: quickest and cheapest" },
+  { value: "medium", label: "Medium" },
+  { value: "high", label: "High" },
+  { value: "xhigh", label: "Extra high" },
+  { value: "max", label: "Max: slowest and dearest" },
+];
+
+const EFFORT_NAMES: Record<Effort, string> = { low: "low", medium: "medium", high: "high", xhigh: "extra high", max: "max" };
+
+/** "Sonnet 5.6, medium effort", for the line above a chat. Null when nothing can be tweaked there. */
+export function answeredBy(status: AIStatus | null): string | null {
+  if (!status?.model) return null;
+  return status.effort ? `${modelName(status.model)}, ${EFFORT_NAMES[status.effort]} effort` : modelName(status.model);
+}
+
+const price = (dollars: number) => `$${dollars < 1 ? dollars.toFixed(2) : dollars}`;
+
+/** A model in a list: "Sonnet 5.6 (balanced, $2 in, $10 out)". */
+export function modelLabel(model: HostedModel, recommended: string): string {
+  const cost = model.input_price !== null && model.output_price !== null ? `, ${price(model.input_price)} in, ${price(model.output_price)} out` : "";
+  return `${model.name}${model.id === recommended ? ", recommended" : ""} (${model.note}${cost})`;
+}
+
+/** Roughly how many times the recommended model's price a choice costs, when that is worth saying. */
+export function dearer(hosted: Hosted, chosen: HostedTuning): string | null {
+  const cost = (id: string) => hosted.models.find((model) => model.id === id)?.output_price ?? null;
+  const [usual, picked] = [cost(hosted.recommended.reader_model), cost(chosen.reader_model)];
+  if (!usual || !picked || picked < usual * 1.5) return null;
+  const times = Math.round((picked / usual) * 10) / 10;
+  return `Each token costs about ${times} times what it does with the recommended model.`;
+}
 
 export const MODEL_PRESETS = [
   { name: "Ollama", address: "http://localhost:11434" },

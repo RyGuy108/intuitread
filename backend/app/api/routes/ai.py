@@ -21,6 +21,7 @@ from app.ai.base import (
     PaperContext,
     Target,
 )
+from app.ai.hosted_explainer import HostedExplainer
 from app.api.deps import (
     AnswersDep,
     DetailsDep,
@@ -62,7 +63,7 @@ PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 @router.get("/ai/status", response_model=AIStatusOut)
 async def ai_status(
-    request: Request, session: SessionDep, explainer: ExplainerDep, paper_id: str | None = None
+    session: SessionDep, explainer: ExplainerDep, paper_id: str | None = None
 ) -> AIStatusOut:
     if explainer.own is not None:
         found = AIStatusOut(provider=explainer.name, model=explainer.own.model)
@@ -73,10 +74,14 @@ async def ai_status(
             if read < len(context.pages):
                 found.pages_read, found.pages_total = read, len(context.pages)
         return found
-    settings: Settings = request.app.state.settings
+    hosted = explainer.default
+    if not isinstance(hosted, HostedExplainer):
+        return AIStatusOut(provider=explainer.name, model=None)
     return AIStatusOut(
-        provider=explainer.name,
-        model=settings.anthropic_reader_model if explainer.name == "anthropic" else None,
+        provider=hosted.name,
+        model=hosted.models.reader,
+        effort=hosted.effort,
+        strong_model=hosted.models.strong,
     )
 
 
