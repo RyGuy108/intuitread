@@ -1,14 +1,8 @@
 import type { ReactNode } from "react";
 
 import type { MapProgress, ServiceProgress } from "@/lib/api";
+import { SOURCE_NAMES, searchGap } from "@/lib/search-gaps";
 import { Check } from "./icons";
-
-export const SOURCE_NAMES: Record<string, string> = {
-  semantic_scholar: "Semantic Scholar",
-  openalex: "OpenAlex",
-  arxiv: "arXiv",
-  library: "your library",
-};
 
 const NUMBER = new Intl.NumberFormat();
 const counted = (n: number, noun: string) => `${NUMBER.format(n)} ${noun}${n === 1 ? "" : "s"}`;
@@ -50,6 +44,30 @@ export function SearchSteps({ steps, current, children }: { steps: Step[]; curre
         ))}
       </ol>
       {children}
+    </div>
+  );
+}
+
+/** Says above the results which search services failed, what that means for them and what to do. */
+export function SearchGaps({
+  answered,
+  failed,
+  problems,
+  what: kind,
+}: {
+  answered: string[];
+  failed: string[];
+  problems: Record<string, string>;
+  what: "review" | "map";
+}) {
+  const gap = searchGap(answered, failed, problems, kind);
+  if (!gap) return null;
+  return (
+    <div className="reviewNote" role="status">
+      <strong>{gap.what}</strong> {gap.effect}
+      {gap.fixes.map((fix) => (
+        <div key={fix}>{fix}</div>
+      ))}
     </div>
   );
 }

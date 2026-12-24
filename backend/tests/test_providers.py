@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from app.providers.arxiv import ArxivProvider, parse_arxiv_feed
-from app.providers.base import PaperNotFoundError
+from app.providers.base import PaperNotFoundError, ProviderResponseError
 from app.providers.openalex import OpenAlexProvider
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -133,3 +133,37 @@ def test_arxiv_topic_search_needs_every_word() -> None:
 
     assert asyncio.run(run()) == 1
     assert seen[0].params["search_query"] == "all:reasoning AND all:LLM AND all:agents"
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "key", "advice", "tries"),
+    [
+        (429, {"reason": "daily_budget"}, None, "without a key is used up", 1),
+        (429, {"reason": "daily_budget"}, "k", "for your key is used up", 1),
+        (429, {"reason": "first_dollar"}, "k", "five minutes", 1),
+        (429, {"reason": "requests_per_second"}, None, None, 3),
+        (401, {}, "k", "refused the key", 1),
+        (403, {}, None, None, 1),
+        (503, {}, None, None, 3),
+    ],
+)
+def test_openalex_says_why_it_was_turned_away(
+    status: int, body: dict[str, str], key: str | None, advice: str | None, tries: int
+) -> None:
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(status, json=body)
+
+    async def run() -> None:
+        client = httpx.AsyncClient(
+            base_url="https://api.openalex.org", transport=httpx.MockTransport(handler)
+        )
+        await OpenAlexProvider(client, api_key=key, sleep=_no_sleep).search_papers("attention")
+
+    with pytest.raises(ProviderResponseError) as caught:
+        asyncio.run(run())
+    assert len(calls) == tries
+    said = caught.value.advice
+    assert said is None if advice is None else advice in (said or "")

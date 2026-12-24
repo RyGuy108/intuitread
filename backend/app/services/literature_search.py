@@ -73,6 +73,8 @@ class SearchReport:
     found: dict[str, int] = field(default_factory=dict)
     # Services that failed for at least one search.
     failed: list[str] = field(default_factory=list)
+    # Why, and what to do about it, for those that said.
+    problems: dict[str, str] = field(default_factory=dict)
     # Records found by each query, over all services.
     per_query: list[int] = field(default_factory=list)
 
@@ -269,8 +271,8 @@ class LiteratureSearch:
                             records = await job()
                         except PaperNotFoundError:
                             records = []
-                        except ProviderResponseError:
-                            _note_failure(report, source)
+                        except ProviderResponseError as error:
+                            _note_failure(report, source, error)
                             failures += 1
                             continue
                         failures = 0
@@ -315,9 +317,7 @@ class LiteratureSearch:
             run("arxiv", [(i, 1.0, arxiv(q)) for i, q in numbered[:ARXIV_QUERIES]], ARXIV_PAUSE),
         )
         if not answered:
-            raise SearchUnavailableError(
-                "Couldn't reach the paper search services. Try again in a minute."
-            )
+            raise search_unavailable("Couldn't reach the paper search services.", report)
         if len(pool) < TOO_FEW:
             await run("openalex", [(i, 0.5, full_text(q)) for i, q in numbered], 0)
         return pool, report
@@ -329,10 +329,12 @@ class LiteratureSearch:
         years: Years,
         topic: str,
         limit: int,
+        report: SearchReport,
     ) -> list[Candidate]:
         """Papers the seeds cite, and papers that cite them, that are not in ``known`` (the ones
-        already screened). Those linked to several seeds and on the topic come first."""
-        resolved = await self._with_openalex_ids(list(seeds)[:SEEDS])
+        already screened). Those linked to several seeds and on the topic come first. Failures
+        are added to ``report``."""
+        resolved = await self._with_openalex_ids(list(seeds)[:SEEDS], report)
         links: Counter[str] = Counter()
         for seed in resolved:
             links.update(set(seed.references))
@@ -357,7 +359,7 @@ class LiteratureSearch:
         )
         for outcome in outcomes:
             if isinstance(outcome, ProviderResponseError):
-                logger.info("review.citations_failed")
+                _note_failure(report, "openalex", outcome)
             elif isinstance(outcome, BaseException):
                 raise outcome
 
@@ -409,7 +411,9 @@ class LiteratureSearch:
         except (ProviderResponseError, TimeoutError):
             logger.info("review.arxiv_check_failed")
 
-    async def _with_openalex_ids(self, seeds: list[PaperMetadata]) -> list[PaperMetadata]:
+    async def _with_openalex_ids(
+        self, seeds: list[PaperMetadata], report: SearchReport
+    ) -> list[PaperMetadata]:
         missing = {
             (s.doi or f"10.48550/arxiv.{s.arxiv_id}").lower(): s
             for s in seeds
@@ -419,17 +423,29 @@ class LiteratureSearch:
             return seeds
         try:
             found = await self._openalex.by_dois(list(missing))
-        except ProviderResponseError:
+        except ProviderResponseError as error:
+            _note_failure(report, "openalex", error)
             return seeds
         by_doi = {r.doi: r for r in found if r.doi}
         replaced = {id(seed): by_doi[doi] for doi, seed in missing.items() if doi in by_doi}
         return [replaced.get(id(seed), seed) for seed in seeds]
 
 
-def _note_failure(report: SearchReport, source: str) -> None:
+def search_unavailable(what: str, report: SearchReport) -> SearchUnavailableError:
+    advice = list(report.problems.values())
+    if len(advice) < len(report.failed):  # at least one gave no lasting reason
+        advice.append("Try again in a minute.")
+    return SearchUnavailableError(" ".join([what, *advice]))
+
+
+def _note_failure(
+    report: SearchReport, source: str, error: ProviderResponseError | None = None
+) -> None:
     logger.info("review.source_failed", extra={"source": source})
     if source not in report.failed:
         report.failed.append(source)
+    if error is not None and error.advice:
+        report.problems[source] = error.advice
 
 
 def in_years(record: PaperMetadata, years: Years) -> bool:

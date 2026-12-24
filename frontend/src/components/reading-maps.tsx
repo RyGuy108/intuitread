@@ -14,18 +14,16 @@ import {
   type ReadingStatus,
 } from "@/lib/api";
 import { placeByYear } from "@/lib/reading-order";
+import { SOURCE_NAMES, listNames } from "@/lib/search-gaps";
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, Close, FolderIcon, Minus, More, Pencil, Plus, Search, Trash } from "./icons";
 import { MathText } from "./math-text";
 import { ConfirmButton, InlineInput } from "./inline-controls";
 import { AskButton, CHAT_COVERS, ListChat, WithListChat } from "./list-chat";
 import { Menu } from "./menu";
 import { Byline, RecordTitle } from "./paper-record";
-import { MapSearchProgress, SOURCE_NAMES } from "./search-progress";
+import { MapSearchProgress, SearchGaps } from "./search-progress";
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
-
-const listNames = (names: string[]) =>
-  names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
 const STARTING: MapProgress = { step: "planning", queries: [], services: {}, unique: null, shortlist: null };
 
@@ -450,6 +448,7 @@ function MapPreviewView({
             {listed.length} papers in reading order, picked from {preview.candidates} found in{" "}
             {listNames(preview.sources.map((s) => SOURCE_NAMES[s] ?? s))}. Untick any you don&apos;t want.
           </p>
+          <SearchGaps answered={preview.sources} failed={preview.failed} problems={preview.problems} what="map" />
         </div>
         <div className="mapMain">
         {listed.length === 0 ? (

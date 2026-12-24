@@ -344,6 +344,10 @@ export interface ReadingMapPreview {
   left_out: CheckedPaper[];
   /** The search services the papers came from. */
   sources: string[];
+  /** Services that failed at least one search. */
+  failed: string[];
+  /** What to do about it, for the failed services that said why. */
+  problems: Record<string, string>;
   /** How many papers the search returned before the AI picked and ordered them. */
   candidates: number;
 }
@@ -467,6 +471,7 @@ export interface Review extends ReviewSummary {
   stats: {
     sources?: Record<string, number>;
     failed?: string[];
+    problems?: Record<string, string>;
     per_query?: number[];
     found?: number;
     unique?: number;

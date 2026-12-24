@@ -600,6 +600,9 @@ class ReadingMapPreviewOut(BaseModel):
     left_out: list[CheckedPaper] = []
     # The search services the candidates came from ("semantic_scholar", "openalex", "arxiv").
     sources: list[str]
+    # Services that failed at least one search, and what to do about it for those that said.
+    failed: list[str] = []
+    problems: dict[str, str] = {}
     # How many records the search returned before the picks.
     candidates: int
 

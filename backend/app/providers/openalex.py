@@ -15,6 +15,20 @@ from app.providers.base import (
     ProviderResponseError,
 )
 
+ALLOWANCE_USED = "Today's OpenAlex allowance for your key is used up. It refills within a day."
+ALLOWANCE_USED_NO_KEY = (
+    "The small daily allowance OpenAlex gives without a key is used up. It refills within a day. "
+    "A free key from openalex.org/settings/api, set as OPENALEX_API_KEY in .env, allows ten times "
+    "as much."
+)
+NEW_KEY = (
+    "OpenAlex lets a new key do only so much every few minutes. Try again in about five minutes."
+)
+KEY_REFUSED = (
+    "OpenAlex refused the key set as OPENALEX_API_KEY in .env. Copy it again from "
+    "openalex.org/settings/api, and check that the account's email address is confirmed."
+)
+
 
 class _AuthorDetails(BaseModel):
     display_name: str
@@ -101,6 +115,8 @@ class OpenAlexProvider:
         self._api_key = api_key
         self._max_attempts = max_attempts
         self._sleep = sleep
+        # Dollars left of the allowance, as of the last answer (None until OpenAlex says).
+        self.remaining_usd: float | None = None
 
     async def lookup_doi(self, doi: str) -> PaperMetadata:
         return (await self.open_pdfs(doi))[0]
@@ -201,6 +217,7 @@ class OpenAlexProvider:
         for attempt in range(self._max_attempts):
             try:
                 response = await self._client.get(path, params=params)
+                self._note_allowance(response)
                 if response.status_code == 404:
                     raise PaperNotFoundError(missing)
                 response.raise_for_status()
@@ -209,12 +226,42 @@ class OpenAlexProvider:
                 retryable = not isinstance(
                     error, httpx.HTTPStatusError
                 ) or error.response.status_code in {429, 500, 502, 503, 504}
-                if not retryable or attempt + 1 == self._max_attempts:
-                    raise ProviderResponseError("OpenAlex request failed") from error
+                advice = (
+                    self._advice(error.response)
+                    if isinstance(error, httpx.HTTPStatusError)
+                    else None
+                )
+                if advice or not retryable or attempt + 1 == self._max_attempts:
+                    raise ProviderResponseError("OpenAlex request failed", advice=advice) from error
                 await self._sleep(float(2**attempt))
             except ValueError as error:
                 raise ProviderResponseError("OpenAlex returned invalid JSON") from error
         raise ProviderResponseError("OpenAlex request failed")
+
+    def _note_allowance(self, response: httpx.Response) -> None:
+        try:
+            left = float(response.headers["X-RateLimit-Remaining-USD"])
+            prepaid = float(response.headers.get("X-RateLimit-Prepaid-Remaining-USD", 0))
+        except (KeyError, ValueError):
+            return
+        self.remaining_usd = left + prepaid
+
+    def _advice(self, response: httpx.Response) -> str | None:
+        """What to do about a refusal that a retry won't change."""
+        if response.status_code in {401, 403}:
+            return KEY_REFUSED if self._api_key else None
+        if response.status_code != 429:
+            return None
+        try:
+            body = response.json()
+        except ValueError:
+            return None
+        reason = body.get("reason") if isinstance(body, dict) else None
+        if reason == "first_dollar":
+            return NEW_KEY
+        if reason == "daily_budget":
+            return ALLOWANCE_USED if self._api_key else ALLOWANCE_USED_NO_KEY
+        return None  # too many requests a second: the next try can go through
 
 
 def to_metadata(work: _Work) -> PaperMetadata:

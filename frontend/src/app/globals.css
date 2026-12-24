@@ -5018,6 +5018,9 @@ code.citeValue {
   color: var(--warn-fg);
   font-size: 13px;
 }
+.docHead .reviewNote {
+  margin: 12px 0 0;
+}
 .reviewToolbar {
   display: flex;
   flex-wrap: wrap;
