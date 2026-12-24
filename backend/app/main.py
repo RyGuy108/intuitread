@@ -23,6 +23,7 @@ from app.providers.datacite import DataCiteProvider
 from app.providers.openalex import OpenAlexProvider
 from app.providers.semantic_scholar import SemanticScholarProvider
 from app.providers.zotero import ZoteroClient
+from app.services.accounts import Accounts
 from app.services.ai_costs import CostLog
 from app.services.assisted_review import AssistedReviews
 from app.services.chat_memory import ChatMemory
@@ -114,6 +115,7 @@ def create_app(
     application.state.settings = resolved
     application.state.engine = engine
     application.state.session_factory = create_session_factory(engine)
+    application.state.accounts = Accounts(resolved, application.state.session_factory)
     application.state.answers = AnswerStreams()
     application.state.storage = PdfStorage(resolved.storage_dir)
     application.state.memory = ChatMemory(resolved.storage_dir)

@@ -15,8 +15,9 @@ from sqlalchemy import (
     false,
     true,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, declared_attr, mapped_column, relationship
 
+from app.core.viewer import viewer_id
 from app.db.base import Base
 from app.domain.paper import PaperMetadata
 
@@ -29,7 +30,68 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-class Folder(Base):
+class User(Base):
+    """A person with a library. Until someone makes an account there is only the person at this
+    computer (app.core.viewer.LOCAL_USER_ID), who has no email or password."""
+
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    # In lower case, as people sign in with it.
+    email: Mapped[str | None] = mapped_column(String(254), unique=True)
+    name: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    password_hash: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class SignIn(Base):
+    """A browser someone is signed in with. Only a hash of what the browser holds is kept."""
+
+    __tablename__ = "sign_ins"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AccessKey(Base):
+    """A key that lets another program, such as Claude Desktop, use someone's library."""
+
+    __tablename__ = "access_keys"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    # Its last few characters, to tell keys apart.
+    ending: Mapped[str] = mapped_column(String(8))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PasswordReset(Base):
+    """A link that sets a new password, once."""
+
+    __tablename__ = "password_resets"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Owned:
+    """Something of one person's. Every query sees only the viewer's (app.db.access)."""
+
+    @declared_attr
+    @classmethod
+    def user_id(cls) -> Mapped[str]:
+        return mapped_column(
+            ForeignKey("users.id", ondelete="CASCADE"), index=True, default=viewer_id
+        )
+
+
+class Folder(Owned, Base):
     __tablename__ = "folders"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
@@ -40,7 +102,7 @@ class Folder(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
-class Paper(Base):
+class Paper(Owned, Base):
     __tablename__ = "papers"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
@@ -130,7 +192,7 @@ class PaperPage(Base):
     )
 
 
-class WebLink(Base):
+class WebLink(Owned, Base):
     """A website the reader keeps beside the papers on a topic."""
 
     __tablename__ = "web_links"
@@ -168,7 +230,7 @@ class PaperResource(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
-class Highlight(Base):
+class Highlight(Owned, Base):
     __tablename__ = "highlights"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
@@ -185,7 +247,7 @@ class Highlight(Base):
     )
 
 
-class MarginNote(Base):
+class MarginNote(Owned, Base):
     __tablename__ = "margin_notes"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
@@ -200,7 +262,7 @@ class MarginNote(Base):
     )
 
 
-class ChatMessage(Base):
+class ChatMessage(Owned, Base):
     __tablename__ = "chat_messages"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
@@ -216,7 +278,7 @@ class ChatMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
-class AICall(Base):
+class AICall(Owned, Base):
     """The tokens one AI call used and what they cost. Kept when its paper is deleted: the money
     was still spent."""
 
@@ -241,7 +303,7 @@ class AICall(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
-class LibraryMessage(Base):
+class LibraryMessage(Owned, Base):
     """A message in the library-wide chat, which sees every paper rather than one."""
 
     __tablename__ = "library_messages"
@@ -256,7 +318,7 @@ class LibraryMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
-class LiteratureReview(Base):
+class LiteratureReview(Owned, Base):
     """A search of the literature for one question, and how it was done."""
 
     __tablename__ = "literature_reviews"
@@ -308,7 +370,7 @@ class ReviewPaper(Base):
     theme: Mapped[str] = mapped_column(String(120), default="")
 
 
-class ReadingMap(Base):
+class ReadingMap(Owned, Base):
     """Papers on a topic in the order to read them, saved from a reading-map preview."""
 
     __tablename__ = "reading_maps"
@@ -324,7 +386,7 @@ class ReadingMap(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
-class ListMessage(Base):
+class ListMessage(Owned, Base):
     """A message in the chat of one literature review, one reading map or one folder."""
 
     __tablename__ = "list_messages"

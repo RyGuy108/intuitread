@@ -18,6 +18,7 @@ import {
   type SearchScope,
   type WebLink,
 } from "@/lib/api";
+import { useAccount } from "@/lib/account";
 import { authorLine } from "@/lib/format";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 import { tourSeen } from "@/lib/tour";
@@ -43,6 +44,7 @@ import {
   Tray,
   Upload,
 } from "./icons";
+import { AccountButton } from "./account-button";
 import { DuplicatePapers } from "./duplicate-papers";
 import { FeatureLink } from "./feature-link";
 import { InsidePapers, useInsideSearch } from "./inside-papers";
@@ -136,6 +138,7 @@ export function Library() {
   const router = useRouter();
   const params = useSearchParams();
   const view = viewFromParams(params);
+  const account = useAccount();
   const [folders, setFolders] = useState<Folder[]>([]);
   const [papers, setPapers] = useState<PaperSummary[]>([]);
   const [maps, setMaps] = useState<ReadingMap[]>([]);
@@ -653,17 +656,20 @@ export function Library() {
             <HelpIcon />
             Show the tour
           </button>
-          <button
-            className="navLink"
-            onClick={() => {
-              setDrawer(null);
-              setModelOpen(true);
-            }}
-          >
-            <ChipIcon />
-            AI model
-          </button>
+          {account?.owner !== false && (
+            <button
+              className="navLink"
+              onClick={() => {
+                setDrawer(null);
+                setModelOpen(true);
+              }}
+            >
+              <ChipIcon />
+              AI model
+            </button>
+          )}
           <ThemePicker />
+          <AccountButton />
         </div>
       </aside>
 

@@ -5,6 +5,7 @@ import "@fontsource-variable/source-serif-4";
 import "@fontsource-variable/source-serif-4/wght-italic.css";
 import "katex/dist/katex.min.css";
 import "./globals.css";
+import { AccountGate } from "@/components/account-gate";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 
 export const metadata: Metadata = {
@@ -27,7 +28,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <a className="skipLink" href="#content">
           Skip to content
         </a>
-        <main id="content">{children}</main>
+        <main id="content">
+          <AccountGate>{children}</AccountGate>
+        </main>
       </body>
     </html>
   );

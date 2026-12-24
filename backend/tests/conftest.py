@@ -5,12 +5,14 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import insert
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.ai.base import Explainer
 from app.ai.demo_explainer import DemoExplainer
 from app.core.config import AppEnvironment, Settings
-from app.db import models  # noqa: F401
+from app.core.viewer import LOCAL_USER_ID, acting_as
+from app.db import models
 from app.db.base import Base
 from app.domain.paper import PaperMetadata
 from app.main import create_app
@@ -79,6 +81,13 @@ class FakeImporter:
         )
 
 
+@pytest.fixture(autouse=True)
+def viewer() -> Iterator[None]:
+    """Tests that use the database directly do so as the person at this computer."""
+    with acting_as(LOCAL_USER_ID):
+        yield
+
+
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
     database = tmp_path / "test.db"
@@ -96,6 +105,7 @@ async def _create_schema(url: str) -> None:
     engine = create_async_engine(url)
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
+        await connection.execute(insert(models.User).values(id=LOCAL_USER_ID))
     await engine.dispose()
 
 

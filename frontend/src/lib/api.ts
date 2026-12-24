@@ -119,6 +119,36 @@ export interface ModelSettings {
   } | null;
 }
 
+export interface Person {
+  id: string;
+  name: string;
+  email: string | null;
+}
+
+export interface Account {
+  /** Whether people have to sign in here. */
+  on: boolean;
+  user: Person | null;
+  /** False when this copy never has accounts. */
+  available: boolean;
+  /** The next account made gets the papers and notes that are here already. */
+  takes_over: boolean;
+  /** The signed-in person can go back to having no account, and keep the library. */
+  can_turn_off: boolean;
+  /** Whether this is the person whose computer the app runs on, who sets its AI model. */
+  owner: boolean;
+}
+
+/** A key that lets another program, such as Claude Desktop, use the library. */
+export interface AccessKey {
+  id: string;
+  name: string;
+  /** Its last characters, to tell keys apart. */
+  ending: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
 export interface Folder {
   id: string;
   name: string;
@@ -698,13 +728,21 @@ export class ApiError extends Error {
   }
 }
 
+/** What the server says to a request from someone who is not signed in. */
+const SIGN_IN_FIRST = "Sign in to use IntuitRead.";
+let onSignedOut = () => {};
+/** Calls back when the server no longer knows who this is. */
+export function whenSignedOut(callback: () => void) {
+  onSignedOut = callback;
+}
+
 /** Send a request, turning a failure into an ApiError the reader can act on. */
 async function send(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
   let response: Response;
   try {
-    response = await fetch(`${api}${path}`, { ...init, headers });
+    response = await fetch(`${api}${path}`, { ...init, headers, credentials: "include" });
   } catch (caught) {
     if (init.signal?.aborted) throw caught;
     throw new ApiError("Can't reach the IntuitRead server. Is the API running?", 0);
@@ -718,6 +756,7 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
     } catch {
       // keep the generic message
     }
+    if (response.status === 401 && message === SIGN_IN_FIRST) onSignedOut();
     throw new ApiError(message, response.status);
   }
   return response;
@@ -874,6 +913,24 @@ export const folderExportUrl = (folderId: string, app: "obsidian" | "notion") =>
   `${api}/folders/${folderId}/export/${app}.zip?${new URLSearchParams({ opened_at: window.location.origin })}`;
 
 export const client = {
+  account: () => request<Account>("/account"),
+  signUp: (body: { name: string; email: string; password: string }) =>
+    request<Account>("/account/sign-up", json("POST", body)),
+  signIn: (body: { email: string; password: string }) => request<Account>("/account/sign-in", json("POST", body)),
+  signOut: () => request<void>("/account/sign-out", { method: "POST" }),
+  resetPassword: (token: string, password: string) =>
+    request<Account>("/account/reset", json("POST", { token, password })),
+  renameAccount: (name: string) => request<Account>("/account", json("PATCH", { name })),
+  changePassword: (current: string, next: string) =>
+    request<void>("/account/password", json("POST", { current, new: next })),
+  /** Go back to using one's own computer without an account. The library stays. */
+  turnAccountOff: (password: string) => request<void>("/account/turn-off", json("POST", { password })),
+  deleteAccount: (password: string) => request<void>("/account/delete", json("POST", { password })),
+  accessKeys: () => request<AccessKey[]>("/account/keys"),
+  /** The key itself is only in this answer. */
+  makeAccessKey: (name: string) => request<AccessKey & { secret: string }>("/account/keys", json("POST", { name })),
+  removeAccessKey: (id: string) => request<void>(`/account/keys/${id}`, { method: "DELETE" }),
+
   /** With a paper, also how much of it the reader's own model can take in at once. */
   aiStatus: (paperId?: string) => request<AIStatus>(`/ai/status${paperId ? `?paper_id=${paperId}` : ""}`),
   modelSettings: () => request<ModelSettings>("/ai/model"),
