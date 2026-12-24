@@ -1,16 +1,20 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { storedLevel } from "@/lib/ahead";
-import { client, type ListMessage, type ListPath } from "@/lib/api";
-import { shortAuthors } from "@/lib/format";
+import { client, type ListMessage, type ListPath, type PassageSource } from "@/lib/api";
+import { authorsAndYear } from "@/lib/format";
 import { showable } from "@/lib/live-answer";
+import { sourceHref } from "@/lib/passage-link";
+import { shownQuote } from "@/lib/quotes";
 import { ArrowRight, Close, Sparkle } from "./icons";
 import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
 import { MathText } from "./math-text";
 import { SOURCE, SuggestedPapers } from "./paper-suggestions";
+import { SourceLink } from "./source-link";
 
 export interface ChatPaper {
   id: string;
@@ -22,11 +26,14 @@ export interface ChatPaper {
 /** Windows this narrow show the chat over the page and not beside it (see .listChat). */
 export const CHAT_COVERS = "(max-width: 960px)";
 
+const paperName = (paper?: ChatPaper) =>
+  paper ? authorsAndYear(paper.authors, paper.year) : "A paper no longer in this folder";
+
 /** The button in a page's header that opens and closes the chat beside it. */
-export function AskButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+export function AskButton({ open, onToggle, label = "Ask AI" }: { open: boolean; onToggle: () => void; label?: string }) {
   return (
     <button className={`button ${open ? "selected" : ""}`} aria-expanded={open} aria-controls="list-chat" onClick={onToggle}>
-      <Sparkle /> Ask AI
+      <Sparkle /> {label}
     </button>
   );
 }
@@ -50,7 +57,10 @@ export function WithListChat({ open, chat, children }: { open: boolean; chat: Re
   );
 }
 
-/** Questions about the papers in one literature review or reading map. */
+/**
+ * Questions about the papers in one literature review, reading map or folder. In a folder the papers
+ * themselves are read, so its answers link to passages inside them.
+ */
 export function ListChat({
   path,
   open,
@@ -59,6 +69,7 @@ export function ListChat({
   sees,
   starters,
   folderId = null,
+  passagesBack,
   onShowPaper,
   onAdded,
   onClose,
@@ -72,6 +83,8 @@ export function ListChat({
   starters: string[];
   /** Where papers it suggests are added. */
   folderId?: string | null;
+  /** For a folder: the library's address, which a cited passage's page leads back to. */
+  passagesBack?: string;
   onShowPaper: (id: string) => void;
   onAdded: () => void;
   onClose: () => void;
@@ -139,13 +152,22 @@ export function ListChat({
       if (!paper) return <cite>{title}</cite>;
       return (
         <button type="button" className="paperRef" title={paper.title} onClick={() => onShowPaper(id)}>
-          {shortAuthors(paper.authors)}
-          {paper.year ? ` (${paper.year})` : ""}
+          {paperName(paper)}
         </button>
       );
     },
     [papers, onShowPaper],
   );
+
+  const inside = passagesBack !== undefined;
+  const citation = (source: PassageSource | undefined, label: React.ReactNode) => {
+    if (!source) return label;
+    return (
+      <Link className="citeRef" href={sourceHref(source, passagesBack)} prefetch={false} title={shownQuote(source.quote)}>
+        {label}
+      </Link>
+    );
+  };
 
   const empty = messages?.length === 0 && !asking;
   const live = asking ? showable(asking.text) : "";
@@ -153,7 +175,7 @@ export function ListChat({
   return (
     <>
       <header className="listChatHead">
-        <h2>Ask AI</h2>
+        <h2>{inside ? "Ask this folder" : "Ask AI"}</h2>
         <span className="headerSpacer" />
         {!!messages?.length && !asking && (
           <ConfirmButton
@@ -198,8 +220,28 @@ export function ListChat({
               </div>
             ) : (
               <div key={message.id} className="message assistant">
-                <Markdown text={message.content} renderPaper={paperLink} />
-                {message.quotes.length > 0 && (
+                <Markdown
+                  text={message.content}
+                  renderPaper={paperLink}
+                  renderCitation={(index, label) => citation(message.quotes[index], label)}
+                />
+                {inside && message.quotes.length > 0 && (
+                  <details className="citedPassages">
+                    <summary>
+                      {message.quotes.length === 1 ? "The passage it cites" : `The ${message.quotes.length} passages it cites`}
+                    </summary>
+                    <ul className="passages">
+                      {message.quotes.map((source, index) => (
+                        <li key={index}>
+                          <SourceLink source={source} href={sourceHref(source, passagesBack)}>
+                            {paperName(papers.find((p) => p.id === source.paper_id))}
+                          </SourceLink>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+                {!inside && message.quotes.length > 0 && (
                   <ul className="listQuotes" aria-label="Word for word from the papers">
                     {message.quotes.map(({ quote, paper_id }) => (
                       <li key={quote}>
@@ -226,9 +268,14 @@ export function ListChat({
                 )}
                 {!!message.extra.searched?.length && (
                   <p className="hint listSearched">
-                    Searched for {message.extra.searched.join("; ")}.
+                    {inside ? "Also looked in the papers for" : "Searched for"} {message.extra.searched.join("; ")}.
                     {!!message.extra.search_failed?.length &&
                       ` No answer from ${message.extra.search_failed.map((name) => SOURCE[name] ?? name).join(", ")}, so papers may be missing.`}
+                  </p>
+                )}
+                {!!message.extra.unread?.length && (
+                  <p className="hint listSearched">
+                    Left out, as the PDF has no text (a scan, for example): {message.extra.unread.join("; ")}.
                   </p>
                 )}
               </div>
@@ -248,10 +295,14 @@ export function ListChat({
             <p className="turnStatus listChatStatus" role="status">
               <span className="spinner" aria-hidden />
               {live
-                ? "Writing. Quotes and suggested papers are checked at the end."
+                ? inside
+                  ? "Writing. The passages open once the answer is checked."
+                  : "Writing. Quotes and suggested papers are checked at the end."
                 : asking.searches.length
-                  ? `Not settled by this list. Searching for ${asking.searches.join("; ")}…`
-                  : `Looking through ${papers.length} papers…`}
+                  ? inside
+                    ? `Looking in the papers again, for ${asking.searches.join("; ")}…`
+                    : `Not settled by this list. Searching for ${asking.searches.join("; ")}…`
+                  : `Looking through ${papers.length === 1 ? "1 paper" : `${papers.length} papers`}…`}
             </p>
           </>
         )}

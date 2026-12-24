@@ -1,0 +1,298 @@
+"""Questions about all the papers in a folder, and what other papers say about a passage."""
+
+from collections.abc import Sequence
+from dataclasses import replace
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.ai.base import (
+    AIProviderError,
+    AIRefusedError,
+    AnswerWatcher,
+    ConnectRequest,
+    Excerpt,
+    Explainer,
+    FolderContext,
+    FolderRequest,
+    SourcePaper,
+)
+from app.api.answer_stream import SearchWatcher
+from app.api.deps import AnswersDep, ExplainerDep, SessionDep, load_paper
+from app.api.routes.library_search import with_subfolders
+from app.api.routes.list_chat import NDJSON, messages_out
+from app.api.schemas import (
+    ConnectedPassage,
+    ConnectIn,
+    ConnectionOut,
+    ListChatIn,
+    ListMessageOut,
+    NearbyOut,
+)
+from app.db.models import Folder, ListMessage, Paper
+from app.services.cross_paper import (
+    QUESTION_CHARS,
+    Cited,
+    Sources,
+    clean_lookups,
+    conversation,
+    linking_watcher,
+    listed,
+    load_openings,
+)
+from app.services.library_search import PassageKind, Scope
+from app.services.passages import Found, find_passages, query_words
+
+router = APIRouter(tags=["across papers"])
+
+# "What do they conclude?" has no word to look for but those that papers conclude with.
+GENERAL_QUERY = "we show results demonstrate conclude contribution limitation propose"
+# A follow-up this short ("And on longer texts?") is about what was asked before it.
+SHORT_QUESTION = 4
+# What the model reads to judge how other papers bear on a passage, and how many it may name.
+CONNECT_CHARS = 14_000
+MAX_CONNECTIONS = 6
+# Shown at once, before the model has read anything.
+MAX_NEARBY = 8
+NEARBY_PER_PAPER = 2
+
+
+# Ask a folder
+
+
+async def _folder(session: AsyncSession, folder_id: str) -> Folder:
+    folder = await session.get(Folder, folder_id)
+    if folder is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
+    return folder
+
+
+async def _messages(session: AsyncSession, folder_id: str) -> list[ListMessage]:
+    query = (
+        select(ListMessage)
+        .where(ListMessage.folder_id == folder_id)
+        .order_by(ListMessage.created_at, ListMessage.role.desc())
+    )
+    return list((await session.scalars(query)).all())
+
+
+def _query(question: str, earlier: Sequence[ListMessage]) -> str:
+    words = query_words(question)
+    if len(words) < SHORT_QUESTION:
+        before = [m.content for m in earlier if m.role == "user"][-1:]
+        question = " ".join([question, *before])
+    return question if query_words(question) else GENERAL_QUERY
+
+
+async def _ask(
+    session: AsyncSession,
+    folder_id: str,
+    payload: ListChatIn,
+    explainer: Explainer,
+    history_limit: int,
+    on_text: AnswerWatcher,
+    on_search: SearchWatcher,
+) -> list[ListMessageOut]:
+    folder = await _folder(session, folder_id)
+    scope = Scope(folder_ids=await with_subfolders(session, folder_id))
+    papers = await session.scalars(
+        select(Paper).where(*scope.conditions()).order_by(Paper.created_at, Paper.id)
+    )
+    sources = Sources([listed(paper) for paper in papers])
+    if not sources.papers:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "there are no papers here")
+    earlier = await _messages(session, folder_id)
+    opened, shown = await load_openings(session, sources)
+    context = FolderContext(folder.name, opened)
+
+    async def look(queries: Sequence[str]) -> list[Excerpt]:
+        excerpts: list[Excerpt] = []
+        for query in queries:
+            room = QUESTION_CHARS // len(queries)
+            for found in await find_passages(session, query, scope, max_chars=room):
+                if any((found.paper_id, text) not in shown for text in found.sentences):
+                    shown.update((found.paper_id, text) for text in found.sentences)
+                    excerpts.append(sources.add(found))
+        return excerpts
+
+    ask = FolderRequest(
+        question=payload.question,
+        level=payload.level,
+        excerpts=await look([_query(payload.question, earlier)]),
+        conversation=conversation(earlier[-history_limit:]),
+        on_text=linking_watcher(on_text, sources),
+    )
+    await session.commit()  # hold no database connection while the answer is written
+    looked_for: list[str] = []
+    try:
+        draft = await explainer.ask_folder(context, ask)
+        looked_for = clean_lookups(draft.look_for)
+        if looked_for:
+            on_search(looked_for)
+            more = [*await look(looked_for), *ask.excerpts]
+            await session.commit()
+            draft = await explainer.ask_folder(
+                context, replace(ask, excerpts=more, looked_for=looked_for)
+            )
+        if not draft.answer.strip():
+            raise AIProviderError("the AI wrote no answer. Try asking again")
+    except AIRefusedError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    except AIProviderError as error:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
+    await sources.check(session, sources.cited_in(draft.answer))
+    content, cited = sources.link(draft.answer)
+    await _folder(session, folder_id)  # it may have been deleted meanwhile
+    extra: dict[str, Any] = {"searched": looked_for} if looked_for else {}
+    # A scan has no text to look in. The answer can't take it into account, so the reader is told.
+    if unread := [paper.title for paper in opened if paper.opening is None]:
+        extra["unread"] = unread
+    question = ListMessage(
+        folder_id=folder_id, role="user", content=payload.question, quotes=[], papers=[], extra={}
+    )
+    answer = ListMessage(
+        folder_id=folder_id,
+        role="assistant",
+        content=content,
+        quotes=[c.saved() for c in cited],
+        papers=[],
+        extra=extra,
+    )
+    session.add(question)
+    await session.flush()
+    session.add(answer)
+    await session.commit()
+    return await messages_out(session, [question, answer])
+
+
+@router.get("/folders/{folder_id}/chat", response_model=list[ListMessageOut])
+async def folder_chat(folder_id: str, session: SessionDep) -> list[ListMessageOut]:
+    return await messages_out(session, await _messages(session, folder_id))
+
+
+@router.post("/folders/{folder_id}/chat/stream", response_class=StreamingResponse, responses=NDJSON)
+async def ask_folder(
+    request: Request,
+    folder_id: str,
+    payload: ListChatIn,
+    explainer: ExplainerDep,
+    answers: AnswersDep,
+) -> StreamingResponse:
+    """Ask about all the papers in a folder and in the folders inside it, sent as it is written (see
+    ``AnswerEvent``). The papers and the reader's notes are searched first, which uses no AI, then
+    there is one AI call, or two when the first asks for other words to be looked for. In the answer
+    "cite:<n>" links to the nth of its quotes, and "paper:<id>" to a paper."""
+
+    async def work(on_text: AnswerWatcher, on_search: SearchWatcher) -> list[ListMessageOut]:
+        async with request.app.state.session_factory() as session:
+            return await _ask(
+                session,
+                folder_id,
+                payload,
+                explainer,
+                request.app.state.settings.chat_history_limit,
+                on_text,
+                on_search,
+            )
+
+    return answers.respond(work)
+
+
+@router.delete("/folders/{folder_id}/chat", status_code=status.HTTP_204_NO_CONTENT)
+async def clear_folder_chat(folder_id: str, session: SessionDep) -> Response:
+    await session.execute(delete(ListMessage).where(ListMessage.folder_id == folder_id))
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# Connect a passage
+
+
+async def _related(
+    session: AsyncSession, paper_id: str, text: str
+) -> tuple[list[Found], dict[str, Paper]]:
+    """The passages of all the other papers that share the most with the text."""
+    found = await find_passages(
+        session, text, Scope(), without=paper_id, max_chars=CONNECT_CHARS, only_close=True
+    )
+    papers = await session.scalars(select(Paper).where(Paper.id.in_({f.paper_id for f in found})))
+    return found, {paper.id: paper for paper in papers}
+
+
+def _passage(cited: Cited, papers: dict[str, Paper]) -> ConnectedPassage:
+    paper = papers[cited.paper_id]
+    return ConnectedPassage(
+        paper_id=paper.id,
+        title=paper.title,
+        authors=list(paper.authors),
+        year=paper.year,
+        page_number=cited.page_number,
+        page_end=cited.page_end,
+        quote=cited.quote,
+        kind=cited.kind,
+        note=cited.note,
+    )
+
+
+@router.post("/papers/{paper_id}/connect/nearby", response_model=NearbyOut)
+async def nearby(paper_id: str, payload: ConnectIn, session: SessionDep) -> NearbyOut:
+    """Passages of the other papers that share the most with the selected text. Uses no AI."""
+    await load_paper(session, paper_id)
+    found, papers = await _related(session, paper_id, payload.text)
+    sources = Sources([listed(paper) for paper in papers.values()])
+    taken: dict[str, int] = {}
+    best: list[int] = []
+    for passage in found:
+        if len(best) == MAX_NEARBY:
+            break
+        if taken.get(passage.paper_id, 0) < NEARBY_PER_PAPER:
+            taken[passage.paper_id] = taken.get(passage.paper_id, 0) + 1
+            best.append(sources.add(passage).first + passage.best)
+    await sources.check(session, best)
+    others = await session.scalar(select(func.count(Paper.id)).where(Paper.id != paper_id))
+    shown = [cited for number in best if (cited := sources.sentence(number))]
+    return NearbyOut(searched=others or 0, passages=[_passage(c, papers) for c in shown])
+
+
+@router.post("/papers/{paper_id}/connect", response_model=list[ConnectionOut])
+async def connect(
+    paper_id: str, payload: ConnectIn, session: SessionDep, explainer: ExplainerDep
+) -> list[ConnectionOut]:
+    """Which passages of the other papers define, support, contradict or add to the selected text,
+    each with a sentence on how. One AI call, or none when no other paper shares its words."""
+    paper = await load_paper(session, paper_id)
+    found, papers = await _related(session, paper_id, payload.text)
+    # What the reader wrote on other papers is shown to them, but it is no evidence.
+    found = [f for f in found if f.kind in (PassageKind.TEXT, PassageKind.HIGHLIGHT)]
+    if not found:
+        return []
+    sources = Sources([listed(other) for other in papers.values()])
+    request = ConnectRequest(
+        level=payload.level,
+        passage=payload.text,
+        page_number=payload.page_number,
+        title=paper.title,
+        papers=[SourcePaper(p.title, p.authors, p.year) for p in sources.papers],
+        excerpts=[sources.add(passage) for passage in found],
+    )
+    await session.commit()  # hold no database connection while the AI reads
+    try:
+        draft = await explainer.connect(paper_id, request)
+    except AIRefusedError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    except AIProviderError as error:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
+    await sources.check(session, [c.sentence for c in draft.connections])
+    chosen: dict[Cited, ConnectionOut] = {}
+    for connection in draft.connections:
+        cited = sources.sentence(connection.sentence)
+        if cited and cited not in chosen:
+            chosen[cited] = ConnectionOut(
+                relation=connection.relation,
+                note=connection.note.strip(),
+                passage=_passage(cited, papers),
+            )
+    return list(chosen.values())[:MAX_CONNECTIONS]

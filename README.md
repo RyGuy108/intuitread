@@ -67,7 +67,8 @@ Open **AI model** at the bottom of the library's sidebar, or click the model's n
   | Task | Model | Recommended effort |
   | --- | --- | --- |
   | Background reading notes | The cheapest | Medium |
-  | Guide, summary, Explain, questions, Find, comparing your summary | For reading papers | Medium |
+  | Guide, summary, Explain, questions, Find, Ask this folder, comparing your summary | For reading papers | Medium |
+  | Connect | For reading papers | Low |
   | Rating papers in a literature review | The cheapest, then the one for harder work | Low |
   | Planning a review, its themes, reading maps | For harder work | Medium |
   | **Think harder** | For harder work | High |
@@ -201,6 +202,8 @@ If you set `WRITE_API_KEY` in `.env`, add `"env": {"INTUITREAD_API_KEY": "<the s
 | Level | How much explanations assume you know: Novice, Intermediate, Advanced or Expert. |
 | Library | All papers, Unfiled and nested folders (click a selected folder again to leave it; make one with New folder at the bottom of the sidebar, or from Move to, which files the selected papers in it), a Continue reading card, search, status filter and sort. Each paper has a reading status and remembers its last page. Add papers and websites from one menu. |
 | Websites | **Add**, then **Website link** saves a blog post, course or other page to a folder, with a note on why you kept it. Its title is filled in from the page, and the arXiv, DOI and PDF links on it are listed, so a paper can be added to the same folder in one click. A folder shows its websites under its papers, **Websites** in the sidebar lists them all, and search covers their titles, notes and linked papers. The page itself stays on its site: its text is not saved, searched or sent to the AI. A site that refuses to be read is still saved as a link. |
+| Ask a folder | **Ask this folder** at the top of a folder asks one question of every paper in it and in the folders inside it, along with your highlights, notes and summaries. Each claim is followed by a page that opens the paper at the sentence behind it; the back button returns to the answer, and the sentences are also listed under it. The app searches the papers' text first, which takes a fraction of a second and no AI, and sends the closest passages with the start of every paper. The AI points to sentences by number and never copies them, so a citation can't be made up; it can still be read wrongly, so check the ones you rely on. One AI call per question, or two when it asks for other words to be looked for. Each folder keeps one conversation. Scans have no text to search, and the answer names those it left out. Saved websites are not read. |
+| Connect a passage | Select text in a paper and choose **Connect** to see what your other papers say about it. The closest passages of the whole library are listed at once, without AI. Then one AI call sorts out those that contradict, agree with, define or add to the selected text, each with a sentence on how. Click one to open that paper there in a new tab, or **Add to my notes** to keep it as a note with a link to the other paper. Passages are found by the words they share, so one that says the same in quite different words can be missed; selecting a single term finds more. |
 | Search inside papers | The library's search box also looks through the text of every paper, and your highlights, margin notes and summaries, as you type. Results are whole sentences with their page, grouped by paper; a sentence that defines the term, or gives its abbreviation, is among the first shown. Click one to open the paper there, and go back to find the results as you left them. Words match by their start and however they are hyphenated; put a phrase in quotes. It searches the open folder and status only, and uses no AI. Scanned PDFs have no text to search, and the results say how many there are. |
 | Overview | The first reader tab: paper details, reading status, the cited AI summary (written ahead of time), your own summary with bold, italic, lists and equations, the abstract, and the same citation tools as the Cite button. |
 | Code and data | On the Overview tab: the GitHub and GitLab repositories, and the Hugging Face, Zenodo and Kaggle datasets and models, that the paper links to. Each shows the paper's own sentence about it and its page; click it to go there. The authors' own come first, as far as the wording tells, and those only in the references last. **Add link** adds one the paper leaves out, and any can be removed. Read from the PDF, with no AI and no web request, so nothing is found in scans. |
@@ -317,7 +320,7 @@ answers are good, choose Claude, ChatGPT or your own model in the app and run:
 docker compose exec backend python -m app.check_ai > ai-check.md
 ```
 
-It tries every AI feature on *Attention Is All You Need* (about 20 calls, billed to your
+It tries every AI feature on *Attention Is All You Need* (about 23 calls, billed to your
 key), checks known answers and that every quote is in the paper, and saves all the outputs in
 `ai-check.md` for you to read, with what the run cost. To compare models, choose
 another one in the app and run it again.

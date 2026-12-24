@@ -517,17 +517,52 @@ export interface ReadingMap {
   papers: ReadingMapPaper[];
 }
 
-/** The literature review or reading map a chat is about, as its place in the API. */
-export type ListPath = `reviews/${string}` | `reading-maps/${string}`;
+/** The literature review, reading map or folder a chat is about, as its place in the API. */
+export type ListPath = `reviews/${string}` | `reading-maps/${string}` | `folders/${string}`;
 
-/** A message in the chat of a literature review or a reading map. */
+/** Something of another paper that the reader is shown and can open there. */
+export interface PassageSource {
+  paper_id: string;
+  quote: string;
+  page_number: number | null;
+  /** The last page, for a sentence that runs over a page break. */
+  page_end: number | null;
+  /** Whose words these are: the paper's, or the reader's own. */
+  kind: Passage["kind"];
+  /** What the reader noted on a highlight. */
+  note: string;
+}
+
+export interface ConnectedPassage extends PassageSource {
+  title: string;
+  authors: string[];
+  year: number | null;
+}
+
+export type Relation = "defines" | "agrees" | "contradicts" | "adds";
+
+/** What the AI says a passage of another paper has to do with the one selected. */
+export interface Connection {
+  relation: Relation;
+  note: string;
+  passage: ConnectedPassage;
+}
+
+/** Passages of the other papers with the same words. `searched` is how many papers there are. */
+export interface Nearby {
+  searched: number;
+  passages: ConnectedPassage[];
+}
+
+/** A message in the chat of a literature review, a reading map or a folder. */
 export interface ListMessage {
   id: string;
   role: "user" | "assistant";
   /** Markdown, where a paper of the list is a link to "paper:<its id>". */
   content: string;
-  /** Sentences checked to be in that listed paper's abstract (or first page, without one). */
-  quotes: Array<{ quote: string; paper_id: string }>;
+  /** Sentences checked to be in that listed paper's abstract (or first page, without one). In a
+   * folder's chat, what the answer's links to "cite:<n>" lead to, from 0. */
+  quotes: PassageSource[];
   /** Papers suggested from outside the list, each found in a paper database. */
   papers: CheckedPaper[];
   extra: {
@@ -536,6 +571,8 @@ export interface ListMessage {
     /** The searches run to answer it, and the services that did not answer them. */
     searched?: string[];
     search_failed?: string[];
+    /** Papers of a folder whose PDF holds no text, so that the answer leaves them out. */
+    unread?: string[];
   };
   created_at: string;
 }
@@ -979,6 +1016,12 @@ export const client = {
     onText: (text: string) => void,
     onSearch: (queries: string[]) => void,
   ) => streamAnswer<ListMessage[]>(`/${path}/chat/stream`, { question, level }, onText, onSearch),
+  /** Passages of the other papers that share the most with a passage of this one. Uses no AI. */
+  nearby: (paperId: string, text: string, page_number: number) =>
+    request<Nearby>(`/papers/${paperId}/connect/nearby`, json("POST", { text, page_number })),
+  /** Which of them define, support, contradict or add to it, as the AI judges. */
+  connect: (paperId: string, text: string, page_number: number, level: Level) =>
+    request<Connection[]>(`/papers/${paperId}/connect`, json("POST", { text, page_number, level })),
   clearListChat: (path: ListPath) => request<void>(`/${path}/chat`, { method: "DELETE" }),
 
   previewReadingMap,

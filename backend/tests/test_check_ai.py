@@ -12,7 +12,7 @@ def test_report_covers_every_feature_and_flags_wrong_answers() -> None:
     paper = PaperContext("check", "A Paper", ["Ada"], pages)
     results = asyncio.run(run_checks(DemoExplainer(), paper, b"", lambda _: None))
     text = report(results, "demo", {})
-    assert len(results) == 22
+    assert len(results) == 24
     assert "FAIL: says 28.4" in text  # the demo can't know the real paper's numbers
 
 

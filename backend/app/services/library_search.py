@@ -34,7 +34,9 @@ _ABBREVIATION = re.compile(
 _UNMENDED = re.compile(r"[\x02\ufffe]")
 _REFERENCES = re.compile(r"(?im)^\s*(?:\d+\.?\s+)?(?:references|bibliography|literature cited)\s*$")
 _AFTER_REFERENCES = re.compile(
-    r"(?m)^\s*(?:(?i:appendix|appendices|supplementary|supplemental)\b|[A-H]\.?\s+[A-Z][a-z]+)"
+    # "A. Proofs" starts an appendix, "A. Vaswani, N. Shazeer" is one more reference.
+    r"(?m)^\s*(?:(?i:appendix|appendices|supplementary|supplemental)\b"
+    r"|[A-H]\.?\s+[A-Z][a-z]+\b(?!,|\.|\s+and\s+[A-Z]\b))"
 )
 
 # "Pre-training is an important factor" says nothing of what it is.
@@ -303,7 +305,7 @@ class PassageFinder:
         self._any = re.compile(
             "|".join(dict.fromkeys([phrase.regex, *(t.regex for t in search.terms)]))
         )
-        self._defines = _definition(phrase.regex)
+        self._defines = definition(phrase.regex)
         self._abbreviates = _abbreviation(phrase.regex)
 
     def in_pages(self, pages: Sequence[Page]) -> list[Passage]:
@@ -314,12 +316,12 @@ class PassageFinder:
             texts = clean_pages(texts)
         for page, text in zip(pages, texts, strict=True):
             shown = shown_text(text)
-            starts, ends = _references(shown, in_references)
+            starts, ends = reference_list(shown, in_references)
             in_references = starts is not None and ends is None
             if not page.hit:
                 continue
             folded = fold(shown)
-            for start, end in _sentences(shown):
+            for start, end in sentence_spans(shown):
                 if not self._any.search(folded, start, end):
                     continue
                 cited = starts is not None and start >= starts and (ends is None or start < ends)
@@ -403,7 +405,7 @@ def _capitals(shown: str, match: re.Match[str]) -> bool:
     return sum(char.isupper() for char in shown[slice(*match.span(match.lastindex or 0))]) >= 2
 
 
-def _definition(term: str) -> re.Pattern[str]:
+def definition(term: str) -> re.Pattern[str]:
     """Wordings that say what a term means. Kept narrow, as a wrong label misleads."""
     the = r"(?:(?:the|a|an|this|these|it|them|our \w+)\s+){0,2}[\"'\u201c\u2018]?"
     return re.compile(
@@ -419,7 +421,7 @@ def _abbreviation(term: str) -> re.Pattern[str]:
     return re.compile(rf"{term}\s+\(([a-z][\w\-]{{1,9}})\)|(?:\w+[\s\-]+){{2,6}}\(({term})\)")
 
 
-def _references(shown: str, continued: bool) -> tuple[int | None, int | None]:
+def reference_list(shown: str, continued: bool) -> tuple[int | None, int | None]:
     """Where the list of references starts and ends on a page, if it is on it at all."""
     start = 0 if continued else None
     for match in _REFERENCES.finditer(shown):
@@ -430,7 +432,7 @@ def _references(shown: str, continued: bool) -> tuple[int | None, int | None]:
     return start, after.start() if after else None
 
 
-def _sentences(shown: str) -> list[tuple[int, int]]:
+def sentence_spans(shown: str) -> list[tuple[int, int]]:
     """Where each sentence starts and ends. A heading or a table's row, which ends without a full
     stop, is told from running text by its line being much shorter than the page's lines."""
     breaks = {0, len(shown)}

@@ -198,7 +198,9 @@ async def _messages(
     return list((await session.scalars(query)).all())
 
 
-async def _out(session: AsyncSession, messages: Sequence[ListMessage]) -> list[ListMessageOut]:
+async def messages_out(
+    session: AsyncSession, messages: Sequence[ListMessage]
+) -> list[ListMessageOut]:
     library = await library_entries(session)
     return [
         ListMessageOut(
@@ -284,7 +286,7 @@ async def _ask(
     await session.flush()
     session.add(answer)
     await session.commit()
-    return await _out(session, [question, answer])
+    return await messages_out(session, [question, answer])
 
 
 def _respond(
@@ -317,7 +319,7 @@ def _respond(
 
 @router.get("/reviews/{review_id}/chat", response_model=list[ListMessageOut])
 async def review_chat(review_id: str, session: SessionDep) -> list[ListMessageOut]:
-    return await _out(session, await _messages(session, review_id=review_id))
+    return await messages_out(session, await _messages(session, review_id=review_id))
 
 
 @router.post("/reviews/{review_id}/chat/stream", response_class=StreamingResponse, responses=NDJSON)
@@ -347,7 +349,7 @@ async def clear_review_chat(review_id: str, session: SessionDep) -> Response:
 
 @router.get("/reading-maps/{map_id}/chat", response_model=list[ListMessageOut])
 async def map_chat(map_id: str, session: SessionDep) -> list[ListMessageOut]:
-    return await _out(session, await _messages(session, map_id=map_id))
+    return await messages_out(session, await _messages(session, map_id=map_id))
 
 
 @router.post(

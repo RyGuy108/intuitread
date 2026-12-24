@@ -53,6 +53,7 @@ import { ModelSettingsDialog } from "./model-settings";
 import { NewFolderDialog } from "./new-folder-dialog";
 import { paperCount, SelectAll, SelectionBar, usePaperSelection } from "./paper-selection";
 import { ReviewDetail, ReviewsHome } from "./literature-review";
+import { AskButton, ListChat, WithListChat } from "./list-chat";
 import { LIBRARY_TOUR, Tour } from "./tour";
 import { ReadingMapDetail, ReadingMapsHome } from "./reading-maps";
 import { WebLinkDialog, WebLinkList, type WebLinkDraft } from "./web-links";
@@ -80,6 +81,12 @@ function compareBy(key: SortKey, a: PaperSummary, b: PaperSummary): number {
   }
   return b.created_at.localeCompare(a.created_at);
 }
+
+const FOLDER_STARTERS = [
+  "What do these papers agree on, and where do they disagree?",
+  "What method does each paper use, and what does it assume?",
+  "What limitations do the authors admit to?",
+];
 
 export type View =
   | { kind: "all" }
@@ -179,6 +186,15 @@ export function Library() {
   const fileInput = useRef<HTMLInputElement>(null);
   // "auto" opens the first-time guide once; the sidebar can open it again.
   const [tour, setTour] = useState<"auto" | "open" | "closed">("auto");
+
+  // Kept in the address too, so that coming back from a passage finds the answer still open.
+  const asking = view.kind === "folder" && params.get("ask") === "1";
+  function setAsking(open: boolean) {
+    const address = new URLSearchParams(window.location.search);
+    if (open) address.set("ask", "1");
+    else address.delete("ask");
+    window.history.replaceState(null, "", `/?${address}`);
+  }
 
   const targetFolder = view.kind === "folder" ? view.id : null;
   const folderMap = targetFolder ? maps.find((m) => m.folder_id === targetFolder) : undefined;
@@ -330,6 +346,13 @@ export function Library() {
       setSort("map");
     });
   }
+
+  // All of the folder's papers, whatever the list is narrowed down to: the chat reads them all.
+  const folderPapers = useMemo(() => {
+    if (view.kind !== "folder") return [];
+    const inside = new Set([view.id, ...descendants(folders, view.id)]);
+    return papers.filter((p) => p.folder_id && inside.has(p.folder_id));
+  }, [folders, papers, view]);
 
   const scope: SearchScope = {
     folder_id: view.kind === "folder" ? view.id : undefined,
@@ -750,6 +773,26 @@ export function Library() {
       )}
 
       {showsPapers && (
+        <WithListChat
+          open={asking && folderPapers.length > 0}
+          chat={
+            view.kind === "folder" && (
+              <ListChat
+                key={view.id}
+                path={`folders/${view.id}`}
+                open={asking}
+                papers={folderPapers}
+                intro={`Ask one question of ${folderPapers.length === 1 ? "the paper" : `all ${folderPapers.length} papers`} in this folder, and of your notes and highlights in them. Every claim links to its passage.`}
+                sees="Looks inside every paper here, and in your notes."
+                starters={FOLDER_STARTERS}
+                passagesBack={`folder=${view.id}&ask=1`}
+                onShowPaper={(id) => router.push(`/papers/${id}?${new URLSearchParams({ back: `folder=${view.id}&ask=1` })}`)}
+                onAdded={() => void load()}
+                onClose={() => setAsking(false)}
+              />
+            )
+          }
+        >
         <section
           className={`libraryMain ${dragging ? "dragging" : ""} ${selection.ids.size ? "hasSelection" : ""}`}
           aria-labelledby="library-heading"
@@ -834,6 +877,7 @@ export function Library() {
                 ]}
               />
             )}
+            {folderPapers.length > 0 && <AskButton label="Ask this folder" open={asking} onToggle={() => setAsking(!asking)} />}
             <span data-tour="add-paper">
               <Menu
                 label="Add a paper or website"
@@ -1261,6 +1305,7 @@ export function Library() {
             }}
           />
         </section>
+        </WithListChat>
       )}
       {creatingFolder && (
         <NewFolderDialog
