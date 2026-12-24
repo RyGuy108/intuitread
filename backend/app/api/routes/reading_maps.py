@@ -1,6 +1,11 @@
 """Reading maps: search the literature on a topic, order the papers, save them as a path."""
 
+import asyncio
+import logging
+from collections.abc import AsyncIterator
+
 from fastapi import APIRouter, HTTPException, Response, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
 from app.ai.base import AIProviderError, AIRefusedError
@@ -10,15 +15,36 @@ from app.api.schemas import (
     ReadingMapCreate,
     ReadingMapOut,
     ReadingMapPaperOut,
+    ReadingMapPreviewEvent,
     ReadingMapPreviewIn,
     ReadingMapPreviewOut,
     ReadingMapUpdate,
 )
 from app.db.models import Folder, Paper, ReadingMap
 from app.services.literature_search import SearchUnavailableError
-from app.services.reading_map import NoResultsError
+from app.services.reading_map import MapPreview, MapProgress, NoResultsError
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["reading maps"])
+
+# What can go wrong while finding papers, and the status that says so.
+FAILURES: dict[type[Exception], int] = {
+    NoResultsError: status.HTTP_404_NOT_FOUND,
+    SearchUnavailableError: status.HTTP_502_BAD_GATEWAY,
+    AIRefusedError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+    AIProviderError: status.HTTP_502_BAD_GATEWAY,
+}
+
+
+def _failure_status(error: Exception) -> int:
+    return next(code for kind, code in FAILURES.items() if isinstance(error, kind))
+
+
+def _preview_out(topic: str, found: MapPreview) -> ReadingMapPreviewOut:
+    return ReadingMapPreviewOut(
+        topic=topic, papers=found.papers, sources=found.sources, candidates=found.candidates
+    )
 
 
 @router.post("/reading-maps/preview", response_model=ReadingMapPreviewOut)
@@ -35,16 +61,61 @@ async def preview_reading_map(
         found = await finder.preview(
             explainer, payload.topic, payload.count, payload.level, await _library(session)
         )
-    except NoResultsError as error:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from error
-    except SearchUnavailableError as error:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
-    except AIRefusedError as error:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
-    except AIProviderError as error:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
-    return ReadingMapPreviewOut(
-        topic=payload.topic, papers=found.papers, sources=found.sources, candidates=found.candidates
+    except tuple(FAILURES) as error:
+        raise HTTPException(_failure_status(error), str(error)) from error
+    return _preview_out(payload.topic, found)
+
+
+@router.post(
+    "/reading-maps/preview/stream",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"application/x-ndjson": {}}}},
+)
+async def stream_reading_map_preview(
+    payload: ReadingMapPreviewIn,
+    session: SessionDep,
+    explainer: ExplainerDep,
+    finder: MapFinderDep,
+) -> StreamingResponse:
+    """The same as ``/reading-maps/preview``, saying what it is doing while it works.
+
+    Each line is a JSON object holding one of ``progress`` (many), ``preview`` (the last line) or
+    ``error`` (the last line when it fails, since the status was already sent as 200)."""
+    library = await _library(session)
+    lines: asyncio.Queue[ReadingMapPreviewEvent | None] = asyncio.Queue()
+
+    def report(progress: MapProgress) -> None:
+        lines.put_nowait(ReadingMapPreviewEvent(progress=progress))
+
+    async def work() -> None:
+        try:
+            found = await finder.preview(
+                explainer, payload.topic, payload.count, payload.level, library, report
+            )
+            last = ReadingMapPreviewEvent(preview=_preview_out(payload.topic, found))
+        except tuple(FAILURES) as error:
+            last = ReadingMapPreviewEvent(error=str(error), status=_failure_status(error))
+        except Exception:  # noqa: BLE001 - the reader must hear about it on the open stream
+            logger.warning("reading_map.preview_failed", exc_info=True)
+            last = ReadingMapPreviewEvent(
+                error="Something went wrong while searching. Try again.",
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+        lines.put_nowait(last)
+        lines.put_nowait(None)
+
+    async def body() -> AsyncIterator[str]:
+        task = asyncio.create_task(work())
+        try:
+            while (line := await lines.get()) is not None:
+                yield line.model_dump_json() + "\n"
+        finally:
+            task.cancel()  # the reader left: don't spend AI calls on a map nobody sees
+
+    return StreamingResponse(
+        body(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
 
 

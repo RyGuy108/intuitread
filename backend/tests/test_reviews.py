@@ -1,4 +1,5 @@
 import asyncio
+import threading
 import time
 from typing import Any
 
@@ -26,7 +27,12 @@ from app.providers.crossref import CrossrefProvider
 from app.providers.openalex import OpenAlexProvider
 from app.providers.semantic_scholar import SemanticScholarProvider
 from app.services.literature_review import checked_quote, clean_queries
-from app.services.literature_search import CandidatePool, LiteratureSearch, merge_records
+from app.services.literature_search import (
+    CandidatePool,
+    LiteratureSearch,
+    ServiceProgress,
+    merge_records,
+)
 from app.services.review_export import bibtex, ris, screening_csv
 from tests.conftest import FakeImporter, _create_schema
 
@@ -125,6 +131,15 @@ def make_search(services: FakeServices) -> LiteratureSearch:
     )
 
 
+def make_crossref(services: FakeServices) -> CrossrefProvider:
+    return CrossrefProvider(
+        httpx.AsyncClient(
+            base_url="https://api.crossref.org", transport=httpx.MockTransport(services)
+        ),
+        sleep=_no_sleep,
+    )
+
+
 class ScriptedExplainer(DemoExplainer):
     """Rates papers by title, the way a model would, and records what it was asked."""
 
@@ -189,12 +204,7 @@ def api(
         explainer=scripted,
         importer=importer,  # type: ignore[arg-type]
         literature_search=make_search(services),
-        crossref=CrossrefProvider(
-            httpx.AsyncClient(
-                base_url="https://api.crossref.org", transport=httpx.MockTransport(services)
-            ),
-            sleep=_no_sleep,
-        ),
+        crossref=make_crossref(services),
     )
     with TestClient(app) as client:
         yield client
@@ -255,6 +265,52 @@ def test_review_searches_screens_and_follows_citations(
     # The screening saw the abstract and the criteria, never the model's memory.
     assert scripted.screens[0].criteria == ["Studies attention that scales to long inputs"]
     assert scripted.screens[0].candidates[0].abstract == ABSTRACT
+
+
+def test_search_reports_each_service_as_it_goes(services: FakeServices) -> None:
+    seen: list[dict[str, ServiceProgress]] = []
+    asyncio.run(make_search(services).search(["one topic", "another"], (None, None), seen.append))
+    openalex = [s["openalex"] for s in seen if "openalex" in s]
+    assert {"one topic", "another"} <= {s.query for s in openalex}
+    found = [s.found for s in openalex]
+    assert found == sorted(found) and found[-1] == 18
+    assert {name: s.state for name, s in seen[-1].items()} == {
+        "openalex": "done",
+        "arxiv": "done",
+        "semantic_scholar": "failed",  # it never answered
+    }
+
+
+def test_a_running_review_says_how_many_abstracts_it_has_read(
+    api: TestClient, scripted: ScriptedExplainer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = threading.Event()
+    themes = scripted.map_themes
+
+    async def held(request: ThemeRequest) -> ThemeDraft:
+        while not release.is_set():
+            await asyncio.sleep(0.01)
+        return await themes(request)
+
+    monkeypatch.setattr(scripted, "map_themes", held)
+    created = api.post("/api/v1/reviews", json={"question": "Does sparse attention scale?"}).json()
+    url = f"/api/v1/reviews/{created['id']}"
+    for _ in range(200):
+        review = api.get(url).json()
+        if review["stage"] == "themes":
+            break
+        time.sleep(0.02)
+    # The last batch was the two papers found through citations.
+    assert (review["stats"]["read"], review["stats"]["to_read"]) == (2, 2)
+    assert review["stats"]["services"]["semantic_scholar"]["state"] == "failed"
+    release.set()
+    for _ in range(200):
+        review = api.get(url).json()
+        if review["status"] != "running":
+            break
+        time.sleep(0.02)
+    assert review["status"] == "done"
+    assert "services" not in review["stats"]
 
 
 def test_review_with_the_readers_own_searches_skips_planning(
@@ -410,7 +466,12 @@ def test_demo_mode_runs_a_review_without_a_model(
     settings: Settings, services: FakeServices
 ) -> None:
     asyncio.run(_create_schema(settings.database_url))
-    app = create_app(settings, explainer=DemoExplainer(), literature_search=make_search(services))
+    app = create_app(
+        settings,
+        explainer=DemoExplainer(),
+        literature_search=make_search(services),
+        crossref=make_crossref(services),
+    )
     with TestClient(app) as client:
         review = run_review(client)
     assert review["status"] == "done", review["error"]

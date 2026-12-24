@@ -9,6 +9,7 @@ import {
   READING_STATUS,
   type CheckedPaper,
   type Level,
+  type MapProgress,
   type ReadingMap,
   type ReadingMapPreview,
   type ReadingStatus,
@@ -17,13 +18,7 @@ import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, Close, FolderIcon
 import { MathText } from "./math-text";
 import { ConfirmButton, InlineInput } from "./inline-controls";
 import { Byline, RecordTitle } from "./paper-record";
-
-export const SOURCE_NAMES: Record<string, string> = {
-  semantic_scholar: "Semantic Scholar",
-  openalex: "OpenAlex",
-  arxiv: "arXiv",
-  library: "your library",
-};
+import { MapSearchProgress, SOURCE_NAMES } from "./search-progress";
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
@@ -35,6 +30,8 @@ function storedLevel(): Level {
   const stored = window.localStorage.getItem("intuitread.level");
   return LEVELS.find((l) => l.value === stored)?.value ?? "undergrad";
 }
+
+const STARTING: MapProgress = { step: "planning", queries: [], services: {}, unique: null, shortlist: null };
 
 /** Reading maps: start a new one from a topic, or open a saved one. */
 export function ReadingMapsHome({
@@ -50,20 +47,23 @@ export function ReadingMapsHome({
 }) {
   const [topic, setTopic] = useState(initialTopic ?? "");
   const [count, setCount] = useState(5);
-  const [state, setState] = useState<"idle" | "working">("idle");
+  // What the server is doing, while it looks for papers.
+  const [search, setSearch] = useState<{ progress: MapProgress; count: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<ReadingMapPreview | null>(null);
 
   async function generate() {
     if (topic.trim().length < 2) return;
-    setState("working");
+    setSearch({ progress: STARTING, count });
     setError(null);
     try {
-      setPreview(await client.previewReadingMap(topic.trim(), count, storedLevel()));
+      setPreview(
+        await client.previewReadingMap(topic.trim(), count, storedLevel(), (progress) => setSearch({ progress, count })),
+      );
     } catch (caught) {
       setError((caught as Error).message);
     } finally {
-      setState("idle");
+      setSearch(null);
     }
   }
 
@@ -130,16 +130,11 @@ export function ReadingMapsHome({
                 </button>
               </div>
             </div>
-            <button className="button primary" type="submit" disabled={state === "working" || topic.trim().length < 2}>
-              {state === "working" ? "Searching…" : "Find papers"}
+            <button className="button primary" type="submit" disabled={search !== null || topic.trim().length < 2}>
+              {search ? "Searching…" : "Find papers"}
             </button>
           </div>
-          {state === "working" && (
-            <p className="turnStatus" role="status">
-              <span className="spinner" aria-hidden />
-              Searching the literature, then ordering what it finds…
-            </p>
-          )}
+          {search && <MapSearchProgress progress={search.progress} count={search.count} />}
           {error && (
             <p className="error" role="alert">
               {error}

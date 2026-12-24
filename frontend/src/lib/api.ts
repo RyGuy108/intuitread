@@ -1,3 +1,5 @@
+import { readLines } from "./ndjson";
+
 export const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const api = `${apiBaseUrl}/api/v1`;
 
@@ -246,6 +248,34 @@ export interface ReadingMapPreview {
   candidates: number;
 }
 
+/** How far the searches in one service are. */
+export interface ServiceProgress {
+  state: "searching" | "done" | "failed" | string;
+  /** The search it is running now. */
+  query: string;
+  /** Results returned so far. */
+  found: number;
+}
+
+/** What the server is doing while it finds the papers for a reading map. */
+export interface MapProgress {
+  step: "planning" | "searching" | "citations" | "checking" | "choosing" | string;
+  queries: string[];
+  services: Record<string, ServiceProgress>;
+  /** Different papers the searches found. */
+  unique: number | null;
+  /** How many of them the picks are made from. */
+  shortlist: number | null;
+}
+
+/** One line of the streamed preview: exactly one of progress, preview and error is set. */
+interface ReadingMapPreviewEvent {
+  progress: MapProgress | null;
+  preview: ReadingMapPreview | null;
+  error: string | null;
+  status: number | null;
+}
+
 export interface ReadingMapPaper {
   paper_id: string;
   title: string;
@@ -326,6 +356,10 @@ export interface Review extends ReviewSummary {
     from_citations?: number;
     unrated?: number;
     not_screened?: number;
+    /** Only while it runs: what each service is doing, and how many abstracts are read. */
+    services?: Record<string, ServiceProgress>;
+    read?: number;
+    to_read?: number;
   };
   themes: Array<{ name: string; summary: string }>;
   papers: ReviewPaper[];
@@ -354,7 +388,8 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** Send a request, turning a failure into an ApiError the reader can act on. */
+async function send(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
   let response: Response;
@@ -374,8 +409,36 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
     throw new ApiError(message, response.status);
   }
+  return response;
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await send(path, init);
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
+}
+
+const INTERRUPTED = "The connection to the IntuitRead server was lost while searching. Try again.";
+
+/** Find papers for a reading map, hearing what the server is doing until it has them. */
+async function previewReadingMap(
+  topic: string,
+  count: number,
+  level: Level,
+  onProgress: (progress: MapProgress) => void,
+): Promise<ReadingMapPreview> {
+  const response = await send("/reading-maps/preview/stream", json("POST", { topic, count, level }));
+  if (!response.body) throw new ApiError(INTERRUPTED, 0);
+  try {
+    for await (const event of readLines<ReadingMapPreviewEvent>(response.body)) {
+      if (event.error !== null) throw new ApiError(event.error, event.status ?? 500);
+      if (event.preview) return event.preview;
+      if (event.progress) onProgress(event.progress);
+    }
+  } catch (caught) {
+    if (caught instanceof ApiError) throw caught;
+  }
+  throw new ApiError(INTERRUPTED, 0);
 }
 
 const json = (method: string, body: unknown): RequestInit => ({
@@ -493,8 +556,7 @@ export const client = {
     request<LibraryMessage[]>("/library/chat", json("POST", { question, level })),
   clearLibraryChat: () => request<void>("/library/chat", { method: "DELETE" }),
 
-  previewReadingMap: (topic: string, count: number, level: Level) =>
-    request<ReadingMapPreview>("/reading-maps/preview", json("POST", { topic, count, level })),
+  previewReadingMap,
   readingMaps: () => request<ReadingMap[]>("/reading-maps"),
   readingMap: (id: string) => request<ReadingMap>(`/reading-maps/${id}`),
   createReadingMap: (body: { topic: string; folder_id: string | null; items: Array<{ paper_id: string; reason: string }> }) =>

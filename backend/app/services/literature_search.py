@@ -12,7 +12,7 @@ import math
 import re
 from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from app.domain.paper import PaperMetadata
 from app.providers.arxiv import STOP_WORDS, ArxivProvider
@@ -73,6 +73,22 @@ class SearchReport:
     failed: list[str] = field(default_factory=list)
     # Records found by each query, over all services.
     per_query: list[int] = field(default_factory=list)
+
+
+@dataclass
+class ServiceProgress:
+    """How far the searches in one service are, for the reader waiting on them."""
+
+    # "searching", then "done", or "failed" when it answered none of the searches.
+    state: str = "searching"
+    # The search it is running now.
+    query: str = ""
+    # Records returned so far.
+    found: int = 0
+
+
+# Called with every service's progress each time one of them moves on.
+SearchWatcher = Callable[[dict[str, ServiceProgress]], None]
 
 
 class CandidatePool:
@@ -218,17 +234,26 @@ class LiteratureSearch:
         self._sleep = sleep
 
     async def search(
-        self, queries: Sequence[str], years: Years
+        self, queries: Sequence[str], years: Years, watch: SearchWatcher | None = None
     ) -> tuple[CandidatePool, SearchReport]:
         """Run every query in every service and fuse the rankings, duplicates merged."""
         pool, report = CandidatePool(), SearchReport(per_query=[0] * len(queries))
         answered: set[str] = set()
+        progress: dict[str, ServiceProgress] = {}
+        # OpenAlex runs two lists of searches at once; it is done when both are.
+        running: Counter[str] = Counter()
+
+        def tell(source: str, state: str, query: str = "") -> None:
+            progress[source] = ServiceProgress(state, query, report.found.get(source, 0))
+            if watch is not None:
+                watch({name: replace(service) for name, service in progress.items()})
 
         async def run(
             source: str,
             jobs: Sequence[tuple[int, float, Callable[[], Awaitable[list[PaperMetadata]]]]],
             pause: float,
         ) -> None:
+            running[source] += 1
             try:
                 async with asyncio.timeout(self._time_limit):
                     failures = 0
@@ -237,6 +262,7 @@ class LiteratureSearch:
                             break  # it is down or throttling: don't hold the review up
                         if position and pause:
                             await self._sleep(pause)
+                        tell(source, "searching", queries[query])
                         try:
                             records = await job()
                         except PaperNotFoundError:
@@ -254,6 +280,9 @@ class LiteratureSearch:
                                 pool.add(record, source, weight / (RANK_OFFSET + rank))
             except TimeoutError:
                 _note_failure(report, source)
+            running[source] -= 1
+            if not running[source]:
+                tell(source, "done" if source in answered else "failed")
 
         def best(query: str) -> Callable[[], Awaitable[list[PaperMetadata]]]:
             return lambda: self._openalex.search_papers(query, limit=PER_QUERY, years=years)

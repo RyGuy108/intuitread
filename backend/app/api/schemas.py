@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from app.ai.base import Level, Target
 from app.services.paper_check import CheckedPaper
+from app.services.reading_map import MapProgress
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
@@ -408,6 +409,16 @@ class ReadingMapPreviewOut(BaseModel):
     sources: list[str]
     # How many records the search returned before the picks.
     candidates: int
+
+
+class ReadingMapPreviewEvent(BaseModel):
+    """One line of the streamed preview: exactly one of progress, preview and error."""
+
+    progress: MapProgress | None = None
+    preview: ReadingMapPreviewOut | None = None
+    error: str | None = None
+    # The status the plain preview would have failed with.
+    status: int | None = None
 
 
 Line = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]

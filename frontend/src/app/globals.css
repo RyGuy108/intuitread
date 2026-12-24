@@ -4979,6 +4979,7 @@ kbd {
   color: var(--fg-muted);
 }
 .reviewProgress li .hint {
+  margin-left: 6px;
   font-weight: 400;
 }
 .stageMark {
@@ -4988,6 +4989,57 @@ kbd {
   width: 16px;
   height: 16px;
   color: var(--ok-text);
+}
+.reviewProgress li > div {
+  flex: 1;
+  min-width: 0;
+}
+.reviewProgress > ol > li {
+  align-items: flex-start;
+}
+.reviewProgress > ol > li > .stageMark {
+  height: 1.5em;
+}
+.reviewProgress .serviceList {
+  list-style: none;
+  max-width: 620px;
+  margin: 4px 0 2px;
+  padding: 0;
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.reviewProgress .serviceList li {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 3px 0;
+  color: inherit;
+  font-weight: 400;
+}
+.serviceName {
+  color: var(--fg);
+}
+.serviceNow {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.serviceList .num {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 560px) {
+  .reviewProgress .serviceList li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 12px;
+  }
+  .serviceNow {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}
+.mapCreate .reviewProgress {
+  margin-top: 16px;
 }
 .reviewProgress > .hint {
   margin: 4px 0 0;

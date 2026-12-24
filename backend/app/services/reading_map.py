@@ -10,8 +10,9 @@ records and puts them in order; a pick that is not one of the records is dropped
 
 import math
 from collections import Counter
-from collections.abc import Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field, replace
+from typing import Any
 
 from app.ai.base import Explainer, Level, MapCandidate, ReadingMapRequest, ReviewPlanRequest
 from app.domain.paper import PaperMetadata
@@ -20,6 +21,7 @@ from app.services.literature_search import (
     Candidate,
     LiteratureSearch,
     SearchUnavailableError,
+    ServiceProgress,
     topic_words,
 )
 from app.services.paper_check import (
@@ -58,17 +60,44 @@ class MapPreview:
     candidates: int = 0
 
 
+@dataclass
+class MapProgress:
+    """What the finder is doing now, for the reader waiting on it."""
+
+    # "planning", "searching", "citations", "checking" or "choosing", in that order.
+    step: str = "planning"
+    queries: list[str] = field(default_factory=list)
+    services: dict[str, ServiceProgress] = field(default_factory=dict)
+    # Different papers the searches found, and how many of them the picks are made from.
+    unique: int | None = None
+    shortlist: int | None = None
+
+
+MapWatcher = Callable[[MapProgress], None]
+
+
 class ReadingMapFinder:
     def __init__(self, search: LiteratureSearch) -> None:
         self._search = search
 
     async def candidates(
-        self, topic: str, queries: Sequence[str]
+        self, topic: str, queries: Sequence[str], watch: MapWatcher | None = None
     ) -> tuple[list[Candidate], list[str], int]:
         """Papers to choose from, closest matches first, with the services that found them and
         how many papers the searches turned up in all."""
         years = (None, None)
-        pool, report = await self._search.search(queries, years)
+        now = MapProgress("searching", queries=list(queries))
+
+        def tell(**changes: Any) -> None:
+            nonlocal now
+            now = replace(now, **changes)
+            if watch is not None:
+                watch(now)
+
+        tell()
+        pool, report = await self._search.search(
+            queries, years, lambda services: tell(services=services)
+        )
         if not len(pool):
             if report.failed:
                 raise SearchUnavailableError(
@@ -76,6 +105,7 @@ class ReadingMapFinder:
                     "Try again in a minute."
                 )
             raise NoResultsError(f"No papers found on “{topic}”. Try fewer or broader words.")
+        tell(step="citations", unique=len(pool))
         ranked = [c for c in pool.ranked() if not c.record.retracted]
         cited = await self._search.follow_citations(
             [c.record for c in ranked[:SEEDS]], pool, years, topic, FROM_CITATIONS
@@ -85,7 +115,9 @@ class ReadingMapFinder:
         rest = [*ranked[CLOSEST:ON_TOPIC], *(c for c in cited if not c.record.retracted)]
         landmarks = _landmarks_first(rest, ranked[:ON_TOPIC], queries)
         chosen = [*ranked[:CLOSEST], *landmarks][:CANDIDATE_LIMIT]
+        tell(step="checking")
         await self._search.confirm_arxiv(chosen)
+        tell(step="choosing", shortlist=len(chosen))
         return chosen, [name for name, count in report.found.items() if count], len(pool)
 
     async def preview(
@@ -95,11 +127,14 @@ class ReadingMapFinder:
         count: int,
         level: Level,
         library: Sequence[LibraryEntry],
+        watch: MapWatcher | None = None,
     ) -> MapPreview:
+        if watch is not None:
+            watch(MapProgress())
         plan = await explainer.plan_review(ReviewPlanRequest(topic))
         # The reader's own words are always one of the searches.
         queries = clean_queries([topic, *plan.queries], topic)
-        found, used, total = await self.candidates(topic, queries)
+        found, used, total = await self.candidates(topic, queries, watch)
         request = ReadingMapRequest(
             topic=topic,
             candidates=[
