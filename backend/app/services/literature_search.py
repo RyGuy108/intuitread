@@ -49,8 +49,10 @@ CITING_PER_SEED = 50
 # A title less like arXiv's own than this is another paper's, not a reworded one.
 SAME_TITLE = 0.5
 ARXIV_IDS_PER_REQUEST = 100
-# How long to wait for arXiv, and then for DataCite.
+# How long to wait for arXiv, and then for DataCite, which is asked about each paper by itself.
 CONFIRM_SECONDS = 8.0
+DATACITE_SECONDS = 12.0
+DATACITE_AT_ONCE = 20
 
 
 class SearchUnavailableError(RuntimeError):
@@ -393,28 +395,35 @@ class LiteratureSearch:
             if arxiv_id:
                 by_id[re.sub(r"v\d+$", "", arxiv_id).lower()] = candidate
         ids = list(by_id)
-        batches = [
-            ids[start : start + ARXIV_IDS_PER_REQUEST]
-            for start in range(0, len(ids), ARXIV_IDS_PER_REQUEST)
-        ]
-        if not batches:
+        try:
+            async with asyncio.timeout(CONFIRM_SECONDS):
+                for start in range(0, len(ids), ARXIV_IDS_PER_REQUEST):
+                    if start:
+                        await self._sleep(ARXIV_PAUSE)
+                    batch = ids[start : start + ARXIV_IDS_PER_REQUEST]
+                    for official in await self._arxiv.by_ids(batch):
+                        found = by_id.get((official.arxiv_id or "").lower())
+                        if found is not None:
+                            _use_official(found, official)
             return
-        services = [("arxiv", self._arxiv.by_ids, ARXIV_PAUSE)]
-        if self._datacite is not None:
-            services.append(("datacite", self._datacite.by_arxiv_ids, 0))
-        for name, official_records, pause in services:
-            try:
-                async with asyncio.timeout(CONFIRM_SECONDS):
-                    for position, batch in enumerate(batches):
-                        if position and pause:
-                            await self._sleep(pause)
-                        for official in await official_records(batch):
-                            found = by_id.get((official.arxiv_id or "").lower())
-                            if found is not None:
-                                _use_official(found, official)
-                return
-            except (ProviderResponseError, TimeoutError):
-                logger.info("review.arxiv_check_failed", extra={"source": name})
+        except (ProviderResponseError, TimeoutError):
+            logger.info("review.arxiv_check_failed")
+        if self._datacite is None:
+            return
+        datacite, slots = self._datacite, asyncio.Semaphore(DATACITE_AT_ONCE)
+
+        async def settle(arxiv_id: str) -> None:
+            async with slots:
+                try:
+                    _use_official(by_id[arxiv_id], await datacite.by_arxiv_id(arxiv_id))
+                except (PaperNotFoundError, ProviderResponseError):
+                    logger.info("review.datacite_check_failed")
+
+        try:
+            async with asyncio.timeout(DATACITE_SECONDS):  # those settled by then are kept
+                await asyncio.gather(*(settle(i) for i in ids))
+        except TimeoutError:
+            logger.info("review.datacite_check_timed_out")
 
     async def _with_openalex_ids(
         self, seeds: list[PaperMetadata], report: SearchReport

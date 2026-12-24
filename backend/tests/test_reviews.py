@@ -685,8 +685,7 @@ def test_datacite_settles_a_title_when_arxiv_does_not_answer() -> None:
             "publicationYear": 2020,
             "descriptions": [{"description": "Low rank.", "descriptionType": "Abstract"}],
         }
-        record = {"id": "10.48550/arxiv.2006.04768", "attributes": attributes}
-        return httpx.Response(200, json={"data": [record]})
+        return httpx.Response(200, json={"data": {"attributes": attributes}})
 
     def client(answer: Callable[[httpx.Request], httpx.Response]) -> httpx.AsyncClient:
         return httpx.AsyncClient(base_url="https://a.test", transport=httpx.MockTransport(answer))
@@ -709,7 +708,7 @@ def test_datacite_settles_a_title_when_arxiv_does_not_answer() -> None:
     assert record.title == "Linformer: Self-Attention with Linear Complexity"
     assert record.authors == ("Sinong Wang", "A Collaboration")
     assert (record.year, record.abstract, record.citation_count) == (2020, "Low rank.", 2413)
-    assert asked[0].params["query"] == 'doi:("10.48550/arxiv.2006.04768")'
+    assert [url.path for url in asked] == ["/dois/10.48550/arxiv.2006.04768"]
 
     # Neither answers: the record stays as it was.
     search._datacite = DataCiteProvider(client(lambda _: httpx.Response(503)))
