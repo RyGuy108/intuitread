@@ -2,7 +2,7 @@ import type { Box } from "./geometry";
 import { isProse, type Block } from "./structure";
 
 /**
- * Find a paper's figures, tables and display equations from its text structure, so the reader
+ * Find a paper's figures and tables from its text structure, so the reader
  * can see them all in one place. Boxes are in PDF units at scale 1, from the top-left corner.
  */
 
@@ -22,14 +22,8 @@ export interface CaptionEntry {
    * could not be read (often a caption drawn inside an image); `page` is where it is first named.
    */
   source: "caption" | "mention";
-}
-
-export interface EquationEntry {
-  /** The equation's number as printed, e.g. "3" or "2.1", or null when it has none. */
-  number: string | null;
-  text: string;
-  page: number;
-  box: Box;
+  /** Where its caption is printed, when it was found. */
+  captionBox?: Box;
 }
 
 const CAPTION = /^(fig(?:ure)?s?\.?|table)\s*((?:[A-Z]\.?)?\d+(?:\.\d+)?[a-z]?|[IVX]+)\s*[:.|\u2014-]\s*\S/i;
@@ -208,7 +202,7 @@ export function findCaptions(pages: Block[][], sizes: Array<{ width: number; hei
       // Two captions read as one block when they sit close together: keep only this one.
       const next = text.slice(1).search(NEXT_CAPTION);
       const caption = next === -1 ? text : text.slice(0, next + 1).trim();
-      const entry: CaptionEntry = { kind, label, caption, page: index + 1, box: null, source: "caption" };
+      const entry: CaptionEntry = { kind, label, caption, page: index + 1, box: null, source: "caption", captionBox: block.box };
       byLabel.set(label, entry);
       found.push(entry);
       here.push({ entry, block });
@@ -248,38 +242,6 @@ export function missingLabels(entries: CaptionEntry[]): string[] {
   return missing;
 }
 
-const NUMBER_AT_END = /\(\s*((?:[A-Z]\.)?\d{1,3}(?:\.\d{1,3})?[a-z]?)\s*\)\s*$/;
-
-/** Display equations with their printed number. Unnumbered ones only when none is numbered. */
-export function findEquations(pages: Block[][]): EquationEntry[] {
-  const all: EquationEntry[] = [];
-  pages.forEach((blocks, index) => {
-    for (const block of blocks) {
-      const text = block.text.trim();
-      const number = NUMBER_AT_END.exec(text)?.[1] ?? null;
-      // A numbered equation written with words (softmax, Attn) can read as a short paragraph.
-      const numberedLine = number !== null && block.kind === "paragraph" && text.length <= 160 && /[=<>\u2264\u2265\u2248]/.test(text);
-      if (block.kind !== "equation" && !numberedLine) continue;
-      const width = block.box.right - block.box.left;
-      // Stray symbols, axis labels and table cells also read as "equations": keep real ones.
-      if (!number && (width < 60 || text.replace(/\s/g, "").length < 8)) continue;
-      all.push({
-        number,
-        text,
-        page: index + 1,
-        box: {
-          left: block.box.left - PAD,
-          top: block.box.top - PAD,
-          right: block.box.right + PAD,
-          bottom: block.box.bottom + PAD,
-        },
-      });
-    }
-  });
-  const numbered = all.filter((e) => e.number);
-  return numbered.length ? numbered : all;
-}
-
 /** Shrink a region to the ink inside it (pixels of an RGBA image), keeping a little space. */
 export function trimToInk(
   pixels: Uint8ClampedArray,
@@ -313,4 +275,44 @@ export function trimToInk(
     w: Math.min(region.x + region.w, maxX + pad + 1) - x,
     h: Math.min(region.y + region.h, maxY + pad + 1) - y,
   };
+}
+
+/**
+ * Wipe the ink that belongs to what is next to a region rather than to the region: every joined
+ * piece of ink (a letter, a bracket) whose middle lies above or below it. A tall bracket that
+ * reaches a little outside is one piece with its middle inside, so it stays whole, while the feet
+ * of the line of text above go. `pixels` is a cut-out of `width` that holds the region, from row
+ * `top` to row `bottom`, and some space around it.
+ */
+export function wipeNeighbours(pixels: Uint8ClampedArray, width: number, top: number, bottom: number): void {
+  const count = pixels.length / 4;
+  const inked = (at: number) =>
+    pixels[at * 4 + 3] > 0 && 0.299 * pixels[at * 4] + 0.587 * pixels[at * 4 + 1] + 0.114 * pixels[at * 4 + 2] < 250;
+  const seen = new Uint8Array(count);
+  for (let start = 0; start < count; start += 1) {
+    if (seen[start] || !inked(start)) continue;
+    seen[start] = 1;
+    const piece = [start];
+    let first = Math.floor(start / width);
+    let last = first;
+    for (let next = 0; next < piece.length; next += 1) {
+      const y = Math.floor(piece[next] / width);
+      const x = piece[next] % width;
+      first = Math.min(first, y);
+      last = Math.max(last, y);
+      for (let ny = Math.max(0, y - 1); ny <= y + 1 && ny * width < count; ny += 1) {
+        for (let nx = Math.max(0, x - 1); nx <= x + 1 && nx < width; nx += 1) {
+          const at = ny * width + nx;
+          if (seen[at] || !inked(at)) continue;
+          seen[at] = 1;
+          piece.push(at);
+        }
+      }
+    }
+    // One that runs off the cut-out belongs to something further on, wherever its middle seems to be.
+    const runsOff = (first === 0 && top > 0) || (last === count / width - 1 && bottom < last);
+    const middle = (first + last) / 2;
+    if (!runsOff && middle >= top && middle <= bottom) continue;
+    for (const at of piece) pixels[at * 4] = pixels[at * 4 + 1] = pixels[at * 4 + 2] = 255;
+  }
 }

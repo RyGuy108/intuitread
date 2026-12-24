@@ -1,6 +1,7 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 
 import type { Rect } from "./api";
+import type { PaperObject } from "./objects";
 import type { PageSize } from "./pdf";
 import { toRawItems, type RawItem } from "./structure";
 
@@ -50,6 +51,8 @@ export interface PageLink {
   dest?: string | unknown[];
   /** An entry of the reference list read from the text (index into the list). */
   entry?: number;
+  /** The figure, table or equation it names. */
+  object?: PaperObject;
   /** Whether it is known to be a citation (as opposed to a link to a figure or section). */
   citation: boolean;
 }
@@ -528,38 +531,44 @@ export function linksFromAnnotations(
   return links;
 }
 
-/** The citations in a page's lines, as links to entries of the reference list read from the text. */
-export function linksFromText(lines: TextLine[], entries: RefEntry[], size: PageSize): PageLink[] {
+/** A page's lines as one run of text, with a way back from a stretch of it to places on the page. */
+export function pageText(lines: TextLine[], size: PageSize): { text: string; rects: (start: number, end: number) => Rect[] } {
   const starts: number[] = [];
   let text = "";
   for (const line of lines) {
     starts.push(text.length);
     text += `${line.text} `;
   }
-  const links: PageLink[] = [];
-  for (const marker of findMarkers(text, entries)) {
-    // A citation broken across two lines is clickable on both.
-    lines.forEach((line, index) => {
-      const from = Math.max(marker.start, starts[index]) - starts[index];
-      const to = Math.min(marker.end, starts[index] + line.text.length) - starts[index];
-      if (to <= from) return;
+  // Words broken across two lines have a place on both.
+  const rects = (start: number, end: number) =>
+    lines.flatMap((line, index) => {
+      const from = Math.max(start, starts[index]) - starts[index];
+      const to = Math.min(end, starts[index] + line.text.length) - starts[index];
+      if (to <= from) return [];
       const left = offsetX(line, from);
       const right = offsetX(line, to);
-      if (right - left < 1) return;
-      links.push({
-        rect: {
+      if (right - left < 1) return [];
+      return [
+        {
           x: (left - 1) / size.width,
           y: (line.top - 1) / size.height,
           w: (right - left + 2) / size.width,
           h: (line.bottom - line.top + 2) / size.height,
         },
-        entry: marker.entry,
-        citation: true,
-      });
+      ];
     });
-  }
-  return links;
+  return { text, rects };
 }
+
+/** The citations in a page's lines, as links to entries of the reference list read from the text. */
+export function linksFromText(lines: TextLine[], entries: RefEntry[], size: PageSize): PageLink[] {
+  const { text, rects } = pageText(lines, size);
+  return findMarkers(text, entries).flatMap((marker) =>
+    rects(marker.start, marker.end).map((rect) => ({ rect, entry: marker.entry, citation: true })),
+  );
+}
+
+export const rectsOverlap = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /** Everything that can be clicked in a paper, page by page. */
 export interface LinkIndex {
@@ -577,13 +586,19 @@ export interface LinkTarget {
   top: number;
   /** The entry of the reference list, when the link is a citation. */
   text?: string;
+  /** What to point out there: the reference entry, or the figure, table or equation. */
   box?: PageBox;
+  object?: PaperObject;
 }
 
 export interface LinkReader {
   index: LinkIndex;
   /** Where a link goes. The answer is kept, so asking again on every hover costs nothing. */
   target: (link: PageLink) => Promise<LinkTarget | null>;
+  /** The lines of a page, counted from 1. */
+  lines: (page: number) => Promise<TextLine[]>;
+  /** The paper's figures, tables and numbered equations. */
+  objects: PaperObject[];
 }
 
 /**
@@ -633,12 +648,11 @@ export async function readLinks(pdf: PDFDocumentProxy, sizes: PageSize[]): Promi
         const number = at + 1;
         if (number > start.page) return;
         const body = number === start.page ? lines.slice(0, Math.max(0, start.index - 1)) : lines;
-        const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
         for (const link of linksFromText(body, list.entries, sizes[at])) {
           // The file's own link at the same spot, if it has one, goes to a page rather than to
           // the entry; the entry is the better answer. Links out of the paper are kept.
-          if (pages[at].some((other) => other.url && overlaps(other.rect, link.rect))) continue;
-          pages[at] = pages[at].filter((other) => !other.dest || !overlaps(other.rect, link.rect));
+          if (pages[at].some((other) => other.url && rectsOverlap(other.rect, link.rect))) continue;
+          pages[at] = pages[at].filter((other) => !other.dest || !rectsOverlap(other.rect, link.rect));
           pages[at].push(link);
         }
       });
@@ -681,6 +695,8 @@ export async function readLinks(pdf: PDFDocumentProxy, sizes: PageSize[]): Promi
   };
   return {
     index,
+    lines: linesOf,
+    objects: [],
     target: (link) => {
       let target = targets.get(link);
       if (!target) {

@@ -31,7 +31,9 @@ import { ownModelNotice } from "@/lib/model-choice";
 import { readPageSelection, snapToWords, type PageSegment } from "@/lib/page-selection";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 import { openPdf, readOutline, readStructure, type PageSize } from "@/lib/pdf";
-import { readLinks, type LinkReader, type PageLink } from "@/lib/references";
+import { readPaperLinks, type PaperObject } from "@/lib/objects";
+import type { Anchor } from "@/lib/preview-place";
+import type { LinkReader, LinkTarget, PageLink } from "@/lib/references";
 import { tourSeen } from "@/lib/tour";
 import { outlineFromBlocks, type Block, type OutlineEntry } from "@/lib/structure";
 
@@ -56,6 +58,7 @@ import { CiteTools, SelectionCite } from "./cite-tools";
 import { PaperDetailsDialog } from "./paper-details";
 import { FiguresView, prepareFigures } from "./gallery-panel";
 import { MathText } from "./math-text";
+import { KeptObject, ObjectPreview } from "./object-preview";
 import { Menu } from "./menu";
 import { ThemePicker } from "./theme-picker";
 import { ContentsPanel } from "./contents-panel";
@@ -180,6 +183,27 @@ export function Reader({ paperId }: { paperId: string }) {
   // The paper's links (citations above all), and where the reader was before following one.
   const [links, setLinks] = useState<LinkReader | null>(null);
   const [cameFrom, setCameFrom] = useState<{ page: number; top: number } | null>(null);
+  // A figure, table or equation shown beside the words that name it, or outlined on its page when
+  // it is in view already; and one kept open in the side panel.
+  const [preview, setPreview] = useState<{ object: PaperObject; anchor: Anchor; enlarged?: boolean } | null>(null);
+  const [outlined, setOutlined] = useState<PaperObject | null>(null);
+  const [kept, setKept] = useState<PaperObject | null>(null);
+  const overPreview = useRef(false);
+  const previewTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (previewTimer.current && clearTimeout(previewTimer.current)), []);
+  useEffect(() => {
+    if (!preview) return;
+    const onDown = (event: PointerEvent) => {
+      if (!(event.target as HTMLElement).closest(".objectPreview")) setPreview(null);
+    };
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && setPreview(null);
+    window.addEventListener("pointerdown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [preview]);
   const [citing, setCiting] = useState<string[]>([]);
   const [citeError, setCiteError] = useState<string | null>(null);
   const [aiStatus, setAiStatus] = useState<AIStatus | null>(null);
@@ -285,11 +309,12 @@ export function Reader({ paperId }: { paperId: string }) {
       const bookmarks = await readOutline(doc.pdf).catch(() => [] as OutlineEntry[]);
       if (!cancelled) setOutline(bookmarks.length ? bookmarks : outlineFromBlocks(pages));
       // Last, as nothing waits for it: the links light up when they are ready.
-      const found = await readLinks(doc.pdf, doc.sizes).catch(() => null);
+      const found = await readPaperLinks(doc.pdf, doc.sizes, pages).catch(() => null);
       if (cancelled) return;
       setLinks(found);
+      const mentioned = [...new Set(found?.index.pages.flat().flatMap((link) => link.object ?? []))];
       // Then cut the figures and tables out, so the Figures view opens with its pictures there.
-      stopFigures = whenIdle(() => void prepareFigures(doc.pdf, doc.sizes, pages, () => cancelled));
+      stopFigures = whenIdle(() => void prepareFigures(doc.pdf, doc.sizes, pages, mentioned, () => cancelled));
     })();
     return () => {
       cancelled = true;
@@ -725,7 +750,12 @@ export function Reader({ paperId }: { paperId: string }) {
     }
     const container = pagesRef.current;
     const target = await links?.target(link);
-    if (!target || !container || !doc) return;
+    if (target && container) goTo(target);
+  }
+
+  function goTo(target: LinkTarget) {
+    const container = pagesRef.current;
+    if (!container || !doc) return;
     const row = container.querySelector<HTMLElement>(`[data-page="${target.page}"]`);
     const size = doc.sizes[target.page - 1];
     if (!row || !size) return;
@@ -739,6 +769,60 @@ export function Reader({ paperId }: { paperId: string }) {
       h: (target.box.bottom - target.box.top + 4) / size.height,
     };
     setFlash(box ? { page: target.page, box, key: Date.now() } : null);
+  }
+
+  /** Leave the preview up for a moment, so the pointer can get from the words to it. */
+  function closePreviewSoon() {
+    if (previewTimer.current) clearTimeout(previewTimer.current);
+    // Checked when the time is up: a quick pointer reaches the preview before the words are left.
+    previewTimer.current = setTimeout(() => !overPreview.current && setPreview(null), 250);
+  }
+  function keepPreview() {
+    if (previewTimer.current) clearTimeout(previewTimer.current);
+  }
+
+  /** The pointer rests on words that name something: show it, or point it out if it is in view. */
+  function showObject(object: PaperObject | null, words?: DOMRect) {
+    if (!object || !words) {
+      setOutlined(null);
+      closePreviewSoon();
+      return;
+    }
+    keepPreview();
+    overPreview.current = false;
+    const container = pagesRef.current?.getBoundingClientRect();
+    const page = pagesRef.current?.querySelector(`[data-page="${object.page}"] .pdfPage`)?.getBoundingClientRect();
+    const size = doc?.sizes[object.page - 1];
+    let inView = false;
+    if (container && page && size) {
+      const top = page.top + (object.region.top / size.height) * page.height;
+      const bottom = page.top + (object.region.bottom / size.height) * page.height;
+      const seen = Math.min(bottom, container.bottom) - Math.max(top, container.top);
+      inView = seen >= (bottom - top) * 0.8; // a tall figure is better looked at there than in a small copy
+    }
+    setOutlined(inView ? object : null);
+    setPreview(inView ? null : { object, anchor: words });
+  }
+
+  const objectActions = {
+    onExplain: (object: PaperObject, image: string) => {
+      setPreview(null);
+      explainSnip({ page: object.page, image, text: object.caption, label: object.label });
+    },
+    onAsk: (object: PaperObject, image: string) => {
+      setPreview(null);
+      attachSnip({ page: object.page, image, text: object.caption, label: object.label });
+    },
+    onGo: (object: PaperObject) => {
+      setPreview(null);
+      goTo({ page: object.page, top: object.region.top, box: object.region, object });
+    },
+  };
+
+  function keepOpen(object: PaperObject) {
+    setPreview(null);
+    setKept(object);
+    setPanelOpen(true);
   }
 
   function goBack() {
@@ -1035,6 +1119,13 @@ export function Reader({ paperId }: { paperId: string }) {
               setPendingPage(page);
               attachSnip({ image, page, label, text });
             }}
+            onKeep={(label) => {
+              const object = links?.objects.find((each) => each.label === label);
+              if (!object) return;
+              setFiguresOpen(false);
+              setPendingPage(currentPage);
+              keepOpen(object);
+            }}
           />
         )}
         <div
@@ -1044,6 +1135,8 @@ export function Reader({ paperId }: { paperId: string }) {
           onScroll={(event) => {
             const container = event.currentTarget;
             moveSelectionMenu(container.scrollTop);
+            // The words it belongs to have moved from under the pointer.
+            if (preview && !preview.enlarged) setPreview(null);
             const middle = container.getBoundingClientRect().top + container.clientHeight / 3;
             const rows = container.querySelectorAll<HTMLElement>("[data-page]");
             for (const row of rows) {
@@ -1073,7 +1166,12 @@ export function Reader({ paperId }: { paperId: string }) {
                   flash={flash && number >= flash.page && number <= (flash.pageEnd ?? flash.page) ? flash : null}
                   links={links?.index.pages[index]}
                   linkTarget={links?.target}
-                  onFollow={(link) => void followLink(link)}
+                  onFollow={(link) => {
+                    setPreview(null);
+                    void followLink(link);
+                  }}
+                  onObject={showObject}
+                  outlined={outlined?.page === number ? regionOnPage(outlined, size) : null}
                   openHighlightId={openHighlight}
                   onOpenHandled={() => setOpenHighlight(null)}
                   highlights={highlights.filter((h) => h.page_number === number)}
@@ -1122,6 +1220,21 @@ export function Reader({ paperId }: { paperId: string }) {
         </div>
         {panelShown && (
         <SidePanel
+          kept={
+            kept && doc && (
+              <KeptObject
+                doc={doc.pdf}
+                object={kept}
+                onEnlarge={(object, anchor) => {
+                  keepPreview();
+                  overPreview.current = false;
+                  setPreview({ object, anchor, enlarged: true });
+                }}
+                onClose={() => setKept(null)}
+                {...objectActions}
+              />
+            )
+          }
           tab={tab}
           onTab={setTab}
           paper={paper}
@@ -1181,6 +1294,23 @@ export function Reader({ paperId }: { paperId: string }) {
         />
         )}
       </div>
+
+      {preview && doc && !figuresOpen && (
+        <ObjectPreview
+          key={`${preview.object.label}-${preview.object.page}`}
+          doc={doc.pdf}
+          object={preview.object}
+          anchor={preview.anchor}
+          scale={preview.enlarged ? Math.max(scale, 1.4) : scale}
+          onEnter={() => (overPreview.current = true)}
+          onLeave={() => {
+            overPreview.current = false;
+            closePreviewSoon();
+          }}
+          onKeep={preview.enlarged || kept === preview.object ? undefined : keepOpen}
+          {...objectActions}
+        />
+      )}
 
       {snipChoice && (
         <SnipMenu
@@ -1290,6 +1420,15 @@ export function Reader({ paperId }: { paperId: string }) {
       {showsTour && <Tour id="reader" steps={READER_TOUR} onClose={() => setTour("closed")} />}
     </div>
   );
+}
+
+function regionOnPage({ region }: PaperObject, size: PageSize): Rect {
+  return {
+    x: region.left / size.width,
+    y: region.top / size.height,
+    w: (region.right - region.left) / size.width,
+    h: (region.bottom - region.top) / size.height,
+  };
 }
 
 /** After a snip: explain it now, or attach it to a question of the reader's own. */
