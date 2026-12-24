@@ -29,13 +29,14 @@ import {
   type Band,
   type Grouping,
 } from "@/lib/review";
+import { SOURCE_NAMES, listNames } from "@/lib/search-gaps";
 import { ArrowLeft, Check, ChevronDown, Close, Download, Plus, Search } from "./icons";
 import { ConfirmButton } from "./inline-controls";
 import { AskButton, CHAT_COVERS, ListChat, WithListChat } from "./list-chat";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
 import { Byline, RecordTitle } from "./paper-record";
-import { SearchSteps, ServiceList, SOURCE_NAMES } from "./search-progress";
+import { SearchGaps, SearchSteps, ServiceList } from "./search-progress";
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 const NUMBER = new Intl.NumberFormat();
@@ -52,23 +53,6 @@ const STAGES: Array<{ key: string; label: string }> = [
   { key: "citations", label: "Following citations from the best matches" },
   { key: "themes", label: "Grouping the relevant papers into themes" },
 ];
-
-/** "Semantic Scholar did not answer.": a service that never answered, apart from one that missed some. */
-function unanswered(stats: Review["stats"]): string {
-  const failed = stats.failed ?? [];
-  const names = (services: string[]) => listNames(services.map((s) => SOURCE_NAMES[s] ?? s));
-  const silent = failed.filter((s) => stats.sources?.[s] === undefined);
-  const partly = failed.filter((s) => stats.sources?.[s] !== undefined);
-  return [
-    silent.length ? `${names(silent)} did not answer any of the searches.` : "",
-    partly.length ? `${names(partly)} answered only some of the searches.` : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-}
-
-const listNames = (names: string[]) =>
-  names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
 const plural = (count: number, word: string) => `${NUMBER.format(count)} ${word}${count === 1 ? "" : "s"}`;
 
@@ -634,11 +618,12 @@ export function ReviewDetail({
         {review.status === "done" && (
           <>
             <SearchFlow stats={stats} read={papers.length} relevant={counts.relevant} related={counts.related} />
-            {!!stats.failed?.length && (
-              <p className="reviewNote">
-                {unanswered(stats)} This search may have missed papers. Running it again later may find more.
-              </p>
-            )}
+            <SearchGaps
+              answered={Object.keys(stats.sources ?? {})}
+              failed={stats.failed ?? []}
+              problems={stats.problems ?? {}}
+              what="review"
+            />
 
             <div className="reviewColumns">
               <div className="reviewMain">

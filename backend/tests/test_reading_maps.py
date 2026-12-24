@@ -133,6 +133,16 @@ def test_preview_reports_search_outage(client: TestClient, topic_search: FakeTop
     assert "Try again" in response.json()["detail"]
 
 
+def test_preview_names_the_services_that_failed(
+    client: TestClient, topic_search: FakeTopicSearch
+) -> None:
+    topic_search.failed = ["openalex", "arxiv"]
+    topic_search.problems = {"openalex": "Its allowance is used up."}
+    body = client.post("/api/v1/reading-maps/preview", json={"topic": "anything"}).json()
+    assert body["papers"] and body["failed"] == ["openalex", "arxiv"]
+    assert body["problems"] == {"openalex": "Its allowance is used up."}
+
+
 def test_demo_explainer_takes_most_cited_oldest_first() -> None:
     request = ReadingMapRequest(
         topic="t",
@@ -230,9 +240,9 @@ def test_core_papers_are_offered_however_low_they_rank() -> None:
     results[80] = PaperMetadata(title="Generating Long Sequences", citation_count=3600)
     cited = [PaperMetadata(title="Big Bird Transformers", citation_count=4000)]
     finder = ReadingMapFinder(FakeTopicSearch(results, cited=cited))  # type: ignore[arg-type]
-    found, used, total = asyncio.run(finder.candidates("efficient attention", ["a", "b"]))
+    found, report, total = asyncio.run(finder.candidates("efficient attention", ["a", "b"]))
     titles = [c.record.title for c in found]
-    assert len(titles) == 60 and total == 90 and used == ["fake"]
+    assert len(titles) == 60 and total == 90 and list(report.found) == ["fake"]
     assert titles[:25] == [r.title for r in results[:25]]
     assert titles[25:27] == ["Big Bird Transformers", "Generating Long Sequences"]
 

@@ -274,6 +274,9 @@ docker compose exec backend python -m app.check_recommendations > recommendation
 
 It counts how many papers that experts would expect are found, picked and rated relevant on nine
 topics (4 Claude calls per topic). `--search-only` checks the search alone and costs nothing.
+All nine topics need more searches than OpenAlex allows in a day without a key, so set a free
+`OPENALEX_API_KEY` in `.env` first. The check asks OpenAlex before it spends anything on Claude, and
+stops if the searches can't be covered.
 
 ## Known gaps
 

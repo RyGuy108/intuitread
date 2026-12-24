@@ -14,6 +14,13 @@ from app.providers.openalex import normalize_doi
 FIELDS = "title,authors,year,venue,abstract,externalIds,openAccessPdf,url"
 SEARCH_FIELDS = f"{FIELDS},citationCount"
 
+KEY_REFUSED = "Semantic Scholar refused the key set as SEMANTIC_SCHOLAR_API_KEY in .env."
+SHARED_LIMIT = (
+    "Without a key, Semantic Scholar shares one limit among everyone who uses it, and it is often "
+    "full. A free key from semanticscholar.org/product/api, set as SEMANTIC_SCHOLAR_API_KEY in "
+    ".env, avoids that."
+)
+
 
 class _Author(BaseModel):
     name: str | None = None
@@ -105,11 +112,19 @@ class SemanticScholarProvider:
                     error, httpx.HTTPStatusError
                 ) or error.response.status_code in {429, 500, 502, 503, 504}
                 if not retryable or attempt + 1 == self._max_attempts:
-                    raise ProviderResponseError("Semantic Scholar request failed") from error
+                    raise ProviderResponseError(
+                        "Semantic Scholar request failed", advice=self._advice(error)
+                    ) from error
                 await self._sleep(float(2**attempt))
             except ValueError as error:
                 raise ProviderResponseError("Semantic Scholar returned invalid JSON") from error
         raise ProviderResponseError("Semantic Scholar request failed")
+
+    def _advice(self, error: httpx.HTTPError) -> str | None:
+        code = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else None
+        if self._headers:
+            return KEY_REFUSED if code in {401, 403} else None
+        return SHARED_LIMIT if code == 429 else None
 
 
 def to_metadata(paper: _Paper) -> PaperMetadata:
