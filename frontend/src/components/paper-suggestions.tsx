@@ -10,7 +10,7 @@ import { refreshPaperTitles } from "@/lib/paper-titles";
 import { MathText } from "./math-text";
 import { Byline, RecordTitle } from "./paper-record";
 
-const SOURCE: Record<string, string> = {
+export const SOURCE: Record<string, string> = {
   semantic_scholar: "Semantic Scholar",
   openalex: "OpenAlex",
   arxiv: "arXiv",

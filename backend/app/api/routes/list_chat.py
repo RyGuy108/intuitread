@@ -1,7 +1,7 @@
 """Ask about the papers in one literature review or one reading map."""
 
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
@@ -18,14 +18,38 @@ from app.ai.base import (
     ListContext,
     ListedPaper,
 )
-from app.api.deps import AnswersDep, CheckerDep, ExplainerDep, PrepDep, SessionDep
+from app.api.answer_stream import SearchWatcher
+from app.api.deps import (
+    AnswersDep,
+    CheckerDep,
+    ExplainerDep,
+    ListSearchDep,
+    PrepDep,
+    SessionDep,
+)
 from app.api.schemas import ListChatIn, ListMessageOut
 from app.core.config import Settings
 from app.db.models import ListMessage, LiteratureReview, Paper, PaperPage, ReadingMap, ReviewPaper
 from app.domain.paper import PaperMetadata
-from app.services.list_chat import check_quotes, conversation, link_papers, linking_watcher
+from app.services.list_chat import (
+    Found,
+    check_quotes,
+    clean_searches,
+    conversation,
+    link_papers,
+    linking_watcher,
+    look_further,
+    split_suggestions,
+)
 from app.services.literature_review import RELATED
-from app.services.paper_check import CheckedPaper, LibraryEntry, PaperChecker, mark_owned
+from app.services.literature_search import LiteratureSearch, Years
+from app.services.paper_check import (
+    CheckedPaper,
+    LibraryEntry,
+    PaperChecker,
+    from_record,
+    mark_owned,
+)
 from app.services.paper_extras import library_entries
 from app.services.paper_prep import PaperPrep
 
@@ -46,6 +70,8 @@ class _List:
     map_id: str | None = None
     # The listed papers' identifiers, to leave them out of suggestions from elsewhere.
     entries: list[LibraryEntry] = field(default_factory=list)
+    # The years a review is limited to. They limit the searches run for a question too.
+    years: Years = (None, None)
 
 
 ListLoader = Callable[[AsyncSession], Awaitable[_List]]
@@ -98,6 +124,8 @@ async def _load_review(session: AsyncSession, review_id: str) -> _List:
         about.append("Papers were rated against: " + "; ".join(review.criteria))
     if review.queries:
         about.append("Searches run: " + "; ".join(review.queries))
+    if review.year_from or review.year_to:
+        about.append(f"Years: {review.year_from or 'any'} to {review.year_to or 'now'}")
     about += [f"Theme {t.get('name')}: {t.get('summary')}" for t in review.themes]
     kept = _numbers(rows, lambda n: rows[n].decision == "keep")
     skipped = _numbers(rows, lambda n: rows[n].decision == "skip")
@@ -109,6 +137,7 @@ async def _load_review(session: AsyncSession, review_id: str) -> _List:
             LibraryEntry(row.id, r.title, r.doi, r.arxiv_id, r.authors, r.year)
             for row, r in zip(rows, records, strict=True)
         ],
+        years=(review.year_from, review.year_to),
     )
 
 
@@ -191,8 +220,10 @@ async def _ask(
     payload: ListChatIn,
     explainer: Explainer,
     checker: PaperChecker,
+    search: LiteratureSearch,
     history_limit: int,
     on_text: AnswerWatcher,
+    on_search: SearchWatcher,
 ) -> list[ListMessageOut]:
     asked = await load(session)
     listed = asked.context.papers
@@ -201,24 +232,40 @@ async def _ask(
     earlier = await _messages(session, review_id=asked.review_id, map_id=asked.map_id)
     library = await library_entries(session)
     await session.commit()  # hold no database connection while the answer is written
+    ask = ListChatRequest(
+        question=payload.question,
+        level=payload.level,
+        state=asked.state,
+        conversation=conversation(earlier[-history_limit:], listed),
+        on_text=linking_watcher(on_text, listed),
+    )
+    found: Found | None = None
     try:
-        draft = await explainer.list_chat(
-            asked.context,
-            ListChatRequest(
-                question=payload.question,
-                level=payload.level,
-                state=asked.state,
-                conversation=conversation(earlier[-history_limit:], listed),
-                on_text=linking_watcher(on_text, listed),
-            ),
-        )
+        draft = await explainer.list_chat(asked.context, ask)
+        if any(query.strip() for query in draft.searches):
+            # The list can't settle it: look further, then have it answered from what is there.
+            queries = clean_searches(draft.searches)
+            on_search(queries)
+            found = await look_further(search, queries, asked.years, asked.entries)
+            draft = await explainer.list_chat(
+                asked.context,
+                replace(
+                    ask,
+                    found=found.for_model(),
+                    on_text=linking_watcher(on_text, listed, found.candidates),
+                ),
+            )
+        if not draft.answer.strip():
+            raise AIProviderError("the AI wrote no answer. Try asking again")
     except AIRefusedError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     except AIProviderError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
-    checked = await checker.check(draft.papers, library)
+    offered, others = split_suggestions(draft.answer, draft.papers, found)
+    checked = await checker.check(others, library)
     # A paper that is already listed is no suggestion.
-    fresh = [p for p in checked.papers if not mark_owned([p], asked.entries)[0].library_paper_id]
+    fresh = [from_record(c.record, min(c.sources), why, library) for c, why in offered]
+    fresh += [p for p in checked.papers if not mark_owned([p], asked.entries)[0].library_paper_id]
     await load(session)  # it may have been deleted meanwhile
     where = {"review_id": asked.review_id, "map_id": asked.map_id}
     question = ListMessage(
@@ -227,10 +274,11 @@ async def _ask(
     answer = ListMessage(
         **where,
         role="assistant",
-        content=link_papers(draft.answer, listed),
+        content=link_papers(draft.answer, listed, found.candidates if found else ()),
         quotes=check_quotes(listed, draft.quotes),
         papers=[p.model_dump() for p in fresh],
-        extra={"not_found": checked.not_found, "unchecked": checked.unchecked},
+        extra={"not_found": checked.not_found, "unchecked": checked.unchecked}
+        | ({"searched": found.queries, "search_failed": found.failed} if found else {}),
     )
     session.add(question)
     await session.flush()
@@ -245,14 +293,23 @@ def _respond(
     payload: ListChatIn,
     explainer: Explainer,
     checker: PaperChecker,
+    search: LiteratureSearch,
     answers: AnswersDep,
 ) -> StreamingResponse:
     settings: Settings = request.app.state.settings
 
-    async def work(on_text: AnswerWatcher) -> list[ListMessageOut]:
+    async def work(on_text: AnswerWatcher, on_search: SearchWatcher) -> list[ListMessageOut]:
         async with request.app.state.session_factory() as session:
             return await _ask(
-                session, load, payload, explainer, checker, settings.chat_history_limit, on_text
+                session,
+                load,
+                payload,
+                explainer,
+                checker,
+                search,
+                settings.chat_history_limit,
+                on_text,
+                on_search,
             )
 
     return answers.respond(work)
@@ -270,12 +327,14 @@ async def ask_review(
     payload: ListChatIn,
     explainer: ExplainerDep,
     checker: CheckerDep,
+    search: ListSearchDep,
     answers: AnswersDep,
 ) -> StreamingResponse:
-    """Ask about a finished review's papers (one AI call), sent as it is written (see
-    ``AnswerEvent``). Papers in the answer are links to ``paper:<review paper id>``."""
+    """Ask about a finished review's papers, sent as it is written (see ``AnswerEvent``). One AI
+    call, or two with a search of the paper databases in between when the list can't settle the
+    question. Listed papers in the answer are links to ``paper:<review paper id>``."""
     return _respond(
-        request, lambda s: _load_review(s, review_id), payload, explainer, checker, answers
+        request, lambda s: _load_review(s, review_id), payload, explainer, checker, search, answers
     )
 
 
@@ -300,13 +359,14 @@ async def ask_map(
     payload: ListChatIn,
     explainer: ExplainerDep,
     checker: CheckerDep,
+    search: ListSearchDep,
     prep: PrepDep,
     answers: AnswersDep,
 ) -> StreamingResponse:
-    """Ask about a saved map's papers (one AI call), as for a review. Papers in the answer are
-    links to ``paper:<library paper id>``."""
+    """Ask about a saved map's papers, as for a review. Listed papers in the answer are links to
+    ``paper:<library paper id>``."""
     return _respond(
-        request, lambda s: _load_map(s, prep, map_id), payload, explainer, checker, answers
+        request, lambda s: _load_map(s, prep, map_id), payload, explainer, checker, search, answers
     )
 
 

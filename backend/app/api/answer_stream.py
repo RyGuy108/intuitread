@@ -10,6 +10,9 @@ from fastapi.responses import StreamingResponse
 from app.ai.base import AnswerWatcher
 from app.api.schemas import AnswerEvent, ChatMessageOut, ExplainOut, ListMessageOut
 
+# Hears which searches are being run before an answer is written.
+SearchWatcher = Callable[[list[str]], None]
+
 logger = logging.getLogger(__name__)
 
 
@@ -29,12 +32,14 @@ class AnswerStreams:
     def respond(
         self,
         work: Callable[
-            [AnswerWatcher], Awaitable[ExplainOut | list[ChatMessageOut] | list[ListMessageOut]]
+            [AnswerWatcher, SearchWatcher],
+            Awaitable[ExplainOut | list[ChatMessageOut] | list[ListMessageOut]],
         ],
     ) -> StreamingResponse:
-        """Each line is a JSON object: ``text`` to add to the answer (or to start it again with,
-        when ``restart`` is set), then as the last line ``result``, or ``error`` with the status
-        the plain request would have failed with, since 200 was already sent."""
+        """Each line is a JSON object: ``searching`` with searches being run before the answer, or
+        ``text`` to add to the answer (or to start it again with, when ``restart`` is set), then as
+        the last line ``result``, or ``error`` with the status the plain request would have failed
+        with, since 200 was already sent."""
         lines: asyncio.Queue[AnswerEvent | None] = asyncio.Queue()
         sent = ""
 
@@ -46,9 +51,12 @@ class AnswerStreams:
                 lines.put_nowait(AnswerEvent(text=answer, restart=True))
             sent = answer
 
+        def on_search(queries: list[str]) -> None:
+            lines.put_nowait(AnswerEvent(searching=queries))
+
         async def run() -> None:
             try:
-                last = AnswerEvent(result=await work(on_text))
+                last = AnswerEvent(result=await work(on_text, on_search))
             except HTTPException as error:
                 last = AnswerEvent(error=str(error.detail), status=error.status_code)
             except Exception:  # noqa: BLE001 - the reader must hear about it on the open stream

@@ -10,7 +10,7 @@ import { ArrowRight, Close, Sparkle } from "./icons";
 import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
 import { MathText } from "./math-text";
-import { SuggestedPapers } from "./paper-suggestions";
+import { SOURCE, SuggestedPapers } from "./paper-suggestions";
 
 export interface ChatPaper {
   id: string;
@@ -78,7 +78,7 @@ export function ListChat({
 }) {
   const [messages, setMessages] = useState<ListMessage[] | null>(null);
   const [question, setQuestion] = useState("");
-  const [asking, setAsking] = useState<{ question: string; text: string } | null>(null);
+  const [asking, setAsking] = useState<{ question: string; text: string; searches: string[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -114,10 +114,14 @@ export function ListChat({
     following.current = true;
     setError(null);
     setQuestion("");
-    setAsking({ question: text.trim(), text: "" });
+    setAsking({ question: text.trim(), text: "", searches: [] });
     try {
-      const added = await client.askList(path, text.trim(), storedLevel(), (soFar) =>
-        setAsking((now) => now && { ...now, text: soFar }),
+      const added = await client.askList(
+        path,
+        text.trim(),
+        storedLevel(),
+        (soFar) => setAsking((now) => now && { ...now, text: soFar }),
+        (searches) => setAsking((now) => now && { ...now, searches }),
       );
       setMessages((now) => [...(now ?? []), ...added]);
     } catch (caught) {
@@ -220,6 +224,13 @@ export function ListChat({
                     />
                   </section>
                 )}
+                {!!message.extra.searched?.length && (
+                  <p className="hint listSearched">
+                    Searched for {message.extra.searched.join("; ")}.
+                    {!!message.extra.search_failed?.length &&
+                      ` No answer from ${message.extra.search_failed.map((name) => SOURCE[name] ?? name).join(", ")}, so papers may be missing.`}
+                  </p>
+                )}
               </div>
             ),
           )}
@@ -236,7 +247,11 @@ export function ListChat({
             )}
             <p className="turnStatus listChatStatus" role="status">
               <span className="spinner" aria-hidden />
-              {live ? "Writing. Quotes and suggested papers are checked at the end." : `Looking through ${papers.length} papers…`}
+              {live
+                ? "Writing. Quotes and suggested papers are checked at the end."
+                : asking.searches.length
+                  ? `Not settled by this list. Searching for ${asking.searches.join("; ")}…`
+                  : `Looking through ${papers.length} papers…`}
             </p>
           </>
         )}

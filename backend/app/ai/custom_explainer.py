@@ -52,6 +52,7 @@ from app.ai.base import (
     ThemeRequest,
 )
 from app.ai.hosted_explainer import (
+    LIST_SCHEMA,
     OUTPUT_SCHEMA,
     PLAN_SCHEMA,
     SCREEN_SCHEMA,
@@ -94,6 +95,9 @@ IMAGE_TOKENS = 1_500
 MIN_PAPER_CHARS = 2_500
 MEMORY_CHARS = 6_000
 MIN_NOTES_CHARS = 600
+# What a small model is shown of the papers found for a question: how many, and how much of each.
+FOUND_PAPERS = 12
+FOUND_CHARS = 350
 # A small model loses count in a long list, so it rates a few papers at a time.
 SCREEN_BATCH = 6
 # When a prompt turns out too long after all, it is tried again this much smaller.
@@ -224,18 +228,19 @@ class CustomExplainer:
         return LibraryChatDraft(answer=out.answer, papers=out.papers)
 
     async def list_chat(self, listed: ListContext, request: ListChatRequest) -> ListChatDraft:
-        user = list_chat_instruction(
-            replace(request, conversation=request.conversation[-MEMORY_CHARS:])
-        )
+        brief = replace(request, conversation=request.conversation[-MEMORY_CHARS:])
+        if request.found is not None:
+            papers = [
+                replace(p, text=p.text[:FOUND_CHARS]) for p in request.found.papers[:FOUND_PAPERS]
+            ]
+            brief = replace(brief, found=replace(request.found, papers=papers))
+        user = list_chat_instruction(brief)
 
         def build(room: int) -> tuple[str, str]:
             space = room - len(LIST_SYSTEM_PROMPT) - len(user)
             return f"{LIST_SYSTEM_PROMPT}\n\n{_list(listed, space)}", user
 
-        out = await self._send(
-            _Output, _fields("answer", "quotes", "papers"), build, on_text=request.on_text
-        )
-        return ListChatDraft(answer=out.answer, quotes=out.quotes, papers=out.papers)
+        return await self._send(ListChatDraft, LIST_SCHEMA, build, on_text=request.on_text)
 
     async def reading_map(self, request: ReadingMapRequest) -> ReadingMapDraft:
         def build(room: int) -> tuple[str, str]:

@@ -22,6 +22,7 @@ from app.ai.base import (
     Target,
 )
 from app.ai.hosted_explainer import HostedExplainer
+from app.api.answer_stream import SearchWatcher
 from app.api.deps import (
     AnswersDep,
     DetailsDep,
@@ -181,7 +182,7 @@ async def stream_explain(
     """The same as ``/explain``, sent as it is written (see ``AnswerEvent``). The key terms and
     the quotes, checked against the paper, come with the result at the end."""
 
-    async def work(on_text: AnswerWatcher) -> ExplainOut:
+    async def work(on_text: AnswerWatcher, _: SearchWatcher) -> ExplainOut:
         async with request.app.state.session_factory() as session:
             return await _explain(
                 request, paper_id, payload, session, explainer, memory, prep, on_text
@@ -345,7 +346,7 @@ async def stream_chat(
     """The same as asking with ``/chat``, sent as it is written (see ``AnswerEvent``). The quotes,
     checked against the paper, come with the saved messages at the end."""
 
-    async def work(on_text: AnswerWatcher) -> list[ChatMessageOut]:
+    async def work(on_text: AnswerWatcher, _: SearchWatcher) -> list[ChatMessageOut]:
         async with request.app.state.session_factory() as session:
             saved = await _chat(
                 request, paper_id, payload, session, explainer, memory, prep, on_text

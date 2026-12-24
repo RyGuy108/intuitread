@@ -141,13 +141,13 @@ def create_app(
         ("arxiv", arxiv.search_title),
     ]
     application.state.checker = checker or PaperChecker(sources)
-    # Reading maps and literature reviews find papers the same way; a map's reader is waiting on
-    # the page, so its search is cut off sooner.
-    application.state.map_finder = map_finder or ReadingMapFinder(
-        LiteratureSearch(
-            openalex=openalex, scholar=scholar, arxiv=arxiv, datacite=datacite, time_limit=15.0
-        )
+    # Reading maps, literature reviews and the chat about either find papers the same way; the
+    # reader of a map or a chat is waiting on the page, so those searches are cut off sooner.
+    quick_search = LiteratureSearch(
+        openalex=openalex, scholar=scholar, arxiv=arxiv, datacite=datacite, time_limit=15.0
     )
+    application.state.map_finder = map_finder or ReadingMapFinder(quick_search)
+    application.state.list_search = literature_search or quick_search
     crossref = crossref or CrossrefProvider(
         crossref_client, mailto=resolved.crossref_mailto or None
     )
