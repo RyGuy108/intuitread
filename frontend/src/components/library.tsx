@@ -46,6 +46,7 @@ import { InlineInput } from "./inline-controls";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
 import { ModelSettingsDialog } from "./model-settings";
+import { NewFolderDialog } from "./new-folder-dialog";
 import { paperCount, SelectAll, SelectionBar, usePaperSelection } from "./paper-selection";
 import { ReviewDetail, ReviewsHome } from "./literature-review";
 import { LIBRARY_TOUR, Tour } from "./tour";
@@ -148,8 +149,8 @@ export function Library() {
   const [statusFilter, setStatusFilter] = useState<ReadingStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
-  // Where a new folder goes: the top level, or inside the folder whose + was clicked.
-  const [creatingFolder, setCreatingFolder] = useState<{ parent: string | null } | null>(null);
+  // The new-folder popup: where the folder starts out, and the papers to move into it.
+  const [creatingFolder, setCreatingFolder] = useState<{ parent: string | null; paperIds: string[] } | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [adding, setAdding] = useState<"link" | "zotero" | null>(null);
   const [link, setLink] = useState("");
@@ -379,6 +380,16 @@ export function Library() {
       client.updatePaper(id, folderId ? { folder_id: folderId } : { move_to_root: true }),
     );
 
+  const newFolder = (parent: string | null = null, paperIds: string[] = []) => setCreatingFolder({ parent, paperIds });
+
+  /** Throws if the folder can't be made, so the popup can say why. */
+  async function createFolder(name: string, parent: string | null) {
+    const folder = await client.createFolder(name, parent);
+    const ids = creatingFolder?.paperIds ?? [];
+    if (ids.length) await movePapers(ids, folder.id);
+    else await load();
+  }
+
   async function uploadFiles(files: FileList | File[]) {
     const pdfs = Array.from(files).filter(
       (file) => file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf"),
@@ -467,46 +478,29 @@ export function Library() {
           <h2>Folders</h2>
           <button
             className="iconButton"
-            onClick={() => setCreatingFolder({ parent: null })}
+            onClick={() => newFolder()}
             aria-label="New folder"
             title="New folder"
           >
             <Plus />
           </button>
         </div>
-        {creatingFolder?.parent === null && (
-          <NewFolderInput
-            parentName={null}
-            onCancel={() => setCreatingFolder(null)}
-            onSubmit={(name) => {
-              setCreatingFolder(null);
-              void run("Creating folder…", () => client.createFolder(name, null));
-            }}
-          />
-        )}
         <FolderTree
           folders={folders}
           parentId={null}
           selected={view.kind === "folder" ? view.id : null}
           // Clicking the open folder again closes it, back to All papers.
           onSelect={(id) => go(view.kind === "folder" && view.id === id ? { kind: "all" } : { kind: "folder", id })}
-          onNewSubfolder={(id) => setCreatingFolder({ parent: id })}
-          creatingIn={creatingFolder?.parent ?? null}
-          renderNewFolder={(parent) => (
-            <NewFolderInput
-              parentName={folderName(parent)}
-              onCancel={() => setCreatingFolder(null)}
-              onSubmit={(name) => {
-                setCreatingFolder(null);
-                void run("Creating folder…", () => client.createFolder(name, parent));
-              }}
-            />
-          )}
+          onNewSubfolder={newFolder}
           onDropPapers={(ids, folderId) => void movePapers(ids, folderId)}
         />
-        {!folders.length && !creatingFolder && <p className="sidebarHint">Drag a paper’s title onto a folder to file it.</p>}
+        {loaded && !loadFailed && !folders.length && <p className="sidebarHint">No folders yet. Make one to keep the papers on a topic together.</p>}
 
         <div className="sidebarFoot">
+          <button className="navLink" onClick={() => newFolder()}>
+            <FolderIcon />
+            New folder
+          </button>
           <button
             className="navLink"
             onClick={() => {
@@ -638,7 +632,7 @@ export function Library() {
                 button={<More />}
                 items={[
                   { label: "Rename", icon: <Pencil />, onSelect: () => setRenaming(true) },
-                  { label: "New folder inside", icon: <Plus />, onSelect: () => setCreatingFolder({ parent: view.id }) },
+                  { label: "New folder inside", icon: <Plus />, onSelect: () => newFolder(view.id) },
                   "divider",
                   {
                     label: "Delete folder",
@@ -1014,6 +1008,7 @@ export function Library() {
                           : client.updatePaper(paper.id, { move_to_root: true }),
                       )
                     }
+                    onMoveToNew={() => newFolder(null, [paper.id])}
                     onStatus={(status) => void run("Saving…", () => client.updatePaper(paper.id, { reading_status: status }))}
                     onDelete={() => void run("Deleting…", () => client.deletePaper(paper.id))}
                   />
@@ -1028,6 +1023,7 @@ export function Library() {
             options={options}
             disabled={busy !== null}
             onMove={(folderId) => void movePapers([...selection.ids], folderId)}
+            onMoveToNew={() => newFolder(null, [...selection.ids])}
             onStatus={(status) =>
               void runForEach([...selection.ids], `Updating ${paperCount(selection.ids.size)}…`, "updated", (id) =>
                 client.updatePaper(id, { reading_status: status }),
@@ -1041,6 +1037,15 @@ export function Library() {
             }}
           />
         </section>
+      )}
+      {creatingFolder && (
+        <NewFolderDialog
+          options={options}
+          initialParent={creatingFolder.parent}
+          moving={creatingFolder.paperIds.length}
+          onCreate={createFolder}
+          onClose={() => setCreatingFolder(null)}
+        />
       )}
       {modelOpen && <ModelSettingsDialog onClose={() => setModelOpen(false)} />}
       {showsTour && (
@@ -1091,26 +1096,6 @@ function NavButton({
   );
 }
 
-function NewFolderInput({
-  parentName,
-  onSubmit,
-  onCancel,
-}: {
-  parentName: string | null;
-  onSubmit: (name: string) => void;
-  onCancel: () => void;
-}) {
-  return (
-    <InlineInput
-      label={parentName ? `New folder inside ${parentName}` : "New folder name"}
-      placeholder={parentName ? `Inside ${parentName}` : "Folder name"}
-      submitLabel="Add"
-      onCancel={onCancel}
-      onSubmit={onSubmit}
-    />
-  );
-}
-
 const STATUS_ORDER: ReadingStatus[] = ["not_started", "in_progress", "read"];
 
 export function StatusBadge({ status }: { status: ReadingStatus }) {
@@ -1123,6 +1108,8 @@ export function StatusBadge({ status }: { status: ReadingStatus }) {
 }
 
 const PAPER_DRAG = "text/x-paper";
+/** The choice in a paper's folder list that makes a folder; real choices are folder IDs. */
+const NEW_FOLDER = "new";
 
 /** Dragging several papers shows how many are being carried, not just the row under the pointer. */
 function startPaperDrag(event: React.DragEvent, ids: string[]) {
@@ -1144,6 +1131,7 @@ function PaperRow({
   folderName,
   options,
   onMove,
+  onMoveToNew,
   onStatus,
   onDelete,
 }: {
@@ -1155,6 +1143,8 @@ function PaperRow({
   folderName: string;
   options: Array<{ folder: Folder; depth: number }>;
   onMove: (folderId: string | null) => void;
+  /** Make a folder, then move the paper into it. */
+  onMoveToNew: () => void;
   onStatus: (status: ReadingStatus) => void;
   onDelete: () => void;
 }) {
@@ -1199,7 +1189,8 @@ function PaperRow({
               }}
               onChange={(event) => {
                 setMode(null);
-                onMove(event.target.value || null);
+                if (event.target.value === NEW_FOLDER) onMoveToNew();
+                else onMove(event.target.value || null);
               }}
             >
               <option value="">Unfiled</option>
@@ -1209,6 +1200,7 @@ function PaperRow({
                   {folder.name}
                 </option>
               ))}
+              <option value={NEW_FOLDER}>New folder…</option>
             </select>
           </label>
         ) : (
@@ -1260,8 +1252,6 @@ function FolderTree({
   selected,
   onSelect,
   onNewSubfolder,
-  creatingIn,
-  renderNewFolder,
   onDropPapers,
 }: {
   folders: Folder[];
@@ -1269,8 +1259,6 @@ function FolderTree({
   selected: string | null;
   onSelect: (id: string) => void;
   onNewSubfolder: (id: string) => void;
-  creatingIn: string | null;
-  renderNewFolder: (parent: string) => React.ReactNode;
   onDropPapers: (paperIds: string[], folderId: string) => void;
 }) {
   const children = folders.filter((f) => f.parent_id === parentId).sort((a, b) => a.name.localeCompare(b.name));
@@ -1309,15 +1297,12 @@ function FolderTree({
           >
             <Plus />
           </button>
-          {creatingIn === folder.id && <div className="nestedInput">{renderNewFolder(folder.id)}</div>}
           <FolderTree
             folders={folders}
             parentId={folder.id}
             selected={selected}
             onSelect={onSelect}
             onNewSubfolder={onNewSubfolder}
-            creatingIn={creatingIn}
-            renderNewFolder={renderNewFolder}
             onDropPapers={onDropPapers}
           />
         </li>
