@@ -189,7 +189,7 @@ def ris(records: Sequence[dict[str, Any]]) -> str:
 
 CSV_COLUMNS = (
     "title", "authors", "year", "venue", "doi", "arxiv_id", "url", "citations", "retracted",
-    "relevance", "theme", "decision", "found_by", "why", "quote", "abstract",
+    "relevance", "rating", "theme", "decision", "found_by", "why", "quote", "abstract",
 )  # fmt: skip
 
 
@@ -197,6 +197,12 @@ def _cell(value: object) -> str:
     """A spreadsheet runs a cell that starts with = + - or @ as a formula; a quote stops it."""
     text = "" if value is None else str(value)
     return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+def _rating_kind(row: dict[str, Any]) -> str:
+    if row.get("score") is None:
+        return ""
+    return "checked" if row.get("checked", True) else "first rating only"
 
 
 def screening_csv(rows: Sequence[dict[str, Any]]) -> str:
@@ -219,6 +225,7 @@ def screening_csv(rows: Sequence[dict[str, Any]]) -> str:
                 record.get("citation_count"),
                 "yes" if record.get("retracted") else "",
                 row.get("score"),
+                _rating_kind(row),
                 row.get("theme"),
                 row.get("decision"),
                 row.get("found_by"),

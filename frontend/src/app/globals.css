@@ -5182,6 +5182,17 @@ code.citeValue {
   background: var(--ok-tint);
   color: var(--ok-text);
 }
+.checkMore {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 16px 0 0;
+  font-size: 13px;
+}
+.checkMore p {
+  margin: 0;
+}
 .reviewKeys {
   margin: 12px 0 0;
   font-size: 12px;

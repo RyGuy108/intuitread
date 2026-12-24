@@ -136,6 +136,12 @@ export type AddedPaper = Paper & {
   details_pending: boolean;
 };
 
+export interface AddOptions {
+  /** Add it even when the library has it already. */
+  allow_duplicate?: boolean;
+  one_of_several?: boolean;
+}
+
 /** The bibliographic details a reader can correct. */
 export type PaperDetails = Pick<
   Paper,
@@ -429,6 +435,8 @@ export interface ReviewPaper {
   found_by: "search" | "citations" | string;
   /** 0-10 against the question; null when it could not be rated. */
   score: number | null;
+  /** False while the rating is only the quick first one, by a smaller model. */
+  checked: boolean;
   reason: string;
   /** A sentence from the abstract, checked to be there word for word. */
   quote: string;
@@ -471,6 +479,9 @@ export interface Review extends ReviewSummary {
     services?: Record<string, ServiceProgress>;
     read?: number;
     to_read?: number;
+    /** The strongest papers, rated a second time by the best model. */
+    rechecked?: number;
+    to_recheck?: number;
   };
   themes: Array<{ name: string; summary: string }>;
   papers: ReviewPaper[];
@@ -655,11 +666,13 @@ export const client = {
     return request<LibrarySearch>(`/search?${query}`, { signal });
   },
   paper: (id: string) => request<Paper>(`/papers/${id}`),
-  /** `level` is the one the paper's Guide and summary are written for, right after the upload. */
-  upload: (file: File, folder_id: string | null, level: Level, allow_duplicate = false) => {
+  /** `level` is the one the paper's Guide and summary are written for: right after the upload, or
+   * once the paper is opened when it is `one_of_several` added together. */
+  upload: (file: File, folder_id: string | null, level: Level, { allow_duplicate = false, one_of_several = false }: AddOptions = {}) => {
     const body = new FormData();
     body.set("file", file);
     if (allow_duplicate) body.set("allow_duplicate", "true");
+    if (one_of_several) body.set("one_of_several", "true");
     if (folder_id) body.set("folder_id", folder_id);
     body.set("level", level);
     return request<AddedPaper>("/papers/upload", { method: "POST", body });
@@ -673,8 +686,8 @@ export const client = {
     collection_name?: string;
     limit: number;
   }) => request<ZoteroImportResult>("/import/zotero", json("POST", body)),
-  importLink: (link: string, folder_id: string | null, level: Level, allow_duplicate = false) =>
-    request<AddedPaper>("/papers/import", json("POST", { link, folder_id, level, allow_duplicate })),
+  importLink: (link: string, folder_id: string | null, level: Level, options: AddOptions = {}) =>
+    request<AddedPaper>("/papers/import", json("POST", { link, folder_id, level, ...options })),
   updatePaper: (
     id: string,
     patch: Partial<Pick<Paper, "summary" | "folder_id" | "reading_status" | "cite_key" | "details_source"> & PaperDetails> & {
@@ -784,6 +797,9 @@ export const client = {
   review: (id: string) => request<Review>(`/reviews/${id}`),
   startReview: (body: ReviewRequest) => request<Review>("/reviews", json("POST", body)),
   deleteReview: (id: string) => request<void>(`/reviews/${id}`, { method: "DELETE" }),
+  /** Have the best model rate up to 20 papers that only have a first rating. */
+  checkReviewPapers: (reviewId: string, paper_ids: string[]) =>
+    request<ReviewPaper[]>(`/reviews/${reviewId}/check`, json("POST", { paper_ids })),
   decideReviewPaper: (reviewId: string, paperId: string, decision: ReviewDecision) =>
     request<ReviewPaper>(`/reviews/${reviewId}/papers/${paperId}`, json("PATCH", { decision })),
 };

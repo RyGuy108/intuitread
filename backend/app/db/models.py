@@ -2,7 +2,18 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    true,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -243,6 +254,8 @@ class ReviewPaper(Base):
     found_by: Mapped[str] = mapped_column(String(20))
     # The AI's rating, 0-10; null when it could not be rated.
     score: Mapped[int | None] = mapped_column(Integer)
+    # False while the rating is only the quick first one, by the smaller model.
+    checked: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # How well the search services ranked it: orders papers with the same rating.
     search_score: Mapped[float] = mapped_column(Float, default=0.0)
     reason: Mapped[str] = mapped_column(Text, default="")

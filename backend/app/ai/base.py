@@ -374,6 +374,8 @@ class ScreenRequest:
     criteria: Sequence[str]
     # Real records found by the searches, judged on their title and abstract.
     candidates: Sequence[MapCandidate]
+    # Judge them with the strongest model, not the quick one that goes through everything first.
+    closely: bool = False
 
 
 class PaperRating(BaseModel):
@@ -392,6 +394,9 @@ class ScreenDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     ratings: list[PaperRating] = Field(default_factory=list)
+    # A smaller model's first ratings: the strongest papers are worth rating again ``closely``.
+    # Not something a model is asked for.
+    first_pass: bool = False
 
 
 @dataclass(frozen=True)

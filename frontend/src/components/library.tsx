@@ -390,10 +390,10 @@ export function Library() {
     await run(`Adding ${pdfs.length === 1 ? pdfs[0].name : `${pdfs.length} PDFs`}…`, async () => {
       const known: typeof duplicates = [];
       for (const file of pdfs) {
-        const added = await client.upload(file, targetFolder, storedLevel());
+        const added = await client.upload(file, targetFolder, storedLevel(), { one_of_several: pdfs.length > 1 });
         fetchPdfAhead(added.id);
         if (added.details_pending) awaitDetails(added.id);
-        if (added.already_in_library) known.push({ paper: added, addAnyway: () => client.upload(file, targetFolder, storedLevel(), true) });
+        if (added.already_in_library) known.push({ paper: added, addAnyway: () => client.upload(file, targetFolder, storedLevel(), { allow_duplicate: true }) });
       }
       setDuplicates(known);
     });
@@ -716,7 +716,7 @@ export function Library() {
                   if (added.details_pending) awaitDetails(added.id);
                   setDuplicates(
                     added.already_in_library
-                      ? [{ paper: added, addAnyway: () => client.importLink(wanted, targetFolder, storedLevel(), true) }]
+                      ? [{ paper: added, addAnyway: () => client.importLink(wanted, targetFolder, storedLevel(), { allow_duplicate: true }) }]
                       : [],
                   );
                   setLink("");

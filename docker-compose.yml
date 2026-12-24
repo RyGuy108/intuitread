@@ -35,7 +35,7 @@ services:
       # Inside a container "localhost" is the container; this is the computer it runs on.
       LOCALHOST_ALIAS: host.docker.internal
       OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
-      ANTHROPIC_SCREEN_MODEL: ${ANTHROPIC_SCREEN_MODEL:-}
+      ANTHROPIC_SCREEN_MODEL: ${ANTHROPIC_SCREEN_MODEL:-claude-haiku-5-5}
       SEMANTIC_SCHOLAR_API_KEY: ${SEMANTIC_SCHOLAR_API_KEY:-}
       WRITE_API_KEY: ${WRITE_API_KEY:-}
     extra_hosts:

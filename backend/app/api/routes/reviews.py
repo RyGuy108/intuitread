@@ -5,8 +5,10 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from sqlalchemy import case, delete, func, select
 
+from app.ai.base import AIProviderError
 from app.api.deps import ReviewRunnerDep, SessionDep
 from app.api.schemas import (
+    ReviewCheck,
     ReviewCreate,
     ReviewDecision,
     ReviewOut,
@@ -45,6 +47,7 @@ def _paper_out(paper: ReviewPaper, library: list[LibraryEntry]) -> ReviewPaperOu
         sources=paper.sources,
         found_by=paper.found_by,
         score=paper.score,
+        checked=paper.checked,
         reason=paper.reason,
         quote=paper.quote,
         theme=paper.theme,
@@ -145,8 +148,8 @@ async def start_review(
 ) -> ReviewOut:
     """Start a review. It runs in the background: read it again until its status is "done".
 
-    A quick review makes about 7 AI calls, a thorough one about 11. Give ``queries`` and
-    ``criteria`` to repeat an earlier review's search exactly, or to run your own.
+    A quick review makes about 14 AI calls, a thorough one about 26, most of them small. Give
+    ``queries`` and ``criteria`` to repeat an earlier review's search exactly, or to run your own.
     """
     review = LiteratureReview(
         question=payload.question,
@@ -202,6 +205,29 @@ async def decide(
     return _paper_out(paper, await _library(session))
 
 
+@router.post("/reviews/{review_id}/check", response_model=list[ReviewPaperOut])
+async def check_papers(
+    review_id: str, payload: ReviewCheck, session: SessionDep, runner: ReviewRunnerDep
+) -> list[ReviewPaperOut]:
+    """Have the strongest model rate papers that only have a quick first rating (one AI call for
+    every ten). Papers it has rated already are returned as they are."""
+    review = await _load(session, runner, review_id)
+    if review.status != "done":
+        raise HTTPException(status.HTTP_409_CONFLICT, "the search has not finished yet")
+    wanted = set(payload.paper_ids)
+    papers = [p for p in await _papers(session, review_id) if p.id in wanted]
+    first_only = [p for p in papers if not p.checked]
+    if first_only:
+        await session.commit()  # hold no database connection while waiting for the AI
+        try:
+            await runner.check_papers(review, first_only)
+        except AIProviderError as error:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
+        await session.commit()
+    library = await _library(session)
+    return [_paper_out(p, library) for p in papers]
+
+
 EXPORTS = {
     "bib": ("application/x-bibtex", bibtex),
     "ris": ("application/x-research-info-systems", ris),
@@ -237,6 +263,7 @@ async def export_review(
                     {
                         "record": p.record,
                         "score": p.score,
+                        "checked": p.checked,
                         "theme": p.theme,
                         "decision": p.decision,
                         "found_by": p.found_by,

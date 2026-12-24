@@ -1,7 +1,7 @@
 """search inside papers: add paper_pages.search_text and fill it for papers already added
 
-Revision ID: 20261224_04
-Revises: 20261224_03
+Revision ID: 20261224_05
+Revises: 20261224_04
 Create Date: 2026-12-24 04:00:00
 """
 
@@ -13,8 +13,8 @@ from alembic import op
 from app.domain.search_text import search_text
 from app.services.pdf_text import clean_pages
 
-revision: str = "20261224_04"
-down_revision: str | None = "20261224_03"
+revision: str = "20261224_05"
+down_revision: str | None = "20261224_04"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

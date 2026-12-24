@@ -26,7 +26,7 @@ from app.providers.arxiv import ArxivProvider
 from app.providers.crossref import CrossrefProvider
 from app.providers.openalex import OpenAlexProvider
 from app.providers.semantic_scholar import SemanticScholarProvider
-from app.services.literature_review import checked_quote, clean_queries
+from app.services.literature_review import CHECKED, checked_quote, clean_queries
 from app.services.literature_search import (
     CandidatePool,
     LiteratureSearch,
@@ -147,6 +147,10 @@ class ScriptedExplainer(DemoExplainer):
         self.plans: list[ReviewPlanRequest] = []
         self.screens: list[ScreenRequest] = []
         self.fail_screening = False
+        # Rate as Claude does: a first pass by a small model, which gives everything but the
+        # mosses a point less, then a close look at the strongest.
+        self.two_passes = False
+        self.fail_checks = False
 
     async def plan_review(self, request: ReviewPlanRequest) -> ReviewPlanDraft:
         self.plans.append(request)
@@ -157,7 +161,7 @@ class ScriptedExplainer(DemoExplainer):
 
     async def screen_papers(self, request: ScreenRequest) -> ScreenDraft:
         self.screens.append(request)
-        if self.fail_screening:
+        if self.fail_screening or (self.fail_checks and request.closely):
             raise AIProviderError("Claude is rate limited; try again in a moment")
         ratings = []
         for number, paper in enumerate(request.candidates, 1):
@@ -178,6 +182,9 @@ class ScriptedExplainer(DemoExplainer):
             ratings.append(rating)
         # A rating for a paper that was never shown is ignored.
         ratings.append(PaperRating(number=99, score=10, reason="not a candidate"))
+        if self.two_passes and not request.closely:
+            quick = [r.model_copy(update={"score": max(0, r.score - 1)}) for r in ratings]
+            return ScreenDraft(ratings=quick, first_pass=True)
         return ScreenDraft(ratings=ratings)
 
     async def map_themes(self, request: ThemeRequest) -> ThemeDraft:
@@ -265,6 +272,57 @@ def test_review_searches_screens_and_follows_citations(
     # The screening saw the abstract and the criteria, never the model's memory.
     assert scripted.screens[0].criteria == ["Studies attention that scales to long inputs"]
     assert scripted.screens[0].candidates[0].abstract == ABSTRACT
+
+
+def test_the_strongest_model_rates_only_the_best_and_more_when_asked(
+    api: TestClient, scripted: ScriptedExplainer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(CHECKED, "quick", (1, 1))
+    scripted.two_passes = True
+    review = run_review(api)
+    # Everything found is read once; then one of each batch is read closely.
+    assert [(len(s.candidates), s.closely) for s in scripted.screens] == [
+        (3, False),
+        (1, True),
+        (2, False),
+        (1, True),
+    ]
+    papers = {p["title"]: p for p in review["papers"]}
+    assert len(papers) == 5  # nothing is left out for having only a first rating
+    best = papers["Sparse Attention for Long Documents"]
+    assert (best["score"], best["checked"]) == (9, True)
+    survey = papers["Efficient Transformers: A Survey"]
+    assert (survey["score"], survey["checked"]) == (4, False)
+    assert survey["reason"] == "Broad survey."
+
+    url = f"/api/v1/reviews/{review['id']}"
+    log = api.get(f"{url}/export.csv?papers=all").text
+    assert log.count(",checked,") == 2 and log.count(",first rating only,") == 3
+
+    api.patch(f"{url}/papers/{survey['id']}", json={"decision": "keep"})
+    asked = {"paper_ids": [survey["id"], best["id"], "unknown"]}
+    checked = api.post(f"{url}/check", json=asked).json()
+    assert {(p["title"], p["score"], p["checked"], p["decision"]) for p in checked} == {
+        (best["title"], 9, True, None),
+        (survey["title"], 5, True, "keep"),
+    }
+    # The one rated closely already was not paid for again.
+    assert [c.title for c in scripted.screens[-1].candidates] == [survey["title"]]
+    again = {p["id"]: p for p in api.get(url).json()["papers"]}
+    assert (again[survey["id"]]["score"], again[survey["id"]]["checked"]) == (5, True)
+
+
+def test_first_ratings_stand_when_the_closer_look_fails(
+    api: TestClient, scripted: ScriptedExplainer
+) -> None:
+    scripted.two_passes = scripted.fail_checks = True
+    review = run_review(api)
+    assert review["status"] == "done"
+    assert review["papers"][0]["score"] == 8
+    assert not any(p["checked"] for p in review["papers"])
+    url = f"/api/v1/reviews/{review['id']}/check"
+    failed = api.post(url, json={"paper_ids": [review["papers"][0]["id"]]})
+    assert failed.status_code == 502 and "rate limited" in failed.json()["detail"]
 
 
 def test_search_reports_each_service_as_it_goes(services: FakeServices) -> None:
