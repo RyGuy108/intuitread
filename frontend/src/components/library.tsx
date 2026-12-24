@@ -14,6 +14,7 @@ import {
   type ReviewRequest,
   type ReadingMap,
   type ReadingStatus,
+  type SearchScope,
 } from "@/lib/api";
 import { authorLine } from "@/lib/format";
 import { refreshPaperTitles } from "@/lib/paper-titles";
@@ -39,6 +40,7 @@ import {
 } from "./icons";
 import { DuplicatePapers } from "./duplicate-papers";
 import { FeatureLink } from "./feature-link";
+import { InsidePapers, useInsideSearch } from "./inside-papers";
 import { ThemePicker } from "./theme-picker";
 import { InlineInput } from "./inline-controls";
 import { MathText } from "./math-text";
@@ -113,7 +115,31 @@ export function Library() {
   const [folders, setFolders] = useState<Folder[]>([]);
   const [papers, setPapers] = useState<PaperSummary[]>([]);
   const [maps, setMaps] = useState<ReadingMap[]>([]);
-  const [query, setQuery] = useState("");
+  // The search is kept in the address, so that coming back from a paper finds it again.
+  const [query, setQueryState] = useState(() => params.get("q") ?? "");
+  const addressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const setQuery = useCallback((next: string) => {
+    setQueryState(next);
+    if (addressTimer.current) clearTimeout(addressTimer.current);
+    addressTimer.current = null;
+  }, []);
+  function typeQuery(next: string) {
+    setQuery(next);
+    addressTimer.current = setTimeout(() => {
+      const address = new URLSearchParams(window.location.search);
+      if (next.trim()) address.set("q", next.trim());
+      else address.delete("q");
+      window.history.replaceState(null, "", address.size ? `/?${address}` : "/");
+    }, 300);
+  }
+  useEffect(() => {
+    const onBack = () => setQuery(new URLSearchParams(window.location.search).get("q") ?? "");
+    window.addEventListener("popstate", onBack);
+    return () => {
+      window.removeEventListener("popstate", onBack);
+      if (addressTimer.current) clearTimeout(addressTimer.current);
+    };
+  }, [setQuery]);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -153,7 +179,7 @@ export function Library() {
       setDrawer(null);
       router.push(`/${viewToQuery(next)}`, { scroll: false });
     },
-    [router],
+    [router, setQuery],
   );
 
   function openReviews() {
@@ -273,6 +299,16 @@ export function Library() {
       setSort("map");
     });
   }
+
+  const scope: SearchScope = {
+    folder_id: view.kind === "folder" ? view.id : undefined,
+    unfiled: view.kind === "unfiled" || undefined,
+    status: statusFilter ?? undefined,
+  };
+  const inside = useInsideSearch(query, scope);
+  const insideCount = inside.results?.total_papers ?? 0;
+  const libraryQuery = new URLSearchParams(viewToQuery(view));
+  if (query.trim()) libraryQuery.set("q", query.trim());
 
   const showsPapers = view.kind === "all" || view.kind === "unfiled" || view.kind === "folder";
   const visibleIds = useMemo(() => visible.map((p) => p.id), [visible]);
@@ -817,14 +853,23 @@ export function Library() {
           <div className="listToolbar">
             <label className="searchField">
               <Search />
-              <span className="visuallyHidden">Search papers</span>
+              <span className="visuallyHidden">Search papers and the text inside them</span>
               <input
                 type="search"
-                placeholder="Search titles, authors, venues"
+                placeholder="Search titles, authors or inside papers"
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => typeQuery(event.target.value)}
               />
             </label>
+            {query.trim() && visible.length > 0 && insideCount > 0 && (
+              // The passages are below the list, which may be long.
+              <button
+                className="textButton"
+                onClick={() => document.getElementById("inside-papers")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+              >
+                Found inside {paperCount(insideCount)}
+              </button>
+            )}
             {busy && (
               <span className="status" role="status">
                 {busy}
@@ -919,10 +964,12 @@ export function Library() {
                   onClick={() => go({ kind: "maps" })}
                 />
               </div>
-            ) : (
-              <p className="emptyState small">
+            ) : query && (insideCount > 0 || inside.error) ? null : (
+              <p className="emptyState small" role="status">
                 {query
-                  ? `No papers match “${query}”.`
+                  ? inside.current || query.trim().length < 2
+                    ? `Nothing in ${view.kind === "all" ? "your library" : "these papers"} matches “${query}”.`
+                    : "Searching inside your papers…"
                   : statusFilter
                     ? `No papers marked ${READING_STATUS[statusFilter].toLowerCase()} here.`
                     : "This folder is empty. Drag papers onto it in the sidebar, or add papers while it is open."}
@@ -974,6 +1021,7 @@ export function Library() {
               </tbody>
             </table>
           )}
+          <InsidePapers search={inside} query={query} scope={scope} papers={papers} libraryQuery={libraryQuery.toString()} />
           {selection.box && <div className="selectionBox" style={selection.box} aria-hidden />}
           <SelectionBar
             selection={selection}

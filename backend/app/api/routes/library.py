@@ -105,7 +105,7 @@ async def delete_folder(folder_id: str, session: SessionDep) -> Response:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
     # Papers are never deleted with a folder: they move to the parent (or the root).
     folders = list((await session.scalars(select(Folder))).all())
-    doomed = _descendants(folders, folder_id) | {folder_id}
+    doomed = descendants(folders, folder_id) | {folder_id}
     papers = await session.scalars(select(Paper).where(Paper.folder_id.in_(doomed)))
     for paper in papers:
         paper.folder_id = folder.parent_id
@@ -121,10 +121,10 @@ async def _would_cycle(session: SessionDep, folder_id: str, parent_id: str) -> b
     folders = list((await session.scalars(select(Folder))).all())
     if parent_id not in {f.id for f in folders}:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "parent folder not found")
-    return parent_id == folder_id or parent_id in _descendants(folders, folder_id)
+    return parent_id == folder_id or parent_id in descendants(folders, folder_id)
 
 
-def _descendants(folders: list[Folder], folder_id: str) -> set[str]:
+def descendants(folders: list[Folder], folder_id: str) -> set[str]:
     found: set[str] = set()
     frontier = [folder_id]
     while frontier:
