@@ -197,7 +197,7 @@ async def run_checks(
 
         return work
 
-    await step("Explain a passage, high school", explain(Level.HIGH_SCHOOL))
+    await step("Explain a passage, novice", explain(Level.HIGH_SCHOOL))
     await step("Explain a passage, expert", explain(Level.EXPERT))
 
     async def snip(result: Result) -> None:

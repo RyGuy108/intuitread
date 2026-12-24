@@ -6,10 +6,11 @@ const api = `${apiBaseUrl}/api/v1`;
 export type Level = "high_school" | "undergrad" | "grad" | "expert";
 export type ExplainTarget = "selection" | "paragraph" | "snip" | "paper";
 
+// Named by experience, not by who the reader is. The values are saved, so they keep their first names.
 export const LEVELS: Array<{ value: Level; label: string }> = [
-  { value: "high_school", label: "High school" },
-  { value: "undergrad", label: "Undergrad" },
-  { value: "grad", label: "Grad student" },
+  { value: "high_school", label: "Novice" },
+  { value: "undergrad", label: "Intermediate" },
+  { value: "grad", label: "Advanced" },
   { value: "expert", label: "Expert" },
 ];
 

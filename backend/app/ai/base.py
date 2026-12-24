@@ -10,6 +10,9 @@ AnswerWatcher = Callable[[str], None]
 
 
 class Level(StrEnum):
+    """Shown as Novice, Intermediate, Advanced and Expert. The values are saved with papers and in
+    browsers, so they keep their first names."""
+
     HIGH_SCHOOL = "high_school"
     UNDERGRAD = "undergrad"
     GRAD = "grad"
@@ -18,16 +21,17 @@ class Level(StrEnum):
 
 LEVEL_GUIDE: dict[Level, str] = {
     Level.HIGH_SCHOOL: (
-        "a curious high-school student: no jargon without a plain definition, everyday analogies, "
-        "and no assumed calculus or field background"
+        "a novice, someone just starting out in this field: no jargon without a plain definition, "
+        "everyday analogies, and no assumed calculus or field background"
     ),
     Level.UNDERGRAD: (
-        "an undergraduate in a related major: define field-specific terms, show the intuition "
-        "behind each step, and connect to standard coursework"
+        "an intermediate reader who knows the basics of a related field: define field-specific "
+        "terms, show the intuition behind each step, and connect to standard textbook ideas"
     ),
     Level.GRAD: (
-        "a PhD student new to this subfield: assume general graduate background, focus on what "
-        "is specific to this paper and how it relates to the usual approaches"
+        "an advanced reader who knows the wider field well but is new to this subfield: assume a "
+        "strong technical background, focus on what is specific to this paper and how it relates "
+        "to the usual approaches"
     ),
     Level.EXPERT: (
         "an expert in the field: be terse and precise, skip basics, and point out assumptions, "
