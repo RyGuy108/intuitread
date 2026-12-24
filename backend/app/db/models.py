@@ -370,6 +370,29 @@ class ReviewPaper(Base):
     theme: Mapped[str] = mapped_column(String(120), default="")
 
 
+class ManuscriptCheck(Owned, Base):
+    """A draft its author is writing, checked claim by claim against the papers they have."""
+
+    __tablename__ = "manuscript_checks"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    title: Mapped[str] = mapped_column(String(300))
+    text: Mapped[str] = mapped_column(Text)
+    # Where sources are looked for: a folder and those inside it, or the whole library. What the
+    # draft cites is looked up wherever it is.
+    folder_id: Mapped[str | None] = mapped_column(
+        ForeignKey("folders.id", ondelete="SET NULL"), index=True
+    )
+    # "running", "done" or "failed".
+    status: Mapped[str] = mapped_column(String(20), default="running")
+    error: Mapped[str | None] = mapped_column(Text)
+    # app.services.manuscript_check.CheckedClaim, in the order of the draft.
+    claims: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    # Counts for "How this was checked".
+    stats: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class ReadingMap(Owned, Base):
     """Papers on a topic in the order to read them, saved from a reading-map preview."""
 

@@ -6806,3 +6806,91 @@ kbd {
   flex: 1;
   min-width: 0;
 }
+
+/* Checking a draft ---------------------------------------------------------------------------- */
+
+.draftText {
+  min-height: 160px;
+}
+.draftText.dropping {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-tint);
+}
+.draftFile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 8px;
+}
+.draftFile .hint,
+.draftFile .error {
+  margin: 0;
+  font-size: 12px;
+}
+.draftTitle {
+  flex: 1 1 260px;
+}
+.claimList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.claim {
+  padding: 14px 0 16px;
+  border-bottom: 1px solid var(--line);
+  scroll-margin: 80px;
+}
+.claimText {
+  max-width: 760px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.claimPlace {
+  margin: 0 0 2px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.claimPlace.verdict-differs {
+  color: var(--danger-text);
+}
+.claimPlace.verdict-supported {
+  color: var(--ok-text);
+}
+.claimNote,
+.claimNote p {
+  max-width: 760px;
+  margin: 4px 0 0;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.claimEvidence {
+  max-width: 800px;
+  margin: 6px 0 0 -8px;
+}
+.claimEvidence .textButton {
+  margin-left: 60px;
+}
+.claimEvidence .passageLabel strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+.claimCites {
+  margin: 6px 0 0;
+  padding: 0;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.missingWorks li {
+  overflow-wrap: anywhere;
+}
+.claimEvidence .passage:hover {
+  text-decoration: none;
+}

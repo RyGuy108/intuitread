@@ -737,6 +737,83 @@ export interface ReviewRequest {
   criteria: string[];
 }
 
+/** What became of a claim in the reader's draft. */
+export type DraftVerdict = "differs" | "not_found" | "uncited" | "no_source" | "unchecked" | "supported";
+
+/** A work the draft cites, as the draft names it. */
+export interface DraftCite {
+  label: string;
+  /** Null when it is not in the library. */
+  paper_id: string | null;
+  title: string;
+  /** Why it could not be looked into. */
+  unread: "not_in_library" | "no_text" | null;
+}
+
+export interface ClaimEvidence {
+  stance: "supports" | "differs";
+  /** Whether the claim cites this paper. */
+  cited: boolean;
+  /** Null once the paper has been deleted. */
+  paper_id: string | null;
+  title: string;
+  authors: string[];
+  year: number | null;
+  quote: string;
+  page_number: number;
+  page_end: number | null;
+}
+
+export interface DraftClaim {
+  /** Its place in the draft, by sentences. */
+  number: number;
+  text: string;
+  section: string;
+  verdict: DraftVerdict;
+  /** The AI failed on it. */
+  failed: boolean;
+  note: string;
+  cites: DraftCite[];
+  evidence: ClaimEvidence[];
+}
+
+export interface DraftCheckRequest {
+  title: string;
+  text: string;
+  /** Where to look for sources. Null: the whole library. */
+  folder_id: string | null;
+}
+
+export interface DraftCheckSummary {
+  id: string;
+  title: string;
+  folder_id: string | null;
+  status: "running" | "done" | "failed";
+  error: string | null;
+  counts: Partial<Record<DraftVerdict, number>>;
+  created_at: string;
+}
+
+export interface DraftCheck extends DraftCheckSummary {
+  text: string;
+  /** Those checked so far, while it runs. */
+  claims: DraftClaim[];
+  stats: {
+    stage?: "reading" | "claims" | "checking";
+    checked?: number;
+    to_check?: number;
+    sentences?: number;
+    /** Papers with text to look in. */
+    papers?: number;
+    /** Copies of the draft itself in the library, left out. */
+    own?: string[];
+    /** The draft cites numbers, but has no reference list to look them up in. */
+    list_missing?: boolean;
+    left_out?: number;
+    failed?: number;
+  };
+}
+
 export interface Attachment {
   name: string;
   text: string;
@@ -1165,6 +1242,16 @@ export const client = {
     request<ReviewPaper[]>(`/reviews/${reviewId}/check`, json("POST", { paper_ids })),
   decideReviewPaper: (reviewId: string, paperId: string, decision: ReviewDecision) =>
     request<ReviewPaper>(`/reviews/${reviewId}/papers/${paperId}`, json("PATCH", { decision })),
+  /** The text of a Word, PDF, LaTeX, Markdown or text file. Nothing is saved. */
+  readDraftFile: (file: File) => {
+    const body = new FormData();
+    body.set("file", file);
+    return request<{ title: string; text: string }>("/manuscripts/read", { method: "POST", body });
+  },
+  draftChecks: () => request<DraftCheckSummary[]>("/manuscripts"),
+  draftCheck: (id: string) => request<DraftCheck>(`/manuscripts/${id}`),
+  checkDraft: (body: DraftCheckRequest) => request<DraftCheck>("/manuscripts", json("POST", body)),
+  deleteDraftCheck: (id: string) => request<void>(`/manuscripts/${id}`, { method: "DELETE" }),
 };
 
 export const reviewExportUrl = (id: string, kind: "bib" | "ris" | "csv", papers: "kept" | "relevant" | "all") =>

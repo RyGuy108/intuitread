@@ -25,6 +25,7 @@ from app.ai.hosted_models import Effort, Provider
 from app.domain.venue import proceedings_volume, tidy_venue
 from app.services.concepts import Lesson
 from app.services.library_search import Meaning, PassageKind
+from app.services.manuscript_check import CheckedClaim, Verdict
 from app.services.paper_check import CheckedPaper
 from app.services.reading_map import MapProgress
 from app.services.take_comparison import CheckedPoint, TakeComparison
@@ -874,6 +875,45 @@ class ReviewCreate(BaseModel):
         if self.year_from and self.year_to and self.year_from > self.year_to:
             raise ValueError("the first year is after the last year")
         return self
+
+
+# About 25,000 words.
+MAX_DRAFT_CHARS = 160_000
+
+
+class ManuscriptText(BaseModel):
+    """What was read from a file with a draft in it."""
+
+    title: str
+    text: str
+
+
+class ManuscriptIn(BaseModel):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] = ""
+    text: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=20, max_length=MAX_DRAFT_CHARS)
+    ]
+    # Where to look for sources. Null: the whole library.
+    folder_id: str | None = None
+
+
+class ManuscriptSummaryOut(BaseModel):
+    id: str
+    title: str
+    folder_id: str | None
+    # "running", "done" or "failed".
+    status: str
+    error: str | None
+    # How many claims there are of each verdict.
+    counts: dict[Verdict, int]
+    created_at: datetime
+
+
+class ManuscriptOut(ManuscriptSummaryOut):
+    text: str
+    # Those checked so far, while it runs.
+    claims: list[CheckedClaim]
+    stats: dict[str, Any]
 
 
 # What the reader's own assistant (Claude over the MCP server, say) hands in. IntuitRead checks it
