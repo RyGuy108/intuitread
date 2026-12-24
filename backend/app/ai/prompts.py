@@ -246,6 +246,27 @@ def summary_instruction(request: SummaryRequest) -> str:
     )
 
 
+def draft_summary_instruction(request: SummaryRequest) -> str:
+    """For the small model, which gets the facts right but leaves the reader to fill the gaps
+    unless each thing they need is asked for by name."""
+    return summary_instruction(request) + (
+        "\n\nBefore you reply, check every point as this reader would: "
+        f"{LEVEL_GUIDE[request.level]}. Correct is not enough; they must be able to follow it "
+        "without opening the paper.\n"
+        "- Say what each term, metric, dataset or abbreviation means where it first appears, in a "
+        "few words in brackets, unless this reader surely knows it. A definition the paper does "
+        'not give starts with "Background:" and needs no quote of its own.\n'
+        "- Give each main result with what it measures, whether higher or lower is better, and "
+        "the name and number of what it was compared against. Look for these in the tables too. "
+        "Where the paper has no comparison, say so.\n"
+        "- For each step of the method, say what it does and why it is needed before any formula "
+        "or setting.\n"
+        "- In the limitations, look past the conclusion: what the method costs, what it was not "
+        "tested on, and what the authors only suspect or hope for.\n"
+        "- Spend the words on these, not on more details. Leave out settings that explain nothing."
+    )
+
+
 MISSED_LIMIT = 4
 
 
@@ -335,6 +356,24 @@ def prerequisites_instruction(request: PrereqRequest) -> str:
         "In `reason`, one sentence on what the paper gives the reader "
         f"for this one. {PAPER_LEADS}\n"
         "- `quotes`: leave empty."
+    )
+
+
+def draft_prerequisites_instruction(request: PrereqRequest) -> str:
+    """For the small model, which otherwise retells the paper's method (see
+    ``draft_summary_instruction``)."""
+    return prerequisites_instruction(request) + (
+        "\n\nThis prepares the reader; it does not summarize the paper. Before you reply, check "
+        "the concepts:\n"
+        "- Go through the paper for what it uses without explaining: the methods and components "
+        "it takes from earlier work, the measures its results are reported in, the kind of data "
+        "or experiment. Those this reader may not know come before the paper's own ideas.\n"
+        "- In `meaning`, first explain the concept itself in plain words, as to someone who has "
+        "never met it, then say where the paper relies on it. A definition the paper does not "
+        'give starts with "Background:".\n'
+        "- If `answer` says the paper assumes something this reader may not know, it belongs in "
+        "`key_terms`.\n"
+        "- When a concept comes from a paper in the references, consider that paper for `papers`."
     )
 
 
