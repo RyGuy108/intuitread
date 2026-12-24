@@ -154,6 +154,11 @@ def test_folder_export(client: TestClient, paper_id: str) -> None:
         json={"page_number": 1, "y": 0.5, "text": "Check $n^2$"},
     )
 
+    client.post(
+        "/api/v1/web-links",
+        json={"url": "https://a.example/x_(y)", "folder_id": top, "note": "See [[Longformer]]"},
+    ).raise_for_status()
+
     site = "http://localhost:3000"
     main = "Thesis ch. 2/Sparse Attention for Long Documents.md"
     second = f"Sparse attention for long documents ({copy[:6]})"
@@ -161,6 +166,7 @@ def test_folder_export(client: TestClient, paper_id: str) -> None:
         main,
         "Thesis ch. 2/Methods/Untitled/Why (and How) 50% Faster.md",
         f"Thesis ch. 2/Methods/Untitled/{second}.md",
+        "Thesis ch. 2/Websites in Thesis ch. 2.md",
     }
 
     obsidian = _exported(client, top, "obsidian", site)
@@ -175,6 +181,9 @@ def test_folder_export(client: TestClient, paper_id: str) -> None:
     shown, _, address = line.removeprefix("> ").rpartition(" ([p. 2](")
     assert shown == r"global \*tokens\* cost \$5 & x_i, (see \[[1]])"
     assert parse_qs(urlsplit(address.removesuffix("))")).query) == {"page": ["2"], "quote": [words]}
+
+    websites = obsidian["Thesis ch. 2/Websites in Thesis ch. 2.md"]
+    assert "](https://a.example/x_%28y%29)\n\nSee [[Longformer]]\n" in websites
 
     notion = _exported(client, top, "notion", site)
     assert set(notion) == names

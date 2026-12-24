@@ -137,7 +137,8 @@ async def export_folder(
     session: SessionDep,
     opened_at: Annotated[str | None, Query(max_length=200)] = None,
 ) -> Response:
-    """Every paper in a folder and the folders inside it, with its notes, for Obsidian or Notion.
+    """Every paper in a folder and the folders inside it, with its notes, and the
+    websites kept there, for Obsidian or Notion.
     ``opened_at`` is the address IntuitRead is open at, which page numbers link back to."""
     folders = list((await session.scalars(select(Folder))).all())
     folder = next((f for f in folders if f.id == folder_id), None)
@@ -157,6 +158,13 @@ async def export_folder(
     notes: defaultdict[str, list[MarginNote]] = defaultdict(list)
     for note in await session.scalars(select(MarginNote).join(Paper).where(in_export)):
         notes[note.paper_id].append(note)
+    websites: defaultdict[str, list[WebLink]] = defaultdict(list)
+    for website in await session.scalars(
+        select(WebLink)
+        .where(WebLink.folder_id.in_({folder_id, *inside}))
+        .order_by(WebLink.created_at)
+    ):
+        websites[website.folder_id or ""].append(website)
     titles = {row.id: row.title for row in await session.execute(select(Paper.id, Paper.title))}
     settings: Settings = request.app.state.settings
     body = await asyncio.to_thread(
@@ -166,6 +174,7 @@ async def export_folder(
         papers.all(),
         highlights,
         notes,
+        websites,
         titles,
         app,
         # Only an address IntuitRead is known to run at: a made-up one would end up in the files.

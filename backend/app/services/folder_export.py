@@ -1,9 +1,9 @@
 """A folder's papers and notes as a .zip of Markdown files, for Obsidian or Notion.
 
-Both get a file per paper, in the same folders as in the library. Obsidian finds a note by its name
-anywhere in the vault, so [[links]] stay as they are and no two files share a name. Notion's import
-reads standard Markdown only: links there are paths between the files, and the paper's details are
-a list instead of front matter, which it would show as text.
+Both get a file per paper, and one for a folder's websites, in the same folders as in the library.
+Obsidian finds a note by its name anywhere in the vault, so [[links]] stay as they are and no two
+files share a name. Notion's import reads standard Markdown only: links there are paths between the
+files, and the paper's details are a list instead of front matter, which it would show as text.
 """
 
 import io
@@ -13,8 +13,8 @@ from enum import StrEnum
 from pathlib import PurePosixPath
 from urllib.parse import quote as percent_encode
 
-from app.db.models import Folder, Highlight, MarginNote, Paper
-from app.services.markdown_export import paper_markdown, paper_url
+from app.db.models import Folder, Highlight, MarginNote, Paper, WebLink
+from app.services.markdown_export import paper_markdown, paper_url, websites_markdown
 from app.services.wikilinks import WIKILINK, LinkResolver, safe_filename
 
 # File systems allow 255 bytes, and a title in Chinese takes three for each letter.
@@ -32,38 +32,55 @@ def folder_zip(
     papers: Sequence[Paper],
     highlights: Mapping[str, Sequence[Highlight]],
     margin_notes: Mapping[str, Sequence[MarginNote]],
+    websites: Mapping[str, Sequence[WebLink]],
     library_titles: Mapping[str, str],
     app: NotesApp,
     app_url: str | None,
 ) -> bytes:
     """``library_titles`` has every paper in the library: notes may link to one in another folder.
     ``app_url`` is where IntuitRead is open, for links back to each passage."""
-    paths = _paper_paths(papers, _folder_paths(folder, subfolders))
+    folder_paths = _folder_paths(folder, subfolders)
+    paths = _paper_paths(papers, folder_paths)
     # First the folder's own papers, so that a title the library has twice finds the one exported.
     resolver = LinkResolver(
         [(p.id, p.title) for p in papers]
         + [(i, title) for i, title in library_titles.items() if i not in paths]
     )
+
+    def links_from(source: PurePosixPath) -> Callable[[str], str]:
+        if app is NotesApp.OBSIDIAN:
+            return _obsidian_links(resolver, paths, library_titles)
+        return _notion_links(resolver, paths, library_titles, source, app_url)
+
+    used = {path.stem.casefold() for path in paths.values()}
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         for paper in papers:
             path = paths[paper.id]
-            if app is NotesApp.OBSIDIAN:
-                links = _obsidian_links(resolver, paths, library_titles)
-            else:
-                links = _notion_links(resolver, paths, library_titles, path, app_url)
             archive.writestr(
                 str(path),
                 paper_markdown(
                     paper,
                     highlights.get(paper.id, ()),
                     margin_notes.get(paper.id, ()),
-                    links,
+                    links_from(path),
                     app_url=app_url,
                     front_matter=app is NotesApp.OBSIDIAN,
                 ),
             )
+        for folder_id, kept in websites.items():
+            directory = folder_paths[folder_id]
+            name = _unused_name(f"Websites in {directory.name}", folder_id, used)
+            path = directory / f"{name}.md"
+            archive.writestr(str(path), websites_markdown(name, kept, links_from(path)))
     return buffer.getvalue()
+
+
+def _unused_name(name: str, item_id: str, used: set[str]) -> str:
+    if name.casefold() in used:
+        name = f"{name} ({item_id[:6]})"
+    used.add(name.casefold())
+    return name
 
 
 def _file_name(title: str) -> str:
@@ -88,10 +105,7 @@ def _paper_paths(
     paths: dict[str, PurePosixPath] = {}
     used: set[str] = set()
     for paper in papers:
-        name = _file_name(paper.title)
-        if name.casefold() in used:
-            name = f"{name} ({paper.id[:6]})"
-        used.add(name.casefold())
+        name = _unused_name(_file_name(paper.title), paper.id, used)
         paths[paper.id] = folders[paper.folder_id or ""] / f"{name}.md"
     return paths
 

@@ -3,7 +3,7 @@ import re
 from collections.abc import Callable, Sequence
 from urllib.parse import quote as percent_encode
 
-from app.db.models import Highlight, MarginNote, Paper
+from app.db.models import Highlight, MarginNote, Paper, WebLink
 
 # Long enough to find the passage again; a whole page of text would make an unwieldy address.
 _LINKED_QUOTE = 300
@@ -48,6 +48,22 @@ def paper_markdown(
         for note in sorted(margin_notes, key=lambda n: (n.page_number, n.y)):
             page = _page(paper, note.page_number, app_url)
             lines += [f"**{page}.** {links(note.text.strip())}", ""]
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def websites_markdown(
+    heading: str, websites: Sequence[WebLink], links: Callable[[str], str]
+) -> str:
+    """The websites kept in one folder, each with the reader's note on it."""
+    lines = [f"# {heading}", ""]
+    for website in websites:
+        title = " ".join((website.title or website.url).split())
+        # The words are the page's own, so none of them may end the link or start formatting.
+        text = re.sub(r"[\\`*$<|\[\]_~]", r"\\\g<0>", title)
+        address = percent_encode(website.url, safe=":/?#@!$&'*+,;=%~")
+        lines += [f"## [{text}]({address})", ""]
+        if website.note.strip():
+            lines += [links(website.note.strip()), ""]
     return "\n".join(lines).rstrip() + "\n"
 
 

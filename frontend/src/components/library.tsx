@@ -497,8 +497,9 @@ export function Library() {
   }
 
   // Whatever the search and status filter hide: an export takes the whole folder.
-  const hasPapers =
-    view.kind === "folder" && [view.id, ...descendants(folders, view.id)].some((id) => papers.some((p) => p.folder_id === id));
+  const canExport =
+    view.kind === "folder" &&
+    [view.id, ...descendants(folders, view.id)].some((id) => [...papers, ...links].some((item) => item.folder_id === id));
   const folderView = view.kind === "folder" ? folders.find((f) => f.id === view.id) : undefined;
   const heading =
     view.kind === "all" ? "All papers" : view.kind === "unfiled" ? "Unfiled" : (folderView?.name ?? "Folder");
@@ -812,8 +813,8 @@ export function Library() {
               <Menu
                 label="Export notes"
                 align="end"
-                disabled={!hasPapers}
-                title={hasPapers ? undefined : "This folder has no papers yet"}
+                disabled={!canExport}
+                title={canExport ? undefined : "This folder is empty"}
                 button={
                   <>
                     <Download /> Export notes <ChevronDown />
