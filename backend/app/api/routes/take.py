@@ -51,7 +51,7 @@ async def compare(
     async def work(send: Callable[[AnswerEvent], None]) -> TakeComparison:
         async with request.app.state.session_factory() as session:
             await require_text(session, paper_id, "compared with your summary")
-            prep.start(paper_id, extras=False, opened=True)
+            prep.start_notes(paper_id)
             context = await load_context(session, paper_id, prep.digest(paper_id))
         # The database connection is given back before the wait for the AI.
         checker = TakeChecker(context.pages, payload.take, payload.level)

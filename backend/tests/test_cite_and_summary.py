@@ -133,8 +133,7 @@ def test_structured_summary_keeps_only_cited_points_and_is_saved(
     client: TestClient, paper_id: str, explainer: ScriptedExplainer
 ) -> None:
     url = f"/api/v1/papers/{paper_id}/structured-summary"
-    # Written in the background on upload, for the default level.
-    assert client.get(url, params={"wait": True}).json()["level"] == "undergrad"
+    assert client.post(url, json={}).json()["level"] == "undergrad"
     assert explainer.summary_calls == 1
     summary = client.post(url, json={"level": "grad"}).json()
     assert summary["level"] == "grad"

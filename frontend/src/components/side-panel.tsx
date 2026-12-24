@@ -17,7 +17,6 @@ import {
   type Level,
   type MarginNote,
   type Paper,
-  type Prep,
   type Prerequisites,
   type ReadingStatus,
   type StructuredSummary,
@@ -46,6 +45,7 @@ import { NoteEditor } from "./note-editor";
 import { PaperResources } from "./paper-resources";
 import { PaperCostView } from "./paper-cost";
 import { SuggestedPapers } from "./paper-suggestions";
+import { WorkProgress, WriteProgress } from "./work-progress";
 
 export type Tab = "overview" | "guide" | "ask" | "notes";
 export const TABS: Tab[] = ["overview", "guide", "ask", "notes"];
@@ -115,7 +115,6 @@ interface SidePanelProps {
   onFollowUp: (question: string, citations: Citation[]) => void;
   onCancelQueued: (id: string) => void;
   /** How far IntuitRead has read the paper ahead of questions. */
-  prep: Prep | null;
   /** The reader's own model answers: there is no stronger one to turn to. */
   ownModel: boolean;
   /** Which model answers and at what effort, or null in demo mode. */
@@ -612,6 +611,7 @@ function OverviewPanel({ paper, level, onTab, onSummary, onJump, onStatus, onEdi
         </h3>
         <StructuredSummaryView
           paperId={paper.id}
+          pages={pagesOf(paper)}
           level={level}
           onJump={onJump}
           onCopy={(markdown) => setText((current) => (current.trim() ? `${current.trim()}\n\n---\n\n${markdown}` : markdown))}
@@ -773,6 +773,22 @@ function AttachmentChips({ names, onRemove }: { names: string[]; onRemove?: (ind
   );
 }
 
+// Until the first words arrive.
+const ANSWER_STEPS = [
+  { key: "reading", label: "Reading the paper", seconds: 3 },
+  { key: "thinking", label: "Finding what answers your question", seconds: 5 },
+  { key: "writing", label: "Preparing the answer", seconds: 3 },
+];
+const EXPLAIN_STEPS = [
+  { key: "reading", label: "Reading the paper around it", seconds: 3 },
+  { key: "thinking", label: "Working out what it means here", seconds: 5 },
+  { key: "writing", label: "Preparing the explanation", seconds: 3 },
+];
+const FIND_STEPS = [
+  { key: "reading", label: "Reading the paper", seconds: 2 },
+  { key: "finding", label: "Looking for sentences that answer this", seconds: 3 },
+];
+
 /** An answer while it is being written, then how far it is. Its quotes are checked at the end. */
 function AnswerInProgress({ turn, answer, onGrow }: { turn: QueuedTurn; answer: LiveAnswerStore; onGrow: () => void }) {
   const live = useSyncExternalStore(answer.subscribe, answer.get, () => null);
@@ -792,12 +808,14 @@ function AnswerInProgress({ turn, answer, onGrow }: { turn: QueuedTurn; answer: 
           <Markdown text={text} />
         </div>
       )}
-      <p className={`turnStatus ${text ? "live" : ""}`} role="status">
-        <span className="spinner" aria-hidden />
-        {longer
-          ? "That is the short version. Writing the longer one…"
-          : text ? "Writing. Quotes from the paper come last." : turn.kind === "explain" ? "Explaining…" : "Answering…"}
-      </p>
+      {written ? (
+        <p className="turnStatus live" role="status">
+          <span className="spinner" aria-hidden />
+          {longer ? "That is the short version. Writing the longer one…" : "Writing. Quotes from the paper come last."}
+        </p>
+      ) : (
+        <WorkProgress steps={turn.kind === "explain" ? EXPLAIN_STEPS : ANSWER_STEPS} />
+      )}
       <div data-live-end />
     </>
   );
@@ -870,7 +888,6 @@ function AskPanel({
   onExplainAttached,
   onClearChat,
   onJump,
-  prep,
   ownModel,
   answeredBy,
   onPlan,
@@ -982,7 +999,6 @@ function AskPanel({
           )}
         </p>
       )}
-      <PrepLine prep={prep} />
       <div className="messages" aria-live="polite">
         {messages.length === 0 && !busy && citing.length === 0 && (
           <div className="emptyPanel">
@@ -1086,10 +1102,7 @@ function AskPanel({
           <div key={`cite-${index}`} className="message user cite queued active">
             <span className="modeTag">Find</span>
             <p>{pending}</p>
-            <p className="turnStatus" role="status">
-              <span className="spinner" aria-hidden />
-              Finding the sentences that answer this…
-            </p>
+            <WorkProgress steps={FIND_STEPS} />
           </div>
         ))}
         {error && (
@@ -1279,32 +1292,6 @@ function ordinal(index: number): string {
   return `${index}${suffix}`;
 }
 
-/** One line under the chat header on how far the background read of the paper has got. */
-function PrepLine({ prep }: { prep: Prep | null }) {
-  if (!prep || prep.state === "off" || prep.state === "idle") return null;
-  if (prep.state === "ready") {
-    return <p className="prepLine ready">Paper read ahead of time. Answers draw on those notes.</p>;
-  }
-  if (prep.state === "failed") {
-    return (
-      <p className="prepLine failed">
-        Couldn&apos;t read the paper ahead of time ({prep.error}). Answers still work, but take longer. Retrying
-        shortly.
-      </p>
-    );
-  }
-  const step =
-    prep.stage === "deep"
-      ? "Quick map done; now working through equations and figures"
-      : "Reading the whole paper so answers come fast";
-  return (
-    <p className="prepLine reading" role="status">
-      <span className="spinner" aria-hidden />
-      {step} ({Math.min(prep.stages_done + 1, prep.stages_total)} of {prep.stages_total})…
-    </p>
-  );
-}
-
 function MemoryView({ paper, onBack }: { paper: Paper; onBack: () => void }) {
   const [markdown, setMarkdown] = useState<string | null>(null);
   const [readingNotes, setReadingNotes] = useState("");
@@ -1388,6 +1375,8 @@ const SECTIONS: Array<{ id: SummarySection; title: string }> = [
   { id: "limitations", title: "Limitations" },
 ];
 
+const pagesOf = (paper: Paper) => `${paper.page_count} page${paper.page_count === 1 ? "" : "s"}`;
+
 /** The structured summary as Markdown for the reader's own summary, page references kept. */
 function summaryMarkdown(found: StructuredSummary): string {
   return SECTIONS.map(({ id, title }) => {
@@ -1401,15 +1390,18 @@ function summaryMarkdown(found: StructuredSummary): string {
 }
 
 
-/** Problem, method, key results and limitations: written once per paper (one AI call) and
+/** Problem, method, key results and limitations: written when the reader asks (one AI call) and
  * saved. Every point carries the paper's own sentences; uncited points never reach the page. */
 function StructuredSummaryView({
   paperId,
+  pages,
   level,
   onJump,
   onCopy,
 }: {
   paperId: string;
+  /** "15 pages" */
+  pages: string;
   level: Level;
   onJump: (page: number, quote?: string, pageEnd?: number | null) => void;
   onCopy: (markdown: string) => void;
@@ -1439,10 +1431,10 @@ function StructuredSummaryView({
       .structuredSummary(paperId)
       .then(async (saved) => {
         let written = saved;
-        if (!written) {
-          // Most likely being written in the background since the upload.
+        if (!written && (await client.prep(paperId)).writing.summary) {
+          // Asked for before the reader left this page.
           setState("working");
-          written = await client.awaitStructuredSummary(paperId, level);
+          written = await client.awaitStructuredSummary(paperId);
         }
         setFound(written);
         setState(written ? "ready" : "none");
@@ -1452,7 +1444,7 @@ function StructuredSummaryView({
         setState("error");
       });
     // Runs once per paper; a level change offers a redo instead of spending a call by itself.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [paperId]);
 
 
@@ -1462,6 +1454,7 @@ function StructuredSummaryView({
       <div className="summaryStart">
         <p className="hint">
           Problem, method, key results and limitations, with every point tied to the paper&apos;s own sentences.
+          Written by AI in about 20 seconds, then saved.
         </p>
         <button className="button small" onClick={() => void work(level)}>
           Write the summary
@@ -1470,10 +1463,15 @@ function StructuredSummaryView({
     );
   if (state === "working")
     return (
-      <p className="turnStatus" role="status">
-        <span className="spinner" aria-hidden />
-        Summarizing the paper and checking every point against its text…
-      </p>
+      <WriteProgress
+        paperId={paperId}
+        what="summary"
+        steps={[
+          { key: "reading", label: `Reading the text of ${pages}`, seconds: 4 },
+          { key: "writing", label: "Writing the problem, method, results and limitations", seconds: 16 },
+          { key: "checking", label: "Checking every point against the paper", seconds: 1 },
+        ]}
+      />
     );
   if (state === "error" || !found)
     return (
@@ -1730,7 +1728,7 @@ function NotesPanel({
 
 const GUIDE_DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-/** What to know and read before this paper: worked out once per paper (one AI call) and saved. */
+/** What to know and read before this paper: worked out when the reader asks (one AI call) and saved. */
 function GuidePanel({
   paper,
   level,
@@ -1745,7 +1743,7 @@ function GuidePanel({
   const [found, setFound] = useState<Prerequisites | null>(null);
   const needed = found?.papers.filter((paper) => !paper.optional) ?? [];
   const optional = found?.papers.filter((paper) => paper.optional) ?? [];
-  const [state, setState] = useState<"loading" | "working" | "ready" | "error">("loading");
+  const [state, setState] = useState<"loading" | "none" | "working" | "ready" | "error">("loading");
   const [error, setError] = useState<string | null>(null);
   const started = useRef(false);
 
@@ -1766,27 +1764,22 @@ function GuidePanel({
     started.current = true;
     client
       .prerequisites(paper.id)
-      .then((saved) => {
-        if (saved) {
-          setFound(saved);
-          setState("ready");
-        } else {
-          // Most likely being written in the background since the upload. If not, ask for it now,
-          // so the tab is useful the first time it opens.
+      .then(async (saved) => {
+        let written = saved;
+        if (!written && (await client.prep(paper.id)).writing.guide) {
+          // Asked for before the reader left this page.
           setState("working");
-          return client.awaitPrerequisites(paper.id, level).then((written) => {
-            if (!written) return work(level);
-            setFound(written);
-            setState("ready");
-          });
+          written = await client.awaitPrerequisites(paper.id);
         }
+        setFound(written);
+        setState(written ? "ready" : "none");
       })
       .catch((caught: Error) => {
         setError(caught.message);
         setState("error");
       });
     // Runs once per paper; a level change offers a redo instead of spending a call by itself.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [paper.id]);
 
   const mapHref = `/?view=maps&topic=${encodeURIComponent(paper.title)}`;
@@ -1798,11 +1791,27 @@ function GuidePanel({
         <LevelSelect level={level} onLevel={onLevel} />
       </div>
       {state === "loading" && <p className="hint">Loading…</p>}
+      {state === "none" && (
+        <div className="summaryStart">
+          <p className="hint">
+            The concepts to know before you start, and the papers to read first, for the level picked above. Written by AI in about
+            20 seconds, then saved.
+          </p>
+          <button className="button small" onClick={() => void work(level)}>
+            Create the Guide
+          </button>
+        </div>
+      )}
       {state === "working" && (
-        <p className="turnStatus" role="status">
-          <span className="spinner" aria-hidden />
-          Working out what to know first, then checking each recommended paper exists…
-        </p>
+        <WriteProgress
+          paperId={paper.id}
+          what="guide"
+          steps={[
+            { key: "reading", label: `Reading the text of ${pagesOf(paper)}`, seconds: 4 },
+            { key: "writing", label: "Picking the concepts and papers to know first", seconds: 10 },
+            { key: "checking", label: "Checking that each recommended paper exists", seconds: 3 },
+          ]}
+        />
       )}
       {state === "error" && (
         <div>

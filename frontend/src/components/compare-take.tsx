@@ -8,8 +8,15 @@ import { comparisons, longEnough, VERDICTS } from "@/lib/take-comparison";
 
 import { Citations } from "./citations";
 import { Markdown } from "./markdown";
+import { WorkProgress } from "./work-progress";
 
 type Jump = (page: number, quote?: string, pageEnd?: number | null) => void;
+
+// Until the first point arrives.
+const COMPARE_STEPS = [
+  { key: "reading", label: "Reading the paper and your summary", seconds: 3 },
+  { key: "comparing", label: "Comparing each statement with the paper", seconds: 6 },
+];
 
 /** The reader writes first, then sees where the paper agrees, differs or says more. */
 export function CompareTake({ paperId, take, level, onJump }: { paperId: string; take: string; level: Level; onJump: Jump }) {
@@ -67,10 +74,11 @@ export function CompareTake({ paperId, take, level, onJump }: { paperId: string;
           </section>
         );
       })}
-      {writing && (
+      {writing && !writing.length && <WorkProgress steps={COMPARE_STEPS} />}
+      {writing && writing.length > 0 && (
         <p className="turnStatus" role="status">
           <span className="spinner" aria-hidden />
-          {writing.length ? "Checking the rest…" : "Comparing your summary with the paper…"}
+          Checking the rest…
         </p>
       )}
       {empty && <p className="hint">Nothing to compare: no point could be matched to a sentence in the paper.</p>}

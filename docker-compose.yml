@@ -36,7 +36,6 @@ services:
       OPENAI_NOTES_MODEL: ${OPENAI_NOTES_MODEL:-gpt-6-luna}
       OPENAI_SCREEN_MODEL: ${OPENAI_SCREEN_MODEL:-gpt-6-luna}
       OPENAI_EFFORT: ${OPENAI_EFFORT:-recommended}
-      PREP_ON_UPLOAD: ${PREP_ON_UPLOAD:-true}
       OWN_MODEL_ENABLED: ${OWN_MODEL_ENABLED:-true}
       # Inside a container "localhost" is the container; this is the computer it runs on.
       LOCALHOST_ALIAS: host.docker.internal

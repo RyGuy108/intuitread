@@ -442,7 +442,8 @@ class HostedExplainer(ABC):
     async def structured_summary(
         self, paper: PaperContext, request: SummaryRequest
     ) -> SummaryDraft:
-        out = await self._call(paper, Question(summary_instruction(request)), Task.SUMMARY)
+        question = Question(summary_instruction(request))
+        out = await self._call(paper, question, Task.SUMMARY, on_start=request.on_start)
         return SummaryDraft(points=out.points)
 
     async def compare_take(self, paper: PaperContext, request: CompareRequest) -> CompareDraft:
@@ -458,7 +459,8 @@ class HostedExplainer(ABC):
         return CompareDraft(points=out.comparison)
 
     async def prerequisites(self, paper: PaperContext, request: PrereqRequest) -> PrereqDraft:
-        out = await self._call(paper, Question(prerequisites_instruction(request)), Task.GUIDE)
+        question = Question(prerequisites_instruction(request))
+        out = await self._call(paper, question, Task.GUIDE, on_start=request.on_start)
         return PrereqDraft(overview=out.answer, concepts=out.key_terms, papers=out.papers)
 
     async def library_chat(

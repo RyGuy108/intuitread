@@ -83,7 +83,6 @@ def _plan_out(request: Request, hosted: HostedModels) -> PlanOut:
         signed_in=account.tokens is not None,
         email=account.email,
         known=account.client_id is not None,
-        background=hosted.saved.plan_background,
         notice=hosted.plan.notice,
     )
 
@@ -104,7 +103,6 @@ def _settings_out(request: Request, choice: ModelChoice) -> ModelSettingsOut:
             has_key=bool(saved.api_key),
             context_tokens=saved.context_tokens,
             context_used=saved.context_used,
-            prepare_ahead=saved.prepare_ahead,
             vision=saved.vision,
             location=saved.location,
         ),
@@ -208,7 +206,6 @@ async def use_own_model(
             model=server.model,
             api_key=key,
             context_tokens=payload.context_tokens,
-            prepare_ahead=payload.prepare_ahead,
             kind=server.kind,
             base=server.address,
             context_used=server.context_tokens,
@@ -264,9 +261,7 @@ async def _use_plan(request: Request, payload: HostedIn, choice: ModelChoice) ->
     except AIProviderError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
     hosted.plan.notice = None
-    choice.use_hosted(
-        hosted.save(Provider.CHATGPT, tuning, None, plan_background=payload.background)
-    )
+    choice.use_hosted(hosted.save(Provider.CHATGPT, tuning, None))
     return _settings_out(request, choice)
 
 

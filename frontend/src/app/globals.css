@@ -2385,28 +2385,6 @@ body.resizing {
   background: var(--accent-tint);
   border-radius: var(--radius);
 }
-.prepLine {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 6px 0 0;
-  padding: 6px 10px;
-  font-size: 12px;
-  border-radius: var(--radius);
-}
-.prepLine.reading {
-  color: var(--accent-text);
-  background: var(--accent-tint);
-}
-.prepLine.ready {
-  padding: 0;
-  color: var(--fg-muted);
-}
-.prepLine.failed {
-  color: var(--warn-fg);
-  background: var(--warn-tint);
-  border: 1px solid var(--warn-line);
-}
 .spinner {
   flex: none;
   width: 12px;
@@ -3355,6 +3333,27 @@ a.button {
   display: block;
   height: 100%;
   background: var(--accent);
+}
+.workProgress {
+  margin: 8px 0;
+}
+.workMeter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.workMeter .progressBar {
+  flex: 1;
+}
+.workMeter .progressBar > span {
+  transition: width 0.3s linear;
+}
+.workMeter .num {
+  min-width: 68px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 .mapPath {
   container-type: inline-size;
@@ -4702,8 +4701,7 @@ code.citeValue {
   padding: 0;
   border: 0;
 }
-.modelPick label,
-.detailsForm .modelToggle {
+.modelPick label {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 10px;
@@ -4723,13 +4721,11 @@ code.citeValue {
   cursor: default;
   color: var(--fg-muted);
 }
-.modelPick input,
-.modelDialog .modelToggle input {
+.modelPick input {
   width: auto;
   margin: 2px 0 0;
 }
 .modelPick small,
-.modelToggle small,
 .modelTest small {
   display: block;
   margin-top: 2px;

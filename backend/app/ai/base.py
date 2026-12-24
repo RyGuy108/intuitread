@@ -88,8 +88,8 @@ class PaperContext:
     title: str
     authors: Sequence[str]
     pages: Sequence[tuple[int, str]]
-    # Reading notes IntuitRead wrote about the paper in the background, right after it was added
-    # (see app.services.paper_prep). Empty until the first stage is done.
+    # Reading notes IntuitRead wrote about the paper in the background, once something was
+    # asked about it (see app.services.paper_prep). Empty until the first stage is done.
     digest: str = ""
 
 
@@ -167,6 +167,8 @@ class SummaryPoint(BaseModel):
 @dataclass(frozen=True)
 class SummaryRequest:
     level: Level
+    # Called when the model has read the paper and begins to answer.
+    on_start: Callable[[], None] | None = None
 
 
 class SummaryDraft(BaseModel):
@@ -261,6 +263,8 @@ class PaperSuggestion(BaseModel):
 @dataclass(frozen=True)
 class PrereqRequest:
     level: Level
+    # As in SummaryRequest.
+    on_start: Callable[[], None] | None = None
 
 
 class PrereqDraft(BaseModel):

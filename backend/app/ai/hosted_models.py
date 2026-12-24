@@ -90,8 +90,6 @@ class SavedAssistant(BaseModel):
     provider: Provider | None = None
     tuning: dict[Provider, Tuning] = {}
     keys: dict[Provider, str] = {}
-    # The reader said IntuitRead may use their ChatGPT plan to prepare papers in the background.
-    plan_background: bool = False
 
 
 class HostedModels:
@@ -132,13 +130,6 @@ class HostedModels:
         """The model if the plan has it, else the other one, else the first the plan lists."""
         listed = [info.id for info in self.models(Provider.CHATGPT)]
         return model if model in listed else otherwise or listed[0]
-
-    @property
-    def prepares_ahead(self) -> bool:
-        """Whether papers may be read before anyone asks about them."""
-        if self.provider is Provider.CHATGPT and not self.saved.plan_background:
-            return False
-        return self._settings.prep_on_upload
 
     def env_key(self, provider: Provider) -> str | None:
         if provider is Provider.CHATGPT:
@@ -306,15 +297,11 @@ class HostedModels:
         provider: Provider | None,
         tuning: Tuning | None,
         key: str | None,
-        *,
-        plan_background: bool | None = None,
     ) -> Explainer:
         """Keep the reader's choice and return what now answers. ``key``: None keeps the saved
         one, "" removes it. No provider means what .env says."""
         saved = self.saved.model_copy(deep=True)
         saved.provider = provider
-        if plan_background is not None:
-            saved.plan_background = plan_background
         if provider is not None:
             if tuning is not None:
                 saved.tuning[provider] = tuning

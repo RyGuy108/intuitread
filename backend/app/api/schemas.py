@@ -193,10 +193,6 @@ class PaperImport(BaseModel):
     folder_id: str | None = None
     # Add it even when the library has it already.
     allow_duplicate: bool = False
-    # The reading level its Guide and summary are written for.
-    level: Level = Level.UNDERGRAD
-    # Added together with others: its Guide and summary wait until it is opened.
-    one_of_several: bool = False
 
 
 ReadingStatus = Literal["not_started", "in_progress", "read"]
@@ -534,7 +530,7 @@ class SummaryIn(BaseModel):
 class MemoryOut(BaseModel):
     markdown: str
     notes: str
-    # IntuitRead's own reading notes on the paper, written in the background after upload.
+    # IntuitRead's own reading notes on the paper, written once something is asked about it.
     reading_notes: str = ""
 
 
@@ -544,8 +540,8 @@ class PrepOut(BaseModel):
     stages_total: int
     stage: str | None
     error: str | None
-    # What is being written in the background now: "guide", "summary".
-    writing: list[str] = []
+    # What is being written now, "guide" or "summary", and its step: reading, writing or checking.
+    writing: dict[str, str] = {}
     # The paper's authors, year and venue are still being looked up.
     details_pending: bool = False
 
@@ -614,7 +610,6 @@ class ModelServerIn(BaseModel):
 
 class OwnModelIn(ModelServerIn):
     model: str = Field(min_length=1, max_length=300)
-    prepare_ahead: bool = False
 
 
 class OwnModelOut(BaseModel):
@@ -624,7 +619,6 @@ class OwnModelOut(BaseModel):
     has_key: bool
     context_tokens: int | None
     context_used: int
-    prepare_ahead: bool
     vision: bool | None
     # Where paper text goes: "computer", "network" or "internet".
     location: str
@@ -667,8 +661,6 @@ class HostedIn(HostedTuning):
     provider: Provider
     # Left out keeps the saved key; "" removes it.
     api_key: str | None = Field(default=None, max_length=1_000)
-    # With a ChatGPT plan: whether it may be used to prepare papers in the background.
-    background: bool = False
 
 
 class PlanSignInIn(BaseModel):
@@ -690,7 +682,6 @@ class PlanOut(BaseModel):
     # The account signed in, or the last one.
     email: str | None
     known: bool
-    background: bool
     # What came of the last sign-in or sign-out, when the reader should know.
     notice: str | None
 
