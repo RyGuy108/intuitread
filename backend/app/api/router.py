@@ -12,6 +12,7 @@ from app.api.routes import (
     list_chat,
     reading_maps,
     reviews,
+    take,
     zotero,
 )
 from app.api.security import require_write_access
@@ -23,6 +24,7 @@ api_router.include_router(library_search.router, dependencies=[Depends(require_w
 api_router.include_router(duplicates.router, dependencies=[Depends(require_write_access)])
 api_router.include_router(annotations.router, dependencies=[Depends(require_write_access)])
 api_router.include_router(ai.router, dependencies=[Depends(require_write_access)])
+api_router.include_router(take.router, dependencies=[Depends(require_write_access)])
 api_router.include_router(ai_model.router, dependencies=[Depends(require_write_access)])
 api_router.include_router(discover.router, dependencies=[Depends(require_write_access)])
 api_router.include_router(zotero.router, dependencies=[Depends(require_write_access)])

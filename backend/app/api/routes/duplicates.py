@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 
 from app.api.deps import (
+    ComparisonDep,
     DetailsDep,
     MemoryDep,
     PrepDep,
@@ -51,6 +52,7 @@ async def merge_duplicates(
     prep: PrepDep,
     prereqs: PrereqDep,
     summaries: SummaryDep,
+    comparisons: ComparisonDep,
 ) -> Paper:
     """Move the notes, highlights, chat and progress of ``merge_ids`` onto ``keep_id``, then
     delete those copies and their PDFs. This cannot be undone. Only copies that
@@ -87,4 +89,5 @@ async def merge_duplicates(
         prep.forget(paper_id)
         prereqs.delete(paper_id)
         summaries.delete(paper_id)
+        comparisons.delete(paper_id)
     return kept

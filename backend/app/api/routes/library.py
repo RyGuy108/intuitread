@@ -18,6 +18,7 @@ from sqlalchemy import or_, select
 
 from app.ai.base import Level
 from app.api.deps import (
+    ComparisonDep,
     DetailsDep,
     ImporterDep,
     MemoryDep,
@@ -401,6 +402,7 @@ async def delete_paper(
     prep: PrepDep,
     prereqs: PrereqDep,
     summaries: SummaryDep,
+    comparisons: ComparisonDep,
 ) -> Response:
     paper = await load_paper(session, paper_id)
     key = paper.pdf_key
@@ -412,6 +414,7 @@ async def delete_paper(
     prep.forget(paper_id)
     prereqs.delete(paper_id)
     summaries.delete(paper_id)
+    comparisons.delete(paper_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

@@ -7,6 +7,7 @@ const TASKS: Record<string, string> = {
   question: "Questions",
   explain: "Explanations",
   find: "Find",
+  compare: "Comparing your summary",
   keep_ready: "Keeping the paper ready",
 };
 

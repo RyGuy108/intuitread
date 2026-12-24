@@ -17,7 +17,6 @@ from app.ai.hosted_explainer import (
     Question,
     Reply,
     Stop,
-    answer_so_far,
 )
 from app.ai.pricing import Tokens
 
@@ -97,7 +96,7 @@ class AnthropicExplainer(HostedExplainer):
                         if on_start is not None:
                             on_start()  # on every event; only the first one matters
                         if on_text is not None and event.type == "text":
-                            answer = answer_so_far(_reply(_texts(stream.current_message_snapshot)))
+                            answer = call.read(_reply(_texts(stream.current_message_snapshot)))
                             if answer and answer != shown:
                                 shown = answer
                                 on_text(answer)

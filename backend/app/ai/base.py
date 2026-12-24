@@ -20,6 +20,7 @@ class Task(StrEnum):
     QUESTION = "question"
     EXPLAIN = "explain"
     FIND = "find"
+    COMPARE = "compare"
     KEEP_READY = "keep_ready"
     LIBRARY = "library"
     MAP = "map"
@@ -170,6 +171,42 @@ class SummaryDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     points: list[SummaryPoint] = Field(default_factory=list)
+
+
+class TakeVerdict(StrEnum):
+    """How a statement in the reader's own summary stands against the paper. Shown in this order."""
+
+    DIFFERS = "differs"
+    MISSED = "missed"
+    SUPPORTED = "supported"
+    NOT_IN_PAPER = "not_in_paper"
+
+
+class TakePoint(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    verdict: TakeVerdict
+    # The reader's own words that this is about, copied from their take. Empty for what they missed.
+    claim: str = ""
+    text: str = ""
+    # Sentences from the paper that show it.
+    quotes: list[str] = Field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class CompareRequest:
+    """Set what the reader understood, in their own words, against the paper."""
+
+    take: str
+    level: Level
+    # Hears the points finished so far, each time there is another.
+    on_points: Callable[[list[TakePoint]], None] | None = None
+
+
+class CompareDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    points: list[TakePoint] = Field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -468,6 +505,8 @@ class Explainer(Protocol):
     async def structured_summary(
         self, paper: PaperContext, request: SummaryRequest
     ) -> SummaryDraft: ...
+
+    async def compare_take(self, paper: PaperContext, request: CompareRequest) -> CompareDraft: ...
 
     async def prerequisites(self, paper: PaperContext, request: PrereqRequest) -> PrereqDraft: ...
 

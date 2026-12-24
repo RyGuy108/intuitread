@@ -19,6 +19,7 @@ from app.services.prerequisites import PrereqStore
 from app.services.reading_map import ReadingMapFinder
 from app.services.storage import PdfStorage
 from app.services.structured_summary import SummaryStore
+from app.services.take_comparison import ComparisonStore
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
@@ -73,6 +74,11 @@ def get_summaries(request: Request) -> SummaryStore:
     return summaries
 
 
+def get_comparisons(request: Request) -> ComparisonStore:
+    comparisons: ComparisonStore = request.app.state.comparisons
+    return comparisons
+
+
 def get_map_finder(request: Request) -> ReadingMapFinder:
     finder: ReadingMapFinder = request.app.state.map_finder
     return finder
@@ -100,6 +106,7 @@ ListSearchDep = Annotated[LiteratureSearch, Depends(get_list_search)]
 CheckerDep = Annotated[PaperChecker, Depends(get_checker)]
 PrereqDep = Annotated[PrereqStore, Depends(get_prereqs)]
 SummaryDep = Annotated[SummaryStore, Depends(get_summaries)]
+ComparisonDep = Annotated[ComparisonStore, Depends(get_comparisons)]
 StorageDep = Annotated[PdfStorage, Depends(get_storage)]
 MemoryDep = Annotated[ChatMemory, Depends(get_memory)]
 ExplainerDep = Annotated[ModelChoice, Depends(get_explainer)]
