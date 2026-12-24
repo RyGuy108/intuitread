@@ -1,17 +1,83 @@
 import json
-from collections.abc import Mapping, Sequence
+import re
+from collections.abc import Callable, Sequence
+from urllib.parse import quote as percent_encode
 
 from app.db.models import Highlight, MarginNote, Paper
-from app.services.wikilinks import rewrite_for_export
+
+# Long enough to find the passage again; a whole page of text would make an unwieldy address.
+_LINKED_QUOTE = 300
+
+# What Markdown, Obsidian or Notion would read as formatting in the words of a paper: "p*", "$5",
+# "<s>", "[[1]]", "x_i_" and the like.
+_FORMATTING = re.compile(r"[\\`*$<|]|\[(?=\[)|(?<!\w)_|_(?!\w)|~(?=~)|=(?==)|%(?=%)|(?<!\S)#(?=\S)")
+_STARTS_BLOCK = re.compile(r"^(?:[-+>]|#+(?=\s)|\d+(?=[.)]\s))")
 
 
 def paper_markdown(
     paper: Paper,
     highlights: Sequence[Highlight],
     margin_notes: Sequence[MarginNote],
-    titles: Mapping[str, str],
+    links: Callable[[str], str],
+    *,
+    app_url: str | None = None,
+    front_matter: bool = True,
 ) -> str:
-    """One Markdown file per paper: YAML front matter, summary, highlights, notes."""
+    """One Markdown file per paper: its details, summary, highlights and margin notes.
+
+    ``links`` rewrites the [[links]] in the reader's own notes. With ``app_url``, page numbers link
+    to their passage in IntuitRead. The details are YAML front matter, or a list under the title
+    for an app that does not read that."""
+    lines = _front_matter(paper) if front_matter else []
+    lines += [f"# {' '.join(paper.title.split())}", ""]
+    if not front_matter:
+        lines += _details(paper, app_url)
+    if paper.summary.strip():
+        lines += ["## Summary", "", links(paper.summary.strip()), ""]
+    if highlights:
+        lines += ["## Highlights", ""]
+        for highlight in sorted(highlights, key=lambda h: (h.page_number, h.created_at)):
+            text = " ".join(highlight.quote.split())
+            page = _page(paper, highlight.page_number, app_url, text)
+            lines.append(f"> {as_written(text)} ({page})")
+            if highlight.note.strip():
+                lines += ["", links(highlight.note.strip())]
+            lines.append("")
+    if margin_notes:
+        lines += ["## Margin notes", ""]
+        for note in sorted(margin_notes, key=lambda n: (n.page_number, n.y)):
+            page = _page(paper, note.page_number, app_url)
+            lines += [f"**{page}.** {links(note.text.strip())}", ""]
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def as_written(text: str) -> str:
+    """A paper's words, escaped so that a notes app shows them as they are."""
+    escaped = _FORMATTING.sub(lambda match: "\\" + match.group(), text)
+    # "1. " would start a list: the dot is escaped, as a digit can't be.
+    return _STARTS_BLOCK.sub(
+        lambda m: m.group() + "\\" if m.group()[0].isdigit() else "\\" + m.group(), escaped
+    )
+
+
+def paper_url(app_url: str, paper_id: str, page: int | None = None, quote: str = "") -> str:
+    """Where the reader opens a paper, at a passage (read by frontend/src/lib/passage-link.ts)."""
+    address = f"{app_url}/papers/{paper_id}"
+    if page is not None:
+        address += f"?page={page}"
+        if len(quote) > _LINKED_QUOTE:
+            quote = quote[:_LINKED_QUOTE].rsplit(" ", 1)[0]
+        if quote:
+            address += f"&quote={percent_encode(quote, safe='')}"
+    return address
+
+
+def _page(paper: Paper, page: int, app_url: str | None, quote: str = "") -> str:
+    label = f"p. {page}"
+    return f"[{label}]({paper_url(app_url, paper.id, page, quote)})" if app_url else label
+
+
+def _front_matter(paper: Paper) -> list[str]:
     front = {
         "title": paper.title,
         "authors": list(paper.authors),
@@ -27,22 +93,20 @@ def paper_markdown(
         if value in (None, [], ""):
             continue
         lines.append(f"{key}: {json.dumps(value, ensure_ascii=False)}")
-    lines += ["tags: [paper]", "---", "", f"# {paper.title}", ""]
-    if paper.summary.strip():
-        lines += ["## Summary", "", rewrite_for_export(paper.summary.strip(), titles), ""]
-    if highlights:
-        lines += ["## Highlights", ""]
-        for highlight in sorted(highlights, key=lambda h: (h.page_number, h.created_at)):
-            quote = " ".join(highlight.quote.split())
-            lines.append(f"> {quote} (p. {highlight.page_number})")
-            if highlight.note.strip():
-                lines += ["", rewrite_for_export(highlight.note.strip(), titles)]
-            lines.append("")
-    if margin_notes:
-        lines += ["## Margin notes", ""]
-        for note in sorted(margin_notes, key=lambda n: (n.page_number, n.y)):
-            lines += [
-                f"**p. {note.page_number}.** {rewrite_for_export(note.text.strip(), titles)}",
-                "",
-            ]
-    return "\n".join(lines).rstrip() + "\n"
+    return [*lines, "tags: [paper]", "---", ""]
+
+
+def _details(paper: Paper, app_url: str | None) -> list[str]:
+    details = {
+        "Authors": as_written(", ".join(paper.authors)),
+        "Year": str(paper.year or ""),
+        "Venue": as_written(paper.venue or ""),
+        "DOI": _link(paper.doi, "https://doi.org/"),
+        "arXiv": _link(paper.arxiv_id, "https://arxiv.org/abs/"),
+        "IntuitRead": f"[Open the paper]({paper_url(app_url, paper.id)})" if app_url else "",
+    }
+    return [*(f"- **{name}:** {value}" for name, value in details.items() if value), ""]
+
+
+def _link(identifier: str | None, site: str) -> str:
+    return f"[{identifier}]({site}{percent_encode(identifier, safe='/')})" if identifier else ""

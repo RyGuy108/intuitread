@@ -719,6 +719,9 @@ const json = (method: string, body: unknown): RequestInit => ({
 
 export const pdfUrl = (paperId: string) => `${api}/papers/${paperId}/pdf`;
 export const exportUrl = (paperId: string) => `${api}/papers/${paperId}/export.md`;
+/** A folder's papers and notes as a .zip, whose page numbers link back to the app where it is open now. */
+export const folderExportUrl = (folderId: string, app: "obsidian" | "notion") =>
+  `${api}/folders/${folderId}/export/${app}.zip?${new URLSearchParams({ opened_at: window.location.origin })}`;
 
 export const client = {
   /** With a paper, also how much of it the reader's own model can take in at once. */
