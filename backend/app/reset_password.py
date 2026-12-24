@@ -22,7 +22,7 @@ async def main(email: str) -> int:
         print(f"There is no account with the email {email}.", file=sys.stderr)
         return 1
     print("Open this link within two hours to set a new password:")
-    print(f"{settings.cors_origins[0]}/reset#{made[1]}")
+    print(f"{settings.web_url}/reset#{made[1]}")
     return 0
 
 

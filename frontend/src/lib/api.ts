@@ -137,6 +137,21 @@ export interface Account {
   can_turn_off: boolean;
   /** Whether this is the person whose computer the app runs on, who sets its AI model. */
   owner: boolean;
+  /** Nobody can make an account without an invitation. */
+  invited_only: boolean;
+  /** A link for a forgotten password can be emailed. */
+  sends_mail: boolean;
+}
+
+/** What someone has used of the AI this month. */
+export interface Usage {
+  papers: number;
+  /** Null where nothing is limited, and so are the rest. */
+  plan: string | null;
+  papers_included: number | null;
+  /** From 0 to 1. */
+  budget_used: number | null;
+  renews_at: string | null;
 }
 
 /** A key that lets another program, such as Claude Desktop, use the library. */
@@ -937,7 +952,11 @@ export const folderExportUrl = (folderId: string, app: "obsidian" | "notion") =>
 
 export const client = {
   account: () => request<Account>("/account"),
-  signUp: (body: { name: string; email: string; password: string }) =>
+  /** Whom an invitation is for. */
+  invitation: (token: string) => request<{ email: string }>("/account/invitation", json("POST", { token })),
+  forgotPassword: (email: string) => request<void>("/account/forgot", json("POST", { email })),
+  usage: () => request<Usage>("/account/usage"),
+  signUp: (body: { name: string; email: string; password: string; invitation?: string }) =>
     request<Account>("/account/sign-up", json("POST", body)),
   signIn: (body: { email: string; password: string }) => request<Account>("/account/sign-in", json("POST", body)),
   signOut: () => request<void>("/account/sign-out", { method: "POST" }),

@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
 
-import { setAccount } from "@/lib/account";
+import { setAccount, useAccount } from "@/lib/account";
 import { client, type Account } from "@/lib/api";
 
 import { ThemePicker } from "./theme-picker";
@@ -10,11 +11,20 @@ import { ThemePicker } from "./theme-picker";
 export const MIN_PASSWORD = 10;
 
 /** The fields of a new account, and making it. */
-export function SignUpForm({ button = "Create account", onDone, onCancel }: { button?: string; onDone: (account: Account) => void; onCancel?: () => void }) {
+export function SignUpForm({
+  invitation,
+  onDone,
+  onCancel,
+}: {
+  /** Only the person it is for can use it. */
+  invitation?: { token: string; email: string };
+  onDone: (account: Account) => void;
+  onCancel?: () => void;
+}) {
   const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(invitation?.email ?? "");
   const [password, setPassword] = useState("");
-  const { saving, error, submit } = useSubmit(async () => onDone(await client.signUp({ name, email, password })));
+  const { saving, error, submit } = useSubmit(async () => onDone(await client.signUp({ name, email, password, invitation: invitation?.token })));
 
   return (
     <form className="detailsForm" onSubmit={submit}>
@@ -24,7 +34,7 @@ export function SignUpForm({ button = "Create account", onDone, onCancel }: { bu
       </label>
       <label className="wide">
         Email
-        <input required type="email" value={email} maxLength={254} autoComplete="email" onChange={(event) => setEmail(event.target.value)} />
+        <input required type="email" value={email} readOnly={Boolean(invitation)} maxLength={254} autoComplete="email" onChange={(event) => setEmail(event.target.value)} />
       </label>
       <label className="wide">
         Password
@@ -46,7 +56,7 @@ export function SignUpForm({ button = "Create account", onDone, onCancel }: { bu
           </button>
         )}
         <button className="button primary" disabled={saving}>
-          {button}
+          Create account
         </button>
       </FormFoot>
     </form>
@@ -86,6 +96,7 @@ function SignInForm({ onDone }: { onDone: (account: Account) => void }) {
 
 /** Shown in place of the app until someone signs in. */
 export function SignInPage() {
+  const account = useAccount();
   const [creating, setCreating] = useState(false);
 
   return (
@@ -94,23 +105,82 @@ export function SignInPage() {
         <p className="brand">IntuitRead</p>
         <h1 id="sign-in-title">{creating ? "Create an account" : "Sign in"}</h1>
         {creating ? <SignUpForm onDone={setAccount} /> : <SignInForm onDone={setAccount} />}
-        <p className="signInSwitch">
-          {creating ? "Have an account already?" : "New here?"}{" "}
-          <button type="button" className="textButton" onClick={() => setCreating(!creating)}>
-            {creating ? "Sign in" : "Create an account"}
-          </button>
-        </p>
+        {account?.invited_only ? (
+          <p className="signInSwitch">New here? You need an invitation to make an account.</p>
+        ) : (
+          <p className="signInSwitch">
+            {creating ? "Have an account already?" : "New here?"}{" "}
+            <button type="button" className="textButton" onClick={() => setCreating(!creating)}>
+              {creating ? "Sign in" : "Create an account"}
+            </button>
+          </p>
+        )}
         {!creating && (
           <details className="signInHelp">
             <summary>Forgot your password?</summary>
-            <p>
+            {account?.sends_mail ? <ForgotForm /> : <p>
               Whoever runs this copy of IntuitRead can make you a link to set a new one. In its folder, they run{" "}
               <code>docker compose exec backend python -m app.reset_password you@example.com</code>
-            </p>
+            </p>}
           </details>
         )}
       </section>
       <ThemePicker compact />
+    </div>
+  );
+}
+
+function ForgotForm() {
+  const [email, setEmail] = useState("");
+  const [sent, setSent] = useState(false);
+  const { saving, error, submit } = useSubmit(async () => {
+    await client.forgotPassword(email);
+    setSent(true);
+  });
+  if (sent) return <p role="status">If {email} has an account, a link to set a new password is on its way.</p>;
+  return (
+    <form className="detailsForm" onSubmit={submit}>
+      <label className="wide">
+        Your email
+        <input required type="email" value={email} autoComplete="email" onChange={(event) => setEmail(event.target.value)} />
+      </label>
+      <FormFoot error={error}>
+        <button className="button" disabled={saving}>
+          Email me a link
+        </button>
+      </FormFoot>
+    </form>
+  );
+}
+
+/** Where an invitation leads: making an account with the email it was sent to. */
+export function JoinPage() {
+  const [invitation, setInvitation] = useState<{ token: string; email: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const token = window.location.hash.slice(1);
+    client.invitation(token).then(
+      ({ email }) => setInvitation({ token, email }),
+      (caught: Error) => setError(caught.message),
+    );
+  }, []);
+
+  return (
+    <div className="signInPage">
+      <section className="signInCard" aria-labelledby="join-title">
+        <p className="brand">IntuitRead</p>
+        <h1 id="join-title">Create an account</h1>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        {invitation && <SignUpForm invitation={invitation} onDone={() => window.location.replace("/")} />}
+        <p className="signInSwitch">
+          Have an account already? <Link href="/">Sign in</Link>
+        </p>
+      </section>
     </div>
   );
 }

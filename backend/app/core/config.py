@@ -26,6 +26,11 @@ class AccountsMode(StrEnum):
     OFF = "off"
 
 
+class SignUps(StrEnum):
+    OPEN = "open"
+    INVITED = "invited"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
@@ -36,8 +41,19 @@ class Settings(BaseSettings):
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
     # Whether people sign in. "auto", for one's own computer: once someone has made an account.
     accounts: AccountsMode = AccountsMode.AUTO
+    # Who can make an account: anyone who reaches the app, or people with an invitation.
+    sign_ups: SignUps = SignUps.OPEN
     # Asked for with every change while accounts are off.
     write_api_key: SecretStr | None = None
+
+    # Sends invitations and links for forgotten passwords. Without it they are made with
+    # app.invite and app.reset_password and passed on by hand.
+    smtp_host: str | None = None
+    # 465 speaks TLS from the start; any other port changes to it before anything is sent.
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    mail_from: str | None = None
 
     database_url: str = "postgresql+asyncpg://intuitread:intuitread@localhost:5432/intuitread"
     storage_dir: Path = Path("storage")
@@ -117,6 +133,10 @@ class Settings(BaseSettings):
         "openalex_api_key",
         "semantic_scholar_api_key",
         "write_api_key",
+        "smtp_host",
+        "smtp_username",
+        "smtp_password",
+        "mail_from",
         "localhost_alias",
         "anthropic_draft_model",
         mode="before",
@@ -126,6 +146,32 @@ class Settings(BaseSettings):
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @property
+    def in_production(self) -> bool:
+        return self.app_env is AppEnvironment.PRODUCTION
+
+    @property
+    def web_url(self) -> str:
+        """Where people open the app."""
+        return self.cors_origins[0].rstrip("/")
+
+    def unsafe_to_host(self) -> list[str]:
+        """What has to be set otherwise before other people can reach the app."""
+        found = []
+        if self.accounts is not AccountsMode.ON:
+            found.append("ACCOUNTS must be on, or anyone could read the library")
+        if self.own_model_enabled:
+            found.append("OWN_MODEL_ENABLED must be false, or one person sets everyone's AI")
+        if "://intuitread:intuitread@" in self.database_url:
+            found.append("the database needs a password of its own (POSTGRES_PASSWORD)")
+        if not self.cors_origins or any(not o.startswith("https://") for o in self.cors_origins):
+            found.append("CORS_ORIGINS must be the app's https:// address")
+        if self.allow_private_pdf_hosts:
+            found.append("ALLOW_PRIVATE_PDF_HOSTS must be false")
+        if bool(self.smtp_host) != bool(self.mail_from):
+            found.append("SMTP_HOST and MAIL_FROM go together")
+        return found
 
     @property
     def resolved_ai_provider(self) -> AIProviderName:

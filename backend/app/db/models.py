@@ -12,6 +12,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     false,
     true,
 )
@@ -41,6 +42,8 @@ class User(Base):
     email: Mapped[str | None] = mapped_column(String(254), unique=True)
     name: Mapped[str] = mapped_column(String(120), default="", server_default="")
     password_hash: Mapped[str | None] = mapped_column(String(200))
+    # What they may use of the AI in a month where that is limited (app.services.plans).
+    plan: Mapped[str] = mapped_column(String(20), default="free", server_default="free")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -77,6 +80,19 @@ class PasswordReset(Base):
 
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Invite(Base):
+    """A link with which someone can make an account."""
+
+    __tablename__ = "invites"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    # In lower case. Only this person can use the link.
+    email: Mapped[str] = mapped_column(String(254), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
@@ -300,6 +316,18 @@ class AICall(Owned, Base):
     cost_usd: Mapped[float | None] = mapped_column(Float)
     # Paid for by the reader's ChatGPT plan; its cost is then 0.
     on_plan: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class PaperStart(Owned, Base):
+    """The first time the AI worked on a paper for someone, which is what a plan counts. Kept when
+    the paper is deleted, so that deleting papers does not make room for more."""
+
+    __tablename__ = "paper_starts"
+    __table_args__ = (UniqueConstraint("user_id", "paper_id"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    paper_id: Mapped[str] = mapped_column(String(32))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

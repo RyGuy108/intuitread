@@ -7,7 +7,7 @@ from typing import Any, cast
 import anthropic
 from anthropic.types.beta import BetaMessage, BetaOutputConfigParam
 
-from app.ai.base import AIProviderError, AnswerWatcher, UseRecorder
+from app.ai.base import AIProviderError, AnswerWatcher, UseLimiter, UseRecorder
 from app.ai.hosted_explainer import (
     Block,
     Call,
@@ -46,6 +46,7 @@ class AnthropicExplainer(HostedExplainer):
         notes_model: str | None = None,
         draft_model: str | None = None,
         record: UseRecorder | None = None,
+        allow: UseLimiter | None = None,
     ) -> None:
         reader = reader_model or model
         super().__init__(
@@ -55,6 +56,7 @@ class AnthropicExplainer(HostedExplainer):
             long_term=CACHE_SECONDS[cache_ttl],
             short_term=CACHE_SECONDS["5m"],
             record=record,
+            allow=allow,
         )
         self._client = client
         self._ttl = {Keep.LONG: cache_ttl, Keep.SHORT: "5m"}

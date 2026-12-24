@@ -11,6 +11,7 @@ from app.ai.base import (
     AIRefusedError,
     AnswerWatcher,
     PaperContext,
+    UseLimiter,
     UseRecorder,
 )
 from app.ai.chatgpt_plan import plan_problem
@@ -44,6 +45,7 @@ class OpenAIExplainer(HostedExplainer):
         effort: str,
         max_tokens: int,
         record: UseRecorder | None = None,
+        allow: UseLimiter | None = None,
     ) -> None:
         super().__init__(
             models,
@@ -52,6 +54,7 @@ class OpenAIExplainer(HostedExplainer):
             long_term=CACHE_SECONDS,
             short_term=CACHE_SECONDS,
             record=record,
+            allow=allow,
         )
         self._client = client
 

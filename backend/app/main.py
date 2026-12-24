@@ -33,10 +33,12 @@ from app.services.details_lookup import DetailsLookup
 from app.services.importer import LinkImporter
 from app.services.literature_review import ReviewRunner
 from app.services.literature_search import LiteratureSearch
+from app.services.mailer import Mailer
 from app.services.paper_check import PaperChecker, TitleSearch
 from app.services.paper_extras import GuideExtra, SummaryExtra
 from app.services.paper_prep import PaperPrep
 from app.services.pdf_fetcher import PdfFetcher
+from app.services.plans import PlanLimits
 from app.services.prerequisites import PrereqStore
 from app.services.reading_map import ReadingMapFinder
 from app.services.storage import PdfStorage
@@ -63,6 +65,8 @@ def create_app(
     """Assemble the API in one place so tests can swap the AI and network pieces."""
     resolved = settings or get_settings()
     configure_logging()
+    if resolved.in_production and (wrong := resolved.unsafe_to_host()):
+        raise RuntimeError("Not safe to host yet: " + "; ".join(wrong) + ".")
     engine = create_engine(resolved.database_url)
     timeout = httpx.Timeout(resolved.provider_timeout_seconds)
     headers = {"User-Agent": USER_AGENT}
@@ -112,17 +116,23 @@ def create_app(
         description="Read, annotate and understand research papers.",
         version=resolved.app_version,
         lifespan=lifespan,
+        # A list of every route is no use to visitors of a hosted copy.
+        openapi_url=None if resolved.in_production else "/openapi.json",
     )
     application.state.settings = resolved
     application.state.engine = engine
     application.state.session_factory = create_session_factory(engine)
     application.state.accounts = Accounts(resolved, application.state.session_factory)
+    application.state.mailer = Mailer(resolved)
     application.state.answers = AnswerStreams()
     application.state.storage = PdfStorage(resolved.storage_dir)
     application.state.memory = ChatMemory(resolved.storage_dir)
     application.state.deleted = DeletedItems(resolved.storage_dir)
     hosted = HostedModels(
-        resolved, CostLog(application.state.session_factory).record, http=hosted_http
+        resolved,
+        CostLog(application.state.session_factory).record,
+        PlanLimits(resolved, application.state.session_factory).allow,
+        http=hosted_http,
     )
     application.state.hosted = hosted
     choice = build_choice(resolved, model_client, explainer or hosted.explainer())
@@ -228,9 +238,11 @@ def create_app(
     async def root() -> dict[str, str]:
         return {"name": "IntuitRead API", "docs": "/docs"}
 
-    @application.get("/metrics", include_in_schema=False)
-    async def metrics() -> Response:
-        return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+    if not resolved.in_production:
+
+        @application.get("/metrics", include_in_schema=False)
+        async def metrics() -> Response:
+            return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
     return application
 
