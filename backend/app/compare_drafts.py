@@ -3,11 +3,12 @@
     docker compose exec backend python -m app.compare_drafts > drafts.md
 
 For six papers from different fields, ``ANTHROPIC_READER_MODEL`` (Sonnet) and the cheaper model
-(Haiku) each write the summary and the Guide, just as the app would. Machine checks count what can
-be counted: quotes that are not in the paper, sections left empty, numbers the paper does not have.
-Then ``ANTHROPIC_MODEL`` (Opus) reads each paper with both versions, without being told who wrote
-which, and lists what each gets wrong or leaves out. The report opens with whether the cheaper model
-held up and what each really cost, and then has every version in full for a person to judge.
+(Haiku) each write the summary and the Guide, just as the app would, extra instructions for the
+cheaper one included. Machine checks count what can be counted: quotes that are not in the paper,
+sections left empty, numbers the paper does not have. Then ``ANTHROPIC_MODEL`` (Opus) reads each
+paper with both versions, without being told who wrote which, and lists what each gets wrong or
+leaves out. The report opens with whether the cheaper model held up and what each really cost, and
+then has every version in full for a person to judge.
 
 It is billed to ANTHROPIC_API_KEY (or the Claude key entered in the app). The estimate is printed
 first; ``--estimate`` stops there and costs nothing. ``--papers 1`` tries it on one paper, too few

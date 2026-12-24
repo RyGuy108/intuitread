@@ -82,6 +82,8 @@ from app.ai.prompts import (
     compare_instruction,
     connect_instruction,
     digest_instruction,
+    draft_prerequisites_instruction,
+    draft_summary_instruction,
     explain_instruction,
     folder_block,
     folder_instruction,
@@ -445,8 +447,13 @@ class HostedExplainer(ABC):
     async def structured_summary(
         self, paper: PaperContext, request: SummaryRequest
     ) -> SummaryDraft:
-        question = Question(summary_instruction(request))
-        out, first_draft = await self._draft(paper, question, Task.SUMMARY, request)
+        out, first_draft = await self._draft(
+            paper,
+            Task.SUMMARY,
+            request,
+            first=draft_summary_instruction(request),
+            usual=summary_instruction(request),
+        )
         return SummaryDraft(points=out.points, first_draft=first_draft)
 
     async def compare_take(self, paper: PaperContext, request: CompareRequest) -> CompareDraft:
@@ -462,8 +469,13 @@ class HostedExplainer(ABC):
         return CompareDraft(points=out.comparison)
 
     async def prerequisites(self, paper: PaperContext, request: PrereqRequest) -> PrereqDraft:
-        question = Question(prerequisites_instruction(request))
-        out, first_draft = await self._draft(paper, question, Task.GUIDE, request)
+        out, first_draft = await self._draft(
+            paper,
+            Task.GUIDE,
+            request,
+            first=draft_prerequisites_instruction(request),
+            usual=prerequisites_instruction(request),
+        )
         return PrereqDraft(
             overview=out.answer,
             concepts=out.key_terms,
@@ -474,20 +486,27 @@ class HostedExplainer(ABC):
     async def _draft(
         self,
         paper: PaperContext,
-        question: Question,
         task: Task,
         request: SummaryRequest | PrereqRequest,
+        *,
+        first: str,
+        usual: str,
     ) -> tuple[Output, bool]:
-        """The Guide or summary, and whether the model for first drafts wrote it."""
+        """The Guide or summary, and whether the model for first drafts wrote it. ``first`` is
+        what that model is asked, ``usual`` what the reader model is."""
         if not request.deeper and self._draft_model != self._reader_model:
             try:
                 out = await self._call(
-                    paper, question, task, model=self._draft_model, on_start=request.on_start
+                    paper,
+                    Question(first),
+                    task,
+                    model=self._draft_model,
+                    on_start=request.on_start,
                 )
                 return out, True
             except AIRefusedError:
                 pass  # as with the notes: the small model turns some biology papers away
-        return await self._call(paper, question, task, on_start=request.on_start), False
+        return await self._call(paper, Question(usual), task, on_start=request.on_start), False
 
     async def library_chat(
         self, library: LibraryContext, request: LibraryChatRequest

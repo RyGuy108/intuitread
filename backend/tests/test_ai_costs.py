@@ -30,6 +30,7 @@ from app.ai.base import (
 )
 from app.ai.hosted_models import HostedModels, Provider, Tuning
 from app.ai.pricing import Tokens, cost_usd
+from app.ai.prompts import prerequisites_instruction
 from app.core.config import Settings
 from app.services.ai_costs import CostLog
 from app.services.chat_memory import MemoryTurn, condensed
@@ -214,6 +215,10 @@ def test_a_draft_the_small_model_declines_is_written_by_the_reader_model() -> No
     draft = asyncio.run(_drafting(claude).prerequisites(PAPER, PrereqRequest(Level.GRAD)))
     assert not draft.first_draft
     assert [c["model"] for c in claude.calls] == [HAIKU, SONNET]
+    # The small model's extra instructions are for it alone.
+    small, usual = (c["messages"][0]["content"] for c in claude.calls)
+    assert usual == prerequisites_instruction(PrereqRequest(Level.GRAD))
+    assert small.startswith(usual) and len(small) > len(usual)
 
 
 def test_without_a_draft_model_the_reader_model_writes_everything(tmp_path: Path) -> None:
