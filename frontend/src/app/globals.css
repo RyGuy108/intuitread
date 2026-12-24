@@ -1623,6 +1623,12 @@ body.resizing {
 .citations q {
   color: var(--fg);
 }
+.markdown .citations {
+  padding: 0;
+}
+.showMore {
+  margin: 2px 0 10px;
+}
 .pageRef {
   display: inline-block;
   margin-left: 6px;

@@ -43,7 +43,7 @@ from app.providers.base import ProviderResponseError
 from app.providers.datacite import DataCiteProvider
 from app.providers.openalex import OpenAlexProvider
 from app.providers.semantic_scholar import SemanticScholarProvider
-from app.services.literature_review import RELATED, RELEVANT, clean_queries
+from app.services.literature_review import RELATED, RELEVANT, clean_queries, within_evidence
 from app.services.literature_search import (
     LiteratureSearch,
     SearchReport,
@@ -271,6 +271,8 @@ async def check_topic(topic: str, finder: ReadingMapFinder, explainer: Explainer
         result.lines += ["", "Literature review ratings:", ""]
         for number, paper in enumerate(mixed, 1):
             score = scores.get(number)
+            if score is not None:
+                score = within_evidence(score, paper.abstract)
             good = paper in right
             if good:
                 result.rated += score is not None and score >= RELEVANT

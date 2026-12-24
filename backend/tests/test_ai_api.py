@@ -73,6 +73,17 @@ def test_explain_keeps_only_quotes_found_in_the_paper(
     assert explainer.explains[0].level == "high_school"
 
 
+def test_only_a_novice_gets_a_short_version_first() -> None:
+    from app.ai.base import ExplainRequest, Level, Target
+    from app.ai.prompts import LONGER_HEADING, explain_instruction
+
+    def prompt(level: Level) -> str:
+        return explain_instruction(ExplainRequest(Target.SELECTION, level, text="attention"))
+
+    assert LONGER_HEADING in prompt(Level.HIGH_SCHOOL)
+    assert all(LONGER_HEADING not in prompt(v) for v in Level if v is not Level.HIGH_SCHOOL)
+
+
 def test_explain_snip_sends_png(
     client: TestClient, paper_id: str, explainer: RecordingExplainer
 ) -> None:

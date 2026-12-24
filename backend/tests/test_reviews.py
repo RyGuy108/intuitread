@@ -319,6 +319,27 @@ def test_the_strongest_model_rates_only_the_best_and_more_when_asked(
     assert (again[survey["id"]]["score"], again[survey["id"]]["checked"]) == (5, True)
 
 
+def test_a_title_alone_never_makes_a_paper_relevant(
+    api: TestClient,
+    services: FakeServices,
+    scripted: ScriptedExplainer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hits = [{**SEARCH_HITS[0], "abstract_inverted_index": None}, SEARCH_HITS[2]]
+    monkeypatch.setattr("tests.test_reviews.SEARCH_HITS", hits)
+    review = run_review(api)
+    paper = next(p for p in review["papers"] if p["title"] == SEARCH_HITS[0]["title"])
+    assert scripted.screens[0].candidates[0].abstract == ""
+    assert paper["score"] == 6  # the model gave it 9
+    assert (review["relevant"], review["related"]) == (0, 1)
+    # Nor are its citations followed as if it answered the question.
+    assert not any(f.startswith("cites:") for f in services.filters())
+    # Keeping it is the reader's call, and brings it into the export.
+    api.patch(f"/api/v1/reviews/{review['id']}/papers/{paper['id']}", json={"decision": "keep"})
+    export = api.get(f"/api/v1/reviews/{review['id']}/export.bib").text
+    assert SEARCH_HITS[0]["title"] in export.replace("{", "").replace("}", "")
+
+
 def test_first_ratings_stand_when_the_closer_look_fails(
     api: TestClient, scripted: ScriptedExplainer
 ) -> None:

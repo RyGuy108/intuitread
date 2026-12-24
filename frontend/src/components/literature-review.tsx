@@ -811,7 +811,7 @@ export function ReviewDetail({
                   ) : (
                     <p>The question itself.</p>
                   )}
-                  <p>Ratings come from titles and abstracts only. Use them as a first screen.</p>
+                  <p>Ratings come from titles and abstracts only. Use them as a first screen. A paper with no abstract stays under Related, scoring 6 at most, until you check it and press Keep.</p>
                   <button
                     className="textButton"
                     onClick={() => {
@@ -938,7 +938,7 @@ function PaperRow({
             </span>
           )}
           {!paper.abstract && (
-            <span title="No service had an abstract for it, so it was rated on its title alone.">
+            <span title="No service had an abstract for it, so it was rated on its title alone and can score 6 at most. Open the paper, and press Keep if it belongs.">
               Rated on title only
             </span>
           )}

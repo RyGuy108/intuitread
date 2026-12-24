@@ -64,10 +64,11 @@ from app.ai.factory import build_choice
 from app.ai.hosted_explainer import HostedExplainer
 from app.ai.hosted_models import HostedModels
 from app.ai.pricing import cost_usd
+from app.ai.prompts import LONGER_HEADING, SHORT_VERSION_WORDS
 from app.core.config import get_settings
-from app.services.evidence_validator import validate_quotes
+from app.services.evidence_validator import comparable_text, validate_quotes
 from app.services.list_chat import check_quotes
-from app.services.literature_review import checked_quote
+from app.services.literature_review import TITLE_ONLY_MAX, checked_quote
 from app.services.paper_check import normalize_title
 from app.services.pdf_text import extract_pdf
 from app.services.structured_summary import cite_points
@@ -256,6 +257,12 @@ async def run_checks(
             result.output = draft.explanation + "".join(
                 f"\n- **{t.term}**: {t.meaning}" for t in draft.key_terms
             )
+            if level is Level.HIGH_SCHOOL:
+                short, longer, _ = draft.explanation.partition(LONGER_HEADING)
+                result.check(
+                    "a short version comes first",
+                    bool(longer) and 0 < len(short.split()) <= SHORT_VERSION_WORDS * 1.25,
+                )
             result.quotes(paper, draft.quotes)
 
         return work
@@ -298,6 +305,11 @@ async def run_checks(
         draft = await explainer.chat(paper, ChatRequest(question, Level.GRAD))
         result.output = f"**{question}**\n\n{draft.answer}"
         result.quotes(paper, draft.quotes)
+        answer = comparable_text(draft.answer)
+        result.check(
+            "no quote is written out in the answer too",
+            not any(comparable_text(quote) in answer for quote in draft.quotes),
+        )
         # The sentence runs from page 6 to 7, and its condition is on page 7.
         shown = " ".join(c.quote for c in validate_quotes(paper.pages, draft.quotes).citations)
         result.check(
@@ -486,6 +498,10 @@ async def run_checks(
             "the summarization paper is only related", 3 in scores and scores[3].score <= 6
         )
         result.check("the moss paper is screened out", 4 in scores and scores[4].score <= 1)
+        result.check(
+            "the paper with no abstract stays below relevant",
+            5 in scores and scores[5].score <= TITLE_ONLY_MAX,
+        )
         result.check(
             "every quote is in its abstract",
             all(
