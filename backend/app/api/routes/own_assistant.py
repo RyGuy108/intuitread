@@ -16,7 +16,15 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.base import ChatDraft, ExplainDraft, PaperContext, PrereqDraft, TakeVerdict, Target
+from app.ai.base import (
+    NEW_TO_THE_FIELD,
+    ChatDraft,
+    ExplainDraft,
+    PaperContext,
+    PrereqDraft,
+    TakeVerdict,
+    Target,
+)
 from app.api.deps import (
     AssistedReviewsDep,
     CheckerDep,
@@ -74,6 +82,8 @@ router = APIRouter(prefix="/own-assistant", tags=["own assistant"])
 # Saved with a chat message, so the reader can tell whose answer it is.
 MARK: dict[str, Any] = {"by_assistant": True}
 MAP_ABSTRACT_CHARS = 500
+# The MCP server runs from the same checkout as the app, but keeps running through an update.
+RESTART = "If your tool has no such field, ask the reader to quit and reopen Claude."
 
 _PAPER_LINK = re.compile(r"\[([^\]]*)\]\(paper:([^)\s]*)\)")
 _CITE_LINK = re.compile(r"\]\(cite:")
@@ -115,9 +125,15 @@ async def write_summary(
     paper = await _read(session, paper_id, "summarized")
     for point in payload.points:
         _checked(paper, point.quotes)
+    if not payload.terms and payload.level in NEW_TO_THE_FIELD:
+        raise _refuse(
+            "At this level a summary must come with `terms`: the terms and ideas its points rest "
+            f"on, explained in plain words. {RESTART}"
+        )
     summary = cite_points(list(paper.pages), payload.points, payload.level)
     if summary.dropped:
         raise _refuse("Every point needs text and at least one quote from the paper.")
+    summary.terms = payload.terms
     summary.by_assistant = True
     summaries.write(paper_id, summary)
     return summary
@@ -131,6 +147,12 @@ async def write_guide(
     and left out when no paper service has it."""
     await load_paper(session, paper_id)
     await session.commit()  # hold no database connection during the lookups
+    bare = [c.term for c in payload.concepts if not c.example.strip()]
+    if bare and payload.level in NEW_TO_THE_FIELD:
+        raise _refuse(
+            "At this level each concept needs an `example`, a small concrete case that shows it. "
+            f"Missing for: {', '.join(bare)}. {RESTART}"
+        )
     draft = PrereqDraft(overview=payload.overview, concepts=payload.concepts, papers=payload.papers)
     return await guides.save(paper_id, payload.level, draft, by_assistant=True)
 

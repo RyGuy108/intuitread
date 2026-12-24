@@ -26,6 +26,7 @@ from app.providers.zotero import ZoteroClient
 from app.services.ai_costs import CostLog
 from app.services.assisted_review import AssistedReviews
 from app.services.chat_memory import ChatMemory
+from app.services.concepts import ConceptStore
 from app.services.deleted_items import DeletedItems
 from app.services.details_lookup import DetailsLookup
 from app.services.importer import LinkImporter
@@ -170,6 +171,7 @@ def create_app(
     application.state.prereqs = PrereqStore(resolved.storage_dir)
     application.state.summaries = SummaryStore(resolved.storage_dir)
     application.state.comparisons = ComparisonStore(resolved.storage_dir)
+    application.state.concepts = ConceptStore(resolved.storage_dir)
     fetcher = PdfFetcher(
         pdf_client,
         max_bytes=resolved.max_pdf_bytes,

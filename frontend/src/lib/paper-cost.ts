@@ -10,6 +10,7 @@ const TASKS: Record<string, string> = {
   organize: "Changing your library",
   connect: "Connecting passages",
   compare: "Comparing your summary",
+  concept: "Explaining terms",
   keep_ready: "Keeping the paper ready",
 };
 

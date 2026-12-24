@@ -23,6 +23,7 @@ from app.ai.base import (
 )
 from app.ai.hosted_models import Effort, Provider
 from app.domain.venue import proceedings_volume, tidy_venue
+from app.services.concepts import Lesson
 from app.services.library_search import Meaning, PassageKind
 from app.services.paper_check import CheckedPaper
 from app.services.reading_map import MapProgress
@@ -514,7 +515,9 @@ class AnswerEvent(BaseModel):
     restart: bool = False
     # The points of a comparison finished so far, all of them each time.
     points: list[CheckedPoint] | None = None
-    result: ExplainOut | list[ChatMessageOut] | list[ListMessageOut] | TakeComparison | None = None
+    result: (
+        ExplainOut | list[ChatMessageOut] | list[ListMessageOut] | TakeComparison | Lesson | None
+    ) = None
     error: str | None = None
     status: int | None = None
 
@@ -550,6 +553,18 @@ class TakeIn(BaseModel):
 
     take: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20_000)]
     level: Level = Level.UNDERGRAD
+
+
+class ConceptIn(BaseModel):
+    """A term or idea the reader wants taught, from anywhere in the app's text on a paper."""
+
+    term: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
+    level: Level = Level.UNDERGRAD
+    # What they have read about it, and the text around it.
+    meaning: Annotated[str, StringConstraints(strip_whitespace=True, max_length=3_000)] = ""
+    context: Annotated[str, StringConstraints(strip_whitespace=True, max_length=3_000)] = ""
+    # The usual explanation did not help.
+    simpler: bool = False
 
 
 class SummaryIn(BaseModel):
@@ -868,6 +883,7 @@ class ReviewCreate(BaseModel):
 class AssistantSummaryIn(BaseModel):
     level: Level = Level.UNDERGRAD
     points: list[SummaryPoint] = Field(min_length=1, max_length=40)
+    terms: list[KeyTerm] = Field(default_factory=list, max_length=20)
 
 
 class AssistantGuideIn(BaseModel):

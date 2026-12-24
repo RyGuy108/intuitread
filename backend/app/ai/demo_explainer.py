@@ -15,6 +15,8 @@ from app.ai.base import (
     CiteRequest,
     CompareDraft,
     CompareRequest,
+    ConceptDraft,
+    ConceptRequest,
     ConnectDraft,
     Connection,
     ConnectRequest,
@@ -48,6 +50,7 @@ from app.ai.base import (
     ReviewPlanRequest,
     ScreenDraft,
     ScreenRequest,
+    SimplerIdea,
     SummaryDraft,
     SummaryPoint,
     SummaryRequest,
@@ -156,7 +159,9 @@ class DemoExplainer:
                 points.append(
                     SummaryPoint(section=section, text=f"(demo) {sentence}", quotes=[sentence])
                 )
-        return SummaryDraft(points=points)
+        # Words of the points themselves, so that each can be clicked there.
+        text = " ".join(point.quotes[0] for point in points)
+        return SummaryDraft(points=points, terms=_demo_terms(text))
 
     async def compare_take(self, paper: PaperContext, request: CompareRequest) -> CompareDraft:
         """Pairs each sentence of the take with the paper's sentence that shares most words with
@@ -204,11 +209,20 @@ class DemoExplainer:
                 f"{DEMO_NOTICE}\n\nThe concepts below are long words from the paper, and the "
                 "papers are titles quoted in its reference list."
             ),
-            concepts=[
-                KeyTerm(term=word, meaning="(demo) a term the paper uses")
-                for word in _key_terms(text)
-            ],
+            concepts=_demo_terms(text),
             papers=[PaperSuggestion(title=title) for title in _reference_titles(paper)[:4]],
+        )
+
+    async def teach(self, paper_id: str, request: ConceptRequest) -> ConceptDraft:
+        said = "\n\n".join(f"{text} (p. {page})" for page, text in request.passages[:1])
+        simpler = "(demo) A simpler explanation. " if request.earlier else ""
+        answer = f"{DEMO_NOTICE}\n\n{simpler}The paper on _{request.term}_:\n\n{said}"
+        others = [w for w in _key_terms(said) if w.lower() != request.term.lower()]
+        return ConceptDraft(
+            answer=answer if said else f"{DEMO_NOTICE}\n\nThe paper has no passage on it.",
+            builds_on=[
+                SimplerIdea(term=word, meaning="(demo) an idea it builds on") for word in others[:2]
+            ],
         )
 
     async def library_chat(
@@ -385,6 +399,18 @@ def _words(text: str) -> set[str]:
 def _sentences(text: str) -> list[str]:
     flat = " ".join(text.split())
     return [s.strip() for s in _SENTENCE.split(flat) if len(s.strip()) >= 20]
+
+
+def _demo_terms(text: str) -> list[KeyTerm]:
+    return [
+        KeyTerm(
+            term=word,
+            meaning="(demo) what the term means, in plain words",
+            example="(demo) a small concrete case",
+            in_paper="(demo) where the paper relies on it (p. 1).",
+        )
+        for word in _key_terms(text)
+    ]
 
 
 def _key_terms(text: str) -> list[str]:

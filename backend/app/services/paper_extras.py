@@ -91,5 +91,6 @@ class SummaryExtra:
         draft = await self._explainer.structured_summary(context, request)
         on_step(WriteStep.CHECKING)
         summary = cite_points(list(context.pages), draft.points, level)
+        summary.terms = draft.terms
         summary.first_draft = draft.first_draft
         self._store.write(context.paper_id, summary)

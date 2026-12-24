@@ -35,6 +35,7 @@ from app.ai.base import (
     LEVEL_GUIDE,
     AIProviderError,
     AIUse,
+    KeyTerm,
     Level,
     PaperContext,
     PrereqDraft,
@@ -271,12 +272,20 @@ def summary_text(summary: StructuredSummary) -> str:
             "- (nothing)"
         ]
         parts.append("")
+    if summary.terms:
+        parts += ["**Terms explained on a click**\n", *map(_explained, summary.terms)]
     return "\n".join(parts).strip()
+
+
+def _explained(term: KeyTerm) -> str:
+    return " ".join(
+        filter(None, (f"- **{term.term}**: {term.meaning}", term.example, term.in_paper))
+    )
 
 
 def guide_text(guide: PrereqDraft) -> str:
     lines = [guide.overview, "", "**Concepts**", ""]
-    lines += [f"- **{c.term}**: {c.meaning}" for c in guide.concepts]
+    lines += [_explained(c) for c in guide.concepts]
     lines += ["", "**Papers**", ""]
     lines += [
         f"- {p.title} ({p.first_author}, {p.year}{', optional' if p.optional else ''}): {p.reason}"
@@ -292,6 +301,7 @@ async def write_version(explainer: AnthropicExplainer, version: Version, row: Ro
     try:
         summary = await explainer.structured_summary(row.paper, SummaryRequest(LEVEL, deeper))
         version.summary = cite_points(list(row.paper.pages), summary.points, LEVEL)
+        version.summary.terms = summary.terms
         guide = await explainer.prerequisites(row.paper, PrereqRequest(LEVEL, deeper))
         version.guide = guide
         if not deeper:
