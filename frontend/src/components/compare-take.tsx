@@ -5,6 +5,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import type { Level, TakePoint } from "@/lib/api";
 import { pageLabel } from "@/lib/quotes";
 import { comparisons, longEnough, VERDICTS } from "@/lib/take-comparison";
+import { useOnReturn } from "@/lib/use-on-return";
 
 import { Citations } from "./citations";
 import { Markdown } from "./markdown";
@@ -26,6 +27,8 @@ export function CompareTake({ paperId, take, level, onJump }: { paperId: string;
     () => comparisons.get(paperId),
   );
   useEffect(() => void comparisons.load(paperId), [paperId]);
+
+  useOnReturn(() => void comparisons.refresh(paperId));
 
   const ready = longEnough(take);
   const changed = found !== null && found.take !== take.trim();

@@ -29,6 +29,7 @@ import {
   type Grouping,
 } from "@/lib/review";
 import { SOURCE_NAMES, listNames } from "@/lib/search-gaps";
+import { useOnReturn } from "@/lib/use-on-return";
 import { ArrowLeft, Check, ChevronDown, Close, Download, Plus, Search } from "./icons";
 import { ConfirmButton } from "./inline-controls";
 import { AskButton, CHAT_COVERS, ListChat, WithListChat } from "./list-chat";
@@ -52,6 +53,9 @@ const STAGES: Array<{ key: string; label: string }> = [
   { key: "citations", label: "Following citations from the best matches" },
   { key: "themes", label: "Grouping the relevant papers into themes" },
 ];
+
+/** The same steps when the reader's own assistant does the rating: it rates each paper once. */
+const ASSISTANT_STAGES: Record<string, string> = { screening: "Rating every abstract" };
 
 const plural = (count: number, word: string) => `${NUMBER.format(count)} ${word}${count === 1 ? "" : "s"}`;
 
@@ -80,6 +84,8 @@ export function ReviewsHome({
     client.aiStatus().then(setAi, () => undefined);
     client.reviews().then(setReviews, (caught: Error) => setError(caught.message));
   }, []);
+
+  useOnReturn(() => void client.reviews().then(setReviews, () => undefined));
 
   const badYear = (from.trim() !== "" && parseYear(from) === null) || (to.trim() !== "" && parseYear(to) === null);
   const backwards = !badYear && !!parseYear(from) && !!parseYear(to) && parseYear(from)! > parseYear(to)!;
@@ -331,6 +337,8 @@ export function ReviewDetail({
   useEffect(() => {
     void load();
   }, [load]);
+
+  useOnReturn(() => void client.review(reviewId).then(setReview, () => undefined));
 
   // While the search runs, ask how far it has got.
   const running = review?.status === "running";
@@ -861,6 +869,7 @@ function Progress({ review }: { review: Review }) {
       current={stage}
       steps={STAGES.map((step) => ({
         ...step,
+        label: (stats.by_assistant && ASSISTANT_STAGES[step.key]) || step.label,
         detail: details[step.key],
         body: step.key === "searching" && stats.services && <ServiceList services={stats.services} />,
       }))}
@@ -868,7 +877,11 @@ function Progress({ review }: { review: Review }) {
       {review.queries.length > 0 && (
         <p className="hint">Searches: {review.queries.map((q) => `“${q}”`).join(", ")}</p>
       )}
-      <p className="hint">You can leave this page. The search keeps running and is saved when it finishes.</p>
+      <p className="hint">
+        {stats.by_assistant
+          ? "Your own assistant is rating these papers, outside IntuitRead. The results appear here when it finishes."
+          : "You can leave this page. The search keeps running and is saved when it finishes."}
+      </p>
     </SearchSteps>
   );
 }
@@ -1135,6 +1148,7 @@ function SearchRecord({ review, ref }: { review: Review; ref: React.Ref<HTMLDeta
               </tbody>
             </table>
             <p className="hint">
+              {stats.by_assistant && "Your own assistant worded the searches and rated the papers, outside IntuitRead. "}
               Ratings come from titles and abstracts only, so treat them as a first screen. This is a fast search, not a
               registered systematic review.
             </p>

@@ -128,10 +128,14 @@ What to know:
 ## Use IntuitRead from Claude
 
 IntuitRead comes with an MCP server, so Claude can work in your library for you. You can ask
-Claude Desktop or Claude Code to find related papers and add them to a folder, read a paper and
-summarise it, or highlight the key sentences. Claude finds papers with its own web search, then
-adds them by arXiv ID, DOI or PDF link. The server runs on your computer and talks to the app,
-so start the app first (see above).
+Claude Desktop or Claude Code to find related papers and add them to a folder, write a literature
+review, a reading map or a paper's Guide, or answer questions about a paper. The results appear in
+IntuitRead next to the ones its own AI writes. Reviews, Guides and AI summaries say that your own
+assistant wrote them.
+
+Claude does the thinking on your own Claude plan. IntuitRead only searches the paper databases,
+checks quotes and saves the results, so none of this uses the app's AI key, and it works without
+one. The server runs on your computer and talks to the app, so start the app first (see above).
 
 1. **Install uv**, a Python tool runner, from https://docs.astral.sh/uv/getting-started/installation/.
    On a Mac: `curl -LsSf https://astral.sh/uv/install.sh | sh`. Then run `which uv` and note the
@@ -164,6 +168,22 @@ so start the app first (see above).
 4. **Try it:** "Find 5 recent papers related to *Attention Is All You Need* that build on sparse
    attention, add them to my IntuitRead folder *Thesis/Related work*, and give me a one-line note
    on why each matters."
+
+More to ask for:
+
+- "Make a literature review in IntuitRead on whether sparse attention keeps accuracy on long
+  documents." IntuitRead finds the papers, Claude rates them, and the review fills in as it goes.
+- "Make me a reading map from attention to state space models." The papers are added to your library.
+- "Write the Guide and the AI summary for the paper I added last, at novice level."
+- "Compare my summary of this paper with what it says."
+- "What do the papers in my *Thesis* folder disagree on? Save the answer in the folder's chat."
+
+IntuitRead refuses to show a quote that isn't in the paper, whoever wrote it. Results appear when
+you go back to the IntuitRead window. A review that Claude leaves unfinished for an hour is shown as
+stopped, and you can ask Claude to carry on with it.
+
+To get new tools after updating IntuitRead, rebuild the app (`docker compose up --build`), quit Claude Desktop fully and open it again (in Claude
+Code, start a new session).
 
 If you set `WRITE_API_KEY` in `.env`, add `"env": {"INTUITREAD_API_KEY": "<the same key>"}` to the
 `intuitread` entry. The full list of tools is in [mcp-server/README.md](mcp-server/README.md).
@@ -210,7 +230,7 @@ If you set `WRITE_API_KEY` in `.env`, add `"env": {"INTUITREAD_API_KEY": "<the s
 | Code and data | On the Overview tab: the GitHub and GitLab repositories, and the Hugging Face, Zenodo and Kaggle datasets and models, that the paper links to. Each shows the paper's own sentence about it and its page; click it to go there. The authors' own come first, as far as the wording tells, and those only in the references last. **Add link** adds one the paper leaves out, and any can be removed. Read from the PDF, with no AI and no web request, so nothing is found in scans. |
 | Ask with files | Attach up to five PDFs or text/Markdown files to a question in Ask. The assistant can use them but never quotes them as the paper. Ask and Find share one stream; Find answers show as exact quotes with Copy and a page link. |
 | Your own model | Experimental. **AI model** in the library's sidebar switches from Claude to a model in Ollama or LM Studio, or a hosted one, and tests it first. See [Use your own model](#use-your-own-model-experimental). |
-| Use from Claude | An MCP server lets Claude Desktop and Claude Code search the library, add papers, read them and leave highlights and notes. See [Use IntuitRead from Claude](#use-intuitread-from-claude). |
+| Use from Claude | An MCP server lets Claude Desktop and Claude Code search the library, add papers, leave notes, and write literature reviews, reading maps, Guides, summaries and answers on your own Claude plan, without the app's AI key. See [Use IntuitRead from Claude](#use-intuitread-from-claude). |
 | AI cost | At the bottom of the Overview tab: what the AI has really cost on this paper, by task and model, and the average over your papers. |
 | Your notes, your files | Notes are Markdown. `[[Paper title]]` links notes to papers, each paper lists its backlinks, and you can export a paper's notes as a `.md` file. **Export notes** on a folder's page exports every paper in it, and in the folders inside it, as a .zip for Obsidian or Notion: your summary, highlights and margin notes, and the websites kept there, with each page number linking back to its passage in IntuitRead (while the app is running). In Obsidian, unzip it into your vault. In Notion, type `/zip` on a page and upload it. Links between papers become links between the notes. |
 

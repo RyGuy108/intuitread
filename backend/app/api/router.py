@@ -12,6 +12,7 @@ from app.api.routes import (
     library,
     library_search,
     list_chat,
+    own_assistant,
     paper_resources,
     reading_maps,
     reviews,
@@ -39,3 +40,4 @@ api_router.include_router(reviews.router, dependencies=[Depends(require_write_ac
 api_router.include_router(cross_paper.router, dependencies=[Depends(require_write_access)])
 api_router.include_router(list_chat.router, dependencies=[Depends(require_write_access)])
 api_router.include_router(assistant.router, dependencies=[Depends(require_write_access)])
+api_router.include_router(own_assistant.router, dependencies=[Depends(require_write_access)])

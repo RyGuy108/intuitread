@@ -21,6 +21,7 @@ import {
 import { authorLine } from "@/lib/format";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 import { tourSeen } from "@/lib/tour";
+import { useOnReturn } from "@/lib/use-on-return";
 import { matchesWebLink, websiteCount } from "@/lib/web-links";
 import {
   ArrowRight,
@@ -223,18 +224,22 @@ export function Library() {
     go({ kind: "reviews" });
   }
 
+  const fetchAll = useCallback(async () => {
+    const [folderList, paperList, mapList, linkList] = await Promise.all([
+      client.folders(),
+      client.papers(),
+      client.readingMaps(),
+      client.webLinks(),
+    ]);
+    setFolders(folderList);
+    setPapers(paperList);
+    setMaps(mapList);
+    setLinks(linkList);
+  }, []);
+
   const load = useCallback(async () => {
     try {
-      const [folderList, paperList, mapList, linkList] = await Promise.all([
-        client.folders(),
-        client.papers(),
-        client.readingMaps(),
-        client.webLinks(),
-      ]);
-      setFolders(folderList);
-      setPapers(paperList);
-      setMaps(mapList);
-      setLinks(linkList);
+      await fetchAll();
       setError(null);
       setLoadFailed(false);
     } catch (caught) {
@@ -245,7 +250,9 @@ export function Library() {
     }
     // Only a suggestion, so the library does not wait for it or fail with it.
     client.duplicates().then(setCopies, () => setCopies([]));
-  }, []);
+  }, [fetchAll]);
+
+  useOnReturn(() => void fetchAll().catch(() => undefined));
 
   useEffect(() => {
     const timer = setTimeout(() => void load(), 0);

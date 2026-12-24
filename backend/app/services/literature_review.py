@@ -20,7 +20,7 @@ their counts and the rules are saved with the review, so it can be checked and r
 
 import asyncio
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -33,6 +33,7 @@ from app.ai.base import (
     PaperRating,
     ReviewPlanRequest,
     ScreenRequest,
+    Theme,
     ThemeRequest,
 )
 from app.db.models import LiteratureReview, ReviewPaper
@@ -44,6 +45,7 @@ from app.services.literature_search import (
     Candidate,
     CandidatePool,
     LiteratureSearch,
+    SearchReport,
     SearchUnavailableError,
     ServiceProgress,
     search_unavailable,
@@ -134,10 +136,56 @@ def _best_first(rated: Rated) -> int:
     return -rated.score
 
 
-def _set_rating(paper: ReviewPaper, rating: PaperRating) -> None:
+def set_rating(paper: ReviewPaper, rating: PaperRating) -> None:
     paper.score = max(0, min(10, rating.score))
     paper.reason = " ".join(rating.reason.split())[:600]
     paper.quote = checked_quote(paper.record.get("abstract"), rating.quote)
+
+
+def set_themes(
+    drafts: Sequence[Theme], numbered: Mapping[int, ReviewPaper]
+) -> list[dict[str, str]]:
+    """Put each paper under the first theme that names its number. Themes left with no paper, or
+    with another's name, are dropped."""
+    themes: list[dict[str, str]] = []
+    for theme in drafts:
+        name = " ".join(theme.name.split())[:120]
+        members = [numbered[n] for n in theme.numbers if n in numbered]
+        members = [p for p in members if not p.theme]
+        if not name or not members or name in (t["name"] for t in themes):
+            continue
+        for paper in members:
+            paper.theme = name
+        themes.append({"name": name, "summary": " ".join(theme.summary.split())[:500]})
+    return themes
+
+
+def search_counts(report: SearchReport, pool: CandidatePool, screening: int) -> dict[str, Any]:
+    """What the searches found, for "How this search was done"."""
+    return {
+        "stage": "screening",
+        "sources": report.found,
+        "failed": report.failed,
+        "problems": report.problems,
+        "per_query": report.per_query,
+        "found": sum(report.found.values()),
+        "unique": len(pool),
+        "screening": screening,
+    }
+
+
+def final_counts(papers: Sequence[ReviewPaper], unique: int) -> dict[str, Any]:
+    scores = [p.score for p in papers]
+    from_search = sum(p.found_by == "search" for p in papers)
+    return {
+        "stage": "done",
+        "screened": len(papers),
+        "from_citations": len(papers) - from_search,
+        "relevant": sum(s is not None and s >= RELEVANT for s in scores),
+        "related": sum(s is not None and RELATED <= s < RELEVANT for s in scores),
+        "unrated": sum(s is None for s in scores),
+        "not_screened": unique - from_search,
+    }
 
 
 class ReviewRunner:
@@ -245,16 +293,7 @@ class ReviewRunner:
         ranked = pool.ranked()
         first = ranked[:first_limit]
         await self._search.confirm_arxiv(first)
-        stats: dict[str, Any] = {
-            "stage": "screening",
-            "sources": report.found,
-            "failed": report.failed,
-            "problems": report.problems,
-            "per_query": report.per_query,
-            "found": sum(report.found.values()),
-            "unique": len(pool),
-            "screening": len(first),
-        }
+        stats = search_counts(report, pool, len(first))
         live.update(read=0, to_read=len(first), rechecked=0, to_recheck=0)
         await self._update(review_id, stats)
 
@@ -292,21 +331,12 @@ class ReviewRunner:
             live.update(read=0, to_read=len(extra))
             rated += await rate(extra, cited_checks)
 
-        await self._use_publisher_details([r.candidate for r in rated if r.score >= RELATED])
+        await self.use_publisher_details([r.candidate for r in rated if r.score >= RELATED])
         papers = [self._paper(review_id, r) for r in rated]
         await self._update(review_id, {**stats, "stage": "themes"})
         themes = await self._themes(question, papers)
 
-        scores = [p.score for p in papers]
-        stats |= {
-            "stage": "done",
-            "screened": len(papers),
-            "from_citations": len(extra),
-            "relevant": sum(s is not None and s >= RELEVANT for s in scores),
-            "related": sum(s is not None and RELATED <= s < RELEVANT for s in scores),
-            "unrated": sum(s is None for s in scores),
-            "not_screened": len(pool) - sum(p.found_by == "search" for p in papers),
-        }
+        stats |= final_counts(papers, len(pool))
         async with self._sessions() as session:
             review = await session.get(LiteratureReview, review_id)
             if review is None:
@@ -396,10 +426,10 @@ class ReviewRunner:
         )
         for paper, result in zip(papers, rated, strict=True):
             if result.rating is not None:
-                _set_rating(paper, result.rating)
+                set_rating(paper, result.rating)
                 paper.checked = True
 
-    async def _use_publisher_details(self, candidates: Sequence[Candidate]) -> None:
+    async def use_publisher_details(self, candidates: Sequence[Candidate]) -> None:
         """Replace what a reference is made of with the publisher's own record from Crossref. The
         search services list a group author's members one by one ("Open Science Collaboration"
         becomes Nosek et al.) and leave out volumes and pages. A failure only costs the detail."""
@@ -453,7 +483,7 @@ class ReviewRunner:
             theme="",
         )
         if rated.rating is not None:
-            _set_rating(paper, rated.rating)
+            set_rating(paper, rated.rating)
         return paper
 
     async def _themes(self, question: str, papers: Sequence[ReviewPaper]) -> list[dict[str, str]]:
@@ -482,17 +512,7 @@ class ReviewRunner:
         except AIProviderError:
             logger.info("review.themes_failed")
             return []
-        themes: list[dict[str, str]] = []
-        for theme in draft.themes:
-            name = " ".join(theme.name.split())[:120]
-            members = [chosen[n - 1] for n in theme.numbers if 1 <= n <= len(chosen)]
-            members = [p for p in members if not p.theme]
-            if not name or not members or name in (t["name"] for t in themes):
-                continue
-            for paper in members:
-                paper.theme = name
-            themes.append({"name": name, "summary": " ".join(theme.summary.split())[:500]})
-        return themes
+        return set_themes(draft.themes, dict(enumerate(chosen, 1)))
 
     async def _update(
         self,

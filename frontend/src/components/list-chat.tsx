@@ -10,6 +10,7 @@ import { showable } from "@/lib/live-answer";
 import { usePaperTitles } from "@/lib/paper-titles";
 import { sourceHref } from "@/lib/passage-link";
 import { shownQuote } from "@/lib/quotes";
+import { useOnReturn, withNew } from "@/lib/use-on-return";
 import { ChangesList } from "./changes-made";
 import { ArrowRight, Close, Sparkle } from "./icons";
 import { ConfirmButton } from "./inline-controls";
@@ -122,6 +123,11 @@ export function ListChat({
       gone = true;
     };
   }, [path]);
+
+  useOnReturn(() => {
+    if (asking || !messages) return;
+    client.listChat(path).then((saved) => setMessages((now) => now && withNew(now, saved)), () => undefined);
+  });
 
   useEffect(() => {
     if (open) box.current?.focus({ preventScroll: true });

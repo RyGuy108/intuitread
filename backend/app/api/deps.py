@@ -8,6 +8,7 @@ from app.api.answer_stream import AnswerStreams
 from app.db.models import Paper
 from app.db.session import get_session
 from app.providers.zotero import ZoteroClient
+from app.services.assisted_review import AssistedReviews
 from app.services.chat_memory import ChatMemory
 from app.services.details_lookup import DetailsLookup
 from app.services.importer import LinkImporter
@@ -15,6 +16,7 @@ from app.services.literature_review import ReviewRunner
 from app.services.literature_search import LiteratureSearch
 from app.services.organizer import Organizer
 from app.services.paper_check import PaperChecker
+from app.services.paper_extras import GuideExtra
 from app.services.paper_prep import PaperPrep
 from app.services.prerequisites import PrereqStore
 from app.services.reading_map import ReadingMapFinder
@@ -101,6 +103,16 @@ def get_review_runner(request: Request) -> ReviewRunner:
     return runner
 
 
+def get_assisted_reviews(request: Request) -> AssistedReviews:
+    reviews: AssistedReviews = request.app.state.assisted_reviews
+    return reviews
+
+
+def get_guides(request: Request) -> GuideExtra:
+    guides: GuideExtra = request.app.state.guides
+    return guides
+
+
 def get_answers(request: Request) -> AnswerStreams:
     answers: AnswerStreams = request.app.state.answers
     return answers
@@ -116,6 +128,8 @@ def get_organizer(request: Request) -> Organizer:
 OrganizerDep = Annotated[Organizer, Depends(get_organizer)]
 AnswersDep = Annotated[AnswerStreams, Depends(get_answers)]
 ReviewRunnerDep = Annotated[ReviewRunner, Depends(get_review_runner)]
+AssistedReviewsDep = Annotated[AssistedReviews, Depends(get_assisted_reviews)]
+GuideDep = Annotated[GuideExtra, Depends(get_guides)]
 MapFinderDep = Annotated[ReadingMapFinder, Depends(get_map_finder)]
 ListSearchDep = Annotated[LiteratureSearch, Depends(get_list_search)]
 CheckerDep = Annotated[PaperChecker, Depends(get_checker)]

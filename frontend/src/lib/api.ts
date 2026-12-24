@@ -363,6 +363,8 @@ export interface StructuredSummary {
   points: Array<{ section: SummarySection; text: string; citations: Citation[] }>;
   /** Written by the cheaper model for first drafts, so a deeper version can be asked for. */
   first_draft?: boolean;
+  /** Written by the reader's own assistant, through the MCP server. */
+  by_assistant?: boolean;
   /** Points left out because their quotes could not be found in the paper. */
   dropped: number;
   created_at: string;
@@ -456,8 +458,9 @@ export interface Prerequisites {
   not_found: string[];
   /** Titles that could not be checked because the lookup services were unreachable. */
   unchecked: string[];
-  /** As in StructuredSummary. */
+  /** Both as in StructuredSummary. */
   first_draft?: boolean;
+  by_assistant?: boolean;
   created_at: string;
 }
 
@@ -665,6 +668,8 @@ export interface Review extends ReviewSummary {
     /** The strongest papers, rated a second time by the best model. */
     rechecked?: number;
     to_recheck?: number;
+    /** Rated by the reader's own assistant, through the MCP server. */
+    by_assistant?: boolean;
   };
   themes: Array<{ name: string; summary: string }>;
   papers: ReviewPaper[];

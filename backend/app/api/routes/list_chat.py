@@ -64,7 +64,7 @@ NDJSON: dict[int | str, dict[str, Any]] = {200: {"content": {"application/x-ndjs
 
 
 @dataclass(frozen=True)
-class _List:
+class AskedList:
     """The review or map a question is about."""
 
     context: ListContext
@@ -82,14 +82,14 @@ class _List:
     years: Years = (None, None)
 
 
-ListLoader = Callable[[AsyncSession], Awaitable[_List]]
+ListLoader = Callable[[AsyncSession], Awaitable[AskedList]]
 
 
 def _numbers(papers: Sequence[object], wanted: Callable[[int], bool]) -> str:
     return ", ".join(f"P{n + 1}" for n in range(len(papers)) if wanted(n))
 
 
-async def _load_review(session: AsyncSession, review_id: str) -> _List:
+async def load_review(session: AsyncSession, review_id: str) -> AskedList:
     review = await session.get(LiteratureReview, review_id)
     if review is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "review not found")
@@ -137,7 +137,7 @@ async def _load_review(session: AsyncSession, review_id: str) -> _List:
     about += [f"Theme {t.get('name')}: {t.get('summary')}" for t in review.themes]
     kept = _numbers(rows, lambda n: rows[n].decision == "keep")
     skipped = _numbers(rows, lambda n: rows[n].decision == "skip")
-    return _List(
+    return AskedList(
         ListContext(kind="review", about="\n".join(about), papers=listed),
         state=f"Kept by the reader: {kept or 'none yet'}. Skipped: {skipped or 'none yet'}.",
         review_id=review_id,
@@ -174,7 +174,7 @@ async def _load_review(session: AsyncSession, review_id: str) -> _List:
     )
 
 
-async def _load_map(session: AsyncSession, prep: PaperPrep, map_id: str) -> _List:
+async def load_map(session: AsyncSession, prep: PaperPrep, map_id: str) -> AskedList:
     reading_map = await session.get(ReadingMap, map_id)
     if reading_map is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "reading map not found")
@@ -208,7 +208,7 @@ async def _load_map(session: AsyncSession, prep: PaperPrep, map_id: str) -> _Lis
     ]
     read = _numbers(papers, lambda n: papers[n][0].reading_status == "read")
     started = _numbers(papers, lambda n: papers[n][0].reading_status == "in_progress")
-    return _List(
+    return AskedList(
         ListContext(kind="map", about=f"Topic: {reading_map.topic}", papers=listed),
         state=f"Read so far: {read or 'none'}. In progress: {started or 'none'}.",
         map_id=map_id,
@@ -248,6 +248,10 @@ async def messages_out(
         )
         for m in messages
     ]
+
+
+def not_listed(papers: Sequence[CheckedPaper], asked: AskedList) -> list[CheckedPaper]:
+    return [p for p in papers if not mark_owned([p], asked.entries)[0].library_paper_id]
 
 
 async def save_turn(
@@ -346,7 +350,7 @@ async def _ask(
     checked = await checker.check(others, library)
     # A paper that is already listed is no suggestion.
     fresh = [from_record(c.record, min(c.sources), why, library) for c, why in offered]
-    fresh += [p for p in checked.papers if not mark_owned([p], asked.entries)[0].library_paper_id]
+    fresh += not_listed(checked.papers, asked)
     await load(session)  # it may have been deleted meanwhile
     answer = ListMessage(
         **where,
@@ -414,7 +418,7 @@ async def ask_review(
     question. Listed papers in the answer are links to ``paper:<review paper id>``."""
     return _respond(
         request,
-        lambda s: _load_review(s, review_id),
+        lambda s: load_review(s, review_id),
         payload,
         explainer,
         checker,
@@ -454,7 +458,7 @@ async def ask_map(
     ``paper:<library paper id>``."""
     return _respond(
         request,
-        lambda s: _load_map(s, prep, map_id),
+        lambda s: load_map(s, prep, map_id),
         payload,
         explainer,
         checker,

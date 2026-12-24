@@ -68,6 +68,12 @@ class IntuitReadApi:
             raise ApiError(
                 "IntuitRead refused the change: set INTUITREAD_API_KEY to the app's WRITE_API_KEY."
             )
+        # The app's own 404s say what is missing. This is its answer to an address it doesn't have.
+        if response.status_code == 404 and _detail(response) == "Not Found":
+            raise ApiError(
+                "The IntuitRead app that is running is older than these tools. Ask the user to "
+                "update it (docker compose up --build) and try again."
+            )
         if response.is_error:
             raise ApiError(f"IntuitRead returned {response.status_code}: {_detail(response)}")
         if response.status_code == 204 or not response.content:

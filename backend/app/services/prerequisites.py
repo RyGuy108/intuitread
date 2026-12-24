@@ -23,6 +23,7 @@ class Prerequisites(BaseModel):
     unchecked: list[str] = []
     # As in StructuredSummary.
     first_draft: bool = False
+    by_assistant: bool = False
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 

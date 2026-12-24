@@ -24,6 +24,7 @@ from app.providers.openalex import OpenAlexProvider
 from app.providers.semantic_scholar import SemanticScholarProvider
 from app.providers.zotero import ZoteroClient
 from app.services.ai_costs import CostLog
+from app.services.assisted_review import AssistedReviews
 from app.services.chat_memory import ChatMemory
 from app.services.details_lookup import DetailsLookup
 from app.services.importer import LinkImporter
@@ -154,13 +155,16 @@ def create_app(
     crossref = crossref or CrossrefProvider(
         crossref_client, mailto=resolved.crossref_mailto or None
     )
+    review_search = literature_search or LiteratureSearch(
+        openalex=openalex, scholar=scholar, arxiv=arxiv, datacite=datacite
+    )
     application.state.reviews = ReviewRunner(
-        literature_search
-        or LiteratureSearch(openalex=openalex, scholar=scholar, arxiv=arxiv, datacite=datacite),
+        review_search,
         application.state.explainer,
         application.state.session_factory,
         crossref=crossref,
     )
+    application.state.assisted_reviews = AssistedReviews(review_search, application.state.reviews)
     application.state.prereqs = PrereqStore(resolved.storage_dir)
     application.state.summaries = SummaryStore(resolved.storage_dir)
     application.state.comparisons = ComparisonStore(resolved.storage_dir)
@@ -182,6 +186,13 @@ def create_app(
         application.state.storage,
         application.state.session_factory,
     )
+    application.state.guides = GuideExtra(
+        application.state.explainer,
+        application.state.checker,
+        application.state.prereqs,
+        application.state.session_factory,
+        prefetch=application.state.importer.prefetch,
+    )
     application.state.prep = PaperPrep(
         resolved.storage_dir,
         application.state.explainer,
@@ -189,13 +200,7 @@ def create_app(
         # Notes take a laptop's own model many minutes, and use up a ChatGPT plan's limits.
         notes_wanted=lambda: not choice.own and hosted.provider is not Provider.CHATGPT,
         extras=[
-            GuideExtra(
-                application.state.explainer,
-                application.state.checker,
-                application.state.prereqs,
-                application.state.session_factory,
-                prefetch=application.state.importer.prefetch,
-            ),
+            application.state.guides,
             SummaryExtra(application.state.explainer, application.state.summaries),
         ],
     )

@@ -1,8 +1,8 @@
 # IntuitRead MCP server
 
 Lets Claude (Claude Desktop, Claude Code) or any other MCP client use your IntuitRead library:
-find papers, read them, add new ones and leave notes you will see in the reader. It runs on your
-computer and talks to the IntuitRead app you started with `docker compose up`.
+find papers, read them, add new ones, and write the notes, reviews, reading maps and Guides you will
+see in the app. It runs on your computer and talks to the IntuitRead app you started with `docker compose up`.
 
 Setup steps are in the main [README](../README.md#use-intuitread-from-claude).
 
@@ -23,6 +23,28 @@ Setup steps are in the main [README](../README.md#use-intuitread-from-claude).
 | `update_summary` | Add to (or, if asked, replace) the paper's Summary panel. |
 | `get_paper_memory` | Read the paper's memory file: reading notes and past chat. |
 
+These save work that the assistant did itself, in the place where IntuitRead's own AI would have put
+it. None of them uses the app's AI key.
+
+| Tool | What it does |
+|---|---|
+| `start_literature_review` | Search the paper databases for a question and return the first papers to rate. |
+| `rate_review_papers` | Save ratings with a reason and a quote from the abstract, and get the next papers. |
+| `follow_review_citations` | Add papers found through the citations of the best ones. |
+| `finish_literature_review` | Group the relevant papers into themes and close the review. |
+| `continue_literature_review` | Pick up a review that was left unfinished. |
+| `list_literature_reviews`, `get_literature_review` | Read saved reviews. |
+| `save_review_answer` | Save an answer in a review's Ask AI chat. |
+| `find_reading_map_candidates` | Search the paper databases for papers that could go on a reading map. |
+| `create_reading_map` | Save a reading map, adding its papers to the library first. |
+| `list_reading_maps`, `save_reading_map_answer` | Read saved maps, and save an answer in a map's chat. |
+| `get_guide_and_summary` | Read a paper's Guide, AI summary and summary comparison. |
+| `save_guide`, `save_ai_summary`, `save_summary_comparison` | Write them. A saved one is replaced. |
+| `save_answer`, `save_explanation`, `save_found_quotes` | Save an answer, an explained passage or found quotes in the reader. |
+| `search_inside_papers`, `find_related_passages` | Search the text of every paper, or find passages like a given one. |
+| `save_folder_answer` | Save an answer in a folder's chat, with quotes from its papers. |
+
+Quotes are checked against the paper's text, and work with a quote that isn't there is not saved.
 There are no delete tools, so an assistant cannot remove papers or notes.
 
 ## Settings

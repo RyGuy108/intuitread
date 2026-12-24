@@ -7,7 +7,7 @@ from collections.abc import Callable, Sequence
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.ai.base import Explainer, Level, PaperContext, PrereqRequest, SummaryRequest
+from app.ai.base import Explainer, Level, PaperContext, PrereqDraft, PrereqRequest, SummaryRequest
 from app.db.models import Paper
 from app.services.paper_check import LibraryEntry, PaperChecker, mark_owned
 from app.services.paper_prep import StepWatcher, WriteStep
@@ -49,26 +49,32 @@ class GuideExtra:
         request = PrereqRequest(level, deeper, on_start=lambda: on_step(WriteStep.WRITING))
         draft = await self._explainer.prerequisites(context, request)
         on_step(WriteStep.CHECKING)
+        await self.save(context.paper_id, level, draft)
+
+    async def save(
+        self, paper_id: str, level: Level, draft: PrereqDraft, *, by_assistant: bool = False
+    ) -> Prerequisites:
+        """Keep a Guide with the papers it recommends that really exist."""
         async with self._sessions() as session:
             entries = await library_entries(session)
-        library = [e for e in entries if e.paper_id != context.paper_id]
+        library = [e for e in entries if e.paper_id != paper_id]
         checked = await self._checker.check(draft.papers, library)
         # A paper is never its own prerequisite.
-        itself = [e for e in entries if e.paper_id == context.paper_id]
+        itself = [e for e in entries if e.paper_id == paper_id]
         papers = [p for p in checked.papers if not mark_owned([p], itself)[0].library_paper_id]
-        self._store.write(
-            context.paper_id,
-            Prerequisites(
-                level=level,
-                overview=draft.overview,
-                concepts=draft.concepts,
-                papers=papers,
-                not_found=checked.not_found,
-                unchecked=checked.unchecked,
-                first_draft=draft.first_draft,
-            ),
+        found = Prerequisites(
+            level=level,
+            overview=draft.overview,
+            concepts=draft.concepts,
+            papers=papers,
+            not_found=checked.not_found,
+            unchecked=checked.unchecked,
+            first_draft=draft.first_draft,
+            by_assistant=by_assistant,
         )
+        self._store.write(paper_id, found)
         self._prefetch([p.link for p in papers if p.link and not p.library_paper_id])
+        return found
 
 
 class SummaryExtra:
