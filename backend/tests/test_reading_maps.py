@@ -5,7 +5,6 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from app.ai.anthropic_explainer import picks_from_titles
 from app.ai.base import (
     Explainer,
     Level,
@@ -16,6 +15,7 @@ from app.ai.base import (
     ReadingMapRequest,
 )
 from app.ai.demo_explainer import DemoExplainer
+from app.ai.hosted_explainer import picks_from_titles
 from app.domain.paper import PaperMetadata
 from app.services.reading_map import ReadingMapFinder
 from tests.conftest import FakeTopicSearch

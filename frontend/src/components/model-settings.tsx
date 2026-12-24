@@ -2,18 +2,52 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { client, type ModelCheck, type ModelFound, type ModelSettings } from "@/lib/api";
-import { CONTEXT_CHOICES, MODEL_PRESETS, parseContext, whereTextGoes } from "@/lib/model-choice";
+import {
+  client,
+  type Effort,
+  type Hosted,
+  type HostedProvider,
+  type HostedTuning,
+  type ModelCheck,
+  type ModelFound,
+  type ModelSettings,
+} from "@/lib/api";
+import { CONTEXT_CHOICES, dearer, EFFORTS, MODEL_PRESETS, modelLabel, parseContext, whereTextGoes } from "@/lib/model-choice";
+import { modelName } from "@/lib/paper-cost";
 
 import { Check, Close } from "./icons";
 
+const PICKS: Record<HostedProvider, { name: string; about: string; keys: string; where: string }> = {
+  anthropic: {
+    name: "Claude",
+    about: "Anthropic's models. IntuitRead's instructions to the AI were written for these.",
+    keys: "https://platform.claude.com/settings/keys",
+    where: "platform.claude.com",
+  },
+  openai: {
+    name: "ChatGPT",
+    about: "OpenAI's models, with an OpenAI API key. A ChatGPT subscription does not pay for this.",
+    keys: "https://platform.openai.com/api-keys",
+    where: "platform.openai.com",
+  },
+};
+
+type Choice = HostedProvider | "own";
+
+/** A provider's settings as edited so far. `key`: null keeps the one it has. */
+interface HostedEdit {
+  tuning: HostedTuning;
+  key: string | null;
+}
+
 /**
- * Which AI answers: the one the server is set up with (Claude), or a model of the reader's own.
- * Nothing changes until the reader saves.
+ * Which AI answers: Claude, ChatGPT or a model of the reader's own, with the model and effort of the
+ * first two. Nothing changes until the reader saves.
  */
 export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
   const [settings, setSettings] = useState<ModelSettings | null>(null);
-  const [own, setOwn] = useState(false);
+  const [choice, setChoice] = useState<Choice>("anthropic");
+  const [edits, setEdits] = useState<Partial<Record<HostedProvider, HostedEdit>>>({});
   const [address, setAddress] = useState(MODEL_PRESETS[0].address);
   const [model, setModel] = useState("");
   // Null keeps the saved key.
@@ -33,7 +67,8 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
     client.modelSettings().then(
       (loaded) => {
         setSettings(loaded);
-        setOwn(loaded.active);
+        setChoice(loaded.active ? "own" : loaded.default_provider === "openai" ? "openai" : "anthropic");
+        setEdits(Object.fromEntries(loaded.hosted.map((hosted) => [hosted.provider, { tuning: hosted.chosen, key: null }])));
         if (!loaded.own) return;
         setAddress(loaded.own.address);
         setModel(loaded.own.model);
@@ -99,13 +134,21 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
     run(
       "save",
       () =>
-        own
+        choice === "own" || !edit
           ? client.useOwnModel({ ...server, model: model.trim(), prepare_ahead: prepareAhead })
-          : client.useDefaultModel(),
+          : client.useHostedModel({ provider: choice, ...edit.tuning, api_key: edit.key ?? undefined }),
       onClose,
     );
 
-  const defaultName = settings?.default_provider === "demo" ? "Demo mode" : "Claude";
+  const own = choice === "own";
+  const hosted = settings?.hosted.find((found) => found.provider === choice);
+  const edit = choice === "own" ? undefined : edits[choice];
+  const changeHosted = (provider: HostedProvider, next: HostedEdit) => {
+    setError(null);
+    setEdits((current) => ({ ...current, [provider]: next }));
+  };
+  // Claude or ChatGPT reads papers as they are added.
+  const nowHosted = settings?.active ? undefined : settings?.hosted.find((found) => found.provider === settings.default_provider);
   const saved = settings?.own;
   const known = check ?? (found?.model === model.trim() ? found : null);
   const location = known?.location ?? (saved?.address === address.trim() && saved.model === model.trim() ? saved.location : null);
@@ -148,35 +191,51 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
           >
             <fieldset className="modelPick">
               <legend className="visuallyHidden">Which AI answers</legend>
-              <label>
-                <input type="radio" name="model-choice" checked={!own} onChange={() => setOwn(false)} />
-                <span>
-                  <strong>{defaultName}</strong> {defaultName === "Claude" && "(recommended)"}
-                  <small>
-                    {defaultName === "Claude"
-                      ? `${settings.default_model ?? "Claude"}, billed to the key in your .env file. The most accurate choice for long papers, equations and figures.`
-                      : "Placeholder answers. Add ANTHROPIC_API_KEY to your .env file to use Claude."}
-                  </small>
-                </span>
-              </label>
+              {settings.hosted.map(({ provider }) => (
+                <label key={provider} className={settings.enabled ? "" : "disabled"}>
+                  <input
+                    type="radio"
+                    name="model-choice"
+                    checked={choice === provider}
+                    disabled={!settings.enabled}
+                    onChange={() => {
+                      changed();
+                      setChoice(provider);
+                    }}
+                  />
+                  <span>
+                    <strong>{PICKS[provider].name}</strong> {provider === "anthropic" && "(recommended)"}
+                    <small>{PICKS[provider].about}</small>
+                  </span>
+                </label>
+              ))}
               <label className={settings.enabled ? "" : "disabled"}>
                 <input
                   type="radio"
                   name="model-choice"
                   checked={own}
                   disabled={!settings.enabled}
-                  onChange={() => setOwn(true)}
+                  onChange={() => {
+                    changed();
+                    setChoice("own");
+                  }}
                 />
                 <span>
                   <strong>Your own model</strong> (experimental)
                   <small>
                     {settings.enabled
                       ? "A model on your computer, such as one in Ollama or LM Studio, or a hosted one you have a key for."
-                      : "Turned off on this server."}
+                      : "Choosing the AI model is turned off on this server."}
                   </small>
                 </span>
               </label>
             </fieldset>
+
+            {settings.default_provider === "demo" && !settings.active && (
+              <p className="hint modelNow">Now in demo mode: answers are placeholders until you set one of these up.</p>
+            )}
+
+            {hosted && edit && <HostedFields hosted={hosted} edit={edit} disabled={!settings.enabled} onChange={(next) => changeHosted(hosted.provider, next)} />}
 
             {own && (
               <div className="detailsForm">
@@ -314,15 +373,15 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
                   <h3>Before you switch</h3>
                   <ul>
                     <li>{whereTextGoes(location)}</li>
-                    {!settings.active && defaultName === "Claude" && (
-                      <li>Claude reads each paper as it is added, so switch before you add one you want to keep off the internet.</li>
+                    {nowHosted && (
+                      <li>{nowHosted.label} reads each paper as it is added, so switch before you add one you want to keep off the internet.</li>
                     )}
                     <li>
                       Smaller models make more mistakes, most of all with equations and long papers. Quotes are still checked against the
                       paper, but explanations are not.
                     </li>
                     {known?.vision === false && <li>This model can&rsquo;t read images, so Snip won&rsquo;t work on figures or equations.</li>}
-                    <li>If your model fails, you see the error. IntuitRead never switches to Claude on its own.</li>
+                    <li>If your model fails, you see the error. IntuitRead never switches to Claude or ChatGPT on its own.</li>
                   </ul>
                 </div>
               </div>
@@ -337,8 +396,8 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
               <button type="button" className="button" onClick={onClose}>
                 Cancel
               </button>
-              <button type="submit" className="button primary" disabled={busy !== null || (own && (!address.trim() || !model.trim()))}>
-                {busy === "save" ? "Saving…" : own ? "Use this model" : `Use ${defaultName === "Claude" ? "Claude" : "demo mode"}`}
+              <button type="submit" className="button primary" disabled={busy !== null || !settings.enabled || (own ? !address.trim() || !model.trim() : !edit || !hosted || !hasKey(hosted, edit))}>
+                {busy === "save" ? (own ? "Saving…" : "Checking the key…") : own ? "Use this model" : `Use ${hosted?.label ?? "it"}`}
               </button>
             </div>
           </form>
@@ -350,5 +409,118 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
         )}
       </div>
     </div>
+  );
+}
+
+/** Whether there will be a key once these edits are saved. */
+function hasKey(hosted: Hosted, edit: HostedEdit): boolean {
+  if (edit.key === null) return hosted.key_from !== null;
+  return edit.key.trim() !== "" || hosted.env_key;
+}
+
+/** The models, effort and key of Claude or ChatGPT. */
+function HostedFields({
+  hosted,
+  edit,
+  disabled,
+  onChange,
+}: {
+  hosted: Hosted;
+  edit: HostedEdit;
+  disabled: boolean;
+  onChange: (edit: HostedEdit) => void;
+}) {
+  const { tuning, key } = edit;
+  const { recommended } = hosted;
+  const tune = (change: Partial<HostedTuning>) => onChange({ ...edit, tuning: { ...tuning, ...change } });
+  const changedFrom = (Object.keys(recommended) as Array<keyof HostedTuning>).some((name) => tuning[name] !== recommended[name]);
+  const more = dearer(hosted, tuning);
+  const { keys, where } = PICKS[hosted.provider];
+  return (
+    <fieldset className="detailsForm hostedFields" disabled={disabled}>
+      <legend className="visuallyHidden">{hosted.label} settings</legend>
+      <label className="wide">
+        <span>Model for reading papers</span>
+        <select value={tuning.reader_model} onChange={(event) => tune({ reader_model: event.target.value })}>
+          {hosted.models.map((model) => (
+            <option key={model.id} value={model.id}>
+              {modelLabel(model, recommended.reader_model)}
+            </option>
+          ))}
+        </select>
+        <small>Writes the Guide, summary, explanations and answers. Prices are per million tokens; a page is about 1,400. {more}</small>
+      </label>
+      <label className="wide">
+        <span>Model for harder work</span>
+        <select value={tuning.strong_model} onChange={(event) => tune({ strong_model: event.target.value })}>
+          {hosted.models.map((model) => (
+            <option key={model.id} value={model.id}>
+              {modelLabel(model, recommended.strong_model)}
+            </option>
+          ))}
+        </select>
+        <small>For Think harder, reading maps and literature reviews.</small>
+      </label>
+      <label className="wide">
+        <span>Effort</span>
+        <select value={tuning.effort} onChange={(event) => tune({ effort: event.target.value as Effort })}>
+          {EFFORTS.map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
+              {value === recommended.effort ? ", recommended" : ""}
+            </option>
+          ))}
+        </select>
+        <small>
+          How long both models think before they answer. More effort can help with hard papers, but answers take longer and cost more.
+          Background notes stay on {modelName(hosted.small_model)}.
+        </small>
+      </label>
+      {changedFrom && (
+        <div className="wide">
+          <button type="button" className="textButton" onClick={() => tune(recommended)}>
+            Use the recommended settings
+          </button>
+        </div>
+      )}
+      <label className="wide">
+        <span>API key</span>
+        <input
+          type="password"
+          autoComplete="off"
+          value={key ?? ""}
+          onChange={(event) => onChange({ ...edit, key: event.target.value })}
+          maxLength={1000}
+          placeholder={
+            key !== null || !hosted.key_from
+              ? hosted.env_key
+                ? "Using the key in your .env file"
+                : "Paste your key"
+              : hosted.key_from === "app"
+                ? "Saved. Type to replace it."
+                : "Using the key in your .env file"
+          }
+        />
+        <small>
+          {hosted.key_from === "app" && key === null ? (
+            <button type="button" className="textButton" onClick={() => onChange({ ...edit, key: "" })}>
+              Remove the saved key
+            </button>
+          ) : (
+            <>
+              Get one at{" "}
+              <a href={keys} target="_blank" rel="noreferrer">
+                {where}
+              </a>
+              . It is kept on this computer and sent only to {hosted.provider === "openai" ? "OpenAI" : "Anthropic"}, which bills your use to it.
+            </>
+          )}
+        </small>
+      </label>
+      <p className="wide hint">
+        Paper text, notes and questions are sent to {hosted.provider === "openai" ? "OpenAI" : "Anthropic"}. Guides and summaries already
+        written stay as they are.
+      </p>
+    </fieldset>
   );
 }

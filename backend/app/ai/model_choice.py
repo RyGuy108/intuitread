@@ -1,9 +1,9 @@
-"""Which AI answers: the one set up in .env (Claude, or demo mode), or the reader's own model.
+"""Which AI answers: Claude or ChatGPT (see hosted_models), or the reader's own model.
 
 The choice is made in the app and can change while it runs, so everything that uses the AI holds
-the one ``ModelChoice``, which passes each call on to whichever is chosen now. When the reader's
-model fails, the error is shown. Nothing ever falls back to Claude: someone who picked a model on
-their own computer to keep a paper private must be able to rely on that.
+the one ``ModelChoice``, which passes each call on to whichever is chosen now. When that one fails,
+the error is shown. Nothing ever falls back to another: someone who picked a model on their own
+computer to keep a paper private must be able to rely on that.
 """
 
 import logging
@@ -48,6 +48,7 @@ from app.ai.base import (
 )
 from app.ai.custom_explainer import CustomExplainer
 from app.ai.model_server import Location, ModelClient, ModelServer, ServerKind
+from app.ai.private_file import write_private
 from app.services.evidence_validator import validate_quotes
 
 logger = logging.getLogger(__name__)
@@ -135,14 +136,14 @@ class ModelChoice:
             return None
 
     def save(self, saved: SavedModel) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        partial = self._path.with_suffix(".tmp")
-        partial.unlink(missing_ok=True)
-        partial.touch(mode=0o600)  # it can hold an API key
-        partial.write_text(saved.model_dump_json(indent=2), encoding="utf-8")
-        partial.replace(self._path)
+        write_private(self._path, saved.model_dump_json(indent=2))
         self.saved = saved
         self._own = self._build()
+
+    def use_hosted(self, explainer: Explainer) -> None:
+        """Answer with this one from now on, in place of the reader's own model."""
+        self.default = explainer
+        self.use_default()
 
     def use_default(self) -> None:
         if self.saved is not None and self.saved.active:

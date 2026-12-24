@@ -30,6 +30,12 @@ services:
       ANTHROPIC_NOTES_MODEL: ${ANTHROPIC_NOTES_MODEL:-claude-haiku-5-5}
       ANTHROPIC_EFFORT: ${ANTHROPIC_EFFORT:-medium}
       ANTHROPIC_CACHE_TTL: ${ANTHROPIC_CACHE_TTL:-1h}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.3-astra}
+      OPENAI_READER_MODEL: ${OPENAI_READER_MODEL:-gpt-6.2-sol}
+      OPENAI_NOTES_MODEL: ${OPENAI_NOTES_MODEL:-gpt-6-luna}
+      OPENAI_SCREEN_MODEL: ${OPENAI_SCREEN_MODEL:-gpt-6-luna}
+      OPENAI_EFFORT: ${OPENAI_EFFORT:-medium}
       PREP_ON_UPLOAD: ${PREP_ON_UPLOAD:-true}
       OWN_MODEL_ENABLED: ${OWN_MODEL_ENABLED:-true}
       # Inside a container "localhost" is the container; this is the computer it runs on.

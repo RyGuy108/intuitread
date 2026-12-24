@@ -4654,6 +4654,24 @@ code.citeValue {
   line-height: 1.45;
   color: var(--fg-muted);
 }
+.hostedFields {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.hostedFields .hint,
+.modelNow {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.modelNow {
+  margin-bottom: 14px;
+}
+.answeredBy {
+  margin: 0;
+  font-size: 12px;
+}
 .modelPresets {
   display: flex;
   gap: 8px;

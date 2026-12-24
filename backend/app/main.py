@@ -2,13 +2,15 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import httpx
+import httpx2
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from starlette.responses import Response
 
 from app.ai.base import Explainer
-from app.ai.factory import build_choice, build_explainer
+from app.ai.factory import build_choice
+from app.ai.hosted_models import HostedModels
 from app.api.answer_stream import AnswerStreams
 from app.api.router import api_router
 from app.core.config import Settings, get_settings
@@ -47,6 +49,7 @@ def create_app(
     map_finder: ReadingMapFinder | None = None,
     literature_search: LiteratureSearch | None = None,
     crossref: CrossrefProvider | None = None,
+    hosted_http: httpx2.AsyncClient | None = None,
 ) -> FastAPI:
     """Assemble the API in one place so tests can swap the AI and network pieces."""
     resolved = settings or get_settings()
@@ -103,11 +106,11 @@ def create_app(
     application.state.answers = AnswerStreams()
     application.state.storage = PdfStorage(resolved.storage_dir)
     application.state.memory = ChatMemory(resolved.storage_dir)
-    choice = build_choice(
-        resolved,
-        model_client,
-        explainer or build_explainer(resolved, CostLog(application.state.session_factory).record),
+    hosted = HostedModels(
+        resolved, CostLog(application.state.session_factory).record, http=hosted_http
     )
+    application.state.hosted = hosted
+    choice = build_choice(resolved, model_client, explainer or hosted.explainer())
     application.state.explainer = choice
     arxiv = ArxivProvider(arxiv_client)
     # OpenAlex answers without a key too, on a smaller daily allowance.
