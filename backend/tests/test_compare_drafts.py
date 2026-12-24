@@ -116,17 +116,24 @@ def _report(rows: list[Row]) -> str:
 
 
 def test_equally_good_drafts_hold_up_and_the_report_shows_both() -> None:
-    claude = Claude(_written(), [_judged(), _judged()])
-    rows = _run(claude)
+    rows = _run(Claude(_written(), [_judged()] * 6), 6)
     text = _report(rows)
-    assert verdict(rows).held_up and "**Haiku 5.5 held up** on 2 papers" in text
+    assert verdict(rows).held_up and "**Haiku 5.5 held up** (6 compared)." in text
     assert "FAIL" not in text
     assert "#### Guide by Haiku 5.5" in text and "#### Guide by Sonnet 5.6" in text
     assert "Numbers that are not in the paper: 99.9" in text
     assert "1 of its 2 papers are named in this paper" in text
     # 1,000 tokens written in each call: two by Haiku and two by Sonnet a paper, one by the judge.
     assert "cost $0.0010 a paper with Haiku 5.5 and $0.0200 with Sonnet 5.6" in text
-    assert "This run cost $0.08, $0.04 of it for the judge (Opus 5.5)" in text
+    assert "This run cost $0.25, $0.12 of it for the judge (Opus 5.5)" in text
+
+
+def test_a_draft_that_is_clearly_worse_on_most_papers_does_not_hold_up() -> None:
+    # The cheaper model is A in every other paper.
+    judged = [_judged("B" if n % 2 == 0 else "A", "clear") for n in range(6)]
+    rows = _run(Claude(_written(), judged), 6)
+    assert verdict(rows).held_up is False
+    assert "**Haiku 5.5 did not hold up** (6 compared)." in _report(rows)
 
 
 def test_the_judge_is_not_told_who_wrote_what() -> None:
@@ -146,7 +153,10 @@ def test_mistakes_are_counted_against_whoever_made_them(papers: int) -> None:
     assert [len(r.mistakes("summary", cheap=True)) for r in rows] == [1] * papers
     assert not any(r.mistakes("guide", cheap=False) for r in rows)
     assert all(r.preferred("guide") == "Sonnet 5.6 (clear)" for r in rows)
-    assert not verdict(rows).held_up
+    assert verdict(rows).held_up is None
+    # In a small run, not one is let off.
+    assert sum(not passed for _, passed in verdict(rows).rules) == 3
+    assert "**Too few papers to decide whether Haiku 5.5 holds up**" in _report(rows)
     assert "- MISTAKE: Wrong claim. The paper: Right." in _report(rows)
 
 

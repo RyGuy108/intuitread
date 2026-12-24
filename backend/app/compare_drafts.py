@@ -10,7 +10,8 @@ which, and lists what each gets wrong or leaves out. The report opens with wheth
 held up and what each really cost, and then has every version in full for a person to judge.
 
 It is billed to ANTHROPIC_API_KEY (or the Claude key entered in the app). The estimate is printed
-first; ``--estimate`` stops there and costs nothing. ``--papers 1`` tries it on one paper.
+first; ``--estimate`` stops there and costs nothing. ``--papers 1`` tries it on one paper, too few
+for a verdict.
 Nothing is added to the library.
 """
 
@@ -52,6 +53,8 @@ from app.services.structured_summary import StructuredSummary, cite_points
 
 CHEAP_MODEL = "claude-haiku-5-5"
 LEVEL = Level.UNDERGRAD
+# With fewer papers judged than this, a run says what it saw but not whether the model held up.
+ENOUGH_PAPERS = 5
 
 
 @dataclass(frozen=True)
@@ -317,12 +320,18 @@ async def judge_row(judge: Judge, row: Row) -> None:
 
 @dataclass(frozen=True)
 class Verdict:
-    held_up: bool
+    # None: too few papers to say.
+    held_up: bool | None
     rules: list[tuple[str, bool]]
+
+    def words(self, name: str) -> str:
+        if self.held_up is None:
+            return f"Too few papers to decide whether {name} holds up"
+        return f"{name} {'held up' if self.held_up else 'did not hold up'}"
 
 
 def verdict(rows: Sequence[Row]) -> Verdict:
-    """Decided before any model was run: the cheaper model holds up if all of these do."""
+    """The cheaper model holds up if all of these do, on enough papers."""
     cheap = [row.cheap for row in rows]
     finished = [v for v in cheap if v.summary and v.guide and not v.declined]
     points, dropped = sum(v.points for v in cheap), sum(v.dropped for v in cheap)
@@ -335,7 +344,7 @@ def verdict(rows: Sequence[Row]) -> Verdict:
         )
 
     ours, theirs = mistakes(True), mistakes(False)
-    allowed = max(1, len(judged) // 3)
+    allowed = len(judged) // 3  # none in a run of one or two papers
     extra = sum(
         len(set(row.cheap.empty_sections) - set(row.usual.empty_sections))
         for row in rows
@@ -356,11 +365,13 @@ def verdict(rows: Sequence[Row]) -> Verdict:
         rules.append(
             (
                 f"its {part} was clearly worse on {worse} of {len(judged)} papers (at most "
-                f"{allowed})",
+                f"{allowed} allowed)",
                 bool(judged) and worse <= allowed,
             )
         )
-    return Verdict(all(passed for _, passed in rules), rules)
+    # A paper the cheaper model could not write about tells as much as a judged one.
+    enough = len(judged) + len(rows) - len(finished) >= ENOUGH_PAPERS
+    return Verdict(all(passed for _, passed in rules) if enough else None, rules)
 
 
 def report(rows: Sequence[Row], cheap: str, usual: str, judge: str) -> str:
@@ -371,8 +382,8 @@ def report(rows: Sequence[Row], cheap: str, usual: str, judge: str) -> str:
     lines = [
         f"# First drafts: {names[True]} against {names[False]}",
         "",
-        f"**{names[True]} {'held up' if found.held_up else 'did not hold up'}** on "
-        f"{len(rows)} papers.",
+        f"**{found.words(names[True])}** ({len(rows)} compared"
+        f"{'' if found.held_up is not None else f', at least {ENOUGH_PAPERS} needed'}).",
         "",
         *(f"- {'PASS' if passed else 'FAIL'}: {rule}" for rule, passed in found.rules),
         "",
@@ -540,7 +551,12 @@ def builders(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Compare a cheaper model's first drafts.")
-    parser.add_argument("--papers", type=int, default=len(SOURCES), help="how many papers")
+    parser.add_argument(
+        "--papers",
+        type=int,
+        default=len(SOURCES),
+        help=f"how many papers (a verdict needs {ENOUGH_PAPERS})",
+    )
     parser.add_argument("--model", default=CHEAP_MODEL, help="the cheaper model")
     parser.add_argument("--estimate", action="store_true", help="print the cost and stop")
     parser.add_argument("--folder", type=Path, help="PDFs named by arXiv ID, to skip the download")
@@ -572,7 +588,7 @@ def main() -> int:
         return 0
     rows = asyncio.run(compare(papers, *builders(settings, key, args.model), say))
     print(report(rows, args.model, usual, judge))
-    say(f"Done. {name_of(args.model)} {'held up' if verdict(rows).held_up else 'did not hold up'}.")
+    say(f"Done. {verdict(rows).words(name_of(args.model))}.")
     return 0
 
 
