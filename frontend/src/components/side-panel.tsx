@@ -1390,6 +1390,18 @@ function summaryMarkdown(found: StructuredSummary): string {
 }
 
 
+/** Offers to have the stronger model write a first draft again. */
+function GoDeeper({ what, onClick }: { what: string; onClick: () => void }) {
+  return (
+    <p className="levelNote">
+      This {what} is a quick first draft.{" "}
+      <button className="textButton" onClick={onClick} title="Has the stronger model read the paper and write it again">
+        Go deeper
+      </button>
+    </p>
+  );
+}
+
 /** Problem, method, key results and limitations: written when the reader asks (one AI call) and
  * saved. Every point carries the paper's own sentences; uncited points never reach the page. */
 function StructuredSummaryView({
@@ -1412,11 +1424,12 @@ function StructuredSummaryView({
   const [open, setOpen] = useState<string | null>(null);
   const started = useRef(false);
 
-  async function work(forLevel: Level) {
+  // Written again, it stays as deep as it was.
+  async function work(forLevel: Level, deeper = found !== null && !found.first_draft) {
     setState("working");
     setError(null);
     try {
-      setFound(await client.writeStructuredSummary(paperId, forLevel));
+      setFound(await client.writeStructuredSummary(paperId, forLevel, deeper));
       setState("ready");
     } catch (caught) {
       setError((caught as Error).message);
@@ -1497,6 +1510,7 @@ function StructuredSummaryView({
           {found.level === level ? "Refresh" : `Redo at ${levelLabel(level)} level`}
         </button>
       </div>
+      {found.first_draft && <GoDeeper what="summary" onClick={() => void work(found.level, true)} />}
       {SECTIONS.map(({ id, title }) => {
         const points = found.points.filter((p) => p.section === id);
         return (
@@ -1747,11 +1761,12 @@ function GuidePanel({
   const [error, setError] = useState<string | null>(null);
   const started = useRef(false);
 
-  async function work(forLevel: Level) {
+  // Written again, it stays as deep as it was.
+  async function work(forLevel: Level, deeper = found !== null && !found.first_draft) {
     setState("working");
     setError(null);
     try {
-      setFound(await client.findPrerequisites(paper.id, forLevel));
+      setFound(await client.findPrerequisites(paper.id, forLevel, deeper));
       setState("ready");
     } catch (caught) {
       setError((caught as Error).message);
@@ -1833,6 +1848,7 @@ function GuidePanel({
               </button>
             </p>
           )}
+          {found.first_draft && <GoDeeper what="Guide" onClick={() => void work(found.level, true)} />}
           {found.overview && <Markdown text={found.overview} />}
           <h3 className="guideSection">
             Key concepts {found.concepts.length > 0 && <span>{found.concepts.length}</span>}

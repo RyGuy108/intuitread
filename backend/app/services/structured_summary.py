@@ -39,6 +39,8 @@ class StructuredSummary(BaseModel):
     points: list[CitedPoint] = []
     # Points the AI wrote whose quotes could not be found in the paper, so were left out.
     dropped: int = 0
+    # Written by the cheaper model for first drafts: the reader can ask for a deeper version.
+    first_draft: bool = False
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
@@ -75,7 +77,11 @@ def recite(pages: list[tuple[int, str]], summary: StructuredSummary) -> Structur
     ]
     found = cite_points(pages, points, summary.level)
     return found.model_copy(
-        update={"created_at": summary.created_at, "dropped": summary.dropped + found.dropped}
+        update={
+            "created_at": summary.created_at,
+            "dropped": summary.dropped + found.dropped,
+            "first_draft": summary.first_draft,
+        }
     )
 
 

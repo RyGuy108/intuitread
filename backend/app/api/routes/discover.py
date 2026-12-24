@@ -74,7 +74,7 @@ async def find_prerequisites(
 ) -> Prerequisites | None:
     """Work out what to know and read before this paper (one AI call), and save it."""
     await require_text(session, paper_id, "given a guide")
-    await write_for_reader(prep, paper_id, GUIDE, payload.level)
+    await write_for_reader(prep, paper_id, GUIDE, payload.level, payload.deeper)
     return prereqs.read(paper_id)
 
 

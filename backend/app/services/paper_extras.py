@@ -43,8 +43,10 @@ class GuideExtra:
         # Downloads the recommended papers ahead of time, so Add takes a moment.
         self._prefetch = prefetch
 
-    async def write(self, context: PaperContext, level: Level, on_step: StepWatcher) -> None:
-        request = PrereqRequest(level, on_start=lambda: on_step(WriteStep.WRITING))
+    async def write(
+        self, context: PaperContext, level: Level, deeper: bool, on_step: StepWatcher
+    ) -> None:
+        request = PrereqRequest(level, deeper, on_start=lambda: on_step(WriteStep.WRITING))
         draft = await self._explainer.prerequisites(context, request)
         on_step(WriteStep.CHECKING)
         async with self._sessions() as session:
@@ -63,6 +65,7 @@ class GuideExtra:
                 papers=papers,
                 not_found=checked.not_found,
                 unchecked=checked.unchecked,
+                first_draft=draft.first_draft,
             ),
         )
         self._prefetch([p.link for p in papers if p.link and not p.library_paper_id])
@@ -75,8 +78,12 @@ class SummaryExtra:
         self._explainer = explainer
         self._store = store
 
-    async def write(self, context: PaperContext, level: Level, on_step: StepWatcher) -> None:
-        request = SummaryRequest(level, on_start=lambda: on_step(WriteStep.WRITING))
+    async def write(
+        self, context: PaperContext, level: Level, deeper: bool, on_step: StepWatcher
+    ) -> None:
+        request = SummaryRequest(level, deeper, on_start=lambda: on_step(WriteStep.WRITING))
         draft = await self._explainer.structured_summary(context, request)
         on_step(WriteStep.CHECKING)
-        self._store.write(context.paper_id, cite_points(list(context.pages), draft.points, level))
+        summary = cite_points(list(context.pages), draft.points, level)
+        summary.first_draft = draft.first_draft
+        self._store.write(context.paper_id, summary)

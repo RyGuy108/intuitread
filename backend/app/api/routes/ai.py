@@ -510,7 +510,7 @@ async def write_structured_summary(
 ) -> StructuredSummary | None:
     """Write the problem, method, key results and limitations, each point cited (one AI call)."""
     await require_text(session, paper_id, "summarized")
-    await write_for_reader(prep, paper_id, SUMMARY, payload.level)
+    await write_for_reader(prep, paper_id, SUMMARY, payload.level, payload.deeper)
     return summaries.read(paper_id)
 
 
@@ -526,10 +526,12 @@ async def require_text(session: AsyncSession, paper_id: str, verb: str) -> None:
         )
 
 
-async def write_for_reader(prep: PaperPrep, paper_id: str, name: str, level: Level) -> None:
+async def write_for_reader(
+    prep: PaperPrep, paper_id: str, name: str, level: Level, deeper: bool
+) -> None:
     """Write the Guide or summary now, or join a write of it that is under way."""
     try:
-        await prep.write_extra(paper_id, name, level)
+        await prep.write_extra(paper_id, name, level, deeper)
     except AIRefusedError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     except AIProviderError as error:

@@ -21,6 +21,8 @@ class Prerequisites(BaseModel):
     papers: list[CheckedPaper] = []
     not_found: list[str] = []
     unchecked: list[str] = []
+    # As in StructuredSummary.
+    first_draft: bool = False
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 

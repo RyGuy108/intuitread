@@ -340,6 +340,8 @@ class Models:
     notes: str
     # The first pass over a review's abstracts. The strongest model then rates the best again.
     screen: str
+    # The first version of a paper's Guide and summary. None: the reader model writes them.
+    draft: str | None = None
 
 
 class HostedExplainer(ABC):
@@ -366,6 +368,7 @@ class HostedExplainer(ABC):
         self._reader_model = models.reader
         self._notes_model = models.notes
         self._screen_model = models.screen
+        self._draft_model = models.draft or models.reader
         self.effort = effort
         self._max_tokens = max_tokens
         self._long_term = long_term
@@ -443,8 +446,8 @@ class HostedExplainer(ABC):
         self, paper: PaperContext, request: SummaryRequest
     ) -> SummaryDraft:
         question = Question(summary_instruction(request))
-        out = await self._call(paper, question, Task.SUMMARY, on_start=request.on_start)
-        return SummaryDraft(points=out.points)
+        out, first_draft = await self._draft(paper, question, Task.SUMMARY, request)
+        return SummaryDraft(points=out.points, first_draft=first_draft)
 
     async def compare_take(self, paper: PaperContext, request: CompareRequest) -> CompareDraft:
         question = Question(compare_instruction(request))
@@ -460,8 +463,31 @@ class HostedExplainer(ABC):
 
     async def prerequisites(self, paper: PaperContext, request: PrereqRequest) -> PrereqDraft:
         question = Question(prerequisites_instruction(request))
-        out = await self._call(paper, question, Task.GUIDE, on_start=request.on_start)
-        return PrereqDraft(overview=out.answer, concepts=out.key_terms, papers=out.papers)
+        out, first_draft = await self._draft(paper, question, Task.GUIDE, request)
+        return PrereqDraft(
+            overview=out.answer,
+            concepts=out.key_terms,
+            papers=out.papers,
+            first_draft=first_draft,
+        )
+
+    async def _draft(
+        self,
+        paper: PaperContext,
+        question: Question,
+        task: Task,
+        request: SummaryRequest | PrereqRequest,
+    ) -> tuple[Output, bool]:
+        """The Guide or summary, and whether the model for first drafts wrote it."""
+        if not request.deeper and self._draft_model != self._reader_model:
+            try:
+                out = await self._call(
+                    paper, question, task, model=self._draft_model, on_start=request.on_start
+                )
+                return out, True
+            except AIRefusedError:
+                pass  # as with the notes: the small model turns some biology papers away
+        return await self._call(paper, question, task, on_start=request.on_start), False
 
     async def library_chat(
         self, library: LibraryContext, request: LibraryChatRequest
@@ -578,7 +604,7 @@ class HostedExplainer(ABC):
             return HIGH if hard else MEDIUM
         # Extra effort is for what the reader sees. The small models' background work is not worth
         # paying more for.
-        small = model in (self._notes_model, self._screen_model)
+        small = model in (self._notes_model, self._screen_model, self._draft_model)
         if small and model not in (self._reader_model, self._model) and self.effort != LOW:
             return MEDIUM
         return self.effort

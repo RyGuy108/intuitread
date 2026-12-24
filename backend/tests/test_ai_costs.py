@@ -3,6 +3,7 @@
 import asyncio
 import json
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -27,6 +28,7 @@ from app.ai.base import (
     Target,
     Task,
 )
+from app.ai.hosted_models import HostedModels, Provider, Tuning
 from app.ai.pricing import Tokens, cost_usd
 from app.core.config import Settings
 from app.services.ai_costs import CostLog
@@ -174,6 +176,60 @@ def test_notes_the_small_model_declines_are_written_by_the_reader_model() -> Non
     claude.stops = ["refusal"]
     notes = asyncio.run(_explainer(claude).digest(PAPER, DigestRequest(DigestStage.MAP)))
     assert notes == "A" and [c["model"] for c in claude.calls] == [HAIKU, SONNET]
+
+
+def _drafting(claude: FakeClaude) -> AnthropicExplainer:
+    return AnthropicExplainer(
+        claude,  # type: ignore[arg-type]
+        model=OPUS,
+        reader_model=SONNET,
+        notes_model=HAIKU,
+        draft_model=HAIKU,
+        effort="high",
+        max_tokens=16000,
+    )
+
+
+def test_first_drafts_go_to_the_draft_model_and_deeper_ones_to_the_reader_model() -> None:
+    async def run() -> None:
+        claude = FakeClaude()
+        explainer = _drafting(claude)
+        assert (await explainer.structured_summary(PAPER, SummaryRequest(Level.GRAD))).first_draft
+        assert (await explainer.prerequisites(PAPER, PrereqRequest(Level.GRAD))).first_draft
+        deeper = SummaryRequest(Level.GRAD, deeper=True)
+        assert not (await explainer.structured_summary(PAPER, deeper)).first_draft
+        await explainer.chat(PAPER, ChatRequest("q", Level.GRAD))
+        assert [c["model"] for c in claude.calls] == [HAIKU, HAIKU, SONNET, SONNET]
+        # The cheap copy is kept for minutes and is the same as the notes', the other for an hour.
+        ttls = [c["system"][1]["cache_control"]["ttl"] for c in claude.calls]
+        assert ttls == ["5m", "5m", "1h", "1h"]
+        assert [c["output_config"]["effort"] for c in claude.calls] == ["medium"] * 2 + ["high"] * 2
+
+    asyncio.run(run())
+
+
+def test_a_draft_the_small_model_declines_is_written_by_the_reader_model() -> None:
+    claude = FakeClaude()
+    claude.stops = ["refusal"]
+    draft = asyncio.run(_drafting(claude).prerequisites(PAPER, PrereqRequest(Level.GRAD)))
+    assert not draft.first_draft
+    assert [c["model"] for c in claude.calls] == [HAIKU, SONNET]
+
+
+def test_without_a_draft_model_the_reader_model_writes_everything(tmp_path: Path) -> None:
+    def models(**env: Any) -> HostedModels:
+        return HostedModels(Settings(anthropic_api_key="k", storage_dir=tmp_path, **env))
+
+    for blank in ({}, {"anthropic_draft_model": " "}):
+        explainer = models(**blank).explainer()
+        assert isinstance(explainer, AnthropicExplainer) and explainer.models.draft is None
+    drafting = models(anthropic_draft_model=HAIKU)
+    explainer = drafting.explainer()
+    assert isinstance(explainer, AnthropicExplainer) and explainer.models.draft == HAIKU
+    # Another model chosen in the app for reading papers writes the first version too.
+    chosen = Tuning(reader_model=OPUS, strong_model=OPUS, effort="recommended")
+    explainer = drafting.save(Provider.ANTHROPIC, chosen, None)
+    assert isinstance(explainer, AnthropicExplainer) and explainer.models.draft is None
 
 
 def test_abstracts_are_rated_first_by_the_small_model() -> None:

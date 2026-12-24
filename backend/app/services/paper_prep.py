@@ -68,7 +68,9 @@ class Extra(Protocol):
 
     name: str
 
-    async def write(self, context: PaperContext, level: Level, on_step: StepWatcher) -> None: ...
+    async def write(
+        self, context: PaperContext, level: Level, deeper: bool, on_step: StepWatcher
+    ) -> None: ...
 
 
 async def load_context(session: AsyncSession, paper_id: str, digest: str = "") -> PaperContext:
@@ -108,7 +110,8 @@ class PaperPrep:
         self._no_text: set[str] = set()
         self._slots = asyncio.Semaphore(concurrency)
         self._extras = {extra.name: extra for extra in extras}
-        self._writing: dict[tuple[str, str], tuple[Level, asyncio.Task[None]]] = {}
+        # By paper and extra: the level and depth asked for, and the write.
+        self._writing: dict[tuple[str, str], tuple[tuple[Level, bool], asyncio.Task[None]]] = {}
         self._steps: dict[tuple[str, str], WriteStep] = {}
         # Set once the extras need not wait for the notes (see DigestRequest.on_start).
         self._cached: dict[str, asyncio.Event] = {}
@@ -163,16 +166,18 @@ class PaperPrep:
             if (paper_id, name) in self._writing
         }
 
-    async def write_extra(self, paper_id: str, name: str, level: Level) -> None:
+    async def write_extra(
+        self, paper_id: str, name: str, level: Level, deeper: bool = False
+    ) -> None:
         """Write an extra because the reader asked, again if it is there already. Joins a
         write that is under way. Raises what the AI raises."""
         running = self._writing.get((paper_id, name))
-        if running is not None and running[0] is level:
+        if running is not None and running[0] == (level, deeper):
             await asyncio.shield(running[1])
             return
         if running is not None:
-            running[1].cancel()  # another level: it must not overwrite this one later
-        await asyncio.shield(self._spawn_extra(paper_id, name, level))
+            running[1].cancel()  # another level or depth: it must not overwrite this one later
+        await asyncio.shield(self._spawn_extra(paper_id, name, level, deeper))
 
     async def await_extra(self, paper_id: str, name: str) -> None:
         """Wait until a write of an extra that is under way ends. Never starts one."""
@@ -180,10 +185,14 @@ class PaperPrep:
         if running is not None:
             await asyncio.wait([running[1]])
 
-    def _spawn_extra(self, paper_id: str, name: str, level: Level) -> asyncio.Task[None]:
+    def _spawn_extra(
+        self, paper_id: str, name: str, level: Level, deeper: bool
+    ) -> asyncio.Task[None]:
         key = (paper_id, name)
-        task = asyncio.get_running_loop().create_task(self._run_extra(paper_id, name, level))
-        self._writing[key] = (level, task)
+        task = asyncio.get_running_loop().create_task(
+            self._run_extra(paper_id, name, level, deeper)
+        )
+        self._writing[key] = ((level, deeper), task)
         self._steps[key] = WriteStep.READING
 
         def finished(done: asyncio.Task[None]) -> None:
@@ -202,7 +211,7 @@ class PaperPrep:
         task.add_done_callback(finished)
         return task
 
-    async def _run_extra(self, paper_id: str, name: str, level: Level) -> None:
+    async def _run_extra(self, paper_id: str, name: str, level: Level, deeper: bool) -> None:
         cached = self._cached.get(paper_id)
         if cached is not None:
             await cached.wait()
@@ -212,7 +221,7 @@ class PaperPrep:
         def on_step(step: WriteStep) -> None:
             self._steps[(paper_id, name)] = step
 
-        await self._extras[name].write(context, level, on_step)
+        await self._extras[name].write(context, level, deeper, on_step)
 
     async def wait(self, paper_id: str) -> PrepStatus:
         task = self._tasks.get(paper_id)

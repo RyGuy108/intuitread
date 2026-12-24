@@ -340,6 +340,8 @@ export type SummarySection = "problem" | "method" | "results" | "limitations";
 export interface StructuredSummary {
   level: Level;
   points: Array<{ section: SummarySection; text: string; citations: Citation[] }>;
+  /** Written by the cheaper model for first drafts, so a deeper version can be asked for. */
+  first_draft?: boolean;
   /** Points left out because their quotes could not be found in the paper. */
   dropped: number;
   created_at: string;
@@ -433,6 +435,8 @@ export interface Prerequisites {
   not_found: string[];
   /** Titles that could not be checked because the lookup services were unreachable. */
   unchecked: string[];
+  /** As in StructuredSummary. */
+  first_draft?: boolean;
   created_at: string;
 }
 
@@ -969,8 +973,8 @@ export const client = {
   /** The summary once the write of it that is under way ends; null when none is. */
   awaitStructuredSummary: (paperId: string) =>
     request<StructuredSummary | null>(`/papers/${paperId}/structured-summary?wait=true`),
-  writeStructuredSummary: (paperId: string, level: Level) =>
-    request<StructuredSummary>(`/papers/${paperId}/structured-summary`, json("POST", { level })),
+  writeStructuredSummary: (paperId: string, level: Level, deeper: boolean) =>
+    request<StructuredSummary>(`/papers/${paperId}/structured-summary`, json("POST", { level, deeper })),
   /** The last comparison of the reader's summary with the paper; null before the first. */
   comparison: (paperId: string) => request<TakeComparison | null>(`/papers/${paperId}/comparison`),
   compareTake,
@@ -987,8 +991,8 @@ export const client = {
   /** The Guide once the write of it that is under way ends; null when none is. */
   awaitPrerequisites: (paperId: string) =>
     request<Prerequisites | null>(`/papers/${paperId}/prerequisites?wait=true`),
-  findPrerequisites: (paperId: string, level: Level) =>
-    request<Prerequisites>(`/papers/${paperId}/prerequisites`, json("POST", { level })),
+  findPrerequisites: (paperId: string, level: Level, deeper: boolean) =>
+    request<Prerequisites>(`/papers/${paperId}/prerequisites`, json("POST", { level, deeper })),
   libraryChat: () => request<LibraryMessage[]>("/library/chat"),
   askLibrary: (question: string, level: Level) =>
     request<LibraryMessage[]>("/library/chat", json("POST", { question, level })),
