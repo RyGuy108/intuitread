@@ -34,7 +34,7 @@ const paperName = (paper?: ChatPaper) =>
 
 /** Said where a chat introduces itself. */
 export const CAN_CHANGE =
-  "You can also tell it what to do: make and sort folders, build and reorder reading maps, find and add papers, or mark them read. It does it right away, and you can undo it.";
+  "You can also tell it what to do: make and sort folders, build and reorder reading maps, find and add papers, delete papers, or mark them read. It does it right away, and you can undo it.";
 
 /** The button in a page's header that opens and closes the chat beside it. */
 export function AskButton({ open, onToggle, label = "Ask AI" }: { open: boolean; onToggle: () => void; label?: string }) {

@@ -92,7 +92,10 @@ async def undo(message_id: str, request: Request, session: SessionDep) -> Change
     if changes["undone"]:
         raise HTTPException(status.HTTP_409_CONFLICT, "this has been undone already")
     kept = await undo_changes(
-        session, changes["undo"], partial(discard_paper, request.app.state, session)
+        session,
+        changes["undo"],
+        partial(discard_paper, request.app.state, session),
+        request.app.state.deleted,
     )
     message.extra = {**message.extra, "changes": {**changes, "undone": True, "kept": kept}}
     await session.commit()

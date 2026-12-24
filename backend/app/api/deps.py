@@ -1,3 +1,4 @@
+from functools import partial
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
@@ -5,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.model_choice import ModelChoice
 from app.api.answer_stream import AnswerStreams
+from app.api.discard import discard_paper
 from app.db.models import Paper
 from app.db.session import get_session
 from app.providers.zotero import ZoteroClient
@@ -121,7 +123,13 @@ def get_answers(request: Request) -> AnswerStreams:
 def get_organizer(request: Request) -> Organizer:
     state = request.app.state
     return Organizer(
-        state.explainer, state.list_search, state.importer, state.storage, state.details
+        state.explainer,
+        state.list_search,
+        state.importer,
+        state.storage,
+        state.details,
+        state.deleted,
+        partial(discard_paper, state),
     )
 
 

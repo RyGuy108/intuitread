@@ -1,11 +1,13 @@
 """Asking a chat to do something in the library."""
 
 import json
+import os
 from collections.abc import Callable
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
 from app.ai.base import (
     AIProviderError,
@@ -328,6 +330,116 @@ def test_the_readers_later_work_is_kept(client: TestClient, explainer: ObligingE
     kept = undo(client, answer)
     assert places(client) == {a: "Mine", b: None}
     assert len(kept) == 2 and "Theirs" in kept[1]
+
+
+def saved_files(client: TestClient) -> dict[str, bytes]:
+    root = client.app.state.settings.storage_dir  # type: ignore[attr-defined]
+    files = [p for p in root.rglob("*") if p.is_file() and "deleted" not in p.parts]
+    return {str(p.relative_to(root)): p.read_bytes() for p in files}
+
+
+def test_deleting_papers_and_bringing_them_back(
+    client: TestClient, explainer: ObligingExplainer
+) -> None:
+    # As Postgres does: what belongs to a paper goes with it.
+    engine = client.app.state.engine.sync_engine  # type: ignore[attr-defined]
+    if engine.dialect.name == "sqlite":
+        event.listen(engine, "connect", lambda db, _: db.execute("PRAGMA foreign_keys=ON"))
+        engine.dispose(close=False)
+
+    a, b, c = add(client, "2001.00001", "2001.00002", "2001.00003")
+    inside = folder(client, "Hindu LLM")
+    for paper in (a, b):
+        client.patch(f"/api/v1/papers/{paper}", json={"folder_id": inside, "summary": "Mine"})
+    map_id = reading_map(client, a, b, c)
+    note = {"page_number": 1, "y": 0.5, "text": "Remember this"}
+    assert client.post(f"/api/v1/papers/{a}/margin-notes", json=note).status_code == 201
+    explainer.drafts = [OrganizeDraft(answer="Hello")]
+    tell(client, f"papers/{a}")
+    client.app.state.memory.path(a).write_text("My memory")  # type: ignore[attr-defined]
+
+    def everything() -> list[Any]:
+        kept = ("", "/margin-notes", "/chat", "/text", "/cost")
+        found: list[Any] = [
+            client.get(f"/api/v1/papers/{p}{part}").json() for p in (a, b) for part in kept
+        ]
+        return [*found, on_map(client, map_id), saved_files(client)]
+
+    before = everything()
+    explainer.drafts = [
+        OrganizeDraft(
+            changes=[
+                change(K.DELETE, "P1", "[P2]", "P1"),
+                change(K.DELETE_FOLDER, target="F1"),
+                change(K.MOVE, "P1", into=""),
+            ],
+            answer="I deleted [P1] and [P2]. [P3] is left.",
+        )
+    ]
+    answer = tell(client)
+    assert list(places(client)) == [c] and on_map(client, map_id) == [c]
+    assert client.get("/api/v1/folders").json() == []
+    assert client.get(f"/api/v1/papers/{a}/pdf").status_code == 404
+    assert not [name for name in saved_files(client) if a in name]
+    assert f"](paper:{a})" not in answer["content"] and f"](paper:{c})" in answer["content"]
+    changes = answer["extra"]["changes"]
+    assert [d["text"] for d in changes["done"]] == [
+        "Deleted 2 papers with their notes and highlights",
+        "Deleted the empty folder \u201cHindu LLM\u201d",
+    ]
+    assert len(changes["problems"]) == 1
+
+    assert undo(client, answer) == []
+    assert everything() == before
+    assert client.get(f"/api/v1/papers/{a}/pdf").status_code == 200
+
+
+def test_deleting_maps_and_websites(client: TestClient, explainer: ObligingExplainer) -> None:
+    [a] = add(client, "2001.00001")
+    here, other = reading_map(client, a), reading_map(client, a)
+    site = client.post("/api/v1/web-links", json={"url": "https://example.com/post"}).json()["id"]
+    explainer.drafts = [OrganizeDraft(answer="Hello")]
+    tell(client, f"reading-maps/{other}")
+    explainer.drafts = [
+        OrganizeDraft(changes=[change(K.DELETE, "M1", "M2", "W1")], answer="Deleted.")
+    ]
+    answer = tell(client, f"reading-maps/{here}")
+    assert [m["id"] for m in client.get("/api/v1/reading-maps").json()] == [here]
+    assert client.get("/api/v1/web-links").json() == []
+    assert list(places(client)) == [a]
+    assert "this chat belongs to it" in answer["extra"]["changes"]["problems"][0]
+    undo(client, answer)
+    assert {m["id"] for m in client.get("/api/v1/reading-maps").json()} == {here, other}
+    assert len(client.get(f"/api/v1/reading-maps/{other}/chat").json()) == 2
+    assert [w["id"] for w in client.get("/api/v1/web-links").json()] == [site]
+
+
+def test_the_open_paper_is_not_deleted_from_its_own_chat(
+    client: TestClient, explainer: ObligingExplainer
+) -> None:
+    [a] = add(client, "2001.00001")
+    explainer.drafts = [OrganizeDraft(changes=[change(K.DELETE, "P1")], answer="Deleted.")]
+    changes = tell(client, f"papers/{a}")["extra"]["changes"]
+    assert list(places(client)) == [a]
+    assert changes["done"] == [] and "open here" in changes["problems"][0]
+
+
+def test_what_is_deleted_is_kept_for_a_while_only(
+    client: TestClient, explainer: ObligingExplainer
+) -> None:
+    add(client, "2001.00001", "2001.00002")
+    first = OrganizeDraft(changes=[change(K.DELETE, "P1")], answer="Deleted.")
+    explainer.drafts = [first, first]
+    answer = tell(client)
+    root = client.app.state.settings.storage_dir / "deleted"  # type: ignore[attr-defined]
+    [old] = root.iterdir()
+    os.utime(old, (0, 0))
+    tell(client)
+    assert len(list(root.iterdir())) == 1
+    assert undo(client, answer) == [
+        "\u201cA Study of Topic 2001.00001\u201d could not be brought back."
+    ]
+    assert places(client) == {}
 
 
 def test_what_cannot_be_done_is_said(client: TestClient, explainer: ObligingExplainer) -> None:

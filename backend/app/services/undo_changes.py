@@ -22,6 +22,7 @@ from app.db.models import (
     ReviewPaper,
     WebLink,
 )
+from app.services.deleted_items import DeletedItems
 from app.services.folders import descendants
 from app.services.organizer import folder_is_empty, has_chat, map_paper_ids
 
@@ -39,6 +40,7 @@ async def undo_changes(
     session: AsyncSession,
     steps: Sequence[dict[str, Any]],
     discard: Callable[[Paper], Awaitable[None]],
+    deleted: DeletedItems,
 ) -> list[str]:
     """Undo the steps, the last one first. Returns what was left as it is, and why."""
     kept: list[str] = []
@@ -48,6 +50,9 @@ async def undo_changes(
             note = await _set_back(session, step)
         elif op == "map_papers":
             note = await _papers_back(session, step)
+        elif op == "deleted":
+            back = await deleted.restore(session, step["key"])
+            note = None if back else f"\u201c{step['name']}\u201d could not be brought back."
         elif op == "deleted_folder":
             note = await _folder_back(session, step)
         elif op == "added":
