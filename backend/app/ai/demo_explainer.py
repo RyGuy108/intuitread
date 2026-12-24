@@ -5,6 +5,7 @@ paper, so every downstream path (quote validation, citations, notes) runs end to
 """
 
 import re
+from collections.abc import Awaitable, Callable
 
 from app.ai.base import (
     LEVEL_GUIDE,
@@ -147,6 +148,9 @@ class DemoExplainer:
             return "\n".join(lines)
         terms = _key_terms(" ".join(text for _, text in paper.pages))
         return "## Key terms\n\n" + "\n".join(f"- {t}" for t in terms) if terms else ""
+
+    async def keep_ready(self, paper_id: str, load: Callable[[], Awaitable[PaperContext]]) -> None:
+        return None
 
     async def prerequisites(self, paper: PaperContext, request: PrereqRequest) -> PrereqDraft:
         text = " ".join(text for _, text in paper.pages)

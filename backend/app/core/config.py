@@ -36,7 +36,14 @@ class Settings(BaseSettings):
     # AI. "auto" uses Claude when ANTHROPIC_API_KEY is set and the offline demo explainer otherwise.
     ai_provider: AIProviderName = AIProviderName.AUTO
     anthropic_api_key: SecretStr | None = None
+    # The strongest model: "Think harder" questions, reading maps and literature reviews.
     anthropic_model: str = "claude-opus-5-5"
+    # Everything a reader sees about one paper: the Guide, summary, explanations, answers, Find.
+    # One model for all of it, because Claude's prompt cache is kept per model: a second model
+    # would pay to load the paper again.
+    anthropic_reader_model: str = "claude-sonnet-5-6"
+    # The background reading notes. The cheapest model: they only help the reader model along.
+    anthropic_notes_model: str = "claude-haiku-5-5"
     anthropic_effort: str = "medium"
     # Literature reviews rate many abstracts. Set a cheaper model for that step alone, or leave
     # it unset to use anthropic_model.

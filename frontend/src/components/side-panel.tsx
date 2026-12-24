@@ -35,6 +35,7 @@ import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
 import { MathText } from "./math-text";
 import { NoteEditor } from "./note-editor";
+import { PaperCostView } from "./paper-cost";
 import { SuggestedPapers } from "./paper-suggestions";
 
 export type Tab = "overview" | "guide" | "ask" | "notes";
@@ -90,7 +91,7 @@ interface SidePanelProps {
   /** A snipped region attached to the next question, shown as a thumbnail. */
   attachedImage: string | null;
   onClearAttached: () => void;
-  onAsk: (question: string, options?: { outside?: boolean; attachments?: Attachment[] }) => void;
+  onAsk: (question: string, options?: { outside?: boolean; hard?: boolean; attachments?: Attachment[] }) => void;
   /** Cite searches waiting for their sentences. */
   citing: string[];
   citeError: string | null;
@@ -621,6 +622,10 @@ function OverviewPanel({ paper, level, onTab, onSummary, onJump, onStatus, onEdi
       <Fold title="Cite this paper" lazy>
         <CiteTools paper={paper} onEdit={onEditDetails} />
       </Fold>
+
+      <Fold title="AI cost" lazy>
+        <PaperCostView paperId={paper.id} />
+      </Fold>
     </div>
   );
 }
@@ -860,6 +865,8 @@ function AskPanel({
   const [showMemory, setShowMemory] = useState(false);
   // Answers come from this paper only unless the reader lets in outside papers.
   const [outside, setOutside] = useState(false);
+  // For one question at a time: it costs several times as much, so it is not left on by accident.
+  const [hard, setHard] = useState(false);
   const [reading, setReading] = useState(0);
   const [fileError, setFileError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -909,7 +916,8 @@ function AskPanel({
       onCite(text);
       return;
     }
-    onAsk(text, { outside, attachments: files.length ? files : undefined });
+    onAsk(text, { outside, hard, attachments: files.length ? files : undefined });
+    setHard(false);
     setFiles([]);
     setFileError(null);
   }
@@ -998,6 +1006,7 @@ function AskPanel({
                   <p>{message.content}</p>
                   <AttachmentChips names={message.extra.attachments ?? []} />
                   {message.extra.outside && <p className="scopeTag">Outside papers allowed</p>}
+                  {message.extra.hard && <p className="hint">Answered by the strongest model</p>}
                 </>
               )}
             </div>
@@ -1188,6 +1197,10 @@ function AskPanel({
                   <input type="checkbox" checked={outside} onChange={(event) => setOutside(event.target.checked)} />
                   Outside papers
                 </label>
+                <label className="scopeToggle" title="Tick to have Claude's strongest model answer this one question. Slower, and costs several times as much.">
+                  <input type="checkbox" checked={hard} onChange={(event) => setHard(event.target.checked)} />
+                  Think harder
+                </label>
               </>
             )}
             <span className="pushRight composerActions">
@@ -1293,7 +1306,7 @@ function MemoryView({ paper, onBack }: { paper: Paper; onBack: () => void }) {
       </div>
       <p className="hint">
         The assistant reads this Markdown file before every explanation and answer about this paper, so the
-        explanations and the chat remember each other. Add notes for it below: your background, why you are reading
+        explanations and the chat remember each other. Older messages are shortened for it. Add notes for it below: your background, why you are reading
         the paper, or how you like answers written.
       </p>
       {error && <p className="error" role="alert">{error}</p>}

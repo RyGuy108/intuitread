@@ -175,6 +175,8 @@ export interface ChatMessage {
     found?: boolean;
     /** Questions: outside papers and knowledge were allowed for this one. */
     outside?: boolean;
+    /** Answered by the strongest model. */
+    hard?: boolean;
     /** Explain requests: the reader's own question about the region, if they asked one. */
     question?: string | null;
     /** Questions: the passage the question was about. */
@@ -201,6 +203,17 @@ export interface Memory {
   notes: string;
   /** IntuitRead's own reading notes on the paper, written in the background after upload. */
   reading_notes: string;
+}
+
+/** What the AI calls on a paper cost, in US dollars, from the tokens each really used. */
+export interface PaperCost {
+  cost_usd: number;
+  calls: number;
+  /** Calls left out of the cost, because their model's price is not known. */
+  unpriced_calls: number;
+  tasks: Array<{ task: string; model: string; calls: number; cost_usd: number | null }>;
+  /** Every paper worked on since costs began to be counted. */
+  library: { papers: number; cost_usd: number };
 }
 
 /** How far IntuitRead has read a paper ahead of questions. */
@@ -609,13 +622,15 @@ export const client = {
       label?: string;
       /** A question of the reader's own about the region, instead of a general explanation. */
       question?: string;
+      /** Answer with the strongest model: slower and dearer. */
+      hard?: boolean;
     },
     onText: (text: string) => void,
   ) => streamAnswer<Explanation>(`/papers/${paperId}/explain/stream`, body, onText),
   chat: (paperId: string) => request<ChatMessage[]>(`/papers/${paperId}/chat`),
   ask: (
     paperId: string,
-    body: { question: string; level: Level; focus_text?: string; outside?: boolean; attachments?: Attachment[] },
+    body: { question: string; level: Level; focus_text?: string; outside?: boolean; hard?: boolean; attachments?: Attachment[] },
     onText: (text: string) => void,
   ) =>
     streamAnswer<ChatMessage[]>(`/papers/${paperId}/chat/stream`, body, onText),
@@ -635,6 +650,9 @@ export const client = {
   /** `opened` puts the paper ahead of others waiting to be read. */
   prep: (paperId: string, level: Level, opened = true) =>
     request<Prep>(`/papers/${paperId}/prep?level=${level}&opened=${opened}`),
+  /** The paper is still open: keeps the AI from forgetting it, which would make the next answer slow and dear. */
+  keepReady: (paperId: string) => request<void>(`/papers/${paperId}/keep-ready`, { method: "POST" }),
+  cost: (paperId: string) => request<PaperCost>(`/papers/${paperId}/cost`),
   updateMemory: (paperId: string, notes: string) =>
     request<Memory>(`/papers/${paperId}/memory`, json("PUT", { notes })),
 

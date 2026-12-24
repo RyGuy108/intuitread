@@ -4116,6 +4116,7 @@ a.button {
 }
 .composerBar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 4px 6px 6px 8px;
@@ -5694,6 +5695,35 @@ kbd {
   flex: 1;
   color: var(--fg-muted);
   font-size: 12px;
+}
+
+/* What the AI cost on a paper, in the Overview tab. */
+.costTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.costTable th {
+  padding: 5px 8px 5px 0;
+  font-weight: 400;
+  text-align: left;
+}
+.costTable th small {
+  display: block;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.costTable td {
+  text-align: right;
+  vertical-align: top;
+  padding: 5px 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.costTable tfoot th,
+.costTable tfoot td {
+  border-top: 1px solid var(--line);
+  font-weight: 550;
 }
 
 /* The chat beside a literature review or a reading map --------------------------- */

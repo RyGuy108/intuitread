@@ -112,8 +112,8 @@ If you set `WRITE_API_KEY` in `.env`, add `"env": {"INTUITREAD_API_KEY": "<the s
 | Summary | One structured summary per paper (problem, method, key results, limitations), every point cited with the paper's own sentences and pages; points whose quotes can't be found are left out. Written in the background as soon as the paper is added, then saved. Below it, your own editable summary, with **Copy into my summary**. |
 | Figures | **Figures** in the reader toolbar swaps the pages for a grid of every figure and table with its caption. **Go to page** jumps to it; **Explain** sends it to Ask. Found from the PDF's text, so scanned PDFs show none. |
 | Notes | Every highlight and margin note in page order. Edit or delete any of them in place. |
-| Chat and Explain | One chat per paper. Select text and choose **Explain**, or **Ask in chat** to attach it and then press Explain or ask a question. **Snip** mode (S): click an equation, figure or table, or drag a box, and its image is explained. Answers appear word by word as they are written, with their quotes, checked against the paper, at the end. They come from the paper alone; tick **Outside papers** to let a question bring in other work. |
-| Memory | Explanations and questions share one memory, kept as a Markdown file per paper (`memory/<paper id>.md` in storage) that the assistant reads before every answer. Open **Memory** in the chat to add notes for the assistant or download the file. |
+| Chat and Explain | One chat per paper. Select text and choose **Explain**, or **Ask in chat** to attach it and then press Explain or ask a question. **Snip** mode (S): click an equation, figure or table, or drag a box, and its image is explained. Answers appear word by word as they are written, with their quotes, checked against the paper, at the end. They come from the paper alone; tick **Outside papers** to let a question bring in other work, or **Think harder** to have the strongest model answer that one question. |
+| Memory | Explanations and questions share one memory, kept as a Markdown file per paper (`memory/<paper id>.md` in storage) that the assistant reads before every answer, with older messages shortened. Open **Memory** in the chat to add notes for the assistant or download the file. |
 | Before you read | The Guide tab in the reader, with a level picker, the concepts to know before starting, each with an Explain button, and the papers to read first in reading order, mostly from the paper's own references. Worked out once per paper and level, then saved. |
 | Selecting papers | In the library, drag from an empty part of a row to select every paper the box touches, or drag down the checkboxes. ⌘/Ctrl-click adds one, Shift-click extends, ⌘/Ctrl-A selects all. The bar that appears moves, marks or deletes them together, and dragging a selected paper onto a folder files them all. |
 | Reading maps | Name a topic and how many papers. The AI words the topic as several searches, which run in OpenAlex, Semantic Scholar and arXiv as for a literature review; citations of the closest matches are followed, and the field's most cited papers are put forward beside them. The AI only picks from those real records and puts them in reading order, oldest foundations first. Foundational papers it passed over are listed beside the map, to add if you want them. Untick any, then save them in order, optionally into a new folder. A saved map tracks each paper as Not started, In progress (set when you open it) or Read. |
@@ -125,6 +125,7 @@ If you set `WRITE_API_KEY` in `.env`, add `"env": {"INTUITREAD_API_KEY": "<the s
 | Overview | The first reader tab: paper details, reading status, the cited AI summary (written ahead of time), your own summary with bold, italic, lists and equations, the abstract, and the same citation tools as the Cite button. |
 | Ask with files | Attach up to five PDFs or text/Markdown files to a question in Ask. The assistant can use them but never quotes them as the paper. Ask and Find share one stream; Find answers show as exact quotes with Copy and a page link. |
 | Use from Claude | An MCP server lets Claude Desktop and Claude Code search the library, add papers, read them and leave highlights and notes. See [Use IntuitRead from Claude](#use-intuitread-from-claude). |
+| AI cost | At the bottom of the Overview tab: what the AI has really cost on this paper, by task and model, and the average over your papers. |
 | Your notes, your files | Notes are Markdown. `[[Paper title]]` links notes to papers, each paper lists its backlinks, and you can export a paper's notes as a `.md` file. |
 
 ### Ready before you ask
@@ -132,13 +133,30 @@ If you set `WRITE_API_KEY` in `.env`, add `"env": {"INTUITREAD_API_KEY": "<the s
 Adding a paper starts everything that takes time, so the tabs are filled when you open them:
 
 - the upload answers as soon as the PDF is saved; authors, year and venue follow a few seconds later;
-- Claude reads the paper (two calls), and the Guide and summary (one call each, for your reading
-  level) start as soon as the paper is in Claude's prompt cache, so they pay the cheap cached price;
+- Claude writes short reading notes (two calls to a small model), and the Guide and summary (one call
+  each, for your reading level) start beside them;
 - papers the Guide recommends are downloaded, so **Add** is quick;
 - the browser caches the PDF and, once the paper is open, cuts out its figures and tables.
 
 The paper you open goes ahead of others in line. Papers from Zotero get their Guide and summary when
 first opened. `PREP_ON_UPLOAD=false` turns the AI part off; each piece is then written when asked for.
+
+### What the AI costs
+
+Nearly all the cost of a paper is loading it into Claude and what Claude writes. To keep both down:
+
+- **One model per task.** Reading notes, which you rarely see, go to Haiku (`ANTHROPIC_NOTES_MODEL`).
+  Everything you read about a paper goes to Sonnet (`ANTHROPIC_READER_MODEL`): one model, because
+  Claude's prompt cache is kept per model and a second one would pay to load the paper again.
+  **Think harder**, reading maps and literature reviews use `ANTHROPIC_MODEL` (Opus).
+- **The paper is loaded once.** Calls made at the same moment wait for the first to load it. While you
+  are reading, it is used once more shortly before Claude would forget it (an hour), which costs
+  about a fortieth of loading it again. This stops ten minutes after you leave the page alone.
+- **Less is written and resent.** The reading notes are short, and with each question only the last two
+  exchanges are sent in full. The paper is never shortened, as quotes must match it word for word.
+
+The **AI cost** section of the Overview tab shows what each paper really cost, from the tokens every
+call used. Prices are in `backend/app/ai/pricing.py`; update them there when Claude's change.
 
 Out of scope for now: two-way Zotero sync, the mind-map view, accounts.
 
@@ -146,7 +164,7 @@ Out of scope for now: two-way Zotero sync, the mind-map view, accounts.
 
 - **Backend** (`backend/`): FastAPI, SQLAlchemy (async) and Alembic on PostgreSQL. PDFs are stored on
   disk and their text is extracted per page with pdfium. The AI layer (`app/ai/`) sends the full
-  paper text plus the request to Claude (`claude-opus-5-5` by default) and asks for JSON with the
+  paper text plus the request to Claude (Sonnet, Haiku or Opus, by task) and asks for JSON with the
   explanation and supporting quotes. The paper text sits in a cached prefix, so repeat questions
   on the same paper are cheaper. `app/services/evidence_validator.py` checks every quote against
   the extracted text and attaches its page number.
@@ -202,7 +220,8 @@ docker compose exec backend python -m app.check_ai > ai-check.md
 
 It tries every AI feature on *Attention Is All You Need* (about 20 Claude calls, billed to your
 key), checks known answers and that every quote is in the paper, and saves all the outputs in
-`ai-check.md` for you to read.
+`ai-check.md` for you to read, with what the run cost. To compare models, run it again with
+`docker compose exec -e ANTHROPIC_READER_MODEL=claude-opus-5-5 backend ...`.
 
 To measure the recommendations in reading maps and literature reviews, run:
 

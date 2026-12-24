@@ -3,15 +3,13 @@
 Without this, the reader's first Explain or question had to wait while Claude read the whole
 paper from scratch. Now, right after an upload or import, IntuitRead:
 
-1. sends the paper to Claude once to write a short map (overview, sections, notation). That call
-   also puts the paper in Claude's prompt cache for an hour, so the first question skips the slow
-   read even before the map is done;
-2. then works through every equation, figure and step of the method in a second, deeper pass.
+1. writes a short map (overview, sections, notation) with a small, cheap model;
+2. then works through every equation, figure and step of the method in a second pass.
 
-While the second pass runs, the paper's Guide and structured summary (see
-app.services.paper_extras) are written too, so their tabs are filled before anyone opens them.
-They start once Claude has begun answering the first call: from then on the paper is in the prompt
-cache, and each costs a cheap cached read instead of a full one.
+Beside these, the paper's Guide and structured summary (see app.services.paper_extras) are written,
+so their tabs are filled before anyone opens them. The first of them also puts the paper in the
+prompt cache of the model that answers the reader, so the first question skips the slow read. (If
+one model does everything, they wait until the notes have put it there.)
 
 Papers wait their turn, but one the reader opens goes ahead of the rest.
 
@@ -145,7 +143,7 @@ class PaperPrep:
         self._extras = {extra.name: extra for extra in extras}
         self._writing: dict[tuple[str, str], tuple[Level, asyncio.Task[None]]] = {}
         self._extra_failed: dict[tuple[str, str], float] = {}
-        # Set once Claude has the paper in its prompt cache (or the read ended without it).
+        # Set once the extras need not wait for the notes (see DigestRequest.on_start).
         self._cached: dict[str, asyncio.Event] = {}
 
     def _path(self, paper_id: str, stage: DigestStage) -> Path:

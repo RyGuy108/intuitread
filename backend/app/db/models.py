@@ -153,6 +153,29 @@ class ChatMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class AICall(Base):
+    """The tokens one AI call used and what they cost. Kept when its paper is deleted: the money
+    was still spent."""
+
+    __tablename__ = "ai_calls"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    paper_id: Mapped[str | None] = mapped_column(
+        ForeignKey("papers.id", ondelete="SET NULL"), index=True
+    )
+    # What it was for (app.ai.base.Task).
+    task: Mapped[str] = mapped_column(String(20))
+    model: Mapped[str] = mapped_column(String(100))
+    input_tokens: Mapped[int] = mapped_column(Integer)
+    cache_write_5m_tokens: Mapped[int] = mapped_column(Integer)
+    cache_write_1h_tokens: Mapped[int] = mapped_column(Integer)
+    cache_read_tokens: Mapped[int] = mapped_column(Integer)
+    output_tokens: Mapped[int] = mapped_column(Integer)
+    # At the prices of the day; null when the model's price is not known (app.ai.pricing).
+    cost_usd: Mapped[float | None] = mapped_column(Float)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class LibraryMessage(Base):
     """A message in the library-wide chat, which sees every paper rather than one."""
 

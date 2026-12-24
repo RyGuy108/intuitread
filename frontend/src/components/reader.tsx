@@ -5,6 +5,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { storedLevel, whenIdle } from "@/lib/ahead";
+import { keepWhileReading } from "@/lib/keep-while-reading";
 import { LiveAnswerStore } from "@/lib/live-answer";
 import {
   client,
@@ -461,14 +462,14 @@ export function Reader({ paperId }: { paperId: string }) {
     [paperId, level, enqueue, openAsk],
   );
 
-  function ask(question: string, options: { outside?: boolean; attachments?: Attachment[] } = {}) {
+  function ask(question: string, options: { outside?: boolean; hard?: boolean; attachments?: Attachment[] } = {}) {
     const focus = attached;
     setAttached(null);
     if (focus?.image) {
       // A question about a snipped picture goes with the picture, so the model can see it.
       runExplain(
         { label: focus.label ?? "Snipped region", image: focus.image, source: focus.text, page: focus.page, question },
-        { target: "snip", image_base64: focus.image, text: focus.text || undefined, page_number: focus.page, question },
+        { target: "snip", image_base64: focus.image, text: focus.text || undefined, page_number: focus.page, question, hard: options.hard || undefined },
       );
       return;
     }
@@ -481,6 +482,7 @@ export function Reader({ paperId }: { paperId: string }) {
           level,
           focus_text: focus?.text,
           outside: options.outside || undefined,
+          hard: options.hard || undefined,
           attachments: files.length ? files : undefined,
         },
         onText,
@@ -528,6 +530,10 @@ export function Reader({ paperId }: { paperId: string }) {
       if (timer) clearTimeout(timer);
     };
   }, [paperId]);
+
+  // While someone is reading, the server is told so every minute. It uses the paper once more
+  // shortly before Claude would forget it (an hour), so the next question is still quick and cheap.
+  useEffect(() => keepWhileReading(() => void client.keepReady(paperId).catch(() => undefined)), [paperId]);
 
   // Cite searches run side by side with the chat: they are quick and read nothing but the paper.
   function cite(question: string) {

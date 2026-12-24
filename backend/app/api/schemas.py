@@ -308,6 +308,8 @@ class ExplainIn(BaseModel):
         Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4_000)]
         | None
     ) = None
+    # Answer with the strongest model.
+    hard: bool = False
 
 
 class KeyTermOut(BaseModel):
@@ -388,6 +390,8 @@ class ChatIn(BaseModel):
     # Let the answer bring in other papers and outside knowledge. Off by default: answers come
     # from the open paper only.
     outside: bool = False
+    # Answer with the strongest model.
+    hard: bool = False
     # Documents attached to this question (their text, extracted in the browser).
     attachments: list[Attachment] = Field(default_factory=list, max_length=5)
 
@@ -432,6 +436,30 @@ class BacklinkOut(BaseModel):
     note_id: str | None
     page_number: int | None
     excerpt: str
+
+
+class TaskCostOut(BaseModel):
+    task: str  # app.ai.base.Task
+    model: str
+    calls: int
+    # Null when the model's price is not known.
+    cost_usd: float | None
+
+
+class LibraryCostOut(BaseModel):
+    """Every paper the AI has worked on since costs began to be counted."""
+
+    papers: int
+    cost_usd: float
+
+
+class PaperCostOut(BaseModel):
+    cost_usd: float
+    calls: int
+    # Calls left out of the cost, because their model's price is not known.
+    unpriced_calls: int
+    tasks: list[TaskCostOut]
+    library: LibraryCostOut
 
 
 class AIStatusOut(BaseModel):

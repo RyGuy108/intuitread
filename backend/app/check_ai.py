@@ -6,7 +6,8 @@ The tests never call Claude, so they can't say whether its answers are any good.
 runs each feature on "Attention Is All You Need", checks what can be checked by machine (known
 answers, quotes that are really in the paper, saying so when the paper has no answer), and prints
 every output in full so a person can judge the rest. It makes about 20 calls to Claude, billed to
-ANTHROPIC_API_KEY. Nothing is added to the library.
+ANTHROPIC_API_KEY, and says what they cost. To compare another model on the same questions, set
+ANTHROPIC_READER_MODEL for the run. Nothing is added to the library.
 
 Pass the path of the paper's PDF to skip the download.
 """
@@ -28,6 +29,7 @@ import pypdfium2 as pdfium
 from app.ai.anthropic_explainer import AnthropicExplainer
 from app.ai.base import (
     AIProviderError,
+    AIUse,
     ChatRequest,
     CiteRequest,
     DigestRequest,
@@ -50,6 +52,7 @@ from app.ai.base import (
     ThemeRequest,
 )
 from app.ai.factory import build_explainer
+from app.ai.pricing import cost_usd
 from app.core.config import AIProviderName, get_settings
 from app.services.evidence_validator import validate_quotes
 from app.services.list_chat import check_quotes
@@ -453,7 +456,23 @@ async def run_checks(
     return results
 
 
-def report(results: list[Result], model: str, usage: dict[str, int]) -> str:
+def cost_lines(uses: list[AIUse]) -> list[str]:
+    """What the run cost, by task and model."""
+    costs: dict[tuple[str, str], list[float]] = {}
+    for use in uses:
+        costs.setdefault((use.task.value, use.model), []).append(
+            cost_usd(use.model, use.tokens) or 0.0
+        )
+    total = sum(sum(spent) for spent in costs.values())
+    return [f"Cost: ${total:.3f} at Claude's list prices.", ""] + [
+        f"- {task} ({model}): {len(spent)} calls, ${sum(spent):.3f}"
+        for (task, model), spent in costs.items()
+    ]
+
+
+def report(
+    results: list[Result], model: str, usage: dict[str, int], uses: list[AIUse] | None = None
+) -> str:
     checks = [passed for result in results for _, passed in result.checks]
     lines = [
         "# IntuitRead AI check",
@@ -462,6 +481,8 @@ def report(results: list[Result], model: str, usage: dict[str, int]) -> str:
         "",
         "Tokens: " + (", ".join(f"{k} {v:,}" for k, v in usage.items()) or "not reported"),
     ]
+    if uses:
+        lines += ["", *cost_lines(uses)]
     for result in results:
         lines += ["", f"## {result.name} ({result.seconds:.0f} s)", ""]
         lines += [f"- {'PASS' if passed else 'FAIL'}: {label}" for label, passed in result.checks]
@@ -518,10 +539,19 @@ def main() -> int:
         response = httpx.get(PDF_URL, follow_redirects=True, timeout=60)
         response.raise_for_status()
         data = response.content
-    explainer = build_explainer(settings)
+    uses: list[AIUse] = []
+
+    async def record(use: AIUse) -> None:
+        uses.append(use)
+
+    explainer = build_explainer(settings, record)
     results = asyncio.run(run_checks(explainer, load_paper(data), page_png(data, 3), say))
     usage = dict(explainer.usage) if isinstance(explainer, AnthropicExplainer) else {}
-    print(report(results, settings.anthropic_model, usage))
+    models = (
+        f"{settings.anthropic_reader_model} for the paper, {settings.anthropic_notes_model} for "
+        f"notes, {settings.anthropic_model} for maps and reviews"
+    )
+    print(report(results, models, usage, uses))
     failed = sum(not passed for result in results for _, passed in result.checks)
     say(f"Done. {failed} checks failed." if failed else "Done. Every check passed.")
     return 1 if failed else 0

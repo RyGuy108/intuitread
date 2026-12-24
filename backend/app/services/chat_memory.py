@@ -9,7 +9,7 @@ agent, Obsidian) can read the same file.
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 NOTES_HEADING = "## Notes for the assistant"
@@ -30,6 +30,28 @@ class MemoryTurn:
     page_number: int | None = None
 
 
+# How much of the conversation is sent in full with each question. All of it is paid for again
+# every time, and the paper itself is always there to go back to.
+FULL_TURNS = 4  # the last two questions with their answers
+SHORT_CHARS = 300
+
+
+def condensed(turns: Sequence[MemoryTurn]) -> list[MemoryTurn]:
+    """The conversation as the model reads it: the latest turns whole, earlier ones cut short."""
+    recent = max(0, len(turns) - FULL_TURNS)
+    return [
+        replace(turn, content=_shortened(turn.content)) if i < recent else turn
+        for i, turn in enumerate(turns)
+    ]
+
+
+def _shortened(text: str) -> str:
+    text = text.strip()
+    if len(text) <= SHORT_CHARS:
+        return text
+    return f"{text[:SHORT_CHARS].rsplit(maxsplit=1)[0]} … [shortened]"
+
+
 def _heading(turn: MemoryTurn) -> str:
     if turn.role == "assistant":
         return "### Sentences from the paper" if turn.kind == "cite" else "### IntuitRead"
@@ -45,9 +67,10 @@ def render(title: str, notes: str, turns: Sequence[MemoryTurn], *, omitted: int 
     lines = [
         f"# IntuitRead memory: {title}",
         "",
-        "The assistant reads this whole file before every explanation and answer about this "
-        "paper. Edit the notes below to tell it what to remember: your background, what you "
-        "are reading the paper for, or how you like answers written.",
+        "The assistant reads this file before every explanation and answer about this paper: the "
+        "notes and the latest messages in full, earlier messages shortened. Edit the notes below "
+        "to tell it what to remember: your background, what you are reading the paper for, or "
+        "how you like answers written.",
         "",
         NOTES_HEADING,
         "",

@@ -1,5 +1,6 @@
 import base64
 import binascii
+import logging
 from collections.abc import Sequence
 from typing import Any, Literal
 
@@ -41,18 +42,21 @@ from app.api.schemas import (
     KeyTermOut,
     MemoryIn,
     MemoryOut,
+    PaperCostOut,
     PrepOut,
     SummaryIn,
 )
 from app.core.config import Settings
 from app.db.models import ChatMessage, Paper
-from app.services.chat_memory import ChatMemory, MemoryTurn, render
+from app.services.ai_costs import paper_cost
+from app.services.chat_memory import ChatMemory, MemoryTurn, condensed, render
 from app.services.evidence_validator import is_cut_short, validate_quotes
 from app.services.paper_extras import SUMMARY
 from app.services.paper_prep import PaperPrep, PrepStatus, load_context
 from app.services.structured_summary import StructuredSummary, recite
 
 router = APIRouter(tags=["ai"])
+logger = logging.getLogger(__name__)
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 
@@ -61,7 +65,7 @@ async def ai_status(request: Request, explainer: ExplainerDep) -> AIStatusOut:
     settings: Settings = request.app.state.settings
     return AIStatusOut(
         provider=explainer.name,
-        model=settings.anthropic_model if explainer.name == "anthropic" else None,
+        model=settings.anthropic_reader_model if explainer.name == "anthropic" else None,
     )
 
 
@@ -99,6 +103,34 @@ async def prep_status(
     await load_paper(session, paper_id)
     found = prep.start(paper_id, level, opened=opened)
     return _prep_out(found, prep.writing(paper_id), details.running(paper_id))
+
+
+@router.post("/papers/{paper_id}/keep-ready", status_code=status.HTTP_204_NO_CONTENT)
+async def keep_ready(
+    paper_id: str, session: SessionDep, explainer: ExplainerDep, prep: PrepDep
+) -> Response:
+    """The reader still has the paper open. Claude forgets a paper an hour after its last use, and
+    loading it again is slow and costs about forty times what keeping it does."""
+    await load_paper(session, paper_id)
+
+    async def load() -> PaperContext:
+        context = await load_context(session, paper_id, prep.digest(paper_id))
+        await session.commit()  # hold no database connection while waiting for the AI
+        return context
+
+    try:
+        await explainer.keep_ready(paper_id, load)
+    except AIProviderError as error:
+        # Nothing the reader needs to hear about: the next question loads the paper again.
+        logger.warning("ai.keep_ready_failed", extra={"paper_id": paper_id, "reason": str(error)})
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/papers/{paper_id}/cost", response_model=PaperCostOut)
+async def get_cost(paper_id: str, session: SessionDep) -> PaperCostOut:
+    """What the AI calls on this paper have cost, from the tokens each really used."""
+    await load_paper(session, paper_id)
+    return await paper_cost(session, paper_id)
 
 
 @router.post("/papers/{paper_id}/explain", response_model=ExplainOut)
@@ -177,6 +209,7 @@ async def _explain(
                 image_png=image,
                 memory=await _prompt_memory(session, memory, context, settings.chat_history_limit),
                 question=payload.question,
+                hard=payload.hard,
                 on_text=on_text,
             ),
         )
@@ -210,6 +243,7 @@ async def _explain(
                 "image": image is not None,
                 "question": payload.question,
                 "level": payload.level.value,
+                **({"hard": True} if payload.hard else {}),
             },
         )
         answer = ChatMessage(
@@ -325,6 +359,7 @@ async def _chat(
                 focus_text=payload.focus_text,
                 memory=remembered,
                 outside=payload.outside,
+                hard=payload.hard,
                 attachments=[(a.name, a.text) for a in payload.attachments],
                 on_text=on_text,
             ),
@@ -335,6 +370,8 @@ async def _chat(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
     checked = validate_quotes(context.pages, draft.quotes)
     extra: dict[str, object] = {"outside": True} if payload.outside else {}
+    if payload.hard:
+        extra["hard"] = True
     if payload.focus_text:
         extra["focus"] = payload.focus_text[:2000]
     if payload.attachments:
@@ -549,13 +586,14 @@ async def _write_memory(
 async def _prompt_memory(
     session: AsyncSession, memory: ChatMemory, paper: PaperContext, limit: int
 ) -> str:
-    """The memory file as the model reads it: the notes and the latest ``limit`` messages."""
+    """The memory file as the model reads it: the notes and the latest ``limit`` messages,
+    all but the last few of them shortened."""
     turns = await _turns(session, paper.paper_id)
     recent = turns[-limit:]
     notes = memory.notes(paper.paper_id)
     if not recent and not notes:
         return ""
-    return render(paper.title, notes, recent, omitted=len(turns) - len(recent))
+    return render(paper.title, notes, condensed(recent), omitted=len(turns) - len(recent))
 
 
 def _default_label(target: Target) -> str:

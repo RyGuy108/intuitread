@@ -1,17 +1,20 @@
+import asyncio
 import base64
 import json
+import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 import anthropic
-from anthropic.types.beta import BetaOutputConfigParam
+from anthropic.types.beta import BetaMessage, BetaOutputConfigParam
 from pydantic import BaseModel, ValidationError
 from pydantic_core import from_json
 
 from app.ai.base import (
     AIProviderError,
     AIRefusedError,
+    AIUse,
     AnswerWatcher,
     ChatDraft,
     ChatRequest,
@@ -42,9 +45,12 @@ from app.ai.base import (
     SummaryPoint,
     SummaryRequest,
     SummarySection,
+    Task,
     ThemeDraft,
     ThemeRequest,
+    UseRecorder,
 )
+from app.ai.pricing import Tokens
 from app.ai.prompts import (
     LIBRARY_SYSTEM_PROMPT,
     LIST_SYSTEM_PROMPT,
@@ -72,6 +78,7 @@ from app.ai.prompts import (
 )
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+CACHE_SECONDS = {"5m": 300.0, "1h": 3600.0}
 
 # One output format for every call on a paper. The API renders the format into the prompt, so a
 # different schema per call type (as explain and chat once had) throws the cached paper away
@@ -199,16 +206,30 @@ class AnthropicExplainer:
         max_tokens: int,
         cache_ttl: str = "1h",
         screen_model: str | None = None,
+        reader_model: str | None = None,
+        notes_model: str | None = None,
+        record: UseRecorder | None = None,
     ) -> None:
         self._client = client
+        # The strongest model: hard questions, reading maps and literature reviews.
         self._model = model
+        # Everything the reader sees about one paper. It is one model because the prompt cache is
+        # kept per model.
+        self._reader_model = reader_model or model
+        # The background reading notes.
+        self._notes_model = notes_model or self._reader_model
         # Screening reads many abstracts; a cheaper model can be set for it alone.
         self._screen_model = screen_model or model
         self._effort = effort
         self._max_tokens = max_tokens
         # Tokens used since the app started, by kind.
         self.usage: Counter[str] = Counter()
+        self._record = record
+        self._ttl = cache_ttl
         self._cache = {"type": "ephemeral", "ttl": cache_ttl}
+        # By model and paper: when the cached paper was last used, and the call loading it now.
+        self._used_at: dict[tuple[str, str], float] = {}
+        self._loading: dict[tuple[str, str], asyncio.Event] = {}
 
     async def explain(self, paper: PaperContext, request: ExplainRequest) -> ExplainDraft:
         content: list[dict[str, Any]] = []
@@ -225,35 +246,77 @@ class AnthropicExplainer:
             )
         content.append({"type": "text", "text": explain_instruction(request)})
         messages = [{"role": "user", "content": content}]
-        out = await self._call(paper, messages, on_text=request.on_text)
+        out = await self._call(
+            paper, messages, Task.EXPLAIN, model=self._for(request), on_text=request.on_text
+        )
         return ExplainDraft(explanation=out.answer, key_terms=out.key_terms, quotes=out.quotes)
 
     async def chat(self, paper: PaperContext, request: ChatRequest) -> ChatDraft:
         # Earlier turns come from the memory file inside the instruction, so explanations and
         # chat answers share one history.
         messages: list[dict[str, Any]] = [{"role": "user", "content": chat_instruction(request)}]
-        out = await self._call(paper, messages, on_text=request.on_text)
+        out = await self._call(
+            paper, messages, Task.QUESTION, model=self._for(request), on_text=request.on_text
+        )
         return ChatDraft(answer=out.answer, quotes=out.quotes)
 
     async def digest(self, paper: PaperContext, request: DigestRequest) -> str:
         messages = [{"role": "user", "content": digest_instruction(request)}]
-        out = await self._call(paper, messages, on_start=request.on_start)
+        if self._notes_model != self._reader_model and request.on_start is not None:
+            request.on_start()  # the notes fill a cache of their own: nothing to wait for
+        try:
+            out = await self._call(
+                paper, messages, Task.NOTES, model=self._notes_model, on_start=request.on_start
+            )
+        except AIRefusedError:
+            if self._notes_model == self._reader_model:
+                raise
+            # The small model has no other to fall back on, and turns some biology papers away.
+            out = await self._call(paper, messages, Task.NOTES, on_start=request.on_start)
         return out.answer
 
+    async def keep_ready(self, paper_id: str, load: Callable[[], Awaitable[PaperContext]]) -> None:
+        """Use the cached paper once more when it is about to be forgotten. Each use, at a small
+        fraction of the price of loading it, keeps it for another full term."""
+        key = (self._reader_model, paper_id)
+        term = CACHE_SECONDS[self._ttl]
+        idle = time.monotonic() - self._used_at.get(key, float("-inf"))
+        if not term * 0.7 <= idle < term * 0.97:
+            return  # used not long ago, or already forgotten: loading it again is not worth it
+        last = self._used_at[key]
+        self._used_at[key] = time.monotonic()  # so that a second tab does not do the same
+        try:
+            # The request must match the others up to the cached part, output format included;
+            # that rules out asking for no output at all, so it asks for one token.
+            await self._stream(
+                self._reader_model,
+                self._paper_system(await load(), self._reader_model),
+                [{"role": "user", "content": "Reply with an empty answer."}],
+                OUTPUT_SCHEMA,
+                Task.KEEP_READY,
+                paper_id=paper_id,
+                max_tokens=1,
+            )
+        except BaseException:
+            self._used_at[key] = last
+            raise
+
     async def cite(self, paper: PaperContext, request: CiteRequest) -> CiteDraft:
-        out = await self._call(paper, [{"role": "user", "content": cite_instruction(request)}])
+        out = await self._call(
+            paper, [{"role": "user", "content": cite_instruction(request)}], Task.FIND
+        )
         return CiteDraft(quotes=out.quotes)
 
     async def structured_summary(
         self, paper: PaperContext, request: SummaryRequest
     ) -> SummaryDraft:
         content = summary_instruction(request)
-        out = await self._call(paper, [{"role": "user", "content": content}])
+        out = await self._call(paper, [{"role": "user", "content": content}], Task.SUMMARY)
         return SummaryDraft(points=out.points)
 
     async def prerequisites(self, paper: PaperContext, request: PrereqRequest) -> PrereqDraft:
         content = prerequisites_instruction(request)
-        out = await self._call(paper, [{"role": "user", "content": content}])
+        out = await self._call(paper, [{"role": "user", "content": content}], Task.GUIDE)
         return PrereqDraft(overview=out.answer, concepts=out.key_terms, papers=out.papers)
 
     async def library_chat(
@@ -266,7 +329,7 @@ class AnthropicExplainer:
             {"type": "text", "text": library_block(library), "cache_control": self._cache},
         ]
         messages = [{"role": "user", "content": library_chat_instruction(request)}]
-        out = await self._send(system, messages)
+        out = await self._send(system, messages, Task.LIBRARY)
         return LibraryChatDraft(answer=out.answer, papers=out.papers)
 
     async def list_chat(self, listed: ListContext, request: ListChatRequest) -> ListChatDraft:
@@ -277,59 +340,116 @@ class AnthropicExplainer:
             {"type": "text", "text": list_block(listed), "cache_control": self._cache},
         ]
         messages = [{"role": "user", "content": list_chat_instruction(request)}]
-        out = await self._send_as(_Output, OUTPUT_SCHEMA, system, messages, on_text=request.on_text)
+        task = Task.REVIEW if listed.kind == "review" else Task.MAP
+        out = await self._send_as(
+            _Output, OUTPUT_SCHEMA, system, messages, task, on_text=request.on_text
+        )
         return ListChatDraft(answer=out.answer, quotes=out.quotes, papers=out.papers)
 
     async def reading_map(self, request: ReadingMapRequest) -> ReadingMapDraft:
         system: list[dict[str, Any]] = [{"type": "text", "text": READING_MAP_SYSTEM_PROMPT}]
         messages = [{"role": "user", "content": reading_map_instruction(request)}]
-        out = await self._send(system, messages)
+        out = await self._send(system, messages, Task.MAP)
         return ReadingMapDraft(picks=picks_from_titles(out.papers, request))
 
     async def plan_review(self, request: ReviewPlanRequest) -> ReviewPlanDraft:
         system: list[dict[str, Any]] = [{"type": "text", "text": REVIEW_PLAN_SYSTEM_PROMPT}]
         messages = [{"role": "user", "content": review_plan_instruction(request)}]
-        return await self._send_as(ReviewPlanDraft, PLAN_SCHEMA, system, messages)
+        return await self._send_as(ReviewPlanDraft, PLAN_SCHEMA, system, messages, Task.REVIEW)
 
     async def screen_papers(self, request: ScreenRequest) -> ScreenDraft:
         system: list[dict[str, Any]] = [{"type": "text", "text": SCREEN_SYSTEM_PROMPT}]
         messages = [{"role": "user", "content": screen_instruction(request)}]
         # Many short, independent judgements: low effort keeps a review of 100 papers quick.
         return await self._send_as(
-            ScreenDraft, SCREEN_SCHEMA, system, messages, effort="low", model=self._screen_model
+            ScreenDraft,
+            SCREEN_SCHEMA,
+            system,
+            messages,
+            Task.REVIEW,
+            effort="low",
+            model=self._screen_model,
         )
 
     async def map_themes(self, request: ThemeRequest) -> ThemeDraft:
         system: list[dict[str, Any]] = [{"type": "text", "text": THEME_SYSTEM_PROMPT}]
         messages = [{"role": "user", "content": theme_instruction(request)}]
-        return await self._send_as(ThemeDraft, THEME_SCHEMA, system, messages)
+        return await self._send_as(ThemeDraft, THEME_SCHEMA, system, messages, Task.REVIEW)
+
+    def _for(self, request: ChatRequest | ExplainRequest) -> str:
+        return self._model if request.hard else self._reader_model
+
+    def _paper_system(self, paper: PaperContext, model: str) -> list[dict[str, Any]]:
+        # The instructions and the paper text form a stable prefix shared by every call on the
+        # same paper, so the first cache breakpoint sits right after the paper. The Guide and
+        # summary written on upload fill it, so the reader's first question reads the paper from
+        # cache. The reading notes get a second breakpoint: they change once or twice per paper.
+        # Only the reader model's copy is used all through a visit; the others' calls come close
+        # together, so they take the cheaper five minutes.
+        ttl = self._ttl if model == self._reader_model else "5m"
+        cache = {"type": "ephemeral", "ttl": ttl}
+        record: dict[str, Any] = {"type": "text", "text": record_block(paper)}
+        if paper.digest.strip():
+            record["cache_control"] = cache
+        return [
+            {"type": "text", "text": SYSTEM_PROMPT},
+            {"type": "text", "text": paper_block(paper), "cache_control": cache},
+            record,
+        ]
 
     async def _call(
         self,
         paper: PaperContext,
         messages: list[dict[str, Any]],
+        task: Task,
         *,
+        model: str | None = None,
         on_start: Callable[[], None] | None = None,
         on_text: AnswerWatcher | None = None,
     ) -> _Output:
-        # The instructions and the paper text form a stable prefix shared by every call on the
-        # same paper, so the first cache breakpoint sits right after the paper. The digest call
-        # made on upload writes it, so the reader's first question reads the paper from cache.
-        # The reading notes get a second breakpoint: they change once or twice per paper.
-        record: dict[str, Any] = {"type": "text", "text": record_block(paper)}
-        if paper.digest.strip():
-            record["cache_control"] = self._cache
-        system: list[dict[str, Any]] = [
-            {"type": "text", "text": SYSTEM_PROMPT},
-            {"type": "text", "text": paper_block(paper), "cache_control": self._cache},
-            record,
-        ]
-        return await self._send_as(
-            _Output, OUTPUT_SCHEMA, system, messages, on_start=on_start, on_text=on_text
-        )
+        model = model or self._reader_model
+        key = (model, paper.paper_id)
+        while (loading := self._loading.get(key)) is not None:
+            # Another call is loading this paper: once it begins to answer, this one can read the
+            # paper from the cache instead of paying to load it too. (If that call fails, the
+            # next in line loads it.)
+            await loading.wait()
+        started = time.monotonic()
+        term = CACHE_SECONDS[self._ttl if model == self._reader_model else "5m"]
+        loaded: asyncio.Event | None = None
+        if started - self._used_at.get(key, float("-inf")) >= term:
+            loaded = self._loading[key] = asyncio.Event()
 
-    async def _send(self, system: list[dict[str, Any]], messages: list[dict[str, Any]]) -> _Output:
-        return await self._send_as(_Output, OUTPUT_SCHEMA, system, messages)
+        def finish_loading() -> None:
+            if loaded is not None and not loaded.is_set():
+                loaded.set()
+                del self._loading[key]
+
+        def begun() -> None:
+            self._used_at[key] = max(started, self._used_at.get(key, started))
+            finish_loading()
+            if on_start is not None:
+                on_start()
+
+        try:
+            return await self._send_as(
+                _Output,
+                OUTPUT_SCHEMA,
+                self._paper_system(paper, model),
+                messages,
+                task,
+                model=model,
+                paper_id=paper.paper_id,
+                on_start=begun,
+                on_text=on_text,
+            )
+        finally:
+            finish_loading()
+
+    async def _send(
+        self, system: list[dict[str, Any]], messages: list[dict[str, Any]], task: Task
+    ) -> _Output:
+        return await self._send_as(_Output, OUTPUT_SCHEMA, system, messages, task)
 
     async def _send_as[Draft: BaseModel](
         self,
@@ -337,16 +457,66 @@ class AnthropicExplainer:
         schema: dict[str, Any],
         system: list[dict[str, Any]],
         messages: list[dict[str, Any]],
+        task: Task,
         *,
         effort: str | None = None,
         model: str | None = None,
+        paper_id: str | None = None,
         on_start: Callable[[], None] | None = None,
         on_text: AnswerWatcher | None = None,
     ) -> Draft:
+        for retry in (True, False):
+            response = await self._stream(
+                model or self._model,
+                system,
+                messages,
+                schema,
+                task,
+                effort=effort,
+                paper_id=paper_id,
+                on_start=on_start,
+                on_text=on_text,
+            )
+            # Rarely, Claude's reply does not fit the schema; the same request can then succeed.
+            if response.stop_reason != "schema_enforcement_failed" or not retry:
+                break
+        if response.stop_reason == "refusal":
+            raise AIRefusedError("Claude declined to answer this request")
+        if response.stop_reason == "max_tokens":
+            raise AIProviderError("the answer was cut off; try a smaller selection")
+        if response.stop_reason == "schema_enforcement_failed":
+            raise AIProviderError("Claude returned an answer in the wrong shape")
+        text = _reply(_texts(response))
+        if not text:
+            raise AIProviderError("Claude returned no answer")
+        try:
+            return shape.model_validate(json.loads(text))
+        except (json.JSONDecodeError, ValidationError) as error:
+            raise AIProviderError("Claude returned an answer in the wrong shape") from error
+
+    async def _stream(
+        self,
+        model: str,
+        system: list[dict[str, Any]],
+        messages: list[dict[str, Any]],
+        schema: dict[str, Any],
+        task: Task,
+        *,
+        effort: str | None = None,
+        paper_id: str | None = None,
+        max_tokens: int | None = None,
+        on_start: Callable[[], None] | None = None,
+        on_text: AnswerWatcher | None = None,
+    ) -> BetaMessage:
+        """One request, with its tokens recorded whatever came of it."""
+        # Haiku has no model to fall back on when it declines.
+        fallback: dict[str, Any] = (
+            {} if "haiku" in model else {"betas": [FALLBACK_BETA], "fallbacks": "default"}
+        )
         try:
             async with self._client.beta.messages.stream(
-                model=model or self._model,
-                max_tokens=self._max_tokens,
+                model=model,
+                max_tokens=max_tokens or self._max_tokens,
                 system=system,  # type: ignore[arg-type]
                 messages=messages,  # type: ignore[arg-type]
                 output_config=cast(
@@ -356,8 +526,7 @@ class AnthropicExplainer:
                         "format": {"type": "json_schema", "schema": schema},
                     },
                 ),
-                betas=[FALLBACK_BETA],
-                fallbacks="default",
+                **fallback,
             ) as stream:
                 if on_start is not None or on_text is not None:
                     shown = ""
@@ -387,23 +556,42 @@ class AnthropicExplainer:
         except anthropic.APIConnectionError as error:
             raise AIProviderError("could not reach Claude") from error
 
-        used = response.usage
         self.usage["calls"] += 1
-        self.usage["input"] += used.input_tokens
-        self.usage["cache written"] += used.cache_creation_input_tokens or 0
-        self.usage["cache read"] += used.cache_read_input_tokens or 0
-        self.usage["output"] += used.output_tokens
-        if response.stop_reason == "refusal":
-            raise AIRefusedError("Claude declined to answer this request")
-        if response.stop_reason == "max_tokens":
-            raise AIProviderError("the answer was cut off; try a smaller selection")
-        text = _reply(_texts(response))
-        if not text:
-            raise AIProviderError("Claude returned no answer")
-        try:
-            return shape.model_validate(json.loads(text))
-        except (json.JSONDecodeError, ValidationError) as error:
-            raise AIProviderError("Claude returned an answer in the wrong shape") from error
+        for used_model, tokens in _uses(response):
+            self.usage["input"] += tokens.input
+            self.usage["cache written"] += tokens.cache_write_5m + tokens.cache_write_1h
+            self.usage["cache read"] += tokens.cache_read
+            self.usage["output"] += tokens.output
+            if self._record is not None:
+                await self._record(AIUse(task, used_model, tokens, paper_id))
+        return response
+
+
+def _uses(response: BetaMessage) -> list[tuple[str, Tokens]]:
+    """The billed tokens of a reply by model. There is more than one entry when a model declined
+    part way and another took over: the reply's own usage then covers only the last."""
+    attempts = response.usage.iterations or []
+    if len(attempts) < 2:
+        return [(response.model, _tokens(response.usage))]
+    # An attempt declined before it wrote anything is listed too, but as a rule not billed.
+    return [
+        (getattr(attempt, "model", None) or response.model, _tokens(attempt))
+        for attempt in attempts
+        if attempt.output_tokens
+    ]
+
+
+def _tokens(usage: Any) -> Tokens:
+    written = usage.cache_creation_input_tokens or 0
+    # How much of it was written for an hour, which costs more than for five minutes.
+    hour = usage.cache_creation.ephemeral_1h_input_tokens if usage.cache_creation else 0
+    return Tokens(
+        input=usage.input_tokens,
+        cache_write_5m=written - hour,
+        cache_write_1h=hour,
+        cache_read=usage.cache_read_input_tokens or 0,
+        output=usage.output_tokens,
+    )
 
 
 def _texts(message: Any) -> list[str]:

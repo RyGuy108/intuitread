@@ -71,7 +71,8 @@ needs (leave it empty when answering a question), `quotes` the supporting quotes
 other papers to read (leave it empty unless asked for papers), and `points` a structured \
 summary (leave it empty unless asked for one).
 - Your own reading notes on the paper may follow it in <reading_notes>. Use them to answer \
-quickly, but check what you quote against the paper text itself."""
+quickly. They were written fast and can be wrong or leave things out: the paper text decides, \
+and quotes come from it alone."""
 )
 
 
@@ -219,32 +220,32 @@ def summary_instruction(request: SummaryRequest) -> str:
 
 
 def digest_instruction(request: DigestRequest) -> str:
-    """Asks for reading notes that later answers lean on. They are for the assistant, not shown
-    as an answer, so they favour coverage and page numbers over polish."""
+    """Asks for reading notes that later answers lean on. They are for the assistant, so they are
+    kept short: they are paid for when written and again with every question."""
     common = (
         "Write reading notes on this paper for yourself, to answer a reader's later questions "
         "and explain any passage, equation or figure quickly. Cite pages as (p. N). Do not quote "
-        "at length; leave `quotes` and `key_terms` empty. Put the notes in `answer` as Markdown."
+        "at length; leave `quotes` and `key_terms` empty. Put the notes in `answer` as Markdown.\n"
+        "Nobody reads them for pleasure: write short bullet points, not sentences, with no "
+        "introduction, filler or repetition. Keep every number, symbol, page and qualifier exact."
     )
     if request.stage is DigestStage.MAP:
         return (
-            f"{common}\n\nThis is a quick first pass, so keep it under about 800 words:\n"
+            f"{common}\n\nThis is a quick first pass, so keep it under 350 words:\n"
             "## Overview: the problem, the key idea, the main results and the limitations.\n"
             "## Map: each section in order with its pages and one line on what it does.\n"
             "## Notation: every symbol and abbreviation with what it means and where it is "
-            "defined.\n"
-            "## Key terms: the terms a newcomer needs, one line each."
+            "defined."
         )
     return (
-        f"{common}\n\nYour first-pass notes are in <reading_notes>. Now go deep and add what "
-        "they lack, without repeating them:\n"
+        f"{common}\n\nYour first-pass notes are in <reading_notes>. Now add what they lack, "
+        "without repeating them, in under 600 words:\n"
         "## Method, step by step: how the approach works and why each step is there.\n"
         "## Equations: each numbered or important equation with its page, what every term "
         "means, and the intuition.\n"
         "## Figures and tables: each one with its page, what it shows and the takeaway.\n"
         "## Results and claims: what was measured, against what, and how strong the evidence "
-        "is.\n"
-        "## Likely questions: the questions a reader is likely to ask, each with a short answer."
+        "is."
     )
 
 
