@@ -21,8 +21,9 @@ from app.services.literature_review import clean_queries
 from app.services.literature_search import (
     Candidate,
     LiteratureSearch,
-    SearchUnavailableError,
+    SearchReport,
     ServiceProgress,
+    search_unavailable,
     topic_words,
 )
 from app.services.paper_check import (
@@ -66,6 +67,9 @@ class MapPreview:
     left_out: list[CheckedPaper] = field(default_factory=list)
     # Which services the candidates came from, for the "Found with …" line.
     sources: list[str] = field(default_factory=list)
+    # Services that failed at least one search, and why, for those that said.
+    failed: list[str] = field(default_factory=list)
+    problems: dict[str, str] = field(default_factory=dict)
     candidates: int = 0
 
 
@@ -91,9 +95,9 @@ class ReadingMapFinder:
 
     async def candidates(
         self, topic: str, queries: Sequence[str], watch: MapWatcher | None = None
-    ) -> tuple[list[Candidate], list[str], int]:
-        """Papers to choose from, closest matches first, with the services that found them and
-        how many papers the searches turned up in all."""
+    ) -> tuple[list[Candidate], SearchReport, int]:
+        """Papers to choose from, closest matches first, with what each service did and how many
+        papers the searches turned up in all."""
         years = (None, None)
         now = MapProgress("searching", queries=list(queries))
 
@@ -109,15 +113,14 @@ class ReadingMapFinder:
         )
         if not len(pool):
             if report.failed:
-                raise SearchUnavailableError(
-                    "Some paper search services didn't answer and the others found nothing. "
-                    "Try again in a minute."
+                raise search_unavailable(
+                    "Some paper search services didn't answer and the others found nothing.", report
                 )
             raise NoResultsError(f"No papers found on “{topic}”. Try fewer or broader words.")
         tell(step="citations", unique=len(pool))
         ranked = [c for c in pool.ranked() if not c.record.retracted]
         cited = await self._search.follow_citations(
-            [c.record for c in ranked[:SEEDS]], pool, years, topic, FROM_CITATIONS
+            [c.record for c in ranked[:SEEDS]], pool, years, topic, FROM_CITATIONS, report
         )
         # A field's core papers often word the topic differently (or came before its name), so
         # they rank low in a search however central they are.
@@ -134,7 +137,7 @@ class ReadingMapFinder:
         tell(step="checking")
         await self._search.confirm_arxiv(chosen)
         tell(step="choosing", shortlist=len(chosen))
-        return chosen, [name for name, count in report.found.items() if count], len(pool)
+        return chosen, report, len(pool)
 
     async def preview(
         self,
@@ -150,7 +153,7 @@ class ReadingMapFinder:
         plan = await explainer.plan_review(ReviewPlanRequest(topic))
         # The reader's own words are always one of the searches.
         queries = clean_queries([topic, *plan.queries], topic)
-        found, used, total = await self.candidates(topic, queries, watch)
+        found, report, total = await self.candidates(topic, queries, watch)
         request = ReadingMapRequest(
             topic=topic,
             candidates=[as_map_candidate(c) for c in found],
@@ -172,7 +175,14 @@ class ReadingMapFinder:
             _checked(c, f"Cited by {c.cited_here} of the closest matches on this topic.", library)
             for c in foundations(rest, queries)
         ]
-        return MapPreview(papers=papers, left_out=left_out, sources=used, candidates=total)
+        return MapPreview(
+            papers=papers,
+            left_out=left_out,
+            sources=[name for name, count in report.found.items() if count],
+            failed=report.failed,
+            problems=report.problems,
+            candidates=total,
+        )
 
 
 def as_map_candidate(candidate: Candidate) -> MapCandidate:

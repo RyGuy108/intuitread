@@ -187,11 +187,13 @@ class FakeTopicSearch:
         *,
         cited: list[PaperMetadata] | None = None,
         failed: list[str] | None = None,
+        problems: dict[str, str] | None = None,
     ) -> None:
         self.queries: list[list[str]] = []
         self.results = TOPIC_RESULTS if results is None else results
         self.cited = cited or []
         self.failed = failed or []
+        self.problems = problems or {}
 
     async def search(
         self, queries: Sequence[str], years: Years, watch: SearchWatcher | None = None
@@ -203,7 +205,9 @@ class FakeTopicSearch:
         pool = CandidatePool()
         for rank, record in enumerate(self.results):
             pool.add(record, "fake", 1000.0**-rank)
-        return pool, SearchReport(found={"fake": len(self.results)}, failed=self.failed)
+        return pool, SearchReport(
+            found={"fake": len(self.results)}, failed=self.failed, problems=self.problems
+        )
 
     async def follow_citations(
         self,
@@ -212,6 +216,7 @@ class FakeTopicSearch:
         years: Years,
         topic: str,
         limit: int,
+        report: SearchReport,
     ) -> list[Candidate]:
         return [Candidate(record, {"openalex"}, found_by="citations") for record in self.cited]
 

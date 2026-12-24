@@ -4,12 +4,16 @@
 
 Each topic below comes with papers any expert would expect to see. For each topic this makes a
 reading map and counts how many of them the search put in front of the model and how many it picked,
-then has the model rate them for a literature review beside papers from other fields. It makes 3
+then has the model rate them for a literature review beside papers from other fields. It makes 4
 calls to Claude per topic, billed to ANTHROPIC_API_KEY. Name topics to run only those:
 
     python -m app.check_recommendations "minimum wage"
 
 ``--search-only`` checks the search alone, with the topic as the only query and no calls to Claude.
+
+Most must-have papers can only come from OpenAlex, so a topic it did not answer for says nothing
+about the recommendations. OpenAlex is asked first whether it will cover the run, before any call to
+Claude, and the run stops if it turns the searches away; those topics are listed as not tested.
 """
 # ruff: noqa: E501 - paper titles are long
 
@@ -17,7 +21,7 @@ import argparse
 import asyncio
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import httpx
 
@@ -34,16 +38,26 @@ from app.ai.hosted_explainer import HostedExplainer
 from app.ai.hosted_models import HostedModels
 from app.core.config import get_settings
 from app.providers.arxiv import ArxivProvider
+from app.providers.base import ProviderResponseError
 from app.providers.openalex import OpenAlexProvider
 from app.providers.semantic_scholar import SemanticScholarProvider
 from app.services.literature_review import RELATED, RELEVANT, clean_queries
-from app.services.literature_search import LiteratureSearch, SearchUnavailableError
+from app.services.literature_search import (
+    LiteratureSearch,
+    SearchReport,
+    SearchUnavailableError,
+)
 from app.services.paper_check import title_match
 from app.services.reading_map import NoResultsError, ReadingMapFinder, as_map_candidate
 
 MAP_SIZE = 10
 SAME_PAPER = 0.93
 DECOYS = 6
+# What one topic costs in OpenAlex searches, in dollars, rounded up: each search is run twice (best
+# match, most cited), then citations are followed.
+TOPIC_USD = 0.02
+TOPIC_USD_SEARCH_ONLY = 0.006
+SERVICES = {"openalex": "OpenAlex", "semantic_scholar": "Semantic Scholar", "arxiv": "arXiv"}
 
 # Chosen before any search was run.
 TOPICS: dict[str, tuple[str, ...]] = {
@@ -151,10 +165,42 @@ class Outcome:
     # Must-have papers rated relevant, of those offered; papers from other fields let through.
     rated: int = 0
     wrong: int = 0
+    # Set when OpenAlex did not do its part, so the other numbers mean nothing: why.
+    untested: str = ""
+    # What the services that failed did, for those that failed at least one search.
+    trouble: list[str] = field(default_factory=list)
 
 
 def _find(title: str, titles: Sequence[str]) -> int | None:
     return next((n for n, t in enumerate(titles) if title_match(t, title) >= SAME_PAPER), None)
+
+
+def service_trouble(report: SearchReport) -> list[str]:
+    lines = []
+    for source in report.failed:
+        partly = source in report.found
+        did = "answered only some of the searches" if partly else "did not answer any search"
+        why = f" {report.problems[source]}" if source in report.problems else ""
+        lines.append(f"{SERVICES.get(source, source)} {did}.{why}")
+    return lines
+
+
+async def openalex_problem(openalex: OpenAlexProvider, topics: int, each_usd: float) -> str | None:
+    """Why OpenAlex can't cover a run of this many topics, or None when it can."""
+    try:
+        await openalex.by_ids(["W2741809807"])  # the cheapest request that is still counted
+    except ProviderResponseError as error:
+        return error.advice or "OpenAlex is not answering. Try again later."
+    left, needed = openalex.remaining_usd, topics * each_usd
+    if left is None or left >= needed:
+        return None
+    fits = int(left / each_usd)
+    fewer = f", or name topics to run at most {fits} today" if fits else ""
+    return (
+        f"This run needs about ${needed:.2f} of OpenAlex searches and today's allowance has "
+        f"${left:.2f} left. A free key from openalex.org/settings/api, set as OPENALEX_API_KEY in "
+        f".env, allows $1 a day. Set one{fewer}, or wait for the allowance to refill."
+    )
 
 
 async def check_topic(topic: str, finder: ReadingMapFinder, explainer: Explainer | None) -> Outcome:
@@ -165,11 +211,20 @@ async def check_topic(topic: str, finder: ReadingMapFinder, explainer: Explainer
         if explainer is not None:
             plan = await explainer.plan_review(ReviewPlanRequest(topic))
             queries, criteria = clean_queries([topic, *plan.queries], topic), plan.criteria
-        found, _, _ = await finder.candidates(topic, queries)
+        found, searched, _ = await finder.candidates(topic, queries)
+        result.trouble = service_trouble(searched)
+        if "openalex" in searched.failed and (
+            "openalex" not in searched.found or "openalex" in searched.problems
+        ):
+            result.untested = searched.problems.get("openalex", "OpenAlex did not answer.")
+            result.lines.append(f"NOT TESTED: {result.untested}")
+            return result
         shown = [as_map_candidate(c) for c in found]
         places = {title: _find(title, [c.title for c in shown]) for title in wanted}
         result.offered = sum(n is not None for n in places.values())
         result.lines += [f"Searches: {'; '.join(queries)}", ""]
+        if result.trouble:
+            result.lines += [*result.trouble, "Papers may be missing below because of that.", ""]
         result.lines += [f"- NOT FOUND: {t}" for t, n in places.items() if n is None]
         if explainer is None:
             return result
@@ -211,18 +266,35 @@ async def check_topic(topic: str, finder: ReadingMapFinder, explainer: Explainer
             before = f" (first pass {first.get(number)})" if screen.first_pass else ""
             field = "" if good else "(another field) "
             result.lines.append(f"- {score}{before} {field}{paper.title}")
-    except (AIProviderError, NoResultsError, SearchUnavailableError) as error:
+    except SearchUnavailableError as error:
+        result.untested = str(error)
+        result.lines.append(f"NOT TESTED: {error}")
+    except (AIProviderError, NoResultsError) as error:
         result.lines.append(f"FAILED: {error}")
     return result
 
 
 def report(outcomes: Sequence[Outcome], *, with_model: bool) -> str:
-    def total(name: str) -> int:
-        return sum(getattr(o, name) for o in outcomes)
+    tested = [o for o in outcomes if not o.untested]
 
-    head = [
-        "# How reliable the recommendations are",
-        "",
+    def total(name: str) -> int:
+        return sum(getattr(o, name) for o in tested)
+
+    head = ["# How reliable the recommendations are", ""]
+    if len(tested) < len(outcomes):
+        why = next(o.untested for o in outcomes if o.untested)
+        head += [
+            f"**{len(outcomes) - len(tested)} of {len(outcomes)} topics could not be tested, and "
+            f"are not in the numbers below.** {why}",
+            "",
+        ]
+    # Each once, however many topics it was the same for.
+    trouble = dict.fromkeys(line for o in tested for line in o.trouble)
+    if trouble:
+        head += ["Some searches failed, so some papers may be missing for that reason:", ""]
+        head += [f"- {line}" for line in trouble]
+        head += [""]
+    head += [
         f"- Must-have papers the search found: {total('offered')} of {total('expected')}",
     ]
     if with_model:
@@ -263,21 +335,34 @@ async def main() -> int:
             base_url=settings.arxiv_base_url, timeout=timeout, follow_redirects=True
         ) as arxiv,
     ):
+        provider = OpenAlexProvider(openalex, api_key=secret(settings.openalex_api_key))
+        each_usd = TOPIC_USD_SEARCH_ONLY if explainer is None else TOPIC_USD
+        problem = await openalex_problem(provider, len(chosen), each_usd)
+        if problem is not None:
+            print(f"Stopped before any call to Claude. {problem}", file=sys.stderr)
+            return 1
         finder = ReadingMapFinder(
             LiteratureSearch(
-                openalex=OpenAlexProvider(openalex, api_key=secret(settings.openalex_api_key)),
+                openalex=provider,
                 scholar=SemanticScholarProvider(
                     scholar, api_key=secret(settings.semantic_scholar_api_key)
                 ),
                 arxiv=ArxivProvider(arxiv),
             )
         )
-        outcomes = []
+        outcomes: list[Outcome] = []
         for topic in chosen:  # one at a time: the free search services limit their callers
             print(topic, file=sys.stderr)
             outcomes.append(await check_topic(topic, finder, explainer))
+            if outcomes[-1].untested:
+                break  # the next topics would pay Claude for searches that fail the same way
+    stopped = outcomes[-1].untested
+    for topic in chosen[len(outcomes) :]:
+        outcomes.append(Outcome(topic, [f"## {topic}", "", "NOT TESTED"], untested=stopped))
     print(report(outcomes, with_model=explainer is not None))
-    return 0
+    if stopped:
+        print(f"Stopped early. {stopped}", file=sys.stderr)
+    return 1 if stopped else 0
 
 
 if __name__ == "__main__":

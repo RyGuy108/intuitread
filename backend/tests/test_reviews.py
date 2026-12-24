@@ -86,6 +86,7 @@ class FakeServices:
     def __init__(self) -> None:
         self.requests: list[httpx.Request] = []
         self.openalex_down = False
+        self.allowance_ends_at_citations = False
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -99,6 +100,8 @@ class FakeServices:
         if self.openalex_down:
             return httpx.Response(503)
         chosen = params["filter"]
+        if self.allowance_ends_at_citations and "search:" not in chosen:
+            return httpx.Response(429, json={"reason": "daily_budget"})
         if "search:" in chosen:
             results = SEARCH_HITS
         elif chosen.startswith("openalex:"):
@@ -260,6 +263,7 @@ def test_review_searches_screens_and_follows_citations(
     # 3 hits x 2 queries x (best match, most cited, and full text because so few were found).
     assert stats["sources"] == {"openalex": 18, "arxiv": 0}
     assert stats["failed"] == ["semantic_scholar"]
+    assert "SEMANTIC_SCHOLAR_API_KEY" in stats["problems"]["semantic_scholar"]
     assert stats["unique"] == 3
     assert stats["from_citations"] == 2
     assert (review["relevant"], review["related"]) == (3, 1)
@@ -401,6 +405,16 @@ def test_review_fails_plainly_when_nothing_can_be_searched(
     assert review["status"] == "failed"
     assert "didn't answer" in review["error"]
     assert review["papers"] == []
+
+
+def test_review_says_when_citations_could_not_be_followed(
+    api: TestClient, services: FakeServices
+) -> None:
+    services.allowance_ends_at_citations = True
+    review = run_review(api)
+    assert review["status"] == "done"
+    assert set(review["stats"]["failed"]) == {"semantic_scholar", "openalex"}
+    assert "OPENALEX_API_KEY" in review["stats"]["problems"]["openalex"]
 
 
 def test_review_fails_plainly_when_nothing_can_be_rated(

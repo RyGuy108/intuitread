@@ -46,6 +46,7 @@ from app.services.literature_search import (
     LiteratureSearch,
     SearchUnavailableError,
     ServiceProgress,
+    search_unavailable,
 )
 from app.services.paper_check import title_match
 
@@ -225,9 +226,8 @@ class ReviewRunner:
         pool, report = await self._search.search(queries, years, searching)
         if not len(pool):
             if report.failed:
-                raise SearchUnavailableError(
-                    "Some paper search services didn't answer and the others found nothing. "
-                    "Try again in a minute."
+                raise search_unavailable(
+                    "Some paper search services didn't answer and the others found nothing.", report
                 )
             raise NoPapersError(
                 "The searches found no papers. Try a broader question or a wider range of years."
@@ -241,6 +241,7 @@ class ReviewRunner:
             "stage": "screening",
             "sources": report.found,
             "failed": report.failed,
+            "problems": report.problems,
             "per_query": report.per_query,
             "found": sum(report.found.values()),
             "unique": len(pool),
@@ -271,7 +272,9 @@ class ReviewRunner:
             screened = CandidatePool()
             for candidate in first:
                 screened.add(candidate.record, "search")
-            extra = await self._search.follow_citations(seeds, screened, years, topic, cited_limit)
+            extra = await self._search.follow_citations(
+                seeds, screened, years, topic, cited_limit, report
+            )
             await self._search.confirm_arxiv(extra)
             for candidate in extra:
                 # A search may have found it too, further down than the screening reached.

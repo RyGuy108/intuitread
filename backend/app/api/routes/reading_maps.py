@@ -47,6 +47,8 @@ def _preview_out(topic: str, found: MapPreview) -> ReadingMapPreviewOut:
         papers=found.papers,
         left_out=found.left_out,
         sources=found.sources,
+        failed=found.failed,
+        problems=found.problems,
         candidates=found.candidates,
     )
 
