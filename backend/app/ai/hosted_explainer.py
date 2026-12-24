@@ -26,6 +26,8 @@ from app.ai.base import (
     ChatRequest,
     CiteDraft,
     CiteRequest,
+    CompareDraft,
+    CompareRequest,
     ConnectDraft,
     ConnectRequest,
     DigestRequest,
@@ -57,6 +59,8 @@ from app.ai.base import (
     SummaryPoint,
     SummaryRequest,
     SummarySection,
+    TakePoint,
+    TakeVerdict,
     Task,
     ThemeDraft,
     ThemeRequest,
@@ -75,6 +79,7 @@ from app.ai.prompts import (
     THEME_SYSTEM_PROMPT,
     chat_instruction,
     cite_instruction,
+    compare_instruction,
     connect_instruction,
     digest_instruction,
     explain_instruction,
@@ -144,8 +149,22 @@ OUTPUT_SCHEMA: dict[str, Any] = {
                 "additionalProperties": False,
             },
         },
+        "comparison": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "verdict": {"type": "string", "enum": [v.value for v in TakeVerdict]},
+                    "claim": {"type": "string"},
+                    "text": {"type": "string"},
+                    "quotes": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["verdict", "claim", "text", "quotes"],
+                "additionalProperties": False,
+            },
+        },
     },
-    "required": ["answer", "key_terms", "quotes", "papers", "points"],
+    "required": ["answer", "key_terms", "quotes", "papers", "points", "comparison"],
     "additionalProperties": False,
 }
 
@@ -255,6 +274,7 @@ class Output(BaseModel):
     quotes: list[str] = []
     papers: list[PaperSuggestion] = []
     points: list[SummaryPoint] = []
+    comparison: list[TakePoint] = []
 
 
 class Keep(StrEnum):
@@ -286,6 +306,9 @@ class Call:
     schema: dict[str, Any]
     effort: str
     max_tokens: int
+    # What a listener hears of a reply that is still being written: its answer, or something else
+    # read from the JSON so far.
+    read: Callable[[str], str]
 
 
 class Stop(StrEnum):
@@ -422,6 +445,18 @@ class HostedExplainer(ABC):
         out = await self._call(paper, Question(summary_instruction(request)), Task.SUMMARY)
         return SummaryDraft(points=out.points)
 
+    async def compare_take(self, paper: PaperContext, request: CompareRequest) -> CompareDraft:
+        question = Question(compare_instruction(request))
+        on_points = request.on_points
+        out = await self._call(
+            paper,
+            question,
+            Task.COMPARE,
+            on_text=point_watcher(on_points, _partial) if on_points else None,
+            read=str,  # the whole reply: the points are picked out of it
+        )
+        return CompareDraft(points=out.comparison)
+
     async def prerequisites(self, paper: PaperContext, request: PrereqRequest) -> PrereqDraft:
         out = await self._call(paper, Question(prerequisites_instruction(request)), Task.GUIDE)
         return PrereqDraft(overview=out.answer, concepts=out.key_terms, papers=out.papers)
@@ -556,6 +591,7 @@ class HostedExplainer(ABC):
         hard: bool = False,
         on_start: Callable[[], None] | None = None,
         on_text: AnswerWatcher | None = None,
+        read: Callable[[str], str] | None = None,
     ) -> Output:
         model = model or (self._model if hard else self._reader_model)
         effort = self._effort_for(model, hard=hard)
@@ -598,6 +634,7 @@ class HostedExplainer(ABC):
                 paper_id=paper.paper_id,
                 on_start=begun,
                 on_text=on_text,
+                read=read,
             )
         finally:
             finish_loading()
@@ -618,6 +655,7 @@ class HostedExplainer(ABC):
         paper_id: str | None = None,
         on_start: Callable[[], None] | None = None,
         on_text: AnswerWatcher | None = None,
+        read: Callable[[str], str] | None = None,
     ) -> Draft:
         for retry in (True, False):
             reply = await self._ask(
@@ -630,6 +668,7 @@ class HostedExplainer(ABC):
                 paper_id=paper_id,
                 on_start=on_start,
                 on_text=on_text,
+                read=read,
             )
             # Rarely, a reply does not fit the schema; the same request can then succeed.
             if reply.stop is not Stop.WRONG_SHAPE or not retry:
@@ -662,13 +701,24 @@ class HostedExplainer(ABC):
         max_tokens: int | None = None,
         on_start: Callable[[], None] | None = None,
         on_text: AnswerWatcher | None = None,
+        read: Callable[[str], str] | None = None,
     ) -> Reply:
         """One request, with its tokens recorded whatever came of it."""
         effort = effort or self._effort_for(model)
         # Thinking counts as output, and the highest efforts think at length.
         room = max(self._max_tokens, 64_000) if effort in DEEP_EFFORTS else self._max_tokens
         reply = await self._request(
-            Call(model, system, question, schema, effort, max_tokens or room), on_start, on_text
+            Call(
+                model,
+                system,
+                question,
+                schema,
+                effort,
+                max_tokens or room,
+                read or answer_so_far,
+            ),
+            on_start,
+            on_text,
         )
         self.usage["calls"] += 1
         for used_model, tokens in reply.uses:
@@ -689,14 +739,44 @@ class HostedExplainer(ABC):
     ) -> Reply: ...
 
 
-def answer_so_far(text: str) -> str:
-    """The answer in a reply that is still being written."""
+def _partial(text: str) -> dict[str, Any] | None:
+    """The JSON of a reply that is still being written."""
     try:
         written = from_json(text, allow_partial="trailing-strings")
     except ValueError:
-        return ""
-    answer = written.get("answer") if isinstance(written, dict) else None
+        return None
+    return written if isinstance(written, dict) else None
+
+
+def answer_so_far(text: str) -> str:
+    """The answer in a reply that is still being written."""
+    written = _partial(text)
+    answer = written.get("answer") if written else None
     return answer if isinstance(answer, str) else ""
+
+
+def point_watcher(
+    on_points: Callable[[list[TakePoint]], None],
+    parse: Callable[[str], dict[str, Any] | None],
+) -> AnswerWatcher:
+    """Hears a reply grow, and passes on the points of a comparison as each is finished."""
+    heard = 0
+
+    def on_reply(text: str) -> None:
+        nonlocal heard
+        listed = (parse(text) or {}).get("comparison")
+        # The last one may still be growing. It is complete once the next begins, or at the end.
+        finished = listed[:-1] if isinstance(listed, list) else []
+        if len(finished) == heard:
+            return
+        try:
+            points = [TakePoint.model_validate(item) for item in finished]
+        except ValidationError:
+            return  # not in the right shape: the finished reply is dealt with as a whole
+        heard = len(finished)
+        on_points(points)
+
+    return on_reply
 
 
 def picks_from_titles(papers: list[PaperSuggestion], request: ReadingMapRequest) -> list[MapPick]:

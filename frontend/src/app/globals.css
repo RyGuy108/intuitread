@@ -3816,6 +3816,76 @@ a.button {
   color: var(--ok);
 }
 
+/* The reader's own summary compared with the paper */
+.compareTake {
+  margin-top: 10px;
+}
+.compareStart {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+.compareStart .button {
+  flex: none;
+}
+.compareStart .hint {
+  flex: 1 1 150px;
+  margin: 0;
+}
+.compareTake .turnStatus {
+  margin: 12px 0 0;
+}
+.compareTake > .hint {
+  margin: 12px 0 0;
+}
+.comparisonGroup {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.comparisonGroup h4 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.comparisonGroup.differs h4 {
+  color: var(--danger-text);
+}
+.comparisonGroup.supported h4 {
+  color: var(--ok-text);
+}
+.comparisonGroup ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.comparisonGroup li {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.comparisonGroup li + li {
+  margin-top: 12px;
+}
+.comparisonGroup.supported li + li {
+  margin-top: 6px;
+}
+/* Positioned, so that the hidden "You wrote" scrolls with the panel and can't make the window scroll. */
+.yourWords {
+  position: relative;
+  margin: 0 0 4px;
+  color: var(--fg-muted);
+}
+.yourWords .pageRef {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.yourWords .pageRef:hover {
+  text-decoration: underline;
+}
+
 /* Overview */
 .overviewHead {
   padding: 14px 0 6px;
@@ -6368,4 +6438,56 @@ kbd {
   .webLinks > li {
     padding-inline: 16px;
   }
+}
+
+/* Code and data that go with a paper ----------------------------------------- */
+
+.resources {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.resources > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 0;
+}
+.resources > li + li {
+  border-top: 1px solid var(--line);
+}
+.resourceText {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.resourceText > a {
+  font-weight: 550;
+}
+.resourceQuote {
+  display: block;
+  margin: 4px 0 0 -6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  font-family: var(--serif);
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.resourceQuote:hover {
+  background: var(--bg-row-hover);
+}
+.resourcePage {
+  color: var(--fg-muted);
+  font-family: var(--font);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.resourcesNone {
+  margin: 0;
 }

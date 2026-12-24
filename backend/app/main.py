@@ -37,6 +37,7 @@ from app.services.prerequisites import PrereqStore
 from app.services.reading_map import ReadingMapFinder
 from app.services.storage import PdfStorage
 from app.services.structured_summary import SummaryStore
+from app.services.take_comparison import ComparisonStore
 from app.services.web_page import WebPageReader
 
 USER_AGENT = "IntuitRead/0.1 (paper import)"
@@ -162,6 +163,7 @@ def create_app(
     )
     application.state.prereqs = PrereqStore(resolved.storage_dir)
     application.state.summaries = SummaryStore(resolved.storage_dir)
+    application.state.comparisons = ComparisonStore(resolved.storage_dir)
     fetcher = PdfFetcher(
         pdf_client,
         max_bytes=resolved.max_pdf_bytes,

@@ -129,6 +129,19 @@ export interface Folder {
   created_at: string;
 }
 
+/** A repository, dataset or model that goes with a paper. */
+export interface PaperResource {
+  url: string;
+  name: string;
+  kind: "code" | "dataset" | "model" | "other";
+  site: string;
+  /** "own" when the paper seems to call it its authors'; "cited" when it is only in the references. */
+  role: "own" | "mentioned" | "cited" | "added";
+  page_number: number | null;
+  /** The paper's sentence with the link, or "". */
+  quote: string;
+}
+
 /** A paper that a saved website links to. `link` is what adds it to the library. */
 export interface LinkedPaper {
   label: string;
@@ -331,6 +344,28 @@ export type SummarySection = "problem" | "method" | "results" | "limitations";
 export interface StructuredSummary {
   level: Level;
   points: Array<{ section: SummarySection; text: string; citations: Citation[] }>;
+  /** Points left out because their quotes could not be found in the paper. */
+  dropped: number;
+  created_at: string;
+}
+
+/** How something in the reader's own summary stands against the paper. */
+export type TakeVerdict = "differs" | "missed" | "supported" | "not_in_paper";
+
+export interface TakePoint {
+  verdict: TakeVerdict;
+  /** The reader's words it is about; empty for what they left out. */
+  claim: string;
+  text: string;
+  citations: Citation[];
+}
+
+/** The reader's own summary compared with the paper. */
+export interface TakeComparison {
+  /** The summary as it was when it was compared. */
+  take: string;
+  level: Level;
+  points: TakePoint[];
   /** Points left out because their quotes could not be found in the paper. */
   dropped: number;
   created_at: string;
@@ -733,6 +768,7 @@ interface AnswerEvent<T> {
   searching: string[] | null;
   text: string | null;
   restart: boolean;
+  points?: TakePoint[] | null;
   result: T | null;
   error: string | null;
   status: number | null;
@@ -773,6 +809,27 @@ async function streamAnswer<T>(
   );
 }
 
+/** Compare the reader's summary with the paper, hearing the points found so far as each is added. */
+async function compareTake(
+  paperId: string,
+  take: string,
+  level: Level,
+  onPoints: (points: TakePoint[]) => void,
+): Promise<TakeComparison> {
+  const response = await send(`/papers/${paperId}/comparison/stream`, json("POST", { take, level }));
+  try {
+    if (response.body)
+      for await (const event of readLines<AnswerEvent<TakeComparison>>(response.body)) {
+        if (event.error !== null) throw new ApiError(event.error, event.status ?? 500);
+        if (event.result !== null) return event.result;
+        if (event.points) onPoints(event.points);
+      }
+  } catch (caught) {
+    if (caught instanceof ApiError) throw caught;
+  }
+  throw new ApiError("The connection to the IntuitRead server was lost while comparing. Try again.", 0);
+}
+
 const json = (method: string, body: unknown): RequestInit => ({
   method,
   body: JSON.stringify(body),
@@ -780,6 +837,9 @@ const json = (method: string, body: unknown): RequestInit => ({
 
 export const pdfUrl = (paperId: string) => `${api}/papers/${paperId}/pdf`;
 export const exportUrl = (paperId: string) => `${api}/papers/${paperId}/export.md`;
+/** A folder's papers and notes as a .zip, whose page numbers link back to the app where it is open now. */
+export const folderExportUrl = (folderId: string, app: "obsidian" | "notion") =>
+  `${api}/folders/${folderId}/export/${app}.zip?${new URLSearchParams({ opened_at: window.location.origin })}`;
 
 export const client = {
   /** With a paper, also how much of it the reader's own model can take in at once. */
@@ -803,6 +863,12 @@ export const client = {
   renameFolder: (id: string, name: string) => request<Folder>(`/folders/${id}`, json("PATCH", { name })),
   deleteFolder: (id: string) => request<void>(`/folders/${id}`, { method: "DELETE" }),
 
+  /** The code and data that go with a paper: links in its PDF and those the reader added. */
+  resources: (paperId: string) => request<PaperResource[]>(`/papers/${paperId}/resources`),
+  addResource: (paperId: string, url: string) =>
+    request<PaperResource[]>(`/papers/${paperId}/resources`, json("POST", { url })),
+  removeResource: (paperId: string, url: string) =>
+    request<PaperResource[]>(`/papers/${paperId}/resources?${new URLSearchParams({ url })}`, { method: "DELETE" }),
   webLinks: () => request<WebLink[]>("/web-links"),
   /** Saves the address at once; `readWebLink` then fills in the title and papers. */
   saveWebLink: (url: string, folder_id: string | null, note: string) =>
@@ -918,6 +984,9 @@ export const client = {
     request<StructuredSummary | null>(`/papers/${paperId}/structured-summary?wait=true&level=${level}`),
   writeStructuredSummary: (paperId: string, level: Level) =>
     request<StructuredSummary>(`/papers/${paperId}/structured-summary`, json("POST", { level })),
+  /** The last comparison of the reader's summary with the paper; null before the first. */
+  comparison: (paperId: string) => request<TakeComparison | null>(`/papers/${paperId}/comparison`),
+  compareTake,
   memory: (paperId: string) => request<Memory>(`/papers/${paperId}/memory`),
   /** `opened` puts the paper ahead of others waiting to be read. */
   prep: (paperId: string, level: Level, opened = true) =>

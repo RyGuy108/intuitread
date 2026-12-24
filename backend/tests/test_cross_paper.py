@@ -279,6 +279,7 @@ def test_a_folder_that_cannot_be_asked(client: TestClient, explainer: ScriptedEx
     assert ask(client, top, "Is it slow?")[-1] | {"text": None} == {
         "searching": None,
         "text": None,
+        "points": None,
         "restart": False,
         "result": None,
         "error": "overloaded",

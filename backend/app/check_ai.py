@@ -5,7 +5,7 @@
 The tests never call Claude, so they can't say whether its answers are any good. This does: it
 runs each feature on "Attention Is All You Need", checks what can be checked by machine (known
 answers, quotes that are really in the paper, saying so when the paper has no answer), and prints
-every output in full so a person can judge the rest. It makes about 22 calls to whatever AI
+every output in full so a person can judge the rest. It makes about 23 calls to whatever AI
 is chosen in the app (Claude, ChatGPT or your own model), and says what they cost. To
 compare models, choose another in the app and run it again. Your own model can take hours on a
 laptop. Nothing is added to the library.
@@ -32,6 +32,7 @@ from app.ai.base import (
     AIUse,
     ChatRequest,
     CiteRequest,
+    CompareRequest,
     ConnectRequest,
     DigestRequest,
     DigestStage,
@@ -55,6 +56,7 @@ from app.ai.base import (
     SourcePaper,
     SummaryRequest,
     SummarySection,
+    TakeVerdict,
     Target,
     ThemeRequest,
 )
@@ -69,6 +71,7 @@ from app.services.literature_review import checked_quote
 from app.services.paper_check import normalize_title
 from app.services.pdf_text import extract_pdf
 from app.services.structured_summary import cite_points
+from app.services.take_comparison import TakeChecker
 
 TITLE = "Attention Is All You Need"
 PDF_URL = "https://arxiv.org/pdf/1706.03762"
@@ -363,6 +366,31 @@ async def run_checks(
         result.check(f"no point dropped for its quotes ({found.dropped})", found.dropped == 0)
 
     await step("AI summary", summary)
+
+    async def comparison(result: Result) -> None:
+        take = (
+            "The Transformer drops recurrence and relies on attention. It beats every earlier "
+            "model on all language tasks. It was trained on 8 GPUs. The authors ran it on phones."
+        )
+        draft = await explainer.compare_take(paper, CompareRequest(take, Level.GRAD))
+        found = TakeChecker(paper.pages, take, Level.GRAD).check(draft.points)
+        result.output = f"**{take}**\n\n" + "\n".join(
+            f"- {p.verdict.value}: {p.claim or '(not in the summary)'}. {p.text} "
+            f"({', '.join(c.pages for c in p.citations)})"
+            for p in found.points
+        )
+
+        def verdict(words: str) -> TakeVerdict | None:
+            return next((p.verdict for p in found.points if words in p.claim), None)
+
+        result.check("backs what is right", verdict("recurrence") is TakeVerdict.SUPPORTED)
+        result.check("catches the overstatement", verdict("every earlier") is TakeVerdict.DIFFERS)
+        result.check("says what is not there", verdict("phones") is TakeVerdict.NOT_IN_PAPER)
+        missed = sum(p.verdict is TakeVerdict.MISSED for p in found.points)
+        result.check(f"1 to 4 things missed ({missed})", 1 <= missed <= 4)
+        result.check(f"no point dropped for its quotes ({found.dropped})", found.dropped == 0)
+
+    await step("Your summary compared with the paper", comparison)
 
     async def guide(result: Result) -> None:
         draft = await explainer.prerequisites(paper, PrereqRequest(Level.UNDERGRAD))

@@ -154,6 +154,20 @@ class WebLink(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class PaperResource(Base):
+    """The reader's own changes to the code and data links of a paper: one they added, or one
+    found in the PDF that they took off the list. Those found are read from the PDF each time."""
+
+    __tablename__ = "paper_resources"
+
+    paper_id: Mapped[str] = mapped_column(
+        ForeignKey("papers.id", ondelete="CASCADE"), primary_key=True
+    )
+    url: Mapped[str] = mapped_column(String(1000), primary_key=True)
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class Highlight(Base):
     __tablename__ = "highlights"
 

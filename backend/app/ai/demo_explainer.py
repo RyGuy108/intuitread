@@ -13,6 +13,8 @@ from app.ai.base import (
     ChatRequest,
     CiteDraft,
     CiteRequest,
+    CompareDraft,
+    CompareRequest,
     ConnectDraft,
     Connection,
     ConnectRequest,
@@ -47,6 +49,8 @@ from app.ai.base import (
     SummaryPoint,
     SummaryRequest,
     SummarySection,
+    TakePoint,
+    TakeVerdict,
     Target,
     Theme,
     ThemeDraft,
@@ -145,6 +149,32 @@ class DemoExplainer:
                     SummaryPoint(section=section, text=f"(demo) {sentence}", quotes=[sentence])
                 )
         return SummaryDraft(points=points)
+
+    async def compare_take(self, paper: PaperContext, request: CompareRequest) -> CompareDraft:
+        """Pairs each sentence of the take with the paper's sentence that shares most words with
+        it, and lists the paper's first sentence with none of its words as missed."""
+        sentences = [s for _, text in paper.pages for s in _sentences(text)]
+        points: list[TakePoint] = []
+        for claim in _sentences(request.take):
+            words = _words(claim)
+            best = max(sentences, key=lambda s: len(words & _words(s)), default="")
+            if len(words & _words(best)) >= 2:
+                points.append(TakePoint(verdict=TakeVerdict.SUPPORTED, claim=claim, quotes=[best]))
+            else:
+                points.append(
+                    TakePoint(
+                        verdict=TakeVerdict.NOT_IN_PAPER,
+                        claim=claim,
+                        text="(demo) No sentence of the paper shares its words.",
+                    )
+                )
+        taken = _words(request.take)
+        missed = next((s for s in sentences if not taken & _words(s)), None)
+        if missed:
+            points.append(
+                TakePoint(verdict=TakeVerdict.MISSED, text=f"(demo) {missed}", quotes=[missed])
+            )
+        return CompareDraft(points=points)
 
     async def digest(self, paper: PaperContext, request: DigestRequest) -> str:
         if request.stage is DigestStage.MAP:

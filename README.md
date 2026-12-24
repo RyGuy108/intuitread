@@ -67,7 +67,7 @@ Open **AI model** at the bottom of the library's sidebar, or click the model's n
   | Task | Model | Recommended effort |
   | --- | --- | --- |
   | Background reading notes | The cheapest | Medium |
-  | Guide, summary, Explain, questions, Find, Ask this folder | For reading papers | Medium |
+  | Guide, summary, Explain, questions, Find, Ask this folder, comparing your summary | For reading papers | Medium |
   | Connect | For reading papers | Low |
   | Rating papers in a literature review | The cheapest, then the one for harder work | Low |
   | Planning a review, its themes, reading maps | For harder work | Medium |
@@ -188,6 +188,7 @@ If you set `WRITE_API_KEY` in `.env`, add `"env": {"INTUITREAD_API_KEY": "<the s
 | Citations in the paper | In-line citations such as [12] or (Kingma & Ba, 2014) are clickable. Hover to read the reference, click to jump to it in the reference list, then **Back to page N** (or Alt+Left) to return. Uses the PDF's own links when it has them; otherwise the reference list is read from the text (numbered, lettered and author-year lists). Links to sections, figures and web addresses work too. Scanned PDFs and superscript citation numbers without links are not recognised. |
 | Figures and equations in place | Rest the pointer on "Figure 3", "Table 2", "Eq. (5)" or "from (5)" to see it right there, with its caption, or for an equation with the lines after it that say what its symbols mean. If it is already in view, it is outlined instead. **Keep open** holds it at the top of the side panel while you read on; click the words to go to it, then **Back to page N**. No AI is used. Works from the PDF's text, so not in scanned PDFs; equations need a printed number at the right of the column. |
 | Summary | One structured summary per paper (problem, method, key results, limitations), every point cited with the paper's own sentences and pages; points whose quotes can't be found are left out. Written in the background as soon as the paper is added, then saved. Below it, your own editable summary, with **Copy into my summary**. |
+| Your take, then compare | Write **My summary** in the Overview tab in your own words, then press **Compare with the paper**. It shows what the paper says differently, what you left out, what the paper backs and what it does not mention, each with the paper's own sentences to click. Points appear as they are found, and points whose quotes can't be found are left out. The last comparison is saved. One AI call each time, on the model for reading papers. |
 | Figures | **Figures** in the reader toolbar swaps the pages for a grid of every figure and table with its caption. **Go to page** jumps to it; **Explain** sends it to Ask; **Keep open** holds it in the side panel. Found from the PDF's text, so scanned PDFs show none. |
 | Notes | Every highlight and margin note in page order. Edit or delete any of them in place. |
 | Chat and Explain | One chat per paper. Select text and choose **Explain**, or **Ask in chat** to attach it and then press Explain or ask a question. **Snip** mode (S): click an equation, figure or table, or drag a box, and its image is explained. Answers appear word by word as they are written, with their quotes, checked against the paper, at the end. They come from the paper alone; tick **Outside papers** to let a question bring in other work, or **Think harder** to have the strongest model answer that one question. |
@@ -205,11 +206,12 @@ If you set `WRITE_API_KEY` in `.env`, add `"env": {"INTUITREAD_API_KEY": "<the s
 | Connect a passage | Select text in a paper and choose **Connect** to see what your other papers say about it. The closest passages of the whole library are listed at once, without AI. Then one AI call sorts out those that contradict, agree with, define or add to the selected text, each with a sentence on how. Click one to open that paper there in a new tab, or **Add to my notes** to keep it as a note with a link to the other paper. Passages are found by the words they share, so one that says the same in quite different words can be missed; selecting a single term finds more. |
 | Search inside papers | The library's search box also looks through the text of every paper, and your highlights, margin notes and summaries, as you type. Results are whole sentences with their page, grouped by paper; a sentence that defines the term, or gives its abbreviation, is among the first shown. Click one to open the paper there, and go back to find the results as you left them. Words match by their start and however they are hyphenated; put a phrase in quotes. It searches the open folder and status only, and uses no AI. Scanned PDFs have no text to search, and the results say how many there are. |
 | Overview | The first reader tab: paper details, reading status, the cited AI summary (written ahead of time), your own summary with bold, italic, lists and equations, the abstract, and the same citation tools as the Cite button. |
+| Code and data | On the Overview tab: the GitHub and GitLab repositories, and the Hugging Face, Zenodo and Kaggle datasets and models, that the paper links to. Each shows the paper's own sentence about it and its page; click it to go there. The authors' own come first, as far as the wording tells, and those only in the references last. **Add link** adds one the paper leaves out, and any can be removed. Read from the PDF, with no AI and no web request, so nothing is found in scans. |
 | Ask with files | Attach up to five PDFs or text/Markdown files to a question in Ask. The assistant can use them but never quotes them as the paper. Ask and Find share one stream; Find answers show as exact quotes with Copy and a page link. |
 | Your own model | Experimental. **AI model** in the library's sidebar switches from Claude to a model in Ollama or LM Studio, or a hosted one, and tests it first. See [Use your own model](#use-your-own-model-experimental). |
 | Use from Claude | An MCP server lets Claude Desktop and Claude Code search the library, add papers, read them and leave highlights and notes. See [Use IntuitRead from Claude](#use-intuitread-from-claude). |
 | AI cost | At the bottom of the Overview tab: what the AI has really cost on this paper, by task and model, and the average over your papers. |
-| Your notes, your files | Notes are Markdown. `[[Paper title]]` links notes to papers, each paper lists its backlinks, and you can export a paper's notes as a `.md` file. |
+| Your notes, your files | Notes are Markdown. `[[Paper title]]` links notes to papers, each paper lists its backlinks, and you can export a paper's notes as a `.md` file. **Export notes** on a folder's page exports every paper in it, and in the folders inside it, as a .zip for Obsidian or Notion: your summary, highlights and margin notes, and the websites kept there, with each page number linking back to its passage in IntuitRead (while the app is running). In Obsidian, unzip it into your vault. In Notion, type `/zip` on a page and upload it. Links between papers become links between the notes. |
 
 ### Ready before you ask
 
@@ -318,7 +320,7 @@ answers are good, choose Claude, ChatGPT or your own model in the app and run:
 docker compose exec backend python -m app.check_ai > ai-check.md
 ```
 
-It tries every AI feature on *Attention Is All You Need* (about 22 calls, billed to your
+It tries every AI feature on *Attention Is All You Need* (about 23 calls, billed to your
 key), checks known answers and that every quote is in the paper, and saves all the outputs in
 `ai-check.md` for you to read, with what the run cost. To compare models, choose
 another one in the app and run it again.

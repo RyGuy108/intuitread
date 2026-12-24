@@ -32,13 +32,16 @@ import { PLAN_USAGE_URL } from "@/lib/model-choice";
 import { pageLabel, shownQuote } from "@/lib/quotes";
 
 import { ArrowRight, BookIcon, Check, ChevronDown, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, RouteIcon, Search, Trash } from "./icons";
+import { Citations } from "./citations";
 import { CiteTools } from "./cite-tools";
 import { ConnectView } from "./connect-view";
+import { CompareTake } from "./compare-take";
 import { FeatureLink } from "./feature-link";
 import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
 import { MathText } from "./math-text";
 import { NoteEditor } from "./note-editor";
+import { PaperResources } from "./paper-resources";
 import { PaperCostView } from "./paper-cost";
 import { SuggestedPapers } from "./paper-suggestions";
 
@@ -599,6 +602,8 @@ function OverviewPanel({ paper, level, onTab, onSummary, onJump, onStatus, onEdi
         </button>
       </Fold>
 
+      <PaperResources key={paper.id} paperId={paper.id} onJump={onJump} />
+
       <section className="card" aria-labelledby="ai-summary">
         <h3 id="ai-summary" className="cardTitle">
           AI summary
@@ -637,6 +642,7 @@ function OverviewPanel({ paper, level, onTab, onSummary, onJump, onStatus, onEdi
           rows={6}
           placeholder="Summarize the paper in your own words. Markdown, equations and [[links]] to other papers work here."
         />
+        <CompareTake paperId={paper.id} take={text} level={level} onJump={onJump} />
       </section>
 
       <Fold title="Abstract" defaultOpen={!paper.summary.trim()}>
@@ -658,30 +664,6 @@ function OverviewPanel({ paper, level, onTab, onSummary, onJump, onStatus, onEdi
         <PaperCostView paperId={paper.id} />
       </Fold>
     </div>
-  );
-}
-function Citations({
-  citations,
-  onJump,
-}: {
-  citations: Citation[];
-  onJump: (page: number, quote?: string, pageEnd?: number | null) => void;
-}) {
-  if (!citations.length) return null;
-  return (
-    <ul className="citations" aria-label="Sources in the paper">
-      {citations.map((citation, index) => (
-        <li key={index}>
-          <button
-            onClick={() => onJump(citation.page_number, citation.quote, citation.page_end)}
-            title="Go to this sentence in the paper"
-          >
-            <q>{shownQuote(citation.quote)}</q>
-            <span className="pageRef">{pageLabel(citation)}</span>
-          </button>
-        </li>
-      ))}
-    </ul>
   );
 }
 

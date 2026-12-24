@@ -1,7 +1,7 @@
 """a chat about the papers of a folder: add list_messages.folder_id
 
-Revision ID: 20261224_08
-Revises: 20261224_07
+Revision ID: 20261224_09
+Revises: 20261224_08
 Create Date: 2026-12-24 18:30:00
 """
 
@@ -10,8 +10,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "20261224_08"
-down_revision: str | None = "20261224_07"
+revision: str = "20261224_09"
+down_revision: str | None = "20261224_08"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

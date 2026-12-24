@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchPdfAhead, loadViewerAhead, storedLevel, whenIdle } from "@/lib/ahead";
 import {
   client,
+  folderExportUrl,
   READING_STATUS,
   type DuplicateGroup,
   type Folder,
@@ -518,6 +519,10 @@ export function Library() {
     });
   }
 
+  // Whatever the search and status filter hide: an export takes the whole folder.
+  const canExport =
+    view.kind === "folder" &&
+    [view.id, ...descendants(folders, view.id)].some((id) => [...papers, ...links].some((item) => item.folder_id === id));
   const folderView = view.kind === "folder" ? folders.find((f) => f.id === view.id) : undefined;
   const heading =
     view.kind === "all" ? "All papers" : view.kind === "unfiled" ? "Unfiled" : (folderView?.name ?? "Folder");
@@ -847,6 +852,31 @@ export function Library() {
               />
             )}
             <span className="headerSpacer" />
+            {view.kind === "folder" && !renaming && (
+              <Menu
+                label="Export notes"
+                align="end"
+                disabled={!canExport}
+                title={canExport ? undefined : "This folder is empty"}
+                button={
+                  <>
+                    <Download /> Export notes <ChevronDown />
+                  </>
+                }
+                items={[
+                  {
+                    label: "For Obsidian",
+                    hint: "A .zip: unzip it into your vault",
+                    onSelect: () => void (window.location.href = folderExportUrl(view.id, "obsidian")),
+                  },
+                  {
+                    label: "For Notion",
+                    hint: "A .zip: in Notion, type /zip on a page",
+                    onSelect: () => void (window.location.href = folderExportUrl(view.id, "notion")),
+                  },
+                ]}
+              />
+            )}
             {folderPapers.length > 0 && <AskButton label="Ask this folder" open={asking} onToggle={() => setAsking(!asking)} />}
             <span data-tour="add-paper">
               <Menu
