@@ -1,0 +1,63 @@
+name: Hosting
+
+# Sets up a whole server the way docs/hosting.md says to, then brings it back from a backup.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/hosting.yml
+      - "**/Dockerfile"
+      - Caddyfile
+      - docker-compose.production.yml
+      - scripts/**
+      - backend/pyproject.toml
+      - backend/migrations/**
+      - frontend/package-lock.json
+      - frontend/next.config.ts
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BRANCH: ${{ github.head_ref }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install
+        run: |
+          printf 'localhost\nci@example.org\n\n' | sudo --preserve-env=BRANCH bash scripts/install.sh | tee install.txt
+          grep -o 'https://localhost/join#.*' install.txt | cut -d'#' -f2 > token.txt
+      - name: Make an account and add a paper
+        run: |
+          api=https://localhost/api/v1
+          python3 -c 'import sys; sys.path.insert(0, "backend/tests"); from pdf_factory import make_pdf; open("paper.pdf", "wb").write(make_pdf([["A Paper on Servers", "It is stored on one."]]))'
+          curl -fsSk -c cookies -H 'Content-Type: application/json' -H 'Origin: https://localhost' "$api/account/sign-up" \
+            -d "{\"name\": \"CI\", \"email\": \"ci@example.org\", \"password\": \"a long password\", \"invitation\": \"$(cat token.txt)\"}"
+          curl -fsSk -b cookies -H 'Origin: https://localhost' -F file=@paper.pdf "$api/papers/upload" | tee paper.json
+          curl -fsSk https://localhost/ | grep -q IntuitRead
+          # Nobody else sees it, and only the web server is reachable from outside.
+          test "$(curl -sk -o /dev/null -w '%{http_code}' "$api/papers")" = 401
+          if curl -s --max-time 3 http://localhost:8000/api/v1/health; then exit 1; fi
+      - name: Update
+        run: sudo --preserve-env=BRANCH bash scripts/install.sh
+      - name: Back up, start over empty, and restore
+        run: |
+          prod() { sudo docker compose -f /opt/intuitread/docker-compose.production.yml "$@"; }
+          sudo /opt/intuitread/scripts/backup.sh "$PWD/backups"
+          sudo chown -R "$USER" backups
+          cd backups/*
+          prod down --volumes
+          prod up -d --wait database backend
+          prod exec -T database pg_restore -U intuitread -d intuitread --clean --if-exists < database.dump
+          prod exec -T backend tar -C /data/pdfs -xz < files.tar.gz
+          prod restart backend
+          prod up -d --wait
+          cd ../..
+          id=$(python3 -c 'import json; print(json.load(open("paper.json"))["id"])')
+          curl -fsSk --retry 10 --retry-delay 2 --retry-all-errors -b cookies "https://localhost/api/v1/papers/$id/pdf" -o restored.pdf
+          cmp paper.pdf restored.pdf

@@ -1,7 +1,7 @@
 # Putting IntuitRead online
 
-Not done yet. Everything here is ready to use, but it needs a server, a domain and a decision to
-spend money on both. The copy on your own computer stays as it is, whichever you choose.
+Not done yet. The plan is a server at Hetzner. Everything here is ready to use, but it needs that
+server and a domain. The copy on your own computer stays as it is, whichever you choose.
 
 ## What it is
 
@@ -46,10 +46,32 @@ monthly spending limit with Anthropic or OpenAI too, as the last safeguard.
 
 ## Setting it up
 
-1. Make a server with Ubuntu, [install Docker](https://docs.docker.com/engine/install/ubuntu/), and
-   let only ports 22, 80 and 443 through its firewall.
-2. Point the domain's A record at the server.
-3. Clone the repository there and write `.env` (it is never committed):
+1. Make a server with Ubuntu 24.04. At Hetzner: a new project, **Add server**, a location in Germany
+   or Finland, Ubuntu 24.04, the CX33, with a public IPv4 address. Turn on Backups if you want
+   Hetzner to keep copies of the whole server too.
+2. Where you bought the domain, add an **A record** with the server's IPv4 address. Wait until
+   `ping read.example.org` shows that address.
+3. Open the server's console as root and run:
+
+   ```bash
+   bash <(curl -fsSL https://raw.githubusercontent.com/RyGuy108/intuitread/main/scripts/install.sh)
+   ```
+
+   It asks for the domain, your email address and an Anthropic API key, sets up Docker, a firewall and
+   a backup every night, starts the app, and prints the link that makes your account. Running it again
+   updates the app.
+4. After making the account, put it on a plan. In `/opt/intuitread` on the server:
+
+   ```bash
+   docker compose -f docker-compose.production.yml exec backend python -m app.set_plan you@example.org pro
+   ```
+
+### Doing it by hand
+
+1. [Install Docker](https://docs.docker.com/engine/install/ubuntu/), and let only ports 22, 80 and
+   443 through the firewall.
+2. Clone the repository and write `.env` (it is never committed). The mail settings can be added
+   later in the same file:
 
    ```bash
    DOMAIN=read.example.org
@@ -62,7 +84,7 @@ monthly spending limit with Anthropic or OpenAI too, as the last safeguard.
    MAIL_FROM=IntuitRead <hello@example.org>
    ```
 
-4. Start it, and invite yourself:
+3. Start it, and invite yourself:
 
    ```bash
    alias prod='docker compose -f docker-compose.production.yml'
@@ -76,8 +98,8 @@ pull`, then `prod up -d --build`. The database is brought up to date when the AP
 
 ## Backups
 
-`scripts/backup.sh /backups` saves the database and the PDFs. Run it every night with cron and copy
-the folder somewhere else. To put one back on a fresh server:
+`scripts/backup.sh /backups` saves the database and the PDFs. The install script runs it every night
+and keeps two weeks in `/var/backups/intuitread`. Copy that folder somewhere else too. To put one back on a fresh server:
 
 ```bash
 prod up -d database backend
