@@ -251,3 +251,11 @@ export const BookIcon = (p: IconProps) => (
     <path d="M8 4.5C6.7 3.4 4.8 3 2.5 3v9c2.3 0 4.2.4 5.5 1.5 1.3-1.1 3.2-1.5 5.5-1.5V3C11.2 3 9.3 3.4 8 4.5ZM8 4.5v9" />
   </Icon>
 );
+
+/** A processor: which AI model answers. */
+export const ChipIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="4" y="4" width="8" height="8" rx="1.25" />
+    <path d="M6.25 1.75V4M9.75 1.75V4M6.25 12v2.25M9.75 12v2.25M1.75 6.25H4M1.75 9.75H4M12 6.25h2.25M12 9.75h2.25" />
+  </Icon>
+);

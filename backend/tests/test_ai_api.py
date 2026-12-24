@@ -208,7 +208,8 @@ def test_explanations_and_chat_share_one_memory_file(
 
 
 def test_ai_status_reports_provider(client: TestClient) -> None:
-    assert client.get("/api/v1/ai/status").json() == {"provider": "recording", "model": None}
+    status = client.get("/api/v1/ai/status").json()
+    assert (status["provider"], status["model"]) == ("recording", None)
 
 
 def _wait_until_read(client: TestClient, paper_id: str) -> dict[str, object]:

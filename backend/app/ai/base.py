@@ -427,7 +427,8 @@ class AIRefusedError(AIProviderError):
 
 
 class Explainer(Protocol):
-    name: str
+    @property
+    def name(self) -> str: ...
 
     async def explain(self, paper: PaperContext, request: ExplainRequest) -> ExplainDraft: ...
 

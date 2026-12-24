@@ -61,7 +61,18 @@ PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 
 @router.get("/ai/status", response_model=AIStatusOut)
-async def ai_status(request: Request, explainer: ExplainerDep) -> AIStatusOut:
+async def ai_status(
+    request: Request, session: SessionDep, explainer: ExplainerDep, paper_id: str | None = None
+) -> AIStatusOut:
+    if explainer.own is not None:
+        found = AIStatusOut(provider=explainer.name, model=explainer.own.model)
+        if paper_id is not None:
+            await load_paper(session, paper_id)
+            context = await load_context(session, paper_id)
+            read = explainer.own.pages_read(context)
+            if read < len(context.pages):
+                found.pages_read, found.pages_total = read, len(context.pages)
+        return found
     settings: Settings = request.app.state.settings
     return AIStatusOut(
         provider=explainer.name,

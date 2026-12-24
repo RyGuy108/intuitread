@@ -14,6 +14,56 @@ export const LEVELS: Array<{ value: Level; label: string }> = [
   { value: "expert", label: "Expert" },
 ];
 
+export interface AIStatus {
+  /** "anthropic", "demo", or "custom" for the reader's own model. */
+  provider: string;
+  model: string | null;
+  pages_read: number | null;
+  pages_total: number | null;
+}
+
+/** Where a model runs, and so where paper text goes. */
+export type ModelLocation = "computer" | "network" | "internet";
+
+export interface ModelServer {
+  address: string;
+  model?: string;
+  /** Left out, the saved key is kept; "" removes it. */
+  api_key?: string;
+  context_tokens?: number;
+}
+
+export interface ModelFound {
+  server: "ollama" | "openai";
+  model: string;
+  models: string[];
+  context_used: number;
+  vision: boolean | null;
+  location: ModelLocation;
+}
+
+export interface ModelCheck extends ModelFound {
+  trials: Array<{ name: string; passed: boolean; detail: string }>;
+  seconds: number;
+}
+
+export interface ModelSettings {
+  enabled: boolean;
+  active: boolean;
+  default_provider: string;
+  default_model: string | null;
+  own: {
+    address: string;
+    model: string;
+    has_key: boolean;
+    context_tokens: number | null;
+    context_used: number;
+    prepare_ahead: boolean;
+    vision: boolean | null;
+    location: ModelLocation;
+  } | null;
+}
+
 export interface Folder {
   id: string;
   name: string;
@@ -540,7 +590,14 @@ export const pdfUrl = (paperId: string) => `${api}/papers/${paperId}/pdf`;
 export const exportUrl = (paperId: string) => `${api}/papers/${paperId}/export.md`;
 
 export const client = {
-  aiStatus: () => request<{ provider: string; model: string | null }>("/ai/status"),
+  /** With a paper, also how much of it the reader's own model can take in at once. */
+  aiStatus: (paperId?: string) => request<AIStatus>(`/ai/status${paperId ? `?paper_id=${paperId}` : ""}`),
+  modelSettings: () => request<ModelSettings>("/ai/model"),
+  findModels: (server: ModelServer) => request<ModelFound>("/ai/model/find", json("POST", server)),
+  checkModel: (server: ModelServer) => request<ModelCheck>("/ai/model/check", json("POST", server)),
+  useOwnModel: (body: ModelServer & { model: string; prepare_ahead: boolean }) =>
+    request<ModelSettings>("/ai/model/own", json("PUT", body)),
+  useDefaultModel: () => request<ModelSettings>("/ai/model/default", { method: "PUT" }),
 
   folders: () => request<Folder[]>("/folders"),
   createFolder: (name: string, parent_id: string | null) =>

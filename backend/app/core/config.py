@@ -57,6 +57,11 @@ class Settings(BaseSettings):
     anthropic_cache_ttl: Literal["5m", "1h"] = "1h"
     # Read each paper and write reading notes as soon as it is added, before anyone asks.
     prep_on_upload: bool = True
+    # Lets the reader connect a model of their own in the app (experimental). The server then calls
+    # whatever address they enter, so turn it off before hosting IntuitRead for others.
+    own_model_enabled: bool = True
+    # What this computer is called from inside the container ("localhost" is the container itself).
+    localhost_alias: str | None = None
 
     # Paper metadata lookup (reused from Research Atlas).
     arxiv_base_url: str = "https://export.arxiv.org"
@@ -81,6 +86,7 @@ class Settings(BaseSettings):
         "openalex_api_key",
         "semantic_scholar_api_key",
         "write_api_key",
+        "localhost_alias",
         mode="before",
     )
     @classmethod
