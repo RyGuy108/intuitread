@@ -17,10 +17,12 @@ from app.db.models import (
     ChatMessage,
     Highlight,
     MarginNote,
+    NoteShare,
     Paper,
     PaperPage,
     PaperResource,
     ReadingMap,
+    TeamCopy,
 )
 from app.services.chat_memory import ChatMemory
 from app.services.duplicates import MAX_YEARS_APART, MIN_TITLE_WORDS
@@ -131,7 +133,8 @@ async def merge_into(
     caller commits, and then removes the files of the deleted copies."""
     pages = await _pages(session, kept.id)
     for other in others:
-        await _move_annotations(session, kept, pages, other)
+        same = await _move_annotations(session, kept, pages, other)
+        await _move_team_copies(session, kept, other, same_pages=same)
         _add_summary(kept, other)
         _carry_progress(kept, other)
         _fill_details(kept, other)
@@ -167,7 +170,22 @@ async def _pages(session: AsyncSession, paper_id: str) -> Pages:
     return [(row.page_number, text) for row, text in zip(rows, texts, strict=True)]
 
 
-async def _move_annotations(session: AsyncSession, kept: Paper, pages: Pages, other: Paper) -> None:
+async def _move_team_copies(
+    session: AsyncSession, kept: Paper, other: Paper, *, same_pages: bool
+) -> None:
+    """The kept copy is now the one read for a team, and what was shared stays shared."""
+    for copy in await session.scalars(select(TeamCopy).where(TeamCopy.paper_id == other.id)):
+        copy.paper_id = kept.id
+        copy.same_file = copy.same_file and same_pages
+    await session.execute(
+        update(NoteShare)
+        .where(NoteShare.kind == "summary", NoteShare.note_id == other.id)
+        .values(note_id=kept.id)
+    )
+
+
+async def _move_annotations(session: AsyncSession, kept: Paper, pages: Pages, other: Paper) -> bool:
+    """Whether both have the same words on the same pages."""
     ours = dict(pages)
     theirs = dict(await _pages(session, other.id))
     # A page with the same words is laid out the same way, so marks keep their exact place.
@@ -213,6 +231,7 @@ async def _move_annotations(session: AsyncSession, kept: Paper, pages: Pages, ot
         message.paper_id = kept.id
         if message.citations and not all_same:
             message.citations = [_relocated(pages, c) for c in message.citations]
+    return all_same
 
 
 def _find(pages: Pages, quote: str) -> tuple[int, int | None] | None:

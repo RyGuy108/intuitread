@@ -152,6 +152,109 @@ export interface Usage {
   /** From 0 to 1. */
   budget_used: number | null;
   renews_at: string | null;
+  /** How many share the papers included: more than one in a team on a plan of its own. */
+  people: number;
+}
+
+export type TeamRole = "owner" | "member";
+export type TeamAccess = "edit" | "view";
+
+export interface TeamMember {
+  user_id: string;
+  name: string;
+  email: string | null;
+  role: TeamRole;
+  /** New papers the AI took on for them this month. Null for those who don't own the team. */
+  papers_this_month: number | null;
+}
+
+export interface TeamFolder {
+  id: string;
+  team_id: string;
+  name: string;
+  /** What members may do, and those for whom it is otherwise. */
+  access: TeamAccess;
+  people: Record<string, TeamAccess>;
+  papers: number;
+  can_edit: boolean;
+  can_manage: boolean;
+}
+
+export interface Team {
+  id: string;
+  name: string;
+  role: TeamRole;
+  members: TeamMember[];
+  folders: TeamFolder[];
+  /** Empty for those who don't own the team. */
+  invites: Array<{ id: string; email: string; expires_at: string }>;
+}
+
+/** Whom an invitation is for. */
+export interface Invitation {
+  email: string;
+  /** The team it leads into, if any. */
+  team: string | null;
+  has_account: boolean;
+}
+
+export interface TeamPaper {
+  id: string;
+  folder_id: string;
+  title: string;
+  authors: string[];
+  year: number | null;
+  venue: string | null;
+  abstract: string | null;
+  doi: string | null;
+  arxiv_id: string | null;
+  published_url: string | null;
+  page_count: number;
+  created_at: string;
+  added_by_name: string;
+  /** Members can read it without a PDF of their own. */
+  has_pdf: boolean;
+  /** The viewer's own copy, once they have one. */
+  paper_id: string | null;
+  notes: number;
+}
+
+export type SharedKind = "highlight" | "margin_note" | "summary" | "answer";
+
+export interface NoteReply {
+  id: string;
+  name: string;
+  mine: boolean;
+  text: string;
+  created_at: string;
+}
+
+/** A note one member lets the rest of the team see. */
+export interface SharedNote {
+  id: string;
+  kind: SharedKind;
+  note_id: string;
+  user_id: string;
+  name: string;
+  mine: boolean;
+  created_at: string;
+  text: string;
+  page_number: number | null;
+  quote: string | null;
+  /** Empty, and no y, when it was made on another PDF of the paper. */
+  rects: Rect[];
+  y: number | null;
+  question: string | null;
+  replies: NoteReply[];
+}
+
+/** What a team has on a paper. */
+export interface PaperInTeam {
+  team_paper: TeamPaper;
+  team_name: string;
+  folder_name: string;
+  can_edit: boolean;
+  notes: SharedNote[];
 }
 
 /** A key that lets another program, such as Claude Desktop, use the library. */
@@ -953,9 +1056,43 @@ export const folderExportUrl = (folderId: string, app: "obsidian" | "notion") =>
 export const client = {
   account: () => request<Account>("/account"),
   /** Whom an invitation is for. */
-  invitation: (token: string) => request<{ email: string }>("/account/invitation", json("POST", { token })),
+  invitation: (token: string) => request<Invitation>("/account/invitation", json("POST", { token })),
   forgotPassword: (email: string) => request<void>("/account/forgot", json("POST", { email })),
   usage: () => request<Usage>("/account/usage"),
+
+  teams: () => request<Team[]>("/teams"),
+  createTeam: (name: string) => request<Team>("/teams", json("POST", { name })),
+  renameTeam: (id: string, name: string) => request<Team>(`/teams/${id}`, json("PATCH", { name })),
+  deleteTeam: (id: string) => request<void>(`/teams/${id}`, { method: "DELETE" }),
+  inviteToTeam: (id: string, email: string) =>
+    request<{ link: string; emailed: boolean }>(`/teams/${id}/invites`, json("POST", { email })),
+  withdrawInvite: (id: string, inviteId: string) => request<void>(`/teams/${id}/invites/${inviteId}`, { method: "DELETE" }),
+  joinTeam: (token: string) => request<Team>("/teams/join", json("POST", { token })),
+  setTeamRole: (id: string, userId: string, role: TeamRole) =>
+    request<Team>(`/teams/${id}/members/${userId}`, json("PATCH", { role })),
+  removeFromTeam: (id: string, userId: string) => request<void>(`/teams/${id}/members/${userId}`, { method: "DELETE" }),
+  createTeamFolder: (teamId: string, name: string, access: TeamAccess) =>
+    request<TeamFolder>(`/teams/${teamId}/folders`, json("POST", { name, access })),
+  updateTeamFolder: (
+    id: string,
+    change: { name?: string; access?: TeamAccess; people?: Record<string, TeamAccess | null> },
+  ) => request<TeamFolder>(`/team-folders/${id}`, json("PATCH", change)),
+  deleteTeamFolder: (id: string) => request<void>(`/team-folders/${id}`, { method: "DELETE" }),
+  teamPapers: (folderId: string) => request<TeamPaper[]>(`/team-folders/${folderId}/papers`),
+  addTeamPapers: (folderId: string, paperIds: string[], withPdf: boolean) =>
+    request<TeamPaper[]>(`/team-folders/${folderId}/papers`, json("POST", { paper_ids: paperIds, with_pdf: withPdf })),
+  removeTeamPaper: (id: string) => request<void>(`/team-papers/${id}`, { method: "DELETE" }),
+  /** The viewer's own copy, made the first time. */
+  openTeamPaper: (id: string) => request<{ paper_id: string }>(`/team-papers/${id}/open`, { method: "POST" }),
+  teamPaper: (id: string) => request<PaperInTeam>(`/team-papers/${id}`),
+  /** The team folders that one of the viewer's papers is in. */
+  paperTeams: (paperId: string) => request<PaperInTeam[]>(`/papers/${paperId}/teams`),
+  shareNote: (teamPaperId: string, kind: SharedKind, noteId: string) =>
+    request<PaperInTeam>(`/team-papers/${teamPaperId}/notes`, json("POST", { kind, note_id: noteId })),
+  stopSharing: (shareId: string) => request<PaperInTeam>(`/shared-notes/${shareId}`, { method: "DELETE" }),
+  replyToNote: (shareId: string, text: string) =>
+    request<PaperInTeam>(`/shared-notes/${shareId}/replies`, json("POST", { text })),
+  deleteReply: (id: string) => request<PaperInTeam>(`/note-replies/${id}`, { method: "DELETE" }),
   signUp: (body: { name: string; email: string; password: string; invitation?: string }) =>
     request<Account>("/account/sign-up", json("POST", body)),
   signIn: (body: { email: string; password: string }) => request<Account>("/account/sign-in", json("POST", body)),

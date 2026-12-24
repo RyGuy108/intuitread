@@ -236,6 +236,28 @@ def ada_and_bo(client: TestClient) -> Iterator[tuple[TestClient, dict[str, str]]
         "message_id": made(f"/papers/{paper}/chat", {"question": "secret?", "level": "grad"}),
         "review_id": made("/reviews", {"question": "A secret question here?", "depth": "quick"}),
     }
+    team = made("/teams", {"name": "Secret team"})
+    team_folder = made(f"/teams/{team}/folders", {"name": "Secret team folder"})
+    team_paper = made(
+        f"/team-folders/{team_folder}/papers", {"paper_ids": [paper], "with_pdf": True}
+    )
+    shared = client.post(
+        f"{API}/team-papers/{team_paper}/notes",
+        json={"kind": "highlight", "note_id": ids["highlight_id"]},
+    ).json()["notes"][0]["id"]
+    replied = client.post(f"{API}/shared-notes/{shared}/replies", json={"text": "secret"}).json()
+    made_invite = client.post(f"{API}/teams/{team}/invites", json={"email": "cy@example.org"})
+    assert made_invite.is_success
+    [seen] = client.get(f"{API}/teams").json()
+    ids |= {
+        "team_id": team,
+        "team_folder_id": team_folder,
+        "team_paper_id": team_paper,
+        "share_id": shared,
+        "reply_id": replied["notes"][0]["replies"][0]["id"],
+        "invite_id": seen["invites"][0]["id"],
+        "user_id": seen["members"][0]["user_id"],
+    }
     made("/library/chat", {"question": "secret?", "level": "grad"})
     made(f"/papers/{paper}/resources", {"url": "https://github.com/ada/secret"})
     sign_up(client, BO)
@@ -262,7 +284,7 @@ def test_nothing_that_is_listed_is_someone_elses(
     for path in [*listed, "/search?q=secret", "/search?q=attention", "/papers?q=secret"]:
         text = client.get(f"{API}{path}").text
         assert "ecret" not in text, path
-        assert not any(i in text for i in ids.values()), path
+        assert not any(i in text for i in ids.values() if i != LOCAL_USER_ID), path
     mine = client.get(f"{API}/papers").json()
     assert [p["title"] for p in mine] == ["Bo Has Own Work on Attention"]
     assert client.get(f"{API}/papers/{mine[0]['id']}/backlinks").json() == []
@@ -313,6 +335,12 @@ def test_nothing_of_someone_else_can_be_opened_or_changed(
         ("/web-links", {"url": "https://example.org", "folder_id": "{folder_id}"}),
         ("/reading-maps", {"topic": "x", "items": [{"paper_id": "{paper_id}"}]}),
         ("/changes/{message_id}/undo", None),
+        ("/teams/{team_id}/invites", {"email": "bo@example.org"}),
+        ("/teams/{team_id}/folders", {"name": "x"}),
+        ("/team-folders/{team_folder_id}/papers", {"paper_ids": ["{paper_id}"]}),
+        ("/team-papers/{team_paper_id}/open", None),
+        ("/team-papers/{team_paper_id}/notes", {"kind": "summary", "note_id": "{paper_id}"}),
+        ("/shared-notes/{share_id}/replies", {"text": "x"}),
     ],
 )  # fmt: skip
 def test_a_right_request_for_someone_elses_is_not_found(

@@ -1,3 +1,5 @@
+import os
+import shutil
 from pathlib import Path
 from uuid import uuid4
 
@@ -13,6 +15,18 @@ class PdfStorage:
         key = f"{uuid4().hex}.pdf"
         (self._root / key).write_bytes(data)
         return key
+
+    def copy(self, key: str) -> str:
+        """The same file under a key of its own, so that either can be deleted. PDFs are never
+        changed, so where the disk allows it they take up their space once."""
+        other = f"{uuid4().hex}.pdf"
+        try:
+            os.link(self.path(key), self._root / other)
+        except FileNotFoundError:
+            raise
+        except OSError:
+            shutil.copyfile(self.path(key), self._root / other)
+        return other
 
     def path(self, key: str) -> Path:
         resolved = (self._root / key).resolve()

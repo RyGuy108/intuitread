@@ -87,7 +87,7 @@ def test_only_invited_people_make_an_account(client: TestClient) -> None:
 
     token = invite(client, "ADA@example.org")
     shown = client.post(f"{API}/account/invitation", json={"token": token})
-    assert shown.json() == {"email": "ada@example.org"}
+    assert shown.json() == {"email": "ada@example.org", "team": None, "has_account": False}
     other = client.post(f"{API}/account/sign-up", json=BO | {"invitation": token})
     assert other.status_code == 422 and "ada@example.org" in other.json()["detail"]
     sign_up(client, ADA | {"invitation": token})
@@ -120,17 +120,20 @@ def test_nobody_is_sent_many_emails(client: TestClient, mail: Sent) -> None:
 # Plans ------------------------------------------------------------------------------------------
 
 
+def put_on_plan(client: TestClient, user_id: str, plan: str) -> None:
+    async def change() -> None:
+        async with client.app.state.session_factory() as session:  # type: ignore[attr-defined]
+            await session.execute(update(User).where(User.id == user_id).values(plan=plan))
+            await session.commit()
+
+    asyncio.run(change())
+
+
 def on_plan(client: TestClient, plan: str) -> tuple[PlanLimits, str]:
     """The limits of a hosted copy, for someone on this plan."""
     state = client.app.state  # type: ignore[attr-defined]
     user_id: str = sign_up(client, ADA)["user"]["id"]
-
-    async def change() -> None:
-        async with state.session_factory() as session:
-            await session.execute(update(User).values(plan=plan))
-            await session.commit()
-
-    asyncio.run(change())
+    put_on_plan(client, user_id, plan)
     state.settings.app_env = AppEnvironment.PRODUCTION
     return PlanLimits(state.settings, state.session_factory), user_id
 

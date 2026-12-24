@@ -1,0 +1,299 @@
+"""Teams: what members see of each other, and what stays private."""
+
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core.config import AppEnvironment
+from tests.test_accounts import ADA, API, BO, sign_in, sign_up, upload
+from tests.test_hosting import put_on_plan
+
+CY = {"name": "Cy", "email": "cy@example.org", "password": "correct staple"}
+RECT = {"x": 0.1, "y": 0.1, "w": 0.1, "h": 0.1}
+Json = dict[str, Any]
+Ask = Callable[..., Any]
+
+
+@pytest.fixture
+def ask(client: TestClient) -> Ask:
+    def call(method: str, path: str, body: Any = None, *, status: int | None = None) -> Any:
+        response = client.request(method, f"{API}{path}", json=body)
+        if status is None:
+            assert response.is_success, (path, response.text)
+        else:
+            assert response.status_code == status, (path, response.text)
+        return response.json() if response.content else None
+
+    return call
+
+
+def token_of(invited: Json) -> str:
+    return str(invited["link"].split("/join#")[1])
+
+
+@pytest.fixture
+def lab(client: TestClient, ask: Ask) -> Json:
+    """Ada's team with Bo in it, and a folder with one paper, PDF included. Bo is signed in."""
+    sign_up(client, ADA)
+    paper = upload(client, "Sparse Attention for Long Documents")
+    team = ask("POST", "/teams", {"name": "Lab"})
+    folder = ask("POST", f"/teams/{team['id']}/folders", {"name": "Attention"})
+    [shared] = ask(
+        "POST",
+        f"/team-folders/{folder['id']}/papers",
+        {"paper_ids": [paper], "with_pdf": True},
+    )
+    invited = ask("POST", f"/teams/{team['id']}/invites", {"email": BO["email"]})
+    ada = ask("GET", "/account")["user"]["id"]
+    bo = sign_up(client, BO | {"invitation": token_of(invited)})["user"]["id"]
+    return {
+        "team": team["id"], "folder": folder["id"], "paper": shared["id"],
+        "ada_paper": paper, "ada": ada, "bo": bo,
+    }  # fmt: skip
+
+
+# Getting in -------------------------------------------------------------------------------------
+
+
+def test_teams_need_an_account(ask: Ask) -> None:
+    assert ask("GET", "/teams") == []
+    ask("POST", "/teams", {"name": "Lab"}, status=409)
+
+
+def test_an_invitation_leads_into_the_team(client: TestClient, ask: Ask, lab: Json) -> None:
+    [team] = ask("GET", "/teams")
+    assert (team["name"], team["role"]) == ("Lab", "member")
+    assert [m["name"] for m in team["members"]] == ["Ada", "Bo"]
+    # What others use, and who is invited, is for owners.
+    assert team["invites"] == [] and team["members"][0]["papers_this_month"] is None
+    sign_in(client, ADA)
+    [team] = ask("GET", "/teams")
+    assert team["invites"] == [] and team["members"][1]["papers_this_month"] == 0
+
+
+def test_someone_with_an_account_joins_with_it(client: TestClient, ask: Ask, lab: Json) -> None:
+    sign_up(client, CY)
+    sign_in(client, ADA)
+    invited = ask("POST", f"/teams/{lab['team']}/invites", {"email": CY["email"]})
+    token = {"token": token_of(invited)}
+    shown = ask("POST", "/account/invitation", token)
+    assert shown == {"email": "cy@example.org", "team": "Lab", "has_account": True}
+    sign_in(client, BO)
+    ask("POST", "/teams/join", token, status=403)
+    sign_in(client, CY)
+    assert ask("POST", "/teams/join", token)["name"] == "Lab"
+    ask("POST", "/teams/join", token, status=404)
+
+
+def test_a_withdrawn_invitation_is_no_use(client: TestClient, ask: Ask, lab: Json) -> None:
+    sign_in(client, ADA)
+    invited = ask("POST", f"/teams/{lab['team']}/invites", {"email": CY["email"]})
+    [waiting] = ask("GET", "/teams")[0]["invites"]
+    ask("DELETE", f"/teams/{lab['team']}/invites/{waiting['id']}")
+    ask("POST", "/account/invitation", {"token": token_of(invited)}, status=404)
+
+
+# Reading together -------------------------------------------------------------------------------
+
+
+def test_each_member_reads_a_copy_of_their_own(client: TestClient, ask: Ask, lab: Json) -> None:
+    [listed] = ask("GET", f"/team-folders/{lab['folder']}/papers")
+    assert listed["added_by_name"] == "Ada" and listed["has_pdf"] and listed["paper_id"] is None
+    assert ask("GET", "/papers") == []
+    mine = ask("POST", f"/team-papers/{lab['paper']}/open")["paper_id"]
+    assert mine != lab["ada_paper"]
+    assert ask("POST", f"/team-papers/{lab['paper']}/open")["paper_id"] == mine
+    [paper] = ask("GET", "/papers")
+    assert paper["title"] == "Sparse Attention for Long Documents"
+    pdf = client.get(f"{API}/papers/{mine}/pdf")
+    ask("PATCH", f"/papers/{mine}", {"summary": "Bo's take", "reading_status": "read"})
+    ask("GET", f"/papers/{lab['ada_paper']}", status=404)
+
+    sign_in(client, ADA)
+    adas = ask("GET", f"/papers/{lab['ada_paper']}")
+    assert (adas["summary"], adas["reading_status"]) == ("", "not_started")
+    assert client.get(f"{API}/papers/{lab['ada_paper']}/pdf").content == pdf.content
+
+
+def test_a_pdf_is_only_passed_on_when_its_owner_says_so(
+    client: TestClient, ask: Ask, lab: Json
+) -> None:
+    sign_in(client, ADA)
+    other = upload(client, "A Paywalled Study of Memory")
+    [added] = ask("POST", f"/team-folders/{lab['folder']}/papers", {"paper_ids": [other]})
+    assert added["has_pdf"] is False
+    sign_in(client, BO)
+    ask("POST", f"/team-papers/{added['id']}/open", status=409)
+    assert ask("GET", f"/team-papers/{added['id']}")["team_paper"]["title"].startswith(
+        "A Paywalled"
+    )
+    # Someone with a PDF of their own reads along.
+    own = upload(client, "A Paywalled Study of Memory")
+    assert ask("POST", f"/team-papers/{added['id']}/open")["paper_id"] == own
+
+
+def test_notes_are_private_until_shared(client: TestClient, ask: Ask, lab: Json) -> None:
+    sign_in(client, ADA)
+    at = f"/papers/{lab['ada_paper']}"
+    mark = {"page_number": 1, "rects": [RECT], "quote": "attention"}
+    secret = ask("POST", f"{at}/highlights", mark | {"note": "secret"})
+    shown = ask("POST", f"{at}/highlights", mark | {"note": "look here"})
+    [answered] = [
+        m for m in ask("POST", f"{at}/chat", {"question": "What is it?", "level": "grad"})
+        if m["role"] == "assistant"
+    ]  # fmt: skip
+    ask("PATCH", at, {"summary": "Ada's summary"})
+
+    sign_in(client, BO)
+    assert ask("GET", f"/team-papers/{lab['paper']}")["notes"] == []
+
+    sign_in(client, ADA)
+    for kind, note_id in (
+        ("highlight", shown["id"]),
+        ("answer", answered["id"]),
+        ("summary", lab["ada_paper"]),
+    ):
+        ask("POST", f"/team-papers/{lab['paper']}/notes", {"kind": kind, "note_id": note_id})
+    ask("PATCH", f"/highlights/{shown['id']}", {"note": "look here, now"})
+
+    sign_in(client, BO)
+    mine = ask("POST", f"/team-papers/{lab['paper']}/open")["paper_id"]
+    [here] = ask("GET", f"/papers/{mine}/teams")
+    notes = {n["kind"]: n for n in here["notes"]}
+    assert "secret" not in str(here) and secret["id"] not in str(here)
+    assert notes["highlight"]["text"] == "look here, now"
+    assert (notes["highlight"]["name"], notes["highlight"]["mine"]) == ("Ada", False)
+    assert notes["highlight"]["rects"] == [RECT]
+    assert notes["summary"]["text"] == "Ada's summary"
+    assert notes["answer"]["question"] == "What is it?"
+    # They are for reading, and can be answered.
+    ask("PATCH", f"/highlights/{shown['id']}", {"note": "changed"}, status=404)
+    ask("DELETE", f"/shared-notes/{notes['highlight']['id']}", status=403)
+    ask("POST", f"/shared-notes/{notes['highlight']['id']}/replies", {"text": "I agree"})
+
+    sign_in(client, ADA)
+    [here] = ask("GET", f"{at}/teams")
+    [reply] = here["notes"][0]["replies"]
+    assert (reply["name"], reply["text"], reply["mine"]) == ("Bo", "I agree", False)
+    ask("DELETE", f"/highlights/{shown['id']}")
+    ask("DELETE", f"/shared-notes/{notes['summary']['id']}")
+    sign_in(client, BO)
+    assert [n["kind"] for n in ask("GET", f"/papers/{mine}/teams")[0]["notes"]] == ["answer"]
+
+
+def test_only_ones_own_notes_on_that_paper_can_be_shared(
+    client: TestClient, ask: Ask, lab: Json
+) -> None:
+    sign_in(client, ADA)
+    body = {"page_number": 1, "y": 0.5, "text": "hers"}
+    hers = ask("POST", f"/papers/{lab['ada_paper']}/margin-notes", body)
+    other = upload(client, "Another Paper of Ada's Altogether")
+    elsewhere = ask("POST", f"/papers/{other}/margin-notes", body)
+    share = f"/team-papers/{lab['paper']}/notes"
+    ask("POST", share, {"kind": "margin_note", "note_id": elsewhere["id"]}, status=404)
+    ask("POST", share, {"kind": "summary", "note_id": other}, status=404)
+    sign_in(client, BO)
+    ask("POST", share, {"kind": "margin_note", "note_id": hers["id"]}, status=404)
+    ask("POST", f"/team-papers/{lab['paper']}/open")
+    ask("POST", share, {"kind": "margin_note", "note_id": hers["id"]}, status=404)
+    ask("POST", share, {"kind": "summary", "note_id": lab["ada_paper"]}, status=404)
+
+
+# Who may do what --------------------------------------------------------------------------------
+
+
+def test_who_can_change_a_folder(client: TestClient, ask: Ask, lab: Json) -> None:
+    own = upload(client, "Bo Has Own Work on Attention")
+    folder = f"/team-folders/{lab['folder']}"
+    [added] = ask("POST", f"{folder}/papers", {"paper_ids": [own], "with_pdf": True})
+    ask("PATCH", folder, {"access": "view"}, status=403)
+    ask("DELETE", folder, status=403)
+
+    sign_in(client, ADA)
+    ask("PATCH", folder, {"access": "view"})
+    sign_in(client, BO)
+    ask("POST", f"{folder}/papers", {"paper_ids": [own]}, status=403)
+    ask("DELETE", f"/team-papers/{added['id']}", status=403)
+
+    sign_in(client, ADA)
+    changed = ask("PATCH", folder, {"people": {lab["bo"]: "edit", "nobody": "edit"}})
+    assert changed["people"] == {lab["bo"]: "edit"}
+    sign_in(client, BO)
+    ask("DELETE", f"/team-papers/{added['id']}")
+    assert [p["id"] for p in ask("GET", "/papers")] == [own]
+
+
+def test_members_cannot_run_the_team(client: TestClient, ask: Ask, lab: Json) -> None:
+    team = f"/teams/{lab['team']}"
+    ask("PATCH", team, {"name": "Mine"}, status=403)
+    ask("DELETE", team, status=403)
+    ask("POST", f"{team}/invites", {"email": CY["email"]}, status=403)
+    ask("PATCH", f"{team}/members/{lab['bo']}", {"role": "owner"}, status=403)
+    ask("DELETE", f"{team}/members/{lab['ada']}", status=403)
+
+
+def test_leaving_takes_ones_notes_along(client: TestClient, ask: Ask, lab: Json) -> None:
+    mine = ask("POST", f"/team-papers/{lab['paper']}/open")["paper_id"]
+    ask("PATCH", f"/papers/{mine}", {"summary": "Bo's take"})
+    ask("POST", f"/team-papers/{lab['paper']}/notes", {"kind": "summary", "note_id": mine})
+    ask("DELETE", f"/teams/{lab['team']}/members/{lab['bo']}")
+    assert ask("GET", "/teams") == [] and ask("GET", f"/papers/{mine}/teams") == []
+    ask("GET", f"/team-papers/{lab['paper']}", status=404)
+    assert ask("GET", f"/papers/{mine}")["summary"] == "Bo's take"
+
+    sign_in(client, ADA)
+    assert ask("GET", f"/team-papers/{lab['paper']}")["notes"] == []
+    # Nobody else could run it.
+    ask("DELETE", f"/teams/{lab['team']}/members/{lab['ada']}", status=409)
+    ask("PATCH", f"/teams/{lab['team']}/members/{lab['ada']}", {"role": "member"}, status=409)
+
+
+def test_deleting_a_team_leaves_everyone_their_papers(
+    client: TestClient, ask: Ask, lab: Json
+) -> None:
+    mine = ask("POST", f"/team-papers/{lab['paper']}/open")["paper_id"]
+    root = client.app.state.settings.storage_dir  # type: ignore[attr-defined]
+    assert len(list(root.glob("*.pdf"))) == 3
+    sign_in(client, ADA)
+    ask("DELETE", f"/teams/{lab['team']}")
+    assert len(list(root.glob("*.pdf"))) == 2
+    assert client.get(f"{API}/papers/{lab['ada_paper']}/pdf").status_code == 200
+    sign_in(client, BO)
+    assert client.get(f"{API}/papers/{mine}/pdf").status_code == 200
+
+
+def test_an_only_owner_cannot_delete_their_account(client: TestClient, ask: Ask, lab: Json) -> None:
+    team = ask("POST", "/teams", {"name": "Bo's"})
+    password = {"password": BO["password"]}
+    ask("POST", "/account/delete", password, status=409)
+    ask("DELETE", f"/teams/{team['id']}")
+    ask("POST", "/account/delete", password)
+    sign_in(client, ADA)
+    assert [m["name"] for m in ask("GET", "/teams")[0]["members"]] == ["Ada"]
+
+
+def test_merging_copies_keeps_what_is_shared(client: TestClient, ask: Ask, lab: Json) -> None:
+    mine = ask("POST", f"/team-papers/{lab['paper']}/open")["paper_id"]
+    ask("PATCH", f"/papers/{mine}", {"summary": "Bo's take"})
+    ask("POST", f"/team-papers/{lab['paper']}/notes", {"kind": "summary", "note_id": mine})
+    pdf = client.get(f"{API}/papers/{mine}/pdf").content
+    second = client.post(
+        f"{API}/papers/upload",
+        files={"file": ("b.pdf", pdf, "application/pdf")},
+        data={"allow_duplicate": "true"},
+    ).json()["id"]
+    ask("POST", "/duplicates/merge", {"keep_id": second, "merge_ids": [mine]})
+    [here] = ask("GET", f"/papers/{second}/teams")
+    assert [(n["text"], n["note_id"]) for n in here["notes"]] == [("Bo's take", second)]
+
+
+def test_a_team_on_enterprise_shares_its_allowance(client: TestClient, ask: Ask, lab: Json) -> None:
+    put_on_plan(client, lab["ada"], "enterprise")
+    client.app.state.settings.app_env = AppEnvironment.PRODUCTION  # type: ignore[attr-defined]
+    token = client.cookies["intuitread_session"]
+    usage = client.get(
+        f"{API}/account/usage", headers={"Cookie": f"intuitread_session={token}"}
+    ).json()
+    assert (usage["plan"], usage["papers_included"], usage["people"]) == ("Enterprise", 200, 2)

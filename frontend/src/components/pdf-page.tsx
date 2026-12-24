@@ -4,7 +4,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { findQuote, findQuotePart } from "@/lib/anchors";
-import type { Highlight, MarginNote, Rect } from "@/lib/api";
+import type { Highlight, MarginNote, Rect, SharedNote } from "@/lib/api";
 import { dropDraft, highlightDraft, keepDraft, keepNewNote, marginDraft, newMarginDraft, readDraft, readNewNote } from "@/lib/drafts";
 import { textInside, toPageRects, type Box, type TextBox } from "@/lib/geometry";
 import type { PaperObject } from "@/lib/objects";
@@ -13,10 +13,12 @@ import { loadPdfJs } from "@/lib/pdf";
 import type { LinkTarget, PageLink } from "@/lib/references";
 import { blockAt, inkBlocks, inkGrid } from "@/lib/regions";
 import type { Block } from "@/lib/structure";
+import { personColor } from "@/lib/teams";
 import { enhanceTextLayer } from "@/lib/text-selection";
 
 import { Markdown } from "./markdown";
 import { NoteEditor } from "./note-editor";
+import { PersonName } from "./team-notes";
 
 export type Mode = "select" | "snip";
 
@@ -38,6 +40,9 @@ interface PdfPageProps extends PageActions {
   mode: Mode;
   highlights: Highlight[];
   notes: MarginNote[];
+  /** What teammates shared on this page: highlights and margin notes. */
+  teamNotes: SharedNote[];
+  onTeamNote: (note: SharedNote) => void;
   /** This page's text blocks, once read; used to find a whole display equation from a click. */
   blocks?: Block[];
   showMargin: boolean;
@@ -73,6 +78,7 @@ export function PdfPage(props: PdfPageProps) {
   const [visible, setVisible] = useState(false);
   const [hovered, setHovered] = useState<string | null>(null);
   const [pinned, setPinned] = useState<string | null>(null);
+  const [overTeam, setOverTeam] = useState<string | null>(null);
   const [snip, setSnip] = useState<{ start: [number, number]; end: [number, number] } | null>(null);
   const [flash, setFlash] = useState<Box | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -324,6 +330,12 @@ export function PdfPage(props: PdfPageProps) {
     );
   }
 
+  function teamNoteAt(x: number, y: number): SharedNote | undefined {
+    const fx = x / width;
+    const fy = y / height;
+    return props.teamNotes.find((note) => note.rects.some((r) => fx >= r.x && fx <= r.x + r.w && fy >= r.y && fy <= r.y + r.h + 0.004));
+  }
+
   const links = mode === "select" ? (props.links ?? []) : [];
   function linkAt(x: number, y: number): PageLink | undefined {
     const fx = x / width;
@@ -342,6 +354,7 @@ export function PdfPage(props: PdfPageProps) {
   const pinnedId = pinned ?? requested;
   const tipId = pinnedId ?? hovered;
   const tip = shown.find((h) => h.id === tipId);
+  const teamTip = tipId ? undefined : props.teamNotes.find((note) => note.id === overTeam);
   const releaseRequest = () => {
     if (requested) props.onOpenHandled();
   };
@@ -370,12 +383,15 @@ export function PdfPage(props: PdfPageProps) {
           const hit = highlightAt(x, y);
           if (hit) showTip(hit.id);
           else if (hovered) showTip(null);
+          const theirs = hit || event.buttons !== 0 ? null : (teamNoteAt(x, y)?.id ?? null);
+          if (theirs !== overTeam) setOverTeam(theirs);
           // Not while a selection is being dragged across a citation.
           const link = event.buttons === 0 ? (linkAt(x, y) ?? null) : null;
           if (link !== overLink) setOverLink(link);
         }}
         onMouseLeave={() => {
           showTip(null);
+          setOverTeam(null);
           setOverLink(null);
         }}
         onMouseDown={(event) => {
@@ -414,7 +430,9 @@ export function PdfPage(props: PdfPageProps) {
           if (mode === "select" && window.getSelection()?.isCollapsed) {
             const hit = highlightAt(x, y);
             setPinned(hit ? hit.id : null);
-            const link = hit ? undefined : linkAt(x, y);
+            const theirs = hit ? undefined : teamNoteAt(x, y);
+            if (theirs) props.onTeamNote(theirs);
+            const link = hit || theirs ? undefined : linkAt(x, y);
             if (link) {
               setOverLink(null);
               props.onFollow?.(link);
@@ -434,6 +452,27 @@ export function PdfPage(props: PdfPageProps) {
             )),
           )}
         </div>
+        {props.teamNotes.length > 0 && (
+          <div className="highlightLayer" aria-hidden>
+            {props.teamNotes.map((note) =>
+              note.rects.map((r, index) => (
+                <div
+                  key={`${note.id}-${index}`}
+                  className={`teamMark ${overTeam === note.id ? "active" : ""}`}
+                  style={
+                    {
+                      "--person": personColor(note.user_id),
+                      left: `${r.x * 100}%`,
+                      top: `${r.y * 100}%`,
+                      width: `${r.w * 100}%`,
+                      height: `${r.h * 100}%`,
+                    } as React.CSSProperties
+                  }
+                />
+              )),
+            )}
+          </div>
+        )}
         {props.flash && flashRects.length > 0 && (
           <div className="highlightLayer" aria-hidden>
             {flashRects.map((r, index) => (
@@ -481,6 +520,20 @@ export function PdfPage(props: PdfPageProps) {
             height={height}
           />
         )}
+        {teamTip && (
+          <div
+            className="highlightTip teamTip"
+            role="tooltip"
+            style={{
+              top: (teamTip.rects[teamTip.rects.length - 1].y + teamTip.rects[teamTip.rects.length - 1].h) * height + 6,
+              left: Math.max(0, Math.min(teamTip.rects[0].x * width, width - 300)),
+            }}
+          >
+            <PersonName userId={teamTip.user_id} name={teamTip.name} />
+            {teamTip.text.trim() && <Markdown text={teamTip.text} />}
+            <p className="hint">{teamTip.replies.length ? `${replyCount(teamTip)}. Click to read or reply.` : "Click to reply."}</p>
+          </div>
+        )}
         {snip && <div className="snipBox" style={boxStyle(normalize(snip.start, snip.end))} />}
         {flash && <div className="flashBox" style={boxStyle(flash)} />}
         {tip && (
@@ -517,6 +570,8 @@ export function PdfPage(props: PdfPageProps) {
           pageNumber={pageNumber}
           height={height}
           notes={notes}
+          teamNotes={props.teamNotes.filter((note) => note.y !== null)}
+          onTeamNote={props.onTeamNote}
           onCreate={props.onNoteCreate}
           onUpdate={props.onNoteUpdate}
           onDelete={props.onNoteDelete}
@@ -525,6 +580,8 @@ export function PdfPage(props: PdfPageProps) {
     </div>
   );
 }
+
+const replyCount = ({ replies }: SharedNote) => `${replies.length} ${replies.length === 1 ? "reply" : "replies"}`;
 
 /** What a link leads to, shown under it while the pointer rests there. */
 function LinkTip({
@@ -677,6 +734,8 @@ function MarginColumn({
   pageNumber,
   height,
   notes,
+  teamNotes,
+  onTeamNote,
   onCreate,
   onUpdate,
   onDelete,
@@ -685,6 +744,9 @@ function MarginColumn({
   pageNumber: number;
   height: number;
   notes: MarginNote[];
+  /** Teammates' margin notes, to read. */
+  teamNotes: SharedNote[];
+  onTeamNote: (note: SharedNote) => void;
   onCreate: (page: number, y: number, text: string) => Promise<void>;
   onUpdate: (note: MarginNote, text: string) => void;
   onDelete: (note: MarginNote) => void;
@@ -706,6 +768,7 @@ function MarginColumn({
 
   const anchors = [
     ...notes.map((n) => ({ id: n.id, y: n.y })),
+    ...teamNotes.map((n) => ({ id: n.id, y: n.y ?? 0 })),
     ...(draft ? [{ id: "draft", y: draft.y }] : []),
   ].sort((a, b) => a.y - b.y);
   const layoutKey = anchors.map((a) => `${a.id}:${a.y}`).join("|") + `|${editing?.id}|${height}`;
@@ -800,6 +863,21 @@ function MarginColumn({
               <Markdown text={note.text} />
             </div>
           )}
+        </article>
+      ))}
+      {teamNotes.map((note) => (
+        <article
+          key={note.id}
+          data-note={note.id}
+          data-y={note.y}
+          className="marginNote teamMarginNote"
+          style={{ top: (note.y ?? 0) * height, "--person": personColor(note.user_id) } as React.CSSProperties}
+        >
+          <PersonName userId={note.user_id} name={note.name} />
+          <Markdown text={note.text} />
+          <button type="button" className="textButton" onClick={() => onTeamNote(note)}>
+            {note.replies.length ? replyCount(note) : "Reply"}
+          </button>
         </article>
       ))}
       {draft && (

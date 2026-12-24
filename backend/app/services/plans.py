@@ -6,18 +6,20 @@ they do. A plan counts papers, meaning papers the AI works on for the first time
 that no one person can run up a bill.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import Table, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import aliased
 
 from app.ai.base import AILimitError
 from app.core.config import Settings
 from app.core.viewer import viewer_id
-from app.db.models import AICall, PaperStart, User
+from app.db.models import AICall, PaperStart, TeamMember, User
 
 
 @dataclass(frozen=True)
@@ -39,6 +41,8 @@ PLANS = {
 
 class UsageOut(BaseModel):
     papers: int
+    # How many people share the allowance: more than one in a team on Enterprise.
+    people: int = 1
     # Null where nothing is limited.
     plan: str | None = None
     papers_included: int | None = None
@@ -53,25 +57,67 @@ def _month(now: datetime) -> tuple[datetime, datetime]:
     return start, after
 
 
-async def _used(session: AsyncSession, user_id: str, since: datetime) -> tuple[int, float]:
-    papers = await session.scalar(
-        select(func.count()).where(PaperStart.user_id == user_id, PaperStart.created_at >= since)
+# The tables themselves, as a team's use is more than the viewer's own (app.db.access).
+_STARTS: Table = PaperStart.__table__  # type: ignore[assignment]
+_CALLS: Table = AICall.__table__  # type: ignore[assignment]
+
+
+async def papers_used(
+    session: AsyncSession, user_ids: Collection[str], since: datetime | None = None
+) -> dict[str, int]:
+    """How many papers the AI took on for each of these people, this month."""
+    since = since or _month(datetime.now(UTC))[0]
+    rows = await session.execute(
+        select(_STARTS.c.user_id, func.count())
+        .where(_STARTS.c.user_id.in_(user_ids), _STARTS.c.created_at >= since)
+        .group_by(_STARTS.c.user_id)
     )
+    return {user_id: count for user_id, count in rows}
+
+
+async def _used(
+    session: AsyncSession, user_ids: Collection[str], since: datetime
+) -> tuple[int, float]:
+    papers = await papers_used(session, user_ids, since)
     spent = await session.scalar(
-        select(func.coalesce(func.sum(AICall.cost_usd), 0.0)).where(
-            AICall.user_id == user_id, AICall.created_at >= since
+        select(func.coalesce(func.sum(_CALLS.c.cost_usd), 0.0)).where(
+            _CALLS.c.user_id.in_(user_ids), _CALLS.c.created_at >= since
         )
     )
-    return papers or 0, spent or 0.0
+    return sum(papers.values()), spent or 0.0
+
+
+async def _allowance(session: AsyncSession, user: User) -> tuple[Plan, list[str]]:
+    """What someone may use, and with whom they share it. A team whose owner is on Enterprise
+    has one allowance together: so much for each member, whoever uses it."""
+    owner, me = aliased(TeamMember), aliased(TeamMember)
+    team_id = await session.scalar(
+        select(me.team_id)
+        .join(owner, owner.team_id == me.team_id)
+        .join(User, User.id == owner.user_id)
+        .where(me.user_id == user.id, owner.role == "owner", User.plan == "enterprise")
+        .order_by(me.joined_at, me.team_id)
+        .limit(1)
+    )
+    if team_id is None:
+        return PLANS[user.plan], [user.id]
+    members = list(
+        (
+            await session.scalars(select(TeamMember.user_id).where(TeamMember.team_id == team_id))
+        ).all()
+    )
+    each = PLANS["enterprise"]
+    return Plan(each.label, each.papers * len(members), each.budget_usd * len(members)), members
 
 
 async def month_so_far(session: AsyncSession, settings: Settings, user: User) -> UsageOut:
     start, after = _month(datetime.now(UTC))
-    papers, spent = await _used(session, user.id, start)
+    plan, together = await _allowance(session, user)
+    papers, spent = await _used(session, together, start)
     if not settings.in_production:
         return UsageOut(papers=papers)
-    plan = PLANS[user.plan]
     return UsageOut(
+        people=len(together),
         papers=papers,
         plan=plan.label,
         papers_included=plan.papers,
@@ -91,9 +137,9 @@ class PlanLimits:
             return
         async with self._sessions() as session:
             user = await session.get_one(User, viewer_id())
-            plan = PLANS[user.plan]
+            plan, together = await _allowance(session, user)
             start, after = _month(datetime.now(UTC))
-            papers, spent = await _used(session, user.id, start)
+            papers, spent = await _used(session, together, start)
             renews = f"{after:%B} {after.day}"
             if spent >= plan.budget_usd:
                 raise AILimitError(

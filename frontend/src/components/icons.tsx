@@ -267,6 +267,13 @@ export const GlobeIcon = (p: IconProps) => (
   </Icon>
 );
 
+export const PeopleIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="6" cy="5.75" r="2.4" />
+    <path d="M1.5 13c.5-2.3 2.3-3.5 4.5-3.5s4 1.2 4.5 3.5M10.5 3.6a2.3 2.3 0 0 1 0 4.3M12.2 9.9c1.2.5 2 1.6 2.3 3.1" />
+  </Icon>
+);
+
 export const PersonIcon = (p: IconProps) => (
   <Icon {...p}>
     <circle cx="8" cy="5.5" r="2.75" />

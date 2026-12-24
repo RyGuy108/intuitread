@@ -94,6 +94,10 @@ class Invite(Base):
     email: Mapped[str] = mapped_column(String(254), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # The team it is for, if any.
+    team_id: Mapped[str | None] = mapped_column(
+        ForeignKey("teams.id", ondelete="CASCADE"), index=True
+    )
 
 
 class Owned:
@@ -118,10 +122,9 @@ class Folder(Owned, Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
-class Paper(Owned, Base):
-    __tablename__ = "papers"
+class Reference:
+    """What a paper is cited by."""
 
-    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
     title: Mapped[str] = mapped_column(String(500))
     authors: Mapped[list[str]] = mapped_column(JSON, default=list)
     year: Mapped[int | None] = mapped_column(Integer)
@@ -144,6 +147,31 @@ class Paper(Owned, Base):
     # Where the details came from: "crossref", "arxiv", "openalex", "zotero", "pdf" (read off
     # the file, so likely incomplete) or "manual" once the reader has corrected them.
     details_source: Mapped[str | None] = mapped_column(String(20))
+
+    def set_details(self, found: PaperMetadata) -> None:
+        """Take the bibliographic details of a record found for this paper."""
+        self.title = found.title
+        if found.authors:
+            self.authors = list(found.authors)
+        self.year = found.year
+        self.venue = found.venue
+        self.abstract = found.abstract
+        self.doi = found.doi
+        self.arxiv_id = found.arxiv_id
+        self.source_url = self.source_url or found.landing_page_url
+        self.published_url = found.published_url
+        self.volume = found.volume
+        self.issue = found.issue
+        self.page_range = found.page_range
+        self.publisher = found.publisher
+        self.entry_type = found.entry_type
+        self.details_source = found.source or "pdf"
+
+
+class Paper(Owned, Reference, Base):
+    __tablename__ = "papers"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
     pdf_key: Mapped[str] = mapped_column(String(200))
     page_count: Mapped[int] = mapped_column(Integer, default=0)
     folder_id: Mapped[str | None] = mapped_column(
@@ -164,25 +192,6 @@ class Paper(Owned, Base):
     pages: Mapped[list["PaperPage"]] = relationship(
         cascade="all, delete-orphan", order_by="PaperPage.page_number", lazy="raise"
     )
-
-    def set_details(self, found: PaperMetadata) -> None:
-        """Take the bibliographic details of a record found for this paper."""
-        self.title = found.title
-        if found.authors:
-            self.authors = list(found.authors)
-        self.year = found.year
-        self.venue = found.venue
-        self.abstract = found.abstract
-        self.doi = found.doi
-        self.arxiv_id = found.arxiv_id
-        self.source_url = self.source_url or found.landing_page_url
-        self.published_url = found.published_url
-        self.volume = found.volume
-        self.issue = found.issue
-        self.page_range = found.page_range
-        self.publisher = found.publisher
-        self.entry_type = found.entry_type
-        self.details_source = found.source or "pdf"
 
 
 class PaperPage(Base):
@@ -441,4 +450,108 @@ class ListMessage(Owned, Base):
     papers: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     # Titles the AI suggested that could not be found or checked, and so were left out.
     extra: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+# Teams. Nothing here is Owned: who may see and change it is worked out in app.services.teams.
+
+
+class Team(Base):
+    __tablename__ = "teams"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    name: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class TeamMember(Base):
+    __tablename__ = "team_members"
+
+    team_id: Mapped[str] = mapped_column(
+        ForeignKey("teams.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    # "owner" (invites and removes people, may change everything) or "member".
+    role: Mapped[str] = mapped_column(String(20), default="member")
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class TeamFolder(Base):
+    __tablename__ = "team_folders"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    team_id: Mapped[str] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    # What members may do unless ``people`` says otherwise: "edit" or "view".
+    access: Mapped[str] = mapped_column(String(10), default="edit")
+    # The access of single members, by their id.
+    people: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class TeamPaper(Reference, Base):
+    """A paper in a team folder. Each member who opens it reads a copy in their own library, with
+    their own notes, chat and progress (TeamCopy); this row is what the copies have in common."""
+
+    __tablename__ = "team_papers"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    folder_id: Mapped[str] = mapped_column(
+        ForeignKey("team_folders.id", ondelete="CASCADE"), index=True
+    )
+    page_count: Mapped[int] = mapped_column(Integer, default=0)
+    # Tells whether someone's copy is the same file, so that highlights fall in the same place.
+    file_hash: Mapped[str] = mapped_column(String(64))
+    # The team's own copy of the PDF. Null when whoever added it did not share that.
+    pdf_key: Mapped[str | None] = mapped_column(String(200))
+    added_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class TeamCopy(Base):
+    """The paper in a member's own library that is their copy of a team's paper."""
+
+    __tablename__ = "team_copies"
+
+    team_paper_id: Mapped[str] = mapped_column(
+        ForeignKey("team_papers.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    paper_id: Mapped[str] = mapped_column(ForeignKey("papers.id", ondelete="CASCADE"), index=True)
+    same_file: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class NoteShare(Base):
+    """One of a person's own notes that they let a team see. The note itself stays theirs, and
+    the team sees it as it is now."""
+
+    __tablename__ = "note_shares"
+    __table_args__ = (UniqueConstraint("team_paper_id", "kind", "note_id"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    team_paper_id: Mapped[str] = mapped_column(
+        ForeignKey("team_papers.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # "highlight", "margin_note", "summary" (My summary) or "answer" (one from the AI chat).
+    kind: Mapped[str] = mapped_column(String(20))
+    # Of the highlight, note or chat message; for a summary, of the paper.
+    note_id: Mapped[str] = mapped_column(String(32), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class NoteReply(Base):
+    __tablename__ = "note_replies"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    share_id: Mapped[str] = mapped_column(
+        ForeignKey("note_shares.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    text: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

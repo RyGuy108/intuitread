@@ -28,6 +28,21 @@ export function Dialog({
     };
   }, [opener]);
 
+  // A button that is disabled while it works loses the focus, and the keys then go to the page.
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.target !== document.body) return;
+      event.stopPropagation();
+      if (event.key === "Escape") close.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
   return (
     <div
       className="modalBackdrop"

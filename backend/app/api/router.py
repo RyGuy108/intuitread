@@ -19,6 +19,7 @@ from app.api.routes import (
     reading_maps,
     reviews,
     take,
+    teams,
     web_links,
     zotero,
 )
@@ -47,6 +48,7 @@ for part in (
     list_chat,
     assistant,
     own_assistant,
+    teams,
 ):
     api_router.include_router(part.router, dependencies=[Depends(require_viewer)])
 api_router.include_router(

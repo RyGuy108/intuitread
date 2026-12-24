@@ -19,7 +19,7 @@ from app.api.security import (
 )
 from app.core.config import AccountsMode, Settings, SignUps
 from app.core.viewer import LOCAL_USER_ID
-from app.db.models import AccessKey, User
+from app.db.models import AccessKey, Team, TeamMember, User
 from app.services.accounts import (
     SIGNED_IN_FOR,
     AccountError,
@@ -29,6 +29,7 @@ from app.services.accounts import (
 )
 from app.services.mailer import Mailer, reset_mail
 from app.services.plans import UsageOut, month_so_far
+from app.services.teams import is_last_owner
 
 router = APIRouter(prefix="/account", tags=["account"])
 
@@ -102,6 +103,9 @@ class InvitationIn(BaseModel):
 
 class InvitationOut(BaseModel):
     email: str
+    # The team it is for, if any.
+    team: str | None = None
+    has_account: bool = False
 
 
 class KeyIn(BaseModel):
@@ -241,7 +245,12 @@ async def invitation(
         raise HTTPException(
             status.HTTP_404_NOT_FOUND, "This invitation is too old or was used. Ask for a new one."
         )
-    return InvitationOut(email=found.email)
+    team = await session.get(Team, found.team_id) if found.team_id else None
+    return InvitationOut(
+        email=found.email,
+        team=team.name if team else None,
+        has_account=bool(await session.scalar(select(User.id).where(User.email == found.email))),
+    )
 
 
 @router.post("/forgot", status_code=status.HTTP_204_NO_CONTENT)
@@ -351,6 +360,12 @@ async def delete_account(
             status.HTTP_409_CONFLICT,
             "the account of the person who set up this IntuitRead can't be deleted",
         )
+    for member in await session.scalars(select(TeamMember).where(TeamMember.user_id == user.id)):
+        if await is_last_owner(session, member):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "You are the only owner of a team. Make someone else an owner, or delete the team.",
+            )
     try:
         await accounts.confirm(user, payload.password)
     except AccountError as error:

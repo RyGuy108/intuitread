@@ -16,6 +16,7 @@ import {
   type ReadingMap,
   type ReadingStatus,
   type SearchScope,
+  type Team,
   type WebLink,
 } from "@/lib/api";
 import { useAccount } from "@/lib/account";
@@ -36,6 +37,7 @@ import {
   HelpIcon,
   MenuIcon,
   More,
+  PeopleIcon,
   Pencil,
   Plus,
   RouteIcon,
@@ -54,6 +56,8 @@ import { MathText } from "./math-text";
 import { Menu } from "./menu";
 import { ModelSettingsDialog } from "./model-settings";
 import { NewFolderDialog } from "./new-folder-dialog";
+import { TeamPopups, type TeamPopup } from "./team-dialogs";
+import { TeamFolderView, TeamList } from "./team-folder";
 import { paperCount, SelectAll, SelectionBar, usePaperSelection } from "./paper-selection";
 import { ReviewDetail, ReviewsHome } from "./literature-review";
 import { AskButton, ListChat, WithListChat } from "./list-chat";
@@ -102,6 +106,7 @@ export type View =
   | { kind: "all" }
   | { kind: "unfiled" }
   | { kind: "folder"; id: string }
+  | { kind: "teamFolder"; id: string }
   | { kind: "websites" }
   | { kind: "maps"; topic?: string }
   | { kind: "map"; id: string }
@@ -111,6 +116,8 @@ export type View =
 function viewFromParams(params: URLSearchParams): View {
   const folder = params.get("folder");
   if (folder) return { kind: "folder", id: folder };
+  const teamFolder = params.get("team-folder");
+  if (teamFolder) return { kind: "teamFolder", id: teamFolder };
   const map = params.get("map");
   if (map) return { kind: "map", id: map };
   const review = params.get("review");
@@ -125,6 +132,7 @@ function viewFromParams(params: URLSearchParams): View {
 
 function viewToQuery(view: View): string {
   if (view.kind === "folder") return `?folder=${view.id}`;
+  if (view.kind === "teamFolder") return `?team-folder=${view.id}`;
   if (view.kind === "map") return `?map=${view.id}`;
   if (view.kind === "unfiled") return "?view=unfiled";
   if (view.kind === "websites") return "?view=websites";
@@ -143,6 +151,8 @@ export function Library() {
   const [papers, setPapers] = useState<PaperSummary[]>([]);
   const [maps, setMaps] = useState<ReadingMap[]>([]);
   const [links, setLinks] = useState<WebLink[]>([]);
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [teamPopup, setTeamPopup] = useState<TeamPopup | null>(null);
   // The website popup: adding one, or changing the one with an id.
   const [linkDraft, setLinkDraft] = useState<WebLinkDraft | null>(null);
   // The search is kept in the address, so that coming back from a paper finds it again.
@@ -222,6 +232,15 @@ export function Library() {
     [router, setQuery],
   );
 
+  const openTeamPopup = (popup: TeamPopup | null) => {
+    setDrawer(null);
+    setTeamPopup(popup);
+  };
+  const shareWithTeam = (paperIds: string[], name?: string) => openTeamPopup({ kind: "share", paperIds, name });
+  const canShare = !!(account?.user || account?.available);
+  const openTeam = view.kind === "teamFolder" ? teams.find((t) => t.folders.some((f) => f.id === view.id)) : undefined;
+  const openTeamFolder = view.kind === "teamFolder" ? openTeam?.folders.find((f) => f.id === view.id) : undefined;
+
   function openReviews() {
     setReviewDraft(null);
     go({ kind: "reviews" });
@@ -240,7 +259,11 @@ export function Library() {
     setLinks(linkList);
   }, []);
 
+  // Teams are apart from the library: it opens all the same when they can't be read.
+  const loadTeams = useCallback(() => client.teams().then(setTeams, () => undefined), []);
+
   const load = useCallback(async () => {
+    void loadTeams();
     try {
       await fetchAll();
       setError(null);
@@ -253,9 +276,12 @@ export function Library() {
     }
     // Only a suggestion, so the library does not wait for it or fail with it.
     client.duplicates().then(setCopies, () => setCopies([]));
-  }, [fetchAll]);
+  }, [fetchAll, loadTeams]);
 
-  useOnReturn(() => void fetchAll().catch(() => undefined));
+  useOnReturn(() => {
+    void fetchAll().catch(() => undefined);
+    void loadTeams();
+  });
 
   useEffect(() => {
     const timer = setTimeout(() => void load(), 0);
@@ -639,6 +665,15 @@ export function Library() {
           onDropPapers={(ids, folderId) => void movePapers(ids, folderId)}
         />
         {loaded && !loadFailed && !folders.length && <p className="sidebarHint">No folders yet. Make one to keep the papers on a topic together.</p>}
+        {(account?.user || account?.available) && (
+          <TeamList
+            teams={teams}
+            selected={view.kind === "teamFolder" ? view.id : null}
+            paperDrag={PAPER_DRAG}
+            onSelect={(id) => go({ kind: "teamFolder", id })}
+            onPopup={openTeamPopup}
+          />
+        )}
 
         <div className="sidebarFoot">
           <button className="navLink" onClick={() => newFolder()}>
@@ -672,6 +707,27 @@ export function Library() {
           <AccountButton />
         </div>
       </aside>
+
+      {view.kind === "teamFolder" &&
+        (openTeam && openTeamFolder ? (
+          <TeamFolderView
+            key={view.id}
+            team={openTeam}
+            folder={openTeamFolder}
+            onPopup={openTeamPopup}
+            onChanged={() => void loadTeams()}
+            onDeleted={() => {
+              void loadTeams();
+              go({ kind: "all" });
+            }}
+          />
+        ) : (
+          <section className="libraryMain">
+            <p className="emptyState small" role="status">
+              {loaded ? "This team folder is not there, or you are no longer in its team." : "Loading the folder…"}
+            </p>
+          </section>
+        ))}
 
       {view.kind === "websites" && (
         <section className="libraryMain" aria-labelledby="library-heading">
@@ -884,6 +940,17 @@ export function Library() {
                 items={[
                   { label: "Rename", icon: <Pencil />, onSelect: () => setRenaming(true) },
                   { label: "New folder inside", icon: <Plus />, onSelect: () => newFolder(view.id) },
+                  ...(canShare
+                    ? [
+                        {
+                          label: "Share with team…",
+                          hint: "Puts its papers in a team folder",
+                          icon: <PeopleIcon />,
+                          disabled: !folderPapers.length,
+                          onSelect: () => shareWithTeam(folderPapers.map((p) => p.id), heading),
+                        },
+                      ]
+                    : []),
                   "divider",
                   {
                     label: "Delete folder",
@@ -1320,6 +1387,7 @@ export function Library() {
                       )
                     }
                     onMoveToNew={() => newFolder(null, [paper.id])}
+                    onShare={canShare ? () => shareWithTeam([paper.id]) : undefined}
                     onStatus={(status) => void run("Saving…", () => client.updatePaper(paper.id, { reading_status: status }))}
                     onDelete={() => void run("Deleting…", () => client.deletePaper(paper.id))}
                   />
@@ -1341,6 +1409,7 @@ export function Library() {
             disabled={busy !== null}
             onMove={(folderId) => void movePapers([...selection.ids], folderId)}
             onMoveToNew={() => newFolder(null, [...selection.ids])}
+            onShare={canShare ? () => shareWithTeam([...selection.ids]) : undefined}
             onStatus={(status) =>
               void runForEach([...selection.ids], `Updating ${paperCount(selection.ids.size)}…`, "updated", (id) =>
                 client.updatePaper(id, { reading_status: status }),
@@ -1355,6 +1424,9 @@ export function Library() {
           />
         </section>
         </WithListChat>
+      )}
+      {teamPopup && (
+        <TeamPopups popup={teamPopup} teams={teams} onPopup={openTeamPopup} onChanged={loadTeams} onOpenFolder={(id) => go({ kind: "teamFolder", id })} />
       )}
       {creatingFolder && (
         <NewFolderDialog
@@ -1459,6 +1531,7 @@ function PaperRow({
   options,
   onMove,
   onMoveToNew,
+  onShare,
   onStatus,
   onDelete,
 }: {
@@ -1472,6 +1545,8 @@ function PaperRow({
   onMove: (folderId: string | null) => void;
   /** Make a folder, then move the paper into it. */
   onMoveToNew: () => void;
+  /** Put it in a team folder. Left out where there can be no teams. */
+  onShare?: () => void;
   onStatus: (status: ReadingStatus) => void;
   onDelete: () => void;
 }) {
@@ -1557,6 +1632,7 @@ function PaperRow({
             align="end"
             items={[
               { label: "Move to folder…", onSelect: () => setMode("move") },
+              ...(onShare ? [{ label: "Share with team…", onSelect: onShare }] : []),
               "divider",
               ...STATUS_ORDER.map((status) => ({
                 label: `Mark ${READING_STATUS[status].toLowerCase()}`,
