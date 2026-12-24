@@ -91,9 +91,10 @@ mistakes, above all with equations and long papers, and are slow on a laptop.
 What to know:
 
 - **Privacy.** With a model on your computer, the AI sends no paper text, notes or questions off it.
-  Titles, DOIs and search topics still go to arXiv, Crossref, OpenAlex and Semantic Scholar. Claude
-  reads each paper as it is added, so switch before adding one you want to keep off the internet.
-  IntuitRead never falls back to Claude by itself: if your model fails, you see the error.
+  Titles, DOIs and search topics still go to arXiv, Crossref, OpenAlex and Semantic Scholar, and
+  arXiv IDs to DataCite. Claude reads each paper as it is added, so switch before adding one you
+  want to keep off the internet. IntuitRead never falls back to Claude by itself: if your model
+  fails, you see the error.
 - **Long papers.** A model that can't hold the whole paper gets the pages that matter most to each
   question, and a line above the paper says so. Find still searches every page. Raise **Context
   size** to fit more, if your computer has the memory.

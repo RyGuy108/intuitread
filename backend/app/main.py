@@ -19,6 +19,7 @@ from app.core.observability import RequestObservabilityMiddleware, configure_log
 from app.db.session import create_engine, create_session_factory
 from app.providers.arxiv import ArxivProvider
 from app.providers.crossref import CrossrefProvider
+from app.providers.datacite import DataCiteProvider
 from app.providers.openalex import OpenAlexProvider
 from app.providers.semantic_scholar import SemanticScholarProvider
 from app.providers.zotero import ZoteroClient
@@ -67,6 +68,9 @@ def create_app(
     crossref_client = httpx.AsyncClient(
         base_url=resolved.crossref_base_url, timeout=timeout, headers=headers
     )
+    datacite_client = httpx.AsyncClient(
+        base_url=resolved.datacite_base_url, timeout=timeout, headers=headers
+    )
     pdf_client = httpx.AsyncClient(timeout=timeout, headers=headers)
     zotero_client = httpx.AsyncClient(
         base_url=resolved.zotero_base_url, timeout=timeout, headers=headers
@@ -89,6 +93,7 @@ def create_app(
         await arxiv_client.aclose()
         await openalex_client.aclose()
         await crossref_client.aclose()
+        await datacite_client.aclose()
         await pdf_client.aclose()
         await zotero_client.aclose()
         await scholar_client.aclose()
@@ -114,6 +119,7 @@ def create_app(
     choice = build_choice(resolved, model_client, explainer or hosted.explainer())
     application.state.explainer = choice
     arxiv = ArxivProvider(arxiv_client)
+    datacite = DataCiteProvider(datacite_client)
     # OpenAlex answers without a key too, on a smaller daily allowance.
     openalex = OpenAlexProvider(
         openalex_client,
@@ -138,13 +144,16 @@ def create_app(
     # Reading maps and literature reviews find papers the same way; a map's reader is waiting on
     # the page, so its search is cut off sooner.
     application.state.map_finder = map_finder or ReadingMapFinder(
-        LiteratureSearch(openalex=openalex, scholar=scholar, arxiv=arxiv, time_limit=15.0)
+        LiteratureSearch(
+            openalex=openalex, scholar=scholar, arxiv=arxiv, datacite=datacite, time_limit=15.0
+        )
     )
     crossref = crossref or CrossrefProvider(
         crossref_client, mailto=resolved.crossref_mailto or None
     )
     application.state.reviews = ReviewRunner(
-        literature_search or LiteratureSearch(openalex=openalex, scholar=scholar, arxiv=arxiv),
+        literature_search
+        or LiteratureSearch(openalex=openalex, scholar=scholar, arxiv=arxiv, datacite=datacite),
         application.state.explainer,
         application.state.session_factory,
         crossref=crossref,

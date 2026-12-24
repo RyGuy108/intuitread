@@ -3,7 +3,7 @@ import asyncio
 import httpx
 
 from app.ai.demo_explainer import DemoExplainer
-from app.check_recommendations import TOPICS, Outcome, check_topic, openalex_problem, report
+from app.check_recommendations import TOPICS, Outcome, _find, check_topic, openalex_problem, report
 from app.domain.paper import PaperMetadata
 from app.providers.openalex import OpenAlexProvider
 from app.services.reading_map import ReadingMapFinder
@@ -73,3 +73,10 @@ def test_asks_openalex_before_spending_anything() -> None:
     assert short is not None and "$0.18" in short and "at most 4 today" in short
     spent = _problem(httpx.Response(429, json={"reason": "daily_budget"}), 1)
     assert spent is not None and "OPENALEX_API_KEY" in spent
+
+
+def test_a_subtitle_does_not_hide_a_paper() -> None:
+    title = "Mindfulness-Based Stress Reduction vs Escitalopram for the Treatment of Adults"
+    assert _find(title, ["Another", f"{title}: A Randomized Clinical Trial of Two Hundred"]) == 1
+    # Too few words to tell a subtitle from another paper.
+    assert _find("Minimum Wages and Employment", ["Minimum Wages and Employment: A Case"]) is None

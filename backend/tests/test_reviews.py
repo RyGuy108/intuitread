@@ -1,6 +1,7 @@
 import asyncio
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -24,10 +25,12 @@ from app.domain.paper import PaperMetadata
 from app.main import create_app
 from app.providers.arxiv import ArxivProvider
 from app.providers.crossref import CrossrefProvider
+from app.providers.datacite import DataCiteProvider
 from app.providers.openalex import OpenAlexProvider
 from app.providers.semantic_scholar import SemanticScholarProvider
 from app.services.literature_review import CHECKED, checked_quote, clean_queries
 from app.services.literature_search import (
+    Candidate,
     CandidatePool,
     LiteratureSearch,
     ServiceProgress,
@@ -665,6 +668,54 @@ def test_a_wrong_title_on_an_arxiv_id_is_corrected() -> None:
     assert (wrong.authors, wrong.abstract) == (("Real Author",), "Real abstract.")
     assert right.title.endswith("Learners.") and right.abstract is None
     assert other.title == "Published Elsewhere"
+
+
+def test_datacite_settles_a_title_when_arxiv_does_not_answer() -> None:
+    """OpenAlex has Linformer under the title of a paper that builds on it."""
+    asked: list[httpx.URL] = []
+
+    def datacite(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url)
+        attributes = {
+            "titles": [{"title": "Linformer: Self-Attention with Linear Complexity"}],
+            "creators": [
+                {"name": "Wang, Sinong", "givenName": "Sinong", "familyName": "Wang"},
+                {"name": "A Collaboration"},
+            ],
+            "publicationYear": 2020,
+            "descriptions": [{"description": "Low rank.", "descriptionType": "Abstract"}],
+        }
+        record = {"id": "10.48550/arxiv.2006.04768", "attributes": attributes}
+        return httpx.Response(200, json={"data": [record]})
+
+    def client(answer: Callable[[httpx.Request], httpx.Response]) -> httpx.AsyncClient:
+        return httpx.AsyncClient(base_url="https://a.test", transport=httpx.MockTransport(answer))
+
+    pool = CandidatePool()
+    pool.add(
+        PaperMetadata(
+            title="Conv-Linformer: Boosting Linformer's Performance with Convolution",
+            arxiv_id="2006.04768",
+            citation_count=2413,
+        ),
+        "openalex",
+    )
+    search = make_search(FakeServices())
+    search._arxiv = ArxivProvider(client(lambda _: httpx.Response(429)), sleep=_no_sleep)
+    search._datacite = DataCiteProvider(client(datacite))
+    found = pool.ranked()
+    asyncio.run(search.confirm_arxiv(found))
+    record = found[0].record
+    assert record.title == "Linformer: Self-Attention with Linear Complexity"
+    assert record.authors == ("Sinong Wang", "A Collaboration")
+    assert (record.year, record.abstract, record.citation_count) == (2020, "Low rank.", 2413)
+    assert asked[0].params["query"] == 'doi:("10.48550/arxiv.2006.04768")'
+
+    # Neither answers: the record stays as it was.
+    search._datacite = DataCiteProvider(client(lambda _: httpx.Response(503)))
+    found = [Candidate(PaperMetadata(title="As it was", arxiv_id="2006.04768"))]
+    asyncio.run(search.confirm_arxiv(found))
+    assert found[0].record.title == "As it was"
 
 
 def test_retracted_papers_are_marked_and_not_followed(
