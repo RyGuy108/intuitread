@@ -41,6 +41,6 @@ export function readPassageTarget(search: string): PassageTarget {
     quote: params.get("quote"),
     // Always a query on the library's own page, whatever the address says.
     back: back ? `/?${from}` : "/",
-    backLabel: from.has("q") ? "Back to search results" : from.has("ask") ? "Back to your question" : "Back to library",
+    backLabel: from.has("q") ? "Back to search results" : from.has("draft") ? "Back to your draft" : from.has("ask") ? "Back to your question" : "Back to library",
   };
 }

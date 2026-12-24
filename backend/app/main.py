@@ -34,6 +34,7 @@ from app.services.importer import LinkImporter
 from app.services.literature_review import ReviewRunner
 from app.services.literature_search import LiteratureSearch
 from app.services.mailer import Mailer
+from app.services.manuscript_check import ManuscriptChecker
 from app.services.paper_check import PaperChecker, TitleSearch
 from app.services.paper_extras import GuideExtra, SummaryExtra
 from app.services.paper_prep import PaperPrep
@@ -101,6 +102,7 @@ def create_app(
         await application.state.details.aclose()
         await application.state.importer.aclose()
         await application.state.reviews.aclose()
+        await application.state.manuscripts.aclose()
         await arxiv_client.aclose()
         await openalex_client.aclose()
         await crossref_client.aclose()
@@ -178,6 +180,9 @@ def create_app(
         application.state.explainer,
         application.state.session_factory,
         crossref=crossref,
+    )
+    application.state.manuscripts = ManuscriptChecker(
+        application.state.explainer, application.state.session_factory
     )
     application.state.assisted_reviews = AssistedReviews(review_search, application.state.reviews)
     application.state.prereqs = PrereqStore(resolved.storage_dir)

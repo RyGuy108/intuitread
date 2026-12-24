@@ -9,6 +9,7 @@ import {
   client,
   folderExportUrl,
   READING_STATUS,
+  type DraftCheckRequest,
   type DuplicateGroup,
   type Folder,
   type PaperSummary,
@@ -55,6 +56,7 @@ import { Menu } from "./menu";
 import { ModelSettingsDialog } from "./model-settings";
 import { NewFolderDialog } from "./new-folder-dialog";
 import { paperCount, SelectAll, SelectionBar, usePaperSelection } from "./paper-selection";
+import { DraftCheckDetail, DraftChecksHome } from "./draft-check";
 import { ReviewDetail, ReviewsHome } from "./literature-review";
 import { AskButton, ListChat, WithListChat } from "./list-chat";
 import { LIBRARY_TOUR, Tour } from "./tour";
@@ -106,7 +108,9 @@ export type View =
   | { kind: "maps"; topic?: string }
   | { kind: "map"; id: string }
   | { kind: "reviews" }
-  | { kind: "review"; id: string };
+  | { kind: "review"; id: string }
+  | { kind: "drafts" }
+  | { kind: "draft"; id: string; claim?: number };
 
 function viewFromParams(params: URLSearchParams): View {
   const folder = params.get("folder");
@@ -115,7 +119,10 @@ function viewFromParams(params: URLSearchParams): View {
   if (map) return { kind: "map", id: map };
   const review = params.get("review");
   if (review) return { kind: "review", id: review };
+  const draft = params.get("draft");
+  if (draft) return { kind: "draft", id: draft, claim: Number(params.get("claim")) || undefined };
   const view = params.get("view");
+  if (view === "drafts") return { kind: "drafts" };
   if (view === "reviews") return { kind: "reviews" };
   if (view === "unfiled") return { kind: "unfiled" };
   if (view === "websites") return { kind: "websites" };
@@ -131,6 +138,8 @@ function viewToQuery(view: View): string {
   if (view.kind === "maps") return "?view=maps";
   if (view.kind === "reviews") return "?view=reviews";
   if (view.kind === "review") return `?review=${view.id}`;
+  if (view.kind === "drafts") return "?view=drafts";
+  if (view.kind === "draft") return `?draft=${view.id}`;
   return "";
 }
 
@@ -187,6 +196,8 @@ export function Library() {
   const [duplicates, setDuplicates] = useState<Array<{ paper: PaperSummary; addAnyway: () => Promise<unknown> }>>([]);
   // An earlier literature search, opened to change and run again.
   const [reviewDraft, setReviewDraft] = useState<ReviewRequest | null>(null);
+  // An earlier draft, opened to change and check again.
+  const [draftAgain, setDraftAgain] = useState<DraftCheckRequest | null>(null);
   // Papers the library already has more than once.
   const [copies, setCopies] = useState<DuplicateGroup[]>([]);
   // On a narrow window the sidebar is a drawer over the page.
@@ -619,6 +630,22 @@ export function Library() {
         </ul>
 
         <div className="sectionHead">
+          <h2 id="write-heading">Write</h2>
+        </div>
+        <ul className="navList" aria-labelledby="write-heading">
+          <NavButton
+            active={view.kind === "drafts" || view.kind === "draft"}
+            onClick={() => {
+              setDraftAgain(null);
+              go({ kind: "drafts" });
+            }}
+            icon={<Pencil />}
+            label="Check a draft"
+            hint="Its claims against your papers"
+          />
+        </ul>
+
+        <div className="sectionHead">
           <h2>Folders</h2>
           <button
             className="iconButton"
@@ -792,6 +819,37 @@ export function Library() {
             }}
             onDeleted={() => go({ kind: "reviews" })}
             onLibraryChanged={reload}
+          />
+        </section>
+      )}
+
+      {view.kind === "drafts" && (
+        <section className="libraryMain">
+          <DraftChecksHome
+            key={draftAgain ? "again" : "new"}
+            prefill={draftAgain}
+            folders={options}
+            paperCount={loaded ? papers.length : null}
+            onOpen={(id) => {
+              setDraftAgain(null);
+              go({ kind: "draft", id });
+            }}
+          />
+        </section>
+      )}
+      {view.kind === "draft" && (
+        <section className="libraryMain">
+          <DraftCheckDetail
+            key={view.id}
+            checkId={view.id}
+            claim={view.claim}
+            folderName={(id) => folders.find((folder) => folder.id === id)?.name}
+            onBack={() => go({ kind: "drafts" })}
+            onCheckAgain={(request) => {
+              setDraftAgain(request);
+              go({ kind: "drafts" });
+            }}
+            onDeleted={() => go({ kind: "drafts" })}
           />
         </section>
       )}

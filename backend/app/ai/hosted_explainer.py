@@ -25,8 +25,11 @@ from app.ai.base import (
     ChangeKind,
     ChatDraft,
     ChatRequest,
+    CheckClaimsRequest,
     CiteDraft,
     CiteRequest,
+    ClaimChecksDraft,
+    ClaimsDraft,
     CompareDraft,
     CompareRequest,
     ConceptDraft,
@@ -36,6 +39,7 @@ from app.ai.base import (
     DigestRequest,
     ExplainDraft,
     ExplainRequest,
+    FindClaimsRequest,
     FolderContext,
     FolderDraft,
     FolderRequest,
@@ -60,6 +64,7 @@ from app.ai.base import (
     ReviewPlanRequest,
     ScreenDraft,
     ScreenRequest,
+    Stance,
     SummaryDraft,
     SummaryPoint,
     SummaryRequest,
@@ -74,6 +79,8 @@ from app.ai.base import (
 )
 from app.ai.pricing import Tokens
 from app.ai.prompts import (
+    CHECK_CLAIMS_SYSTEM_PROMPT,
+    CLAIMS_SYSTEM_PROMPT,
     CONCEPT_SYSTEM_PROMPT,
     CONNECT_SYSTEM_PROMPT,
     FOLDER_SYSTEM_PROMPT,
@@ -86,7 +93,9 @@ from app.ai.prompts import (
     SYSTEM_PROMPT,
     THEME_SYSTEM_PROMPT,
     chat_instruction,
+    check_claims_instruction,
     cite_instruction,
+    claims_instruction,
     compare_instruction,
     concept_instruction,
     connect_instruction,
@@ -259,6 +268,58 @@ CONNECT_SCHEMA: dict[str, Any] = {
         },
     },
     "required": ["connections"],
+    "additionalProperties": False,
+}
+CLAIMS_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "claims": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "sentence": {"type": "integer"},
+                    "cited_in": {"type": "integer"},
+                    "look_for": {"type": "string"},
+                },
+                "required": ["sentence", "cited_in", "look_for"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["claims"],
+    "additionalProperties": False,
+}
+CHECKS_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "checks": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "claim": {"type": "integer"},
+                    # Before the evidence, so that each stance is judged from it.
+                    "note": {"type": "string"},
+                    "evidence": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "sentence": {"type": "integer"},
+                                "stance": {"type": "string", "enum": [s.value for s in Stance]},
+                            },
+                            "required": ["sentence", "stance"],
+                            "additionalProperties": False,
+                        },
+                    },
+                },
+                "required": ["claim", "note", "evidence"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["checks"],
     "additionalProperties": False,
 }
 CONCEPT_SCHEMA: dict[str, Any] = {
@@ -646,6 +707,30 @@ class HostedExplainer(ABC):
             effort=LOW,
             model=self._reader_model,
             paper_id=paper_id,
+        )
+
+    async def find_claims(self, request: FindClaimsRequest) -> ClaimsDraft:
+        # Sorting sentences into two heaps takes little thought.
+        return await self._send_as(
+            ClaimsDraft,
+            CLAIMS_SCHEMA,
+            [Block(CLAIMS_SYSTEM_PROMPT)],
+            Question(claims_instruction(request)),
+            Task.DRAFT_CHECK,
+            effort=LOW,
+            model=self._reader_model,
+        )
+
+    async def check_claims(self, request: CheckClaimsRequest) -> ClaimChecksDraft:
+        # Telling "says more than the source" from a fair paraphrase does.
+        return await self._send_as(
+            ClaimChecksDraft,
+            CHECKS_SCHEMA,
+            [Block(CHECK_CLAIMS_SYSTEM_PROMPT)],
+            Question(check_claims_instruction(request)),
+            Task.DRAFT_CHECK,
+            effort=self.usual_effort,
+            model=self._reader_model,
         )
 
     async def reading_map(self, request: ReadingMapRequest) -> ReadingMapDraft:

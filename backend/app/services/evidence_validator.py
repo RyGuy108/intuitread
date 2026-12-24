@@ -87,7 +87,7 @@ def comparable_text(value: str) -> str:
 
 def validate_quotes(pages: Sequence[tuple[int, str]], quotes: Sequence[str]) -> ValidatedQuotes:
     whole = [comparable_text(text) for _, text in pages]
-    bodies = _bodies([text for _, text in pages])
+    bodies = page_bodies([text for _, text in pages])
     citations: list[Citation] = []
     rejected: list[str] = []
     seen: set[str] = set()
@@ -147,7 +147,7 @@ def _spans(whole: Sequence[str], bodies: Sequence[str], index: int, needle: str)
     )
 
 
-def _bodies(pages: Sequence[str]) -> list[str]:
+def page_bodies(pages: Sequence[str]) -> list[str]:
     """Each page's text without its page number and running head or foot."""
 
     def key(line: str) -> str:
