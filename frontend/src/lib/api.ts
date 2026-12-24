@@ -303,6 +303,26 @@ export interface Explanation {
   messages: ChatMessage[];
 }
 
+/** One thing the AI did in the library, in the app's words. */
+export interface ChangeDone {
+  text: string;
+  /** The papers and websites it concerns. */
+  titles: string[];
+  folder_id: string | null;
+  map_id: string | null;
+}
+
+/** What the AI changed in the library when asked to in a chat. */
+export interface ChangesMade {
+  done: ChangeDone[];
+  /** What could not be done, and why. */
+  problems: string[];
+  can_undo: boolean;
+  undone: boolean;
+  /** What undoing left alone, because the reader has used it since. */
+  kept?: string[];
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
@@ -330,6 +350,7 @@ export interface ChatMessage {
     focus?: string;
     /** Questions: names of the documents attached to it. */
     attachments?: string[];
+    changes?: ChangesMade;
   };
   created_at: string;
 }
@@ -512,8 +533,9 @@ export interface ReadingMap {
   papers: ReadingMapPaper[];
 }
 
-/** The literature review, reading map or folder a chat is about, as its place in the API. */
-export type ListPath = `reviews/${string}` | `reading-maps/${string}` | `folders/${string}`;
+/** The literature review, reading map or folder a chat is about, or the whole library
+ * ("assistant"), as its place in the API. */
+export type ListPath = `reviews/${string}` | `reading-maps/${string}` | `folders/${string}` | "assistant";
 
 /** Something of another paper that the reader is shown and can open there. */
 export interface PassageSource {
@@ -549,7 +571,7 @@ export interface Nearby {
   passages: ConnectedPassage[];
 }
 
-/** A message in the chat of a literature review, a reading map or a folder. */
+/** A message in the chat of a literature review, a reading map, a folder or the library. */
 export interface ListMessage {
   id: string;
   role: "user" | "assistant";
@@ -568,6 +590,7 @@ export interface ListMessage {
     search_failed?: string[];
     /** Papers of a folder whose PDF holds no text, so that the answer leaves them out. */
     unread?: string[];
+    changes?: ChangesMade;
   };
   created_at: string;
 }
@@ -761,6 +784,8 @@ async function previewReadingMap(
 
 interface AnswerEvent<T> {
   searching: string[] | null;
+  /** What it is doing in the library, such as "Making the changes". */
+  doing?: string | null;
   text: string | null;
   restart: boolean;
   points?: TakePoint[] | null;
@@ -770,14 +795,15 @@ interface AnswerEvent<T> {
 }
 
 /**
- * Ask for an answer, hearing the whole of it so far each time more has been written, and any
- * searches run before it.
+ * Ask for an answer, hearing the whole of it so far each time more has been written, any searches
+ * run before it, and what it is doing when it was asked to change something.
  */
 async function streamAnswer<T>(
   path: string,
   body: unknown,
   onText: (text: string) => void,
   onSearch?: (queries: string[]) => void,
+  onStep?: (doing: string) => void,
 ): Promise<T> {
   const response = await send(path, json("POST", body));
   let text = "";
@@ -790,6 +816,12 @@ async function streamAnswer<T>(
           text = "";
           onText(text);
           onSearch?.(event.searching);
+          continue;
+        }
+        if (event.doing) {
+          text = "";
+          onText(text);
+          onStep?.(event.doing);
           continue;
         }
         text = event.restart ? (event.text ?? "") : text + (event.text ?? "");
@@ -961,8 +993,15 @@ export const client = {
     paperId: string,
     body: { question: string; level: Level; focus_text?: string; outside?: boolean; hard?: boolean; attachments?: Attachment[] },
     onText: (text: string) => void,
+    onStep: (doing: string) => void,
   ) =>
-    streamAnswer<ChatMessage[]>(`/papers/${paperId}/chat/stream`, body, onText),
+    streamAnswer<ChatMessage[]>(
+      `/papers/${paperId}/chat/stream`,
+      body,
+      onText,
+      (queries) => onStep(`Searching for ${queries.join("; ")}`),
+      onStep,
+    ),
   /** Clear the chat (questions and explanations) or the Cite searches. */
   clearChat: (paperId: string, scope: "chat" | "cite" = "chat") =>
     request<void>(`/papers/${paperId}/chat?scope=${scope}`, { method: "DELETE" }),
@@ -1005,7 +1044,10 @@ export const client = {
     level: Level,
     onText: (text: string) => void,
     onSearch: (queries: string[]) => void,
-  ) => streamAnswer<ListMessage[]>(`/${path}/chat/stream`, { question, level }, onText, onSearch),
+    onStep: (doing: string) => void,
+  ) => streamAnswer<ListMessage[]>(`/${path}/chat/stream`, { question, level }, onText, onSearch, onStep),
+  /** Take back what the AI changed for one message. */
+  undoChanges: (messageId: string) => request<{ kept: string[] }>(`/changes/${messageId}/undo`, { method: "POST" }),
   /** Passages of the other papers that share the most with a passage of this one. Uses no AI. */
   nearby: (paperId: string, text: string, page_number: number) =>
     request<Nearby>(`/papers/${paperId}/connect/nearby`, json("POST", { text, page_number })),

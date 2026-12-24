@@ -13,6 +13,7 @@ from app.services.details_lookup import DetailsLookup
 from app.services.importer import LinkImporter
 from app.services.literature_review import ReviewRunner
 from app.services.literature_search import LiteratureSearch
+from app.services.organizer import Organizer
 from app.services.paper_check import PaperChecker
 from app.services.paper_prep import PaperPrep
 from app.services.prerequisites import PrereqStore
@@ -105,6 +106,14 @@ def get_answers(request: Request) -> AnswerStreams:
     return answers
 
 
+def get_organizer(request: Request) -> Organizer:
+    state = request.app.state
+    return Organizer(
+        state.explainer, state.list_search, state.importer, state.storage, state.details
+    )
+
+
+OrganizerDep = Annotated[Organizer, Depends(get_organizer)]
 AnswersDep = Annotated[AnswerStreams, Depends(get_answers)]
 ReviewRunnerDep = Annotated[ReviewRunner, Depends(get_review_runner)]
 MapFinderDep = Annotated[ReadingMapFinder, Depends(get_map_finder)]

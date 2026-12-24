@@ -34,6 +34,8 @@ from app.ai.base import (
     ListChatRequest,
     ListContext,
     MapPick,
+    OrganizeDraft,
+    OrganizeRequest,
     PaperContext,
     PaperRating,
     PaperSuggestion,
@@ -251,6 +253,13 @@ class DemoExplainer:
         lines = [f"- [P{n}] says something on this [E{best[n].first}]." for n in sorted(best)[:5]]
         intro = "These papers share the most words with your question:"
         return FolderDraft(answer=f"{DEMO_NOTICE}\n\n{intro}\n\n" + "\n".join(lines))
+
+    async def organize(self, request: OrganizeRequest) -> OrganizeDraft:
+        # What a sentence asks for can't be told without a model.
+        return OrganizeDraft(
+            answer=f"{DEMO_NOTICE}\n\nWith an AI model set up, asking for a change here makes it: "
+            'try "sort my unfiled papers into folders".'
+        )
 
     async def connect(self, paper_id: str, request: ConnectRequest) -> ConnectDraft:
         # Whether two passages agree can't be told without a model: only that they share words.

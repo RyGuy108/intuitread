@@ -41,6 +41,8 @@ from app.ai.base import (
     ListChatRequest,
     ListContext,
     MapCandidate,
+    OrganizeDraft,
+    OrganizeRequest,
     PaperContext,
     PaperRating,
     PaperSuggestion,
@@ -63,6 +65,7 @@ from app.ai.hosted_explainer import (
     CONNECT_SCHEMA,
     FOLDER_SCHEMA,
     LIST_SCHEMA,
+    ORGANIZE_SCHEMA,
     OUTPUT_SCHEMA,
     PLAN_SCHEMA,
     SCREEN_SCHEMA,
@@ -77,6 +80,7 @@ from app.ai.prompts import (
     FOLDER_SYSTEM_PROMPT,
     LIBRARY_SYSTEM_PROMPT,
     LIST_SYSTEM_PROMPT,
+    ORGANIZE_SYSTEM_PROMPT,
     READING_MAP_SYSTEM_PROMPT,
     REVIEW_PLAN_SYSTEM_PROMPT,
     SCREEN_SYSTEM_PROMPT,
@@ -94,6 +98,8 @@ from app.ai.prompts import (
     library_chat_instruction,
     list_block,
     list_chat_instruction,
+    organize_block,
+    organize_instruction,
     paper_block,
     prerequisites_instruction,
     reading_map_instruction,
@@ -133,6 +139,7 @@ def _fields(*names: str) -> dict[str, Any]:
 
 
 class _Output(BaseModel):
+    organize: bool = False
     answer: str = ""
     key_terms: list[KeyTerm] = []
     quotes: list[str] = []
@@ -189,11 +196,11 @@ class CustomExplainer:
         out = await self._on_paper(
             paper,
             chat_instruction(replace(request, memory=_recent(request.memory))),
-            _fields("answer", "quotes"),
+            _fields("organize", "answer", "quotes"),
             Focus(text=f"{request.question} {request.focus_text or ''}"),
             on_text=request.on_text,
         )
-        return ChatDraft(answer=out.answer, quotes=out.quotes)
+        return ChatDraft(organize=out.organize, answer=out.answer, quotes=out.quotes)
 
     async def digest(self, paper: PaperContext, request: DigestRequest) -> str:
         out = await self._on_paper(
@@ -298,6 +305,23 @@ class CustomExplainer:
                     return system, user
 
         return await self._send(FolderDraft, FOLDER_SCHEMA, build, on_text=request.on_text)
+
+    async def organize(self, request: OrganizeRequest) -> OrganizeDraft:
+        brief = replace(request, conversation=request.conversation[-MEMORY_CHARS:])
+        user = organize_instruction(brief)
+
+        def build(room: int) -> tuple[str, str]:
+            space = room - len(ORGANIZE_SYSTEM_PROMPT) - len(user) - 200
+            shown, note = brief, ""
+            block = organize_block(shown, space)
+            while len(block) > space and len(shown.papers) > 1:
+                shown = replace(shown, papers=shown.papers[: len(shown.papers) * 3 // 4])
+                missing = len(brief.papers) - len(shown.papers)
+                note = f"\n(The {missing} newest papers did not fit here. Say so.)"
+                block = organize_block(shown, space)
+            return f"{ORGANIZE_SYSTEM_PROMPT}\n\n{block}{note}", user
+
+        return await self._send(OrganizeDraft, ORGANIZE_SCHEMA, build)
 
     async def connect(self, paper_id: str, request: ConnectRequest) -> ConnectDraft:
         def build(room: int) -> tuple[str, str]:

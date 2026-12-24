@@ -22,6 +22,7 @@ from app.ai.base import (
     AIRefusedError,
     AIUse,
     AnswerWatcher,
+    ChangeKind,
     ChatDraft,
     ChatRequest,
     CiteDraft,
@@ -44,6 +45,8 @@ from app.ai.base import (
     ListChatRequest,
     ListContext,
     MapPick,
+    OrganizeDraft,
+    OrganizeRequest,
     PaperContext,
     PaperSuggestion,
     PrereqDraft,
@@ -72,6 +75,7 @@ from app.ai.prompts import (
     FOLDER_SYSTEM_PROMPT,
     LIBRARY_SYSTEM_PROMPT,
     LIST_SYSTEM_PROMPT,
+    ORGANIZE_SYSTEM_PROMPT,
     READING_MAP_SYSTEM_PROMPT,
     REVIEW_PLAN_SYSTEM_PROMPT,
     SCREEN_SYSTEM_PROMPT,
@@ -91,6 +95,8 @@ from app.ai.prompts import (
     library_chat_instruction,
     list_block,
     list_chat_instruction,
+    organize_block,
+    organize_instruction,
     paper_block,
     prerequisites_instruction,
     reading_map_instruction,
@@ -112,6 +118,7 @@ DEEP_EFFORTS = ("xhigh", "max")
 OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
+        "organize": {"type": "boolean"},
         "answer": {"type": "string"},
         "key_terms": {
             "type": "array",
@@ -166,19 +173,21 @@ OUTPUT_SCHEMA: dict[str, Any] = {
             },
         },
     },
-    "required": ["answer", "key_terms", "quotes", "papers", "points", "comparison"],
+    "required": ["organize", "answer", "key_terms", "quotes", "papers", "points", "comparison"],
     "additionalProperties": False,
 }
 
 # The chat about a list caches the list, not a paper, so it has a format of its own. `searches`
-# comes first: whether to look further is decided before a word of the answer is written.
+# comes early: whether to look further is decided before a word of the answer is written. So is
+# whether this is a question at all (``organize``).
 LIST_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
+        "organize": {"type": "boolean"},
         "searches": {"type": "array", "items": {"type": "string"}},
         **{name: OUTPUT_SCHEMA["properties"][name] for name in ("answer", "quotes", "papers")},
     },
-    "required": ["searches", "answer", "quotes", "papers"],
+    "required": ["organize", "searches", "answer", "quotes", "papers"],
     "additionalProperties": False,
 }
 
@@ -187,10 +196,38 @@ LIST_SCHEMA: dict[str, Any] = {
 FOLDER_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
+        "organize": {"type": "boolean"},
         "look_for": {"type": "array", "items": {"type": "string"}},
         "answer": {"type": "string"},
     },
-    "required": ["look_for", "answer"],
+    "required": ["organize", "look_for", "answer"],
+    "additionalProperties": False,
+}
+# The answer comes last, so that it says what the changes are and not what they might be.
+ORGANIZE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "searches": {"type": "array", "items": {"type": "string"}},
+        "changes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "kind": {"type": "string", "enum": [k.value for k in ChangeKind]},
+                    "target": {"type": "string"},
+                    "into": {"type": "string"},
+                    "name": {"type": "string"},
+                    "items": {"type": "array", "items": {"type": "string"}},
+                    "position": {"type": "integer"},
+                    "status": {"type": "string"},
+                },
+                "required": ["kind", "target", "into", "name", "items", "position", "status"],
+                "additionalProperties": False,
+            },
+        },
+        "answer": {"type": "string"},
+    },
+    "required": ["searches", "changes", "answer"],
     "additionalProperties": False,
 }
 CONNECT_SCHEMA: dict[str, Any] = {
@@ -271,6 +308,7 @@ THEME_SCHEMA: dict[str, Any] = {
 
 
 class Output(BaseModel):
+    organize: bool = False
     answer: str
     key_terms: list[KeyTerm] = []
     quotes: list[str] = []
@@ -397,7 +435,7 @@ class HostedExplainer(ABC):
         out = await self._call(
             paper, question, Task.QUESTION, hard=request.hard, on_text=request.on_text
         )
-        return ChatDraft(answer=out.answer, quotes=out.quotes)
+        return ChatDraft(organize=out.organize, answer=out.answer, quotes=out.quotes)
 
     async def digest(self, paper: PaperContext, request: DigestRequest) -> str:
         question = Question(digest_instruction(request))
@@ -538,6 +576,19 @@ class HostedExplainer(ABC):
             Task.FOLDER,
             model=self._reader_model,
             on_text=request.on_text,
+        )
+
+    async def organize(self, request: OrganizeRequest) -> OrganizeDraft:
+        # Several requests tend to come in a row, and the papers stay the same between them.
+        system = [Block(ORGANIZE_SYSTEM_PROMPT), Block(organize_block(request), Keep.SHORT)]
+        return await self._send_as(
+            OrganizeDraft,
+            ORGANIZE_SCHEMA,
+            system,
+            Question(organize_instruction(request)),
+            Task.ORGANIZE,
+            model=self._reader_model,
+            paper_id=request.paper_id,
         )
 
     async def connect(self, paper_id: str, request: ConnectRequest) -> ConnectDraft:

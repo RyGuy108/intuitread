@@ -6150,6 +6150,55 @@ kbd {
 .listSearched {
   margin: 10px 0 0;
 }
+.changesMade {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.changesHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.changesMade h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.changesDone {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.changesDone > li {
+  margin: 6px 0;
+}
+.changesDone ul {
+  margin: 2px 0 0;
+  padding-left: 14px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  list-style: none;
+}
+.changesDone summary {
+  color: var(--fg-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.changesDone a {
+  color: var(--accent-text);
+  font-weight: 500;
+}
+.changesMade.undone .changeText {
+  color: var(--fg-muted);
+  text-decoration: line-through;
+}
+.changesMade > .hint {
+  margin: 6px 0 0;
+}
 .paperRef {
   display: inline;
   padding: 0;

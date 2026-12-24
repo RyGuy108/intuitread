@@ -4,6 +4,7 @@ from app.api.routes import (
     ai,
     ai_model,
     annotations,
+    assistant,
     cross_paper,
     discover,
     duplicates,
@@ -37,3 +38,4 @@ api_router.include_router(reading_maps.router, dependencies=[Depends(require_wri
 api_router.include_router(reviews.router, dependencies=[Depends(require_write_access)])
 api_router.include_router(cross_paper.router, dependencies=[Depends(require_write_access)])
 api_router.include_router(list_chat.router, dependencies=[Depends(require_write_access)])
+api_router.include_router(assistant.router, dependencies=[Depends(require_write_access)])

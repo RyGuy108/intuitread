@@ -86,6 +86,13 @@ const FOLDER_STARTERS = [
   "What do these papers agree on, and where do they disagree?",
   "What method does each paper use, and what does it assume?",
   "What limitations do the authors admit to?",
+  "Sort these papers into folders by topic",
+];
+
+const LIBRARY_STARTERS = [
+  "Sort my unfiled papers into folders by topic",
+  "Make a reading map of the papers I have not started",
+  "Which of my papers should I read next, and why?",
 ];
 
 export type View =
@@ -188,12 +195,13 @@ export function Library() {
   const [tour, setTour] = useState<"auto" | "open" | "closed">("auto");
 
   // Kept in the address too, so that coming back from a passage finds the answer still open.
-  const asking = view.kind === "folder" && params.get("ask") === "1";
+  const canAsk = view.kind === "folder" || ((view.kind === "all" || view.kind === "unfiled") && papers.length > 0);
+  const asking = canAsk && params.get("ask") === "1";
   function setAsking(open: boolean) {
     const address = new URLSearchParams(window.location.search);
     if (open) address.set("ask", "1");
     else address.delete("ask");
-    window.history.replaceState(null, "", `/?${address}`);
+    window.history.replaceState(null, "", address.size ? `/?${address}` : "/");
   }
 
   const targetFolder = view.kind === "folder" ? view.id : null;
@@ -346,6 +354,12 @@ export function Library() {
       setSort("map");
     });
   }
+
+  /** The AI has changed the library from a chat. */
+  const reload = () => {
+    void load();
+    void refreshPaperTitles();
+  };
 
   // All of the folder's papers, whatever the list is narrowed down to: the chat reads them all.
   const folderPapers = useMemo(() => {
@@ -764,30 +778,50 @@ export function Library() {
               go({ kind: "reviews" });
             }}
             onDeleted={() => go({ kind: "reviews" })}
-            onLibraryChanged={() => {
-              void load();
-              void refreshPaperTitles();
-            }}
+            onLibraryChanged={reload}
           />
         </section>
       )}
 
       {showsPapers && (
         <WithListChat
-          open={asking && folderPapers.length > 0}
+          open={asking}
           chat={
-            view.kind === "folder" && (
+            view.kind === "folder" ? (
               <ListChat
                 key={view.id}
                 path={`folders/${view.id}`}
                 open={asking}
                 papers={folderPapers}
-                intro={`Ask one question of ${folderPapers.length === 1 ? "the paper" : `all ${folderPapers.length} papers`} in this folder, and of your notes and highlights in them. Every claim links to its passage.`}
+                intro={
+                  folderPapers.length
+                    ? `Ask one question of ${folderPapers.length === 1 ? "the paper" : `all ${folderPapers.length} papers`} in this folder, and of your notes and highlights in them. Every claim links to its passage.`
+                    : "This folder has no papers yet. Say what should go in it."
+                }
                 sees="Looks inside every paper here, and in your notes."
-                starters={FOLDER_STARTERS}
+                starters={folderPapers.length ? FOLDER_STARTERS : ["Move my papers on this topic here"]}
                 passagesBack={`folder=${view.id}&ask=1`}
                 onShowPaper={(id) => router.push(`/papers/${id}?${new URLSearchParams({ back: `folder=${view.id}&ask=1` })}`)}
                 onAdded={() => void load()}
+                onChanged={reload}
+                onClose={() => setAsking(false)}
+              />
+            ) : (
+              <ListChat
+                key="library"
+                path="assistant"
+                open={asking}
+                papers={papers}
+                intro="Ask about the papers in your library."
+                sees="Sees your papers' abstracts, folders and maps."
+                starters={LIBRARY_STARTERS}
+                onShowPaper={(id) => {
+                  const back = new URLSearchParams(viewToQuery(view));
+                  back.set("ask", "1");
+                  router.push(`/papers/${id}?${new URLSearchParams({ back: back.toString() })}`);
+                }}
+                onAdded={() => void load()}
+                onChanged={reload}
                 onClose={() => setAsking(false)}
               />
             )
@@ -877,7 +911,9 @@ export function Library() {
                 ]}
               />
             )}
-            {folderPapers.length > 0 && <AskButton label="Ask this folder" open={asking} onToggle={() => setAsking(!asking)} />}
+            {canAsk && (
+              <AskButton label={view.kind === "folder" ? "Ask this folder" : "Ask AI"} open={asking} onToggle={() => setAsking(!asking)} />
+            )}
             <span data-tour="add-paper">
               <Menu
                 label="Add a paper or website"
