@@ -20,6 +20,7 @@ Claude, and the run stops if it turns the searches away; those topics are listed
 import argparse
 import asyncio
 import sys
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
@@ -288,11 +289,11 @@ def report(outcomes: Sequence[Outcome], *, with_model: bool) -> str:
             f"are not in the numbers below.** {why}",
             "",
         ]
-    # Each once, however many topics it was the same for.
-    trouble = dict.fromkeys(line for o in tested for line in o.trouble)
+    # Each once, with how many topics it was the same for.
+    trouble = Counter(line for o in tested for line in o.trouble)
     if trouble:
         head += ["Some searches failed, so some papers may be missing for that reason:", ""]
-        head += [f"- {line}" for line in trouble]
+        head += [f"- In {n} of {len(tested)} topics, {line}" for line, n in trouble.items()]
         head += [""]
     head += [
         f"- Must-have papers the search found: {total('offered')} of {total('expected')}",
