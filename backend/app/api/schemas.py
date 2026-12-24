@@ -92,6 +92,25 @@ class WebLinkUpdate(BaseModel):
     move_to_root: bool = False
 
 
+class PaperResourceOut(BaseModel):
+    """A repository, dataset or model that goes with a paper."""
+
+    url: str
+    name: str
+    kind: Literal["code", "dataset", "model", "other"]
+    site: str
+    # "own" when the paper seems to call it its authors', "mentioned", "cited" when it is only in
+    # the references, or "added" by the reader.
+    role: Literal["own", "mentioned", "cited", "added"]
+    page_number: int | None = None
+    # The paper's sentence with the link, or "".
+    quote: str = ""
+
+
+class PaperResourceIn(BaseModel):
+    url: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
 class PaperSummaryOut(ORM):
     id: str
     title: str
