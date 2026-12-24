@@ -41,6 +41,8 @@ class StructuredSummary(BaseModel):
     dropped: int = 0
     # Written by the cheaper model for first drafts: the reader can ask for a deeper version.
     first_draft: bool = False
+    # Written by the reader's own assistant (Claude, say) and handed in, not by IntuitRead's AI.
+    by_assistant: bool = False
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
@@ -81,6 +83,7 @@ def recite(pages: list[tuple[int, str]], summary: StructuredSummary) -> Structur
             "created_at": summary.created_at,
             "dropped": summary.dropped + found.dropped,
             "first_draft": summary.first_draft,
+            "by_assistant": summary.by_assistant,
         }
     )
 

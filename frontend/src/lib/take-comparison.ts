@@ -47,6 +47,14 @@ class ComparisonStore {
     if (found && !this.states.has(paperId)) this.set(paperId, { found });
   }
 
+  /** Take up a newer one, written outside this page. */
+  async refresh(paperId: string): Promise<void> {
+    if (this.get(paperId).writing) return;
+    const found = await client.comparison(paperId).catch(() => null);
+    const now = this.get(paperId);
+    if (found && !now.writing && found.created_at !== now.found?.created_at) this.set(paperId, { found, error: null });
+  }
+
   async compare(paperId: string, take: string, level: Level): Promise<void> {
     if (this.get(paperId).writing) return;
     this.set(paperId, { writing: [], error: null });

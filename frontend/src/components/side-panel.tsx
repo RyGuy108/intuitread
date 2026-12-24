@@ -30,6 +30,7 @@ import { showable, type LiveAnswerStore } from "@/lib/live-answer";
 import { shortVersionSoFar } from "@/lib/short-version";
 import { PLAN_USAGE_URL } from "@/lib/model-choice";
 import { pageLabel, shownQuote } from "@/lib/quotes";
+import { useOnReturn } from "@/lib/use-on-return";
 
 import { ArrowRight, BookIcon, Check, ChevronDown, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, RouteIcon, Search, Trash } from "./icons";
 import { Answer } from "./answer";
@@ -1460,6 +1461,17 @@ function StructuredSummaryView({
      
   }, [paperId]);
 
+  useOnReturn(() => {
+    if (state !== "none" && state !== "ready") return;
+    client.structuredSummary(paperId).then(
+      (saved) => {
+        if (!saved || saved.created_at === found?.created_at) return;
+        setFound(saved);
+        setState((now) => (now === "none" ? "ready" : now));
+      },
+      () => undefined,
+    );
+  });
 
   if (state === "loading") return <p className="hint">Loading…</p>;
   if (state === "none")
@@ -1501,7 +1513,7 @@ function StructuredSummaryView({
   return (
     <section className="structuredSummary" aria-label="Structured summary">
       <div className="chatHead">
-        <span className="hint">Every point is cited. Level: {levelLabel(found.level)}.</span>
+        <span className="hint">Every point is cited. Level: {levelLabel(found.level)}.{found.by_assistant && " By your own assistant."}</span>
         <button
           className="textButton"
           onClick={() => void work(level)}
@@ -1797,6 +1809,18 @@ function GuidePanel({
      
   }, [paper.id]);
 
+  useOnReturn(() => {
+    if (state !== "none" && state !== "ready") return;
+    client.prerequisites(paper.id).then(
+      (saved) => {
+        if (!saved || saved.created_at === found?.created_at) return;
+        setFound(saved);
+        setState((now) => (now === "none" ? "ready" : now));
+      },
+      () => undefined,
+    );
+  });
+
   const mapHref = `/?view=maps&topic=${encodeURIComponent(paper.title)}`;
 
   return (
@@ -1902,7 +1926,7 @@ function GuidePanel({
             </>
           )}
           <p className="refreshLine">
-            AI-written from this paper on {GUIDE_DATE.format(new Date(found.created_at))}.{" "}
+            {found.by_assistant ? "Written by your own assistant" : "AI-written"} from this paper on {GUIDE_DATE.format(new Date(found.created_at))}.{" "}
             <button className="textButton" onClick={() => void work(level)}>
               Write it again
             </button>

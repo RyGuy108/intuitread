@@ -10,18 +10,21 @@ from mcp.types import ToolAnnotations
 
 from intuitread_mcp.api import ApiError, Config, IntuitReadApi
 from intuitread_mcp.links import same_paper
+from intuitread_mcp.writing import GUIDANCE, add_writing_tools
 
 # Roughly 15k tokens: enough for a typical paper in one or two calls without flooding the chat.
 MAX_TEXT_CHARS = 60_000
 
-INSTRUCTIONS = """\
+INSTRUCTIONS = f"""\
 IntuitRead is the user's research-paper library and reader. Use these tools to look up papers \
 they have saved, read a paper's text, add new papers (by arXiv ID, DOI or PDF link), organise \
 papers into folders, and leave highlights and margin notes the user will see in the reader.
 
 To add related papers, find them with your own search tools first, then call add_paper once per \
 paper with its arXiv ID, DOI or PDF link. add_paper skips papers already in the library. \
-When you mention a paper, link its reader_url so the user can open it."""
+When you mention a paper, link its reader_url so the user can open it.
+
+{GUIDANCE}"""
 
 READ = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
@@ -323,6 +326,7 @@ def create_server(api: IntuitReadApi) -> MCPServer:
         memory = await call(api.get(f"/papers/{paper_id}/memory"))
         return {"markdown": memory["markdown"]}
 
+    add_writing_tools(mcp, api, call, resolve_folder)
     return mcp
 
 

@@ -13,10 +13,13 @@ from app.ai.base import (
     AIProviderError,
     AIRefusedError,
     AnswerWatcher,
+    ChatDraft,
     ChatRequest,
     CiteRequest,
+    ExplainDraft,
     Explainer,
     ExplainRequest,
+    KeyTerm,
     Level,
     PaperContext,
     Target,
@@ -52,7 +55,7 @@ from app.core.config import Settings
 from app.db.models import ChatMessage, Paper
 from app.services.ai_costs import paper_cost
 from app.services.chat_memory import ChatMemory, MemoryTurn, condensed, render
-from app.services.evidence_validator import is_cut_short, validate_quotes
+from app.services.evidence_validator import ValidatedQuotes, is_cut_short, validate_quotes
 from app.services.paper_extras import SUMMARY
 from app.services.paper_prep import PaperPrep, PrepStatus, WriteStep, load_context
 from app.services.structured_summary import StructuredSummary, recite
@@ -227,57 +230,81 @@ async def _explain(
     except AIProviderError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
     checked = validate_quotes(context.pages, draft.quotes)
-    key_terms = [KeyTermOut(term=t.term, meaning=t.meaning) for t in draft.key_terms]
-    citations = [CitationOut.model_validate(c.as_dict()) for c in checked.citations]
-    saved: list[ChatMessage] = []
-    if payload.save_to_chat:
-        label = payload.label or _default_label(payload.target)
-        where = f" on page {payload.page_number}" if payload.page_number else ""
-        source = (payload.text or "").strip()
-        if payload.question:
-            asked = f"About this {label.lower()}{where} (sent as an image): {payload.question}"
-        else:
-            asked = f"Explain this {label.lower()}{where}"
-            asked += f":\n\n> {source[:2000]}" if source else " (sent as an image)."
-        question = ChatMessage(
-            paper_id=paper_id,
-            role="user",
-            kind="explain",
-            content=asked,
-            citations=[],
-            extra={
-                "label": label,
-                "page_number": payload.page_number,
-                "source": source[:2000],
-                "image": image is not None,
-                "question": payload.question,
-                "level": payload.level.value,
-                **({"hard": True} if payload.hard else {}),
-            },
-        )
-        answer = ChatMessage(
-            paper_id=paper_id,
-            role="assistant",
-            kind="explain",
-            content=_with_key_terms(draft.explanation, key_terms),
-            citations=[c.as_dict() for c in checked.citations],
-            extra={"unverified_quotes": len(checked.rejected), "level": payload.level.value},
-        )
-        session.add(question)
-        await session.flush()
-        session.add(answer)
-        await session.commit()
-        saved = [question, answer]
-        await _write_memory(session, memory, paper_id)
+    saved = (
+        await save_explanation(session, memory, paper_id, payload, draft, checked)
+        if payload.save_to_chat
+        else []
+    )
     return ExplainOut(
         explanation=draft.explanation,
-        key_terms=key_terms,
-        citations=citations,
+        key_terms=[KeyTermOut(term=t.term, meaning=t.meaning) for t in draft.key_terms],
+        citations=[CitationOut.model_validate(c.as_dict()) for c in checked.citations],
         unverified_quotes=len(checked.rejected),
         provider=explainer.name,
         level=payload.level,
         messages=[ChatMessageOut.model_validate(m) for m in saved],
     )
+
+
+async def save_explanation(
+    session: AsyncSession,
+    memory: ChatMemory,
+    paper_id: str,
+    payload: ExplainIn,
+    draft: ExplainDraft,
+    checked: ValidatedQuotes,
+    mark: dict[str, Any] | None = None,
+) -> list[ChatMessage]:
+    """Add what was explained, and the explanation, to the paper's chat."""
+    label = payload.label or _default_label(payload.target)
+    where = f" on page {payload.page_number}" if payload.page_number else ""
+    source = (payload.text or "").strip()
+    if payload.question:
+        asked = f"About this {label.lower()}{where} (sent as an image): {payload.question}"
+    else:
+        asked = f"Explain this {label.lower()}{where}"
+        asked += f":\n\n> {source[:2000]}" if source else " (sent as an image)."
+    question = ChatMessage(
+        paper_id=paper_id,
+        role="user",
+        kind="explain",
+        content=asked,
+        citations=[],
+        extra={
+            "label": label,
+            "page_number": payload.page_number,
+            "source": source[:2000],
+            "image": payload.target is Target.SNIP,
+            "question": payload.question,
+            "level": payload.level.value,
+            **({"hard": True} if payload.hard else {}),
+        },
+    )
+    answer = ChatMessage(
+        paper_id=paper_id,
+        role="assistant",
+        kind="explain",
+        content=_with_key_terms(draft.explanation, draft.key_terms),
+        citations=[c.as_dict() for c in checked.citations],
+        extra={"unverified_quotes": len(checked.rejected), "level": payload.level.value}
+        | (mark or {}),
+    )
+    return await _save_turn(session, memory, paper_id, question, answer)
+
+
+async def _save_turn(
+    session: AsyncSession,
+    memory: ChatMemory,
+    paper_id: str,
+    question: ChatMessage,
+    answer: ChatMessage,
+) -> list[ChatMessage]:
+    session.add(question)
+    await session.flush()
+    session.add(answer)
+    await session.commit()
+    await _write_memory(session, memory, paper_id)
+    return [question, answer]
 
 
 @router.get("/papers/{paper_id}/chat", response_model=list[ChatMessageOut])
@@ -378,6 +405,19 @@ async def _chat(
     except AIProviderError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
     checked = validate_quotes(context.pages, draft.quotes)
+    return await save_answer(session, memory, paper_id, payload, draft, checked)
+
+
+async def save_answer(
+    session: AsyncSession,
+    memory: ChatMemory,
+    paper_id: str,
+    payload: ChatIn,
+    draft: ChatDraft,
+    checked: ValidatedQuotes,
+    mark: dict[str, Any] | None = None,
+) -> list[ChatMessage]:
+    """Add a question and its answer to the paper's chat."""
     extra: dict[str, object] = {"outside": True} if payload.outside else {}
     if payload.hard:
         extra["hard"] = True
@@ -393,13 +433,9 @@ async def _chat(
         role="assistant",
         content=draft.answer,
         citations=[c.as_dict() for c in checked.citations],
+        extra=mark or {},
     )
-    session.add(question)
-    await session.flush()
-    session.add(answer)
-    await session.commit()
-    await _write_memory(session, memory, paper_id)
-    return [question, answer]
+    return await _save_turn(session, memory, paper_id, question, answer)
 
 
 @router.delete("/papers/{paper_id}/chat", status_code=status.HTTP_204_NO_CONTENT)
@@ -453,6 +489,18 @@ async def cite(
     except AIProviderError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
     checked = validate_quotes(context.pages, draft.quotes)
+    return await save_find(session, memory, paper_id, payload.question, checked)
+
+
+async def save_find(
+    session: AsyncSession,
+    memory: ChatMemory,
+    paper_id: str,
+    asked: str,
+    checked: ValidatedQuotes,
+    mark: dict[str, Any] | None = None,
+) -> list[ChatMessage]:
+    """Add a search of the paper, and the sentences it found, to the paper's chat."""
     citations = [c.as_dict() for c in checked.citations]
     # The memory file keeps the sentences themselves, so a follow-up question can use them.
     content = (
@@ -460,23 +508,16 @@ async def cite(
         if citations
         else NOTHING_FOUND
     )
-    question = ChatMessage(
-        paper_id=paper_id, role="user", kind="cite", content=payload.question, citations=[]
-    )
+    question = ChatMessage(paper_id=paper_id, role="user", kind="cite", content=asked, citations=[])
     answer = ChatMessage(
         paper_id=paper_id,
         role="assistant",
         kind="cite",
         content=content,
         citations=citations,
-        extra={"found": bool(citations), "unverified_quotes": len(checked.rejected)},
+        extra={"found": bool(citations), "unverified_quotes": len(checked.rejected)} | (mark or {}),
     )
-    session.add(question)
-    await session.flush()
-    session.add(answer)
-    await session.commit()
-    await _write_memory(session, memory, paper_id)
-    return [question, answer]
+    return await _save_turn(session, memory, paper_id, question, answer)
 
 
 @router.get("/papers/{paper_id}/structured-summary", response_model=StructuredSummary | None)
@@ -614,7 +655,7 @@ def _default_label(target: Target) -> str:
     }[target]
 
 
-def _with_key_terms(explanation: str, key_terms: list[KeyTermOut]) -> str:
+def _with_key_terms(explanation: str, key_terms: Sequence[KeyTerm]) -> str:
     if not key_terms:
         return explanation
     terms = "\n".join(f"- **{t.term}**: {t.meaning}" for t in key_terms)

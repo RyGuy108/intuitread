@@ -10,7 +10,17 @@ from pydantic import (
     model_validator,
 )
 
-from app.ai.base import Level, Relation, Target
+from app.ai.base import (
+    KeyTerm,
+    Level,
+    PaperRating,
+    PaperSuggestion,
+    Relation,
+    SummaryPoint,
+    TakePoint,
+    Target,
+    Theme,
+)
 from app.ai.hosted_models import Effort, Provider
 from app.domain.venue import proceedings_volume, tidy_venue
 from app.services.library_search import Meaning, PassageKind
@@ -808,6 +818,8 @@ class ReadingMapPreviewEvent(BaseModel):
     status: int | None = None
 
 
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40_000)]
+ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4_000)]
 Line = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 
 
@@ -828,6 +840,112 @@ class ReviewCreate(BaseModel):
         if self.year_from and self.year_to and self.year_from > self.year_to:
             raise ValueError("the first year is after the last year")
         return self
+
+
+# What the reader's own assistant (Claude over the MCP server, say) hands in. IntuitRead checks it
+# as it checks its own AI's work, and calls no AI.
+
+
+class AssistantSummaryIn(BaseModel):
+    level: Level = Level.UNDERGRAD
+    points: list[SummaryPoint] = Field(min_length=1, max_length=40)
+
+
+class AssistantGuideIn(BaseModel):
+    level: Level = Level.UNDERGRAD
+    overview: Text
+    concepts: list[KeyTerm] = Field(min_length=1, max_length=20)
+    papers: list[PaperSuggestion] = Field(default_factory=list, max_length=12)
+
+
+class AssistantComparisonIn(BaseModel):
+    level: Level = Level.UNDERGRAD
+    points: list[TakePoint] = Field(min_length=1, max_length=60)
+
+
+class AssistantAnswerIn(BaseModel):
+    level: Level = Level.UNDERGRAD
+    question: ShortText
+    answer: Text
+    quotes: list[str] = Field(default_factory=list, max_length=12)
+
+
+class AssistantExplanationIn(BaseModel):
+    level: Level = Level.UNDERGRAD
+    # The passage explained, or null for the whole paper.
+    passage: Text | None = None
+    page_number: int | None = Field(default=None, ge=1)
+    explanation: Text
+    key_terms: list[KeyTerm] = Field(default_factory=list, max_length=20)
+    quotes: list[str] = Field(default_factory=list, max_length=12)
+
+
+class AssistantFindIn(BaseModel):
+    question: ShortText
+    # Empty when nothing in the paper answers it.
+    quotes: list[str] = Field(default_factory=list, max_length=12)
+
+
+class AssistantListAnswerIn(BaseModel):
+    """An answer about a review or a map. It names a listed paper as a link to "paper:<id>"."""
+
+    question: ShortText
+    answer: Text
+    quotes: list[str] = Field(default_factory=list, max_length=12)
+    # Papers from outside the list.
+    papers: list[PaperSuggestion] = Field(default_factory=list, max_length=12)
+
+
+class AssistantCitation(BaseModel):
+    paper_id: str
+    quote: str
+
+
+class AssistantFolderAnswerIn(BaseModel):
+    """An answer about a folder. "[E1]" in it cites the first citation, "[E2]" the second."""
+
+    question: ShortText
+    answer: Text
+    citations: list[AssistantCitation] = Field(default_factory=list, max_length=60)
+
+
+class AssistantReviewIn(ReviewCreate):
+    queries: list[Line] = Field(min_length=1, max_length=8)
+    criteria: list[Line] = Field(min_length=1, max_length=6)
+
+
+class AssistantRatingsIn(BaseModel):
+    ratings: list[PaperRating] = Field(min_length=1, max_length=60)
+
+
+class AssistantThemesIn(BaseModel):
+    themes: list[Theme] = Field(default_factory=list, max_length=12)
+
+
+class AssistantCandidatesIn(BaseModel):
+    topic: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=300)]
+    queries: list[Line] = Field(default_factory=list, max_length=8)
+
+
+class MapCandidateOut(BaseModel):
+    title: str
+    authors: list[str]
+    year: int | None
+    abstract: str
+    citation_count: int | None
+    # How many of the closest matches on the topic cite it.
+    cited_here: int
+    # What to import to add it; null when there is no open PDF.
+    link: str | None
+    library_paper_id: str | None
+
+
+class MapCandidatesOut(BaseModel):
+    topic: str
+    candidates: list[MapCandidateOut]
+    # How many different papers the searches found.
+    found: int
+    failed: list[str] = []
 
 
 class ReviewDecision(BaseModel):

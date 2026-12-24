@@ -17,6 +17,7 @@ from app.api.schemas import (
 )
 from app.db.models import ListMessage, LiteratureReview, ReviewPaper
 from app.domain.paper import PaperMetadata
+from app.services.assisted_review import STOPPED, has_stopped, is_assisted
 from app.services.literature_review import RELATED, RELEVANT
 from app.services.paper_check import LibraryEntry, import_link, library_owner
 from app.services.paper_extras import library_entries as _library
@@ -61,7 +62,7 @@ async def _load(session: SessionDep, runner: ReviewRunnerDep, review_id: str) ->
     review = await session.get(LiteratureReview, review_id)
     if review is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "review not found")
-    if review.status == "running" and not runner.running(review_id):
+    if review.status == "running" and not is_assisted(review) and not runner.running(review_id):
         # Nothing is working on it any more. Read it again first: it may have just finished.
         await session.refresh(review)
         if review.status == "running":
@@ -71,14 +72,17 @@ async def _load(session: SessionDep, runner: ReviewRunnerDep, review_id: str) ->
 
 
 def _summary(review: LiteratureReview, counts: tuple[int, int, int]) -> ReviewSummaryOut:
+    status, error = review.status, review.error
+    if status == "running" and is_assisted(review) and has_stopped(review):
+        status, error = "failed", STOPPED  # not saved, as the assistant can still carry on
     return ReviewSummaryOut(
         id=review.id,
         question=review.question,
         year_from=review.year_from,
         year_to=review.year_to,
         depth=review.depth,
-        status=review.status,
-        error=review.error,
+        status=status,
+        error=error,
         stage=str(review.stats.get("stage", "planning")),
         relevant=counts[0],
         related=counts[1],
@@ -136,7 +140,7 @@ async def list_reviews(session: SessionDep, runner: ReviewRunnerDep) -> list[Rev
     out: list[ReviewSummaryOut] = []
     for review in reviews.all():
         summary = _summary(review, counts.get(review.id, (0, 0, 0)))
-        if review.status == "running" and not runner.running(review.id):
+        if review.status == "running" and not is_assisted(review) and not runner.running(review.id):
             summary.status, summary.error = "failed", INTERRUPTED
         out.append(summary)
     return out

@@ -38,6 +38,7 @@ import { readPaperLinks, type PaperObject } from "@/lib/objects";
 import type { Anchor } from "@/lib/preview-place";
 import type { LinkReader, LinkTarget, PageLink } from "@/lib/references";
 import { tourSeen } from "@/lib/tour";
+import { useOnReturn, withNew } from "@/lib/use-on-return";
 import { outlineFromBlocks, type Block, type OutlineEntry } from "@/lib/structure";
 
 import {
@@ -307,6 +308,18 @@ export function Reader({ paperId }: { paperId: string }) {
       void opening.then((opened) => opened.destroy(), () => undefined);
     };
   }, [paperId, arrival]);
+
+  // Notes and answers added meanwhile outside this page. Only new ones: what is being written here
+  // stays as it is.
+  useOnReturn(() => {
+    client.highlights(paperId).then((saved) => setHighlights((now) => withNew(now, saved)), () => undefined);
+    client.marginNotes(paperId).then((saved) => setNotes((now) => withNew(now, saved)), () => undefined);
+    client.chat(paperId).then(
+      // Not while an answer is on its way: it is saved before this page has it.
+      (saved) => setChat((now) => (now.queue.length ? now : { ...now, messages: withNew(now.messages, saved) })),
+      () => undefined,
+    );
+  });
 
   // Read the text structure once the PDF is open: it feeds the outline and equation detection.
   useEffect(() => {

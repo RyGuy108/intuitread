@@ -69,7 +69,7 @@ class FakeIntuitRead:
             self.imports.append(body["link"])
             if "missing" in body["link"]:
                 return httpx.Response(404, json={"detail": "no open-access PDF for that DOI"})
-            paper = self._paper(f"p{len(self.papers) + 1}", "Imported", None, body["folder_id"])
+            paper = self._paper(f"p{len(self.papers) + 1}", "Imported", None, body.get("folder_id"))
             self.papers.append(paper)
             return httpx.Response(201, json=paper)
         parts = path.strip("/").split("/")

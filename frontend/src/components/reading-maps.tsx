@@ -15,6 +15,7 @@ import {
 } from "@/lib/api";
 import { placeByYear } from "@/lib/reading-order";
 import { SOURCE_NAMES, listNames } from "@/lib/search-gaps";
+import { useOnReturn } from "@/lib/use-on-return";
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, Close, FolderIcon, Minus, More, Pencil, Plus, Search, Trash } from "./icons";
 import { MathText } from "./math-text";
 import { ConfirmButton, InlineInput } from "./inline-controls";
@@ -607,6 +608,8 @@ export function ReadingMapDetail({
   useEffect(() => {
     client.readingMap(mapId).then(setMap, (caught: Error) => setError(caught.message));
   }, [mapId]);
+
+  useOnReturn(() => void client.readingMap(mapId).then(setMap, () => undefined));
 
   if (error && !map)
     return (
