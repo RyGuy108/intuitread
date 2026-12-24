@@ -61,18 +61,21 @@ export function DraftChecksHome({
   const [busy, setBusy] = useState<"reading" | "starting" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ai, setAi] = useState<AIStatus | null>(null);
+  // The plan of someone whose plan has no draft checks.
+  const [without, setWithout] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
   const file = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     client.aiStatus().then(setAi, () => undefined);
+    client.usage().then((usage) => setWithout(usage.draft_checks ? null : usage.plan), () => undefined);
     client.draftChecks().then(setChecks, (caught: Error) => setError(caught.message));
   }, []);
 
   useOnReturn(() => void client.draftChecks().then(setChecks, () => undefined));
 
   const length = text.trim().length;
-  const ready = length >= MIN_CHARS && length <= MAX_CHARS && paperCount !== 0;
+  const ready = length >= MIN_CHARS && length <= MAX_CHARS && paperCount !== 0 && !without;
 
   async function open(chosen: File | undefined) {
     if (!chosen) return;
@@ -116,7 +119,12 @@ export function DraftChecksHome({
           }}
         >
           <h2 className="formTitle">Your draft</h2>
-          {paperCount === 0 && (
+          {without && (
+            <p className="reviewNote" role="status">
+              Checking a draft is part of the Plus plan and up, and you are on {without}. Drafts you have checked before stay open to you.
+            </p>
+          )}
+          {paperCount === 0 && !without && (
             <p className="reviewNote">Your library is empty. Add the papers your draft cites first, so there is something to check it against.</p>
           )}
           {ai?.provider === "custom" && (
