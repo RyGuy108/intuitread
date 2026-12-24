@@ -21,6 +21,8 @@ class Task(StrEnum):
     EXPLAIN = "explain"
     FIND = "find"
     KEEP_READY = "keep_ready"
+    CONNECT = "connect"
+    FOLDER = "folder"
     LIBRARY = "library"
     MAP = "map"
     REVIEW = "review"
@@ -333,6 +335,95 @@ class ListChatDraft(BaseModel):
 
 
 @dataclass(frozen=True)
+class Excerpt:
+    """Sentences that stand together in one of several papers, each with a number to cite it by, or
+    something the reader wrote about that paper."""
+
+    # The paper's number in the list of papers (1-based).
+    paper: int
+    page_number: int | None
+    # The number of the first sentence; the others follow on.
+    first: int
+    sentences: Sequence[str]
+    # Whose words these are, when they are not simply the paper's.
+    label: str = ""
+
+
+@dataclass(frozen=True)
+class SourcePaper:
+    title: str
+    authors: Sequence[str]
+    year: int | None
+    # Its abstract, or how its first page begins.
+    opening: Excerpt | None = None
+
+
+@dataclass(frozen=True)
+class FolderContext:
+    """The papers of one folder, as every question about it sees them."""
+
+    name: str
+    papers: Sequence[SourcePaper]
+
+
+@dataclass(frozen=True)
+class FolderRequest:
+    question: str
+    level: Level
+    # The passages and notes that share the most with the question, best first.
+    excerpts: Sequence[Excerpt]
+    conversation: str = ""
+    # The other wordings the model asked for, once they have been looked for: now it must answer.
+    looked_for: Sequence[str] = ()
+    on_text: AnswerWatcher | None = None
+
+
+class FolderDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Other words to look for in the papers, when the passages shown can't settle the question.
+    # The answer is then empty, and the model is asked again with what they brought up.
+    look_for: list[str] = Field(default_factory=list)
+    # Cites sentences by number, as "[E12]", and names papers as "[P3]".
+    answer: str = ""
+
+
+class Relation(StrEnum):
+    """What a passage of another paper does with the one the reader selected."""
+
+    DEFINES = "defines"
+    AGREES = "agrees"
+    CONTRADICTS = "contradicts"
+    ADDS = "adds"
+
+
+@dataclass(frozen=True)
+class ConnectRequest:
+    level: Level
+    # What the reader selected, and the paper it is from.
+    passage: str
+    page_number: int
+    title: str
+    papers: Sequence[SourcePaper]
+    excerpts: Sequence[Excerpt]
+
+
+class Connection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # The number of the sentence that shows it.
+    sentence: int
+    relation: Relation
+    note: str = ""
+
+
+class ConnectDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    connections: list[Connection] = Field(default_factory=list)
+
+
+@dataclass(frozen=True)
 class MapCandidate:
     """A paper a search service returned for a reading-map topic."""
 
@@ -476,6 +567,10 @@ class Explainer(Protocol):
     ) -> LibraryChatDraft: ...
 
     async def list_chat(self, listed: ListContext, request: ListChatRequest) -> ListChatDraft: ...
+
+    async def ask_folder(self, folder: FolderContext, request: FolderRequest) -> FolderDraft: ...
+
+    async def connect(self, paper_id: str, request: ConnectRequest) -> ConnectDraft: ...
 
     async def reading_map(self, request: ReadingMapRequest) -> ReadingMapDraft: ...
 

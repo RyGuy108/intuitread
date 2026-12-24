@@ -26,9 +26,14 @@ from app.ai.base import (
     ChatRequest,
     CiteDraft,
     CiteRequest,
+    ConnectDraft,
+    ConnectRequest,
     DigestRequest,
     ExplainDraft,
     ExplainRequest,
+    FolderContext,
+    FolderDraft,
+    FolderRequest,
     KeyTerm,
     LibraryChatDraft,
     LibraryChatRequest,
@@ -43,6 +48,7 @@ from app.ai.base import (
     PrereqRequest,
     ReadingMapDraft,
     ReadingMapRequest,
+    Relation,
     ReviewPlanDraft,
     ReviewPlanRequest,
     ScreenDraft,
@@ -58,6 +64,8 @@ from app.ai.base import (
 )
 from app.ai.pricing import Tokens
 from app.ai.prompts import (
+    CONNECT_SYSTEM_PROMPT,
+    FOLDER_SYSTEM_PROMPT,
     LIBRARY_SYSTEM_PROMPT,
     LIST_SYSTEM_PROMPT,
     READING_MAP_SYSTEM_PROMPT,
@@ -67,8 +75,11 @@ from app.ai.prompts import (
     THEME_SYSTEM_PROMPT,
     chat_instruction,
     cite_instruction,
+    connect_instruction,
     digest_instruction,
     explain_instruction,
+    folder_block,
+    folder_instruction,
     library_block,
     library_chat_instruction,
     list_block,
@@ -147,6 +158,39 @@ LIST_SCHEMA: dict[str, Any] = {
         **{name: OUTPUT_SCHEMA["properties"][name] for name in ("answer", "quotes", "papers")},
     },
     "required": ["searches", "answer", "quotes", "papers"],
+    "additionalProperties": False,
+}
+
+# The same for a question about a folder. What it cites are numbers of sentences it was shown, so
+# there is nothing to copy out word by word, which is what takes a model the longest.
+FOLDER_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "look_for": {"type": "array", "items": {"type": "string"}},
+        "answer": {"type": "string"},
+    },
+    "required": ["look_for", "answer"],
+    "additionalProperties": False,
+}
+CONNECT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "connections": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "sentence": {"type": "integer"},
+                    # Before the relation, so that the relation is judged from it.
+                    "note": {"type": "string"},
+                    "relation": {"type": "string", "enum": [r.value for r in Relation]},
+                },
+                "required": ["sentence", "note", "relation"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["connections"],
     "additionalProperties": False,
 }
 
@@ -399,6 +443,32 @@ class HostedExplainer(ABC):
         task = Task.REVIEW if listed.kind == "review" else Task.MAP
         return await self._send_as(
             ListChatDraft, LIST_SCHEMA, system, question, task, on_text=request.on_text
+        )
+
+    async def ask_folder(self, folder: FolderContext, request: FolderRequest) -> FolderDraft:
+        # The papers' openings stay the same between questions; the passages found do not.
+        system = [Block(FOLDER_SYSTEM_PROMPT), Block(folder_block(folder), Keep.LONG)]
+        return await self._send_as(
+            FolderDraft,
+            FOLDER_SCHEMA,
+            system,
+            Question(folder_instruction(request)),
+            Task.FOLDER,
+            model=self._reader_model,
+            on_text=request.on_text,
+        )
+
+    async def connect(self, paper_id: str, request: ConnectRequest) -> ConnectDraft:
+        # A few short judgements on passages that are on screen already, so quickness comes first.
+        return await self._send_as(
+            ConnectDraft,
+            CONNECT_SCHEMA,
+            [Block(CONNECT_SYSTEM_PROMPT)],
+            Question(connect_instruction(request)),
+            Task.CONNECT,
+            effort=LOW,
+            model=self._reader_model,
+            paper_id=paper_id,
         )
 
     async def reading_map(self, request: ReadingMapRequest) -> ReadingMapDraft:

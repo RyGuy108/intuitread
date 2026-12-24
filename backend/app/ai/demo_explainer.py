@@ -13,10 +13,16 @@ from app.ai.base import (
     ChatRequest,
     CiteDraft,
     CiteRequest,
+    ConnectDraft,
+    Connection,
+    ConnectRequest,
     DigestRequest,
     DigestStage,
     ExplainDraft,
     ExplainRequest,
+    FolderContext,
+    FolderDraft,
+    FolderRequest,
     KeyTerm,
     LibraryChatDraft,
     LibraryChatRequest,
@@ -32,6 +38,7 @@ from app.ai.base import (
     PrereqRequest,
     ReadingMapDraft,
     ReadingMapRequest,
+    Relation,
     ReviewPlanDraft,
     ReviewPlanRequest,
     ScreenDraft,
@@ -199,6 +206,28 @@ class DemoExplainer:
         quotes = _sentences(listed.papers[best[0] - 1].text)[:1] if best else []
         answer = f"{DEMO_NOTICE}\n\n{intro}\n\n" + "\n".join(f"- [P{n}]" for n in best)
         return ListChatDraft(answer=answer, quotes=quotes)
+
+    async def ask_folder(self, folder: FolderContext, request: FolderRequest) -> FolderDraft:
+        """The best passage of each of the first papers that a search of the folder found."""
+        best = {e.paper: e for e in reversed(request.excerpts)}
+        if not best:
+            return FolderDraft(answer=f"{DEMO_NOTICE}\n\nNo paper here shares words with that.")
+        lines = [f"- [P{n}] says something on this [E{best[n].first}]." for n in sorted(best)[:5]]
+        intro = "These papers share the most words with your question:"
+        return FolderDraft(answer=f"{DEMO_NOTICE}\n\n{intro}\n\n" + "\n".join(lines))
+
+    async def connect(self, paper_id: str, request: ConnectRequest) -> ConnectDraft:
+        # Whether two passages agree can't be told without a model: only that they share words.
+        return ConnectDraft(
+            connections=[
+                Connection(
+                    sentence=excerpt.first,
+                    relation=Relation.ADDS,
+                    note="(demo) Shares words with your passage.",
+                )
+                for excerpt in request.excerpts[:2]
+            ]
+        )
 
     async def plan_review(self, request: ReviewPlanRequest) -> ReviewPlanDraft:
         """The question's own words, then the same with one word left out at a time."""

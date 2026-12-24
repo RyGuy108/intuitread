@@ -287,7 +287,7 @@ class ReadingMap(Base):
 
 
 class ListMessage(Base):
-    """A message in the chat of one literature review or one reading map."""
+    """A message in the chat of one literature review, one reading map or one folder."""
 
     __tablename__ = "list_messages"
 
@@ -299,10 +299,15 @@ class ListMessage(Base):
     map_id: Mapped[str | None] = mapped_column(
         ForeignKey("reading_maps.id", ondelete="CASCADE"), index=True
     )
+    folder_id: Mapped[str | None] = mapped_column(
+        ForeignKey("folders.id", ondelete="CASCADE"), index=True
+    )
     role: Mapped[str] = mapped_column(String(20))
     # Markdown. A paper of the list is a link to "paper:<its id>" (app.services.list_chat).
     content: Mapped[str] = mapped_column(Text)
-    # [{"quote": ..., "paper_id": ...}]: sentences checked to be in that paper's abstract.
+    # [{"quote": ..., "paper_id": ...}]: sentences checked to be in that paper's abstract. In a
+    # folder's chat, what the answer cites (app.services.cross_paper.Cited), in the order of its
+    # links to "cite:<n>".
     quotes: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     # Papers suggested from outside the list, each checked to exist (app.services.paper_check).
     papers: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)

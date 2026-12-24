@@ -21,10 +21,15 @@ from app.ai.base import (
     ChatRequest,
     CiteDraft,
     CiteRequest,
+    ConnectDraft,
+    ConnectRequest,
     DigestRequest,
     ExplainDraft,
     Explainer,
     ExplainRequest,
+    FolderContext,
+    FolderDraft,
+    FolderRequest,
     Level,
     LibraryChatDraft,
     LibraryChatRequest,
@@ -181,6 +186,12 @@ class ModelChoice:
 
     async def list_chat(self, listed: ListContext, request: ListChatRequest) -> ListChatDraft:
         return await self.current.list_chat(listed, request)
+
+    async def ask_folder(self, folder: FolderContext, request: FolderRequest) -> FolderDraft:
+        return await self.current.ask_folder(folder, request)
+
+    async def connect(self, paper_id: str, request: ConnectRequest) -> ConnectDraft:
+        return await self.current.connect(paper_id, request)
 
     async def reading_map(self, request: ReadingMapRequest) -> ReadingMapDraft:
         return await self.current.reading_map(request)

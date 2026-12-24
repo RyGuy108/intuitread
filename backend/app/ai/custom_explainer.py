@@ -23,9 +23,14 @@ from app.ai.base import (
     ChatRequest,
     CiteDraft,
     CiteRequest,
+    ConnectDraft,
+    ConnectRequest,
     DigestRequest,
     ExplainDraft,
     ExplainRequest,
+    FolderContext,
+    FolderDraft,
+    FolderRequest,
     KeyTerm,
     LibraryChatDraft,
     LibraryChatRequest,
@@ -52,6 +57,8 @@ from app.ai.base import (
     ThemeRequest,
 )
 from app.ai.hosted_explainer import (
+    CONNECT_SCHEMA,
+    FOLDER_SCHEMA,
     LIST_SCHEMA,
     OUTPUT_SCHEMA,
     PLAN_SCHEMA,
@@ -62,6 +69,8 @@ from app.ai.hosted_explainer import (
 from app.ai.model_server import ModelClient, ModelServer, Prompt, PromptTooLongError, ServerKind
 from app.ai.prompts import (
     CITE_LIMIT,
+    CONNECT_SYSTEM_PROMPT,
+    FOLDER_SYSTEM_PROMPT,
     LIBRARY_SYSTEM_PROMPT,
     LIST_SYSTEM_PROMPT,
     READING_MAP_SYSTEM_PROMPT,
@@ -71,8 +80,11 @@ from app.ai.prompts import (
     THEME_SYSTEM_PROMPT,
     chat_instruction,
     cite_instruction,
+    connect_instruction,
     digest_instruction,
     explain_instruction,
+    folder_block,
+    folder_instruction,
     library_block,
     library_chat_instruction,
     list_block,
@@ -241,6 +253,40 @@ class CustomExplainer:
             return f"{LIST_SYSTEM_PROMPT}\n\n{_list(listed, space)}", user
 
         return await self._send(ListChatDraft, LIST_SCHEMA, build, on_text=request.on_text)
+
+    async def ask_folder(self, folder: FolderContext, request: FolderRequest) -> FolderDraft:
+        brief = replace(request, conversation=request.conversation[-MEMORY_CHARS:])
+
+        def build(room: int) -> tuple[str, str]:
+            shown, asked = folder, brief
+            while True:
+                system = f"{FOLDER_SYSTEM_PROMPT}\n\n{folder_block(shown)}"
+                user = folder_instruction(asked)
+                if len(system) + len(user) <= room:
+                    return system, user
+                # The passages were found for this question, so the openings go first. Sentences
+                # keep their numbers, which the answer cites them by.
+                if any(p.opening for p in shown.papers):
+                    shown = replace(shown, papers=[replace(p, opening=None) for p in shown.papers])
+                elif len(asked.excerpts) > 1:
+                    fewer = asked.excerpts[: len(asked.excerpts) * 3 // 4]
+                    asked = replace(asked, excerpts=fewer)
+                else:
+                    return system, user
+
+        return await self._send(FolderDraft, FOLDER_SCHEMA, build, on_text=request.on_text)
+
+    async def connect(self, paper_id: str, request: ConnectRequest) -> ConnectDraft:
+        def build(room: int) -> tuple[str, str]:
+            asked = request
+            while (
+                len(CONNECT_SYSTEM_PROMPT) + len(connect_instruction(asked)) > room
+                and len(asked.excerpts) > 1
+            ):
+                asked = replace(asked, excerpts=asked.excerpts[: len(asked.excerpts) * 3 // 4])
+            return CONNECT_SYSTEM_PROMPT, connect_instruction(asked)
+
+        return await self._send(ConnectDraft, CONNECT_SCHEMA, build)
 
     async def reading_map(self, request: ReadingMapRequest) -> ReadingMapDraft:
         def build(room: int) -> tuple[str, str]:
