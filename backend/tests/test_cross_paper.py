@@ -272,12 +272,12 @@ def test_a_scan_is_named_as_left_out(client: TestClient, explainer: ScriptedExpl
 
 def test_a_folder_that_cannot_be_asked(client: TestClient, explainer: ScriptedExplainer) -> None:
     top = folder(client)
-    assert ask(client, top, "Hello?")[-1]["status"] == 422
     assert ask(client, "nope", "Hello?")[-1]["status"] == 404
     add(client, SLOW_PAPER, "Slow", folder_id=top)
     explainer.error = AIProviderError("overloaded")
     assert ask(client, top, "Is it slow?")[-1] | {"text": None} == {
         "searching": None,
+        "doing": None,
         "text": None,
         "points": None,
         "restart": False,

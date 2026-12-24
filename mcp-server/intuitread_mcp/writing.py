@@ -167,7 +167,7 @@ def add_writing_tools(
             "year_from": year_from,
             "year_to": year_to,
         }
-        return work(await call(api.post("/assistant/reviews", body)))
+        return work(await call(api.post("/own-assistant/reviews", body)))
 
     @mcp.tool(title="Rate papers for a review", annotations=WRITE)
     async def rate_review_papers(review_id: str, ratings: list[Rating]) -> dict[str, Any]:
@@ -182,14 +182,14 @@ def add_writing_tools(
         quote: for 4 or more, the one sentence of the abstract that best shows it, copied exactly.
         Papers in quotes_not_found were saved without their quote; rate them again to fix it.
         """
-        path = f"/assistant/reviews/{review_id}/ratings"
+        path = f"/own-assistant/reviews/{review_id}/ratings"
         return work(await call(api.post(path, {"ratings": _dump(ratings)})))
 
     @mcp.tool(title="Follow a review's citations", annotations=WRITE)
     async def follow_review_citations(review_id: str) -> dict[str, Any]:
         """Once every paper is rated: find papers that the best ones cite, or that cite them,
         which the searches missed. Rate the ones it returns with rate_review_papers."""
-        return work(await call(api.post(f"/assistant/reviews/{review_id}/citations", {})))
+        return work(await call(api.post(f"/own-assistant/reviews/{review_id}/citations", {})))
 
     @mcp.tool(title="Finish a literature review", annotations=WRITE)
     async def finish_literature_review(review_id: str, themes: list[ReviewTheme]) -> dict[str, Any]:
@@ -202,14 +202,14 @@ def add_writing_tools(
         differs from the others, and the numbers of at least two papers. Put a paper in one theme
         only, and leave out one that fits none.
         """
-        path = f"/assistant/reviews/{review_id}/finish"
+        path = f"/own-assistant/reviews/{review_id}/finish"
         return work(await call(api.post(path, {"themes": _dump(themes)})))
 
     @mcp.tool(title="Carry on with a review", annotations=READ)
     async def continue_literature_review(review_id: str) -> dict[str, Any]:
         """Where an unfinished review you started stands: its question, criteria, next_step and
         the next papers to rate. Use it to pick a review up again."""
-        return work(await call(api.get(f"/assistant/reviews/{review_id}")))
+        return work(await call(api.get(f"/own-assistant/reviews/{review_id}")))
 
     @mcp.tool(title="List literature reviews", annotations=READ)
     async def list_literature_reviews() -> dict[str, Any]:
@@ -262,7 +262,7 @@ def add_writing_tools(
         it exists.
         """
         body = _list_answer(question, answer, quotes, papers)
-        saved = await call(api.post(f"/assistant/reviews/{review_id}/answers", body))
+        saved = await call(api.post(f"/own-assistant/reviews/{review_id}/answers", body))
         return {**_saved(saved), "url": review_url(review_id)}
 
     # Reading maps ------------------------------------------------------------------------
@@ -278,7 +278,7 @@ def add_writing_tools(
         is always searched. Then call create_reading_map.
         """
         body = {"topic": topic, "queries": queries}
-        found: dict[str, Any] = await call(api.post("/assistant/reading-maps/candidates", body))
+        found: dict[str, Any] = await call(api.post("/own-assistant/reading-maps/candidates", body))
         return found
 
     @mcp.tool(title="Create a reading map", annotations=WRITE)
@@ -345,7 +345,7 @@ def add_writing_tools(
         """Add a question about a reading map, and your answer, to its Ask AI chat. Write it as
         for save_review_answer, with the papers' library ids: [Child et al. 2019](paper:<id>)."""
         body = _list_answer(question, answer, quotes, papers)
-        saved = await call(api.post(f"/assistant/reading-maps/{map_id}/answers", body))
+        saved = await call(api.post(f"/own-assistant/reading-maps/{map_id}/answers", body))
         return {**_saved(saved), "url": map_url(map_id)}
 
     # One paper ---------------------------------------------------------------------------
@@ -393,7 +393,7 @@ def add_writing_tools(
             "concepts": _dump(concepts),
             "papers": _dump(papers),
         }
-        saved = await call(api.post(f"/assistant/papers/{paper_id}/guide", body))
+        saved = await call(api.post(f"/own-assistant/papers/{paper_id}/guide", body))
         return {
             "papers": [p["title"] for p in saved["papers"]],
             "not_found": saved["not_found"],
@@ -416,7 +416,7 @@ def add_writing_tools(
         support with a quote.
         """
         body = {"level": LEVELS[level], "points": _dump(points)}
-        saved = await call(api.post(f"/assistant/papers/{paper_id}/summary", body))
+        saved = await call(api.post(f"/own-assistant/papers/{paper_id}/summary", body))
         return {"points": len(saved["points"]), "reader_url": api.reader_url(paper_id)}
 
     @mcp.tool(title="Compare the user's summary with a paper", annotations=REPLACE)
@@ -434,7 +434,7 @@ def add_writing_tools(
         no praise or grade. When unsure whether something differs, do not say that it does.
         """
         body = {"level": LEVELS[level], "points": _dump(points)}
-        saved = await call(api.post(f"/assistant/papers/{paper_id}/comparison", body))
+        saved = await call(api.post(f"/own-assistant/papers/{paper_id}/comparison", body))
         return {"points": len(saved["points"]), "reader_url": api.reader_url(paper_id)}
 
     @mcp.tool(title="Save an answer about a paper", annotations=WRITE)
@@ -455,7 +455,7 @@ def add_writing_tools(
             "quotes": quotes or [],
             "level": LEVELS[level],
         }
-        saved = await call(api.post(f"/assistant/papers/{paper_id}/answers", body))
+        saved = await call(api.post(f"/own-assistant/papers/{paper_id}/answers", body))
         return _in_chat(saved, api.reader_url(paper_id))
 
     @mcp.tool(title="Save an explanation of a passage", annotations=WRITE)
@@ -480,7 +480,7 @@ def add_writing_tools(
             "quotes": quotes or [],
             "level": LEVELS[level],
         }
-        saved = await call(api.post(f"/assistant/papers/{paper_id}/explanations", body))
+        saved = await call(api.post(f"/own-assistant/papers/{paper_id}/explanations", body))
         return _in_chat(saved, api.reader_url(paper_id))
 
     @mcp.tool(title="Save the sentences that answer a question", annotations=WRITE)
@@ -489,7 +489,7 @@ def add_writing_tools(
         to 8, most relevant first, copied exactly, with no commentary. Only sentences that answer
         it by themselves. Give none when nothing in the paper answers it."""
         body = {"question": question, "quotes": quotes}
-        saved = await call(api.post(f"/assistant/papers/{paper_id}/finds", body))
+        saved = await call(api.post(f"/own-assistant/papers/{paper_id}/finds", body))
         return _in_chat(saved, api.reader_url(paper_id))
 
     # Several papers ----------------------------------------------------------------------
@@ -548,7 +548,7 @@ def add_writing_tools(
         """
         folder_id = await resolve_folder(folder, create=False)
         body = {"question": question, "answer": answer, "citations": _dump(citations)}
-        saved = await call(api.post(f"/assistant/folders/{folder_id}/answers", body))
+        saved = await call(api.post(f"/own-assistant/folders/{folder_id}/answers", body))
         return {**_saved(saved), "url": f"{api.config.web_url}/?folder={folder_id}"}
 
 

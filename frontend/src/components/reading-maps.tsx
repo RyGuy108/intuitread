@@ -574,6 +574,7 @@ const MAP_STARTERS = [
   "I only have time for two. Which ones?",
   "What should I know before the first paper?",
   "What important work is not on this map?",
+  "Find a paper this map is missing and put it in the right place",
 ];
 
 /** A saved map: the papers in order, each with its reading status. */
@@ -605,9 +606,13 @@ export function ReadingMapDetail({
   }, []);
   const chatPapers = useMemo(() => (map?.papers ?? []).map((p) => ({ ...p, id: p.paper_id })), [map]);
 
+  const load = useCallback(
+    () => client.readingMap(mapId).then(setMap, (caught: Error) => setError(caught.message)),
+    [mapId],
+  );
   useEffect(() => {
-    client.readingMap(mapId).then(setMap, (caught: Error) => setError(caught.message));
-  }, [mapId]);
+    void load();
+  }, [load]);
 
   useOnReturn(() => void client.readingMap(mapId).then(setMap, () => undefined));
 
@@ -674,7 +679,7 @@ export function ReadingMapDetail({
 
   return (
     <WithListChat
-      open={asking && map.papers.length > 0}
+      open={asking}
       chat={
         <ListChat
           path={`reading-maps/${map.id}`}
@@ -686,6 +691,10 @@ export function ReadingMapDetail({
           folderId={map.folder_id}
           onShowPaper={showPaper}
           onAdded={onChanged}
+          onChanged={() => {
+            void load();
+            onChanged();
+          }}
           onClose={() => setAsking(false)}
         />
       }
@@ -704,7 +713,7 @@ export function ReadingMapDetail({
             void client.deleteReadingMap(map.id).then(onDeleted, (caught: Error) => setError(caught.message))
           }
         />
-        {map.papers.length > 0 && <AskButton open={asking} onToggle={() => setAsking(!asking)} />}
+        <AskButton open={asking} onToggle={() => setAsking(!asking)} />
         {next && (
           <button className="button primary" onClick={() => router.push(`/papers/${next.paper_id}`)}>
             {readLabel(map)} <ArrowRight />

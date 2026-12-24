@@ -25,6 +25,7 @@ class Task(StrEnum):
     CONNECT = "connect"
     FOLDER = "folder"
     LIBRARY = "library"
+    ORGANIZE = "organize"
     MAP = "map"
     REVIEW = "review"
 
@@ -246,6 +247,8 @@ class ExplainDraft(BaseModel):
 class ChatDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    # As in ListChatDraft.
+    organize: bool = False
     answer: str
     quotes: list[str] = Field(default_factory=list)
 
@@ -371,6 +374,9 @@ class ListChatRequest:
 class ListChatDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    # The reader asks for something to be done in their library, not for an answer: the rest is
+    # then empty, and ``organize`` works out the changes.
+    organize: bool = False
     # Searches to run before answering, when the list can't settle the question. The answer is
     # then empty, and the model is asked again with what they found.
     searches: list[str] = Field(default_factory=list)
@@ -429,10 +435,91 @@ class FolderRequest:
 class FolderDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    # As in ListChatDraft.
+    organize: bool = False
     # Other words to look for in the papers, when the passages shown can't settle the question.
     # The answer is then empty, and the model is asked again with what they brought up.
     look_for: list[str] = Field(default_factory=list)
     # Cites sentences by number, as "[E12]", and names papers as "[P3]".
+    answer: str = ""
+
+
+class ChangeKind(StrEnum):
+    """What the assistant can do in the library when the reader asks. Each can be undone, and none
+    deletes a paper or a map."""
+
+    CREATE_FOLDER = "create_folder"
+    RENAME_FOLDER = "rename_folder"
+    MOVE_FOLDER = "move_folder"
+    DELETE_FOLDER = "delete_folder"
+    MOVE = "move"
+    CREATE_MAP = "create_map"
+    RENAME_MAP = "rename_map"
+    ADD_TO_MAP = "add_to_map"
+    REMOVE_FROM_MAP = "remove_from_map"
+    REORDER_MAP = "reorder_map"
+    SET_STATUS = "set_status"
+    KEEP = "keep"
+    SKIP = "skip"
+
+
+class Change(BaseModel):
+    """One change. Everything is named by the numbers the model was shown: papers "P3", websites
+    "W1", papers outside the library "S2", folders "F1", maps "M1", and what an earlier change of
+    the same answer made "N1"."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: ChangeKind
+    # The folder or map it is done to; for one being made, the "N1" that later changes call it.
+    target: str = ""
+    # The folder to put it in: "" for the top level, or for papers in no folder.
+    into: str = ""
+    name: str = ""
+    items: list[str] = Field(default_factory=list)
+    # In a map, the place the first of the items takes, from 1. 0: at the end.
+    position: int = 0
+    # "not_started", "in_progress" or "read".
+    status: str = ""
+
+
+@dataclass(frozen=True)
+class OrganizePaper:
+    title: str
+    authors: Sequence[str] = ()
+    year: int | None = None
+    abstract: str = ""
+    facts: Sequence[str] = ()
+
+
+@dataclass(frozen=True)
+class OrganizeRequest:
+    """The reader asks for something to be done in their library."""
+
+    question: str
+    # Their papers and websites, oldest first: this part seldom changes, so it is cached.
+    papers: Sequence[OrganizePaper]
+    websites: Sequence[str]
+    # The folders and maps with what is in them, and where the reader is, by number.
+    state: str
+    # Papers from outside the library that can be added: a review's results, those suggested in
+    # the chat, and what the searches found.
+    outside: Sequence[OrganizePaper] = ()
+    conversation: str = ""
+    # The searches the model asked for, once they have been run: now it must make the changes.
+    searched: Sequence[str] = ()
+    failed: Sequence[str] = ()
+    # The paper it was asked beside, for the cost counter.
+    paper_id: str | None = None
+
+
+class OrganizeDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Searches to run first, when it takes papers that the reader has not got or been shown.
+    searches: list[str] = Field(default_factory=list)
+    # In the order to make them.
+    changes: list[Change] = Field(default_factory=list)
     answer: str = ""
 
 
@@ -619,6 +706,8 @@ class Explainer(Protocol):
     async def list_chat(self, listed: ListContext, request: ListChatRequest) -> ListChatDraft: ...
 
     async def ask_folder(self, folder: FolderContext, request: FolderRequest) -> FolderDraft: ...
+
+    async def organize(self, request: OrganizeRequest) -> OrganizeDraft: ...
 
     async def connect(self, paper_id: str, request: ConnectRequest) -> ConnectDraft: ...
 

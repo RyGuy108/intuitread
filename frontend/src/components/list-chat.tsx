@@ -4,12 +4,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { storedLevel } from "@/lib/ahead";
-import { client, type ListMessage, type ListPath, type PassageSource } from "@/lib/api";
+import { type ChangesMade, client, type ListMessage, type ListPath, type PassageSource } from "@/lib/api";
 import { authorsAndYear } from "@/lib/format";
 import { showable } from "@/lib/live-answer";
+import { usePaperTitles } from "@/lib/paper-titles";
 import { sourceHref } from "@/lib/passage-link";
 import { shownQuote } from "@/lib/quotes";
 import { useOnReturn, withNew } from "@/lib/use-on-return";
+import { ChangesList } from "./changes-made";
 import { ArrowRight, Close, Sparkle } from "./icons";
 import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
@@ -29,6 +31,10 @@ export const CHAT_COVERS = "(max-width: 960px)";
 
 const paperName = (paper?: ChatPaper) =>
   paper ? authorsAndYear(paper.authors, paper.year) : "A paper no longer in this folder";
+
+/** Said where a chat introduces itself. */
+export const CAN_CHANGE =
+  "You can also tell it what to do: make and sort folders, build and reorder reading maps, find and add papers, or mark them read. It does it right away, and you can undo it.";
 
 /** The button in a page's header that opens and closes the chat beside it. */
 export function AskButton({ open, onToggle, label = "Ask AI" }: { open: boolean; onToggle: () => void; label?: string }) {
@@ -59,8 +65,9 @@ export function WithListChat({ open, chat, children }: { open: boolean; chat: Re
 }
 
 /**
- * Questions about the papers in one literature review, reading map or folder. In a folder the papers
- * themselves are read, so its answers link to passages inside them.
+ * Questions about the papers in one literature review, reading map or folder, or about the whole
+ * library, and requests to change something there. In a folder the papers themselves are read, so
+ * its answers link to passages inside them.
  */
 export function ListChat({
   path,
@@ -73,6 +80,7 @@ export function ListChat({
   passagesBack,
   onShowPaper,
   onAdded,
+  onChanged,
   onClose,
 }: {
   path: ListPath;
@@ -88,11 +96,13 @@ export function ListChat({
   passagesBack?: string;
   onShowPaper: (id: string) => void;
   onAdded: () => void;
+  /** The AI has changed something in the library, or that was undone. */
+  onChanged: () => void;
   onClose: () => void;
 }) {
   const [messages, setMessages] = useState<ListMessage[] | null>(null);
   const [question, setQuestion] = useState("");
-  const [asking, setAsking] = useState<{ question: string; text: string; searches: string[] } | null>(null);
+  const [asking, setAsking] = useState<{ question: string; text: string; searches: string[]; doing: string | null; organizing: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -133,15 +143,17 @@ export function ListChat({
     following.current = true;
     setError(null);
     setQuestion("");
-    setAsking({ question: text.trim(), text: "", searches: [] });
+    setAsking({ question: text.trim(), text: "", searches: [], doing: null, organizing: false });
     try {
       const added = await client.askList(
         path,
         text.trim(),
         storedLevel(),
         (soFar) => setAsking((now) => now && { ...now, text: soFar }),
-        (searches) => setAsking((now) => now && { ...now, searches }),
+        (searches) => setAsking((now) => now && { ...now, searches, doing: null }),
+        (doing) => setAsking((now) => now && { ...now, doing, organizing: true }),
       );
+      if (added.some((message) => message.extra.changes?.done.length)) onChanged();
       setMessages((now) => [...(now ?? []), ...added]);
     } catch (caught) {
       setError((caught as Error).message);
@@ -151,21 +163,37 @@ export function ListChat({
     }
   }
 
+  function undone(id: string, changes: ChangesMade) {
+    setMessages((now) => now && now.map((m) => (m.id === id ? { ...m, extra: { ...m.extra, changes } } : m)));
+    onChanged();
+  }
+
+  const library = usePaperTitles();
   const paperLink = useCallback(
     (id: string, title: React.ReactNode) => {
       const paper = papers.find((p) => p.id === id);
-      // One that has since left the list is still named, but there is nothing to go to.
-      if (!paper) return <cite>{title}</cite>;
+      if (!paper) {
+        // One that has since left the list opens from the library; one deleted there is only named.
+        const owned = library.some((p) => p.id === id);
+        return owned ? (
+          <Link className="paperRef" href={`/papers/${id}`} prefetch={false}>
+            {title}
+          </Link>
+        ) : (
+          <cite>{title}</cite>
+        );
+      }
       return (
         <button type="button" className="paperRef" title={paper.title} onClick={() => onShowPaper(id)}>
           {paperName(paper)}
         </button>
       );
     },
-    [papers, onShowPaper],
+    [papers, library, onShowPaper],
   );
 
   const inside = passagesBack !== undefined;
+  const everything = path === "assistant";
   const citation = (source: PassageSource | undefined, label: React.ReactNode) => {
     if (!source) return label;
     return (
@@ -207,7 +235,8 @@ export function ListChat({
         {empty && (
           <>
             <p className="listChatIntro">{intro}</p>
-            <ul className="starters" aria-label="Questions to start with">
+            <p className="listChatIntro">{CAN_CHANGE}</p>
+            <ul className="starters" aria-label="Things to start with">
               {starters.map((starter) => (
                 <li key={starter}>
                   <button type="button" onClick={() => void ask(starter)}>
@@ -259,9 +288,17 @@ export function ListChat({
                     ))}
                   </ul>
                 )}
+                {message.extra.changes && (
+                  <ChangesList
+                    messageId={message.id}
+                    changes={message.extra.changes}
+                    here={path}
+                    onUndone={(changes) => undone(message.id, changes)}
+                  />
+                )}
                 {(message.papers.length > 0 || !!message.extra.not_found?.length || !!message.extra.unchecked?.length) && (
-                  <section aria-label="Papers not in this list">
-                    <h3>Not in this list</h3>
+                  <section aria-label={everything ? "Papers not in your library" : "Papers not in this list"}>
+                    <h3>{everything ? "Not in your library" : "Not in this list"}</h3>
                     <SuggestedPapers
                       papers={message.papers}
                       notFound={message.extra.not_found}
@@ -274,7 +311,7 @@ export function ListChat({
                 )}
                 {!!message.extra.searched?.length && (
                   <p className="hint listSearched">
-                    {inside ? "Also looked in the papers for" : "Searched for"} {message.extra.searched.join("; ")}.
+                    {inside && !message.extra.changes ? "Also looked in the papers for" : "Searched for"} {message.extra.searched.join("; ")}.
                     {!!message.extra.search_failed?.length &&
                       ` No answer from ${message.extra.search_failed.map((name) => SOURCE[name] ?? name).join(", ")}, so papers may be missing.`}
                   </p>
@@ -304,10 +341,12 @@ export function ListChat({
                 ? inside
                   ? "Writing. The passages open once the answer is checked."
                   : "Writing. Quotes and suggested papers are checked at the end."
+                : asking.doing
+                  ? `${asking.doing}…`
                 : asking.searches.length
-                  ? inside
+                  ? inside && !asking.organizing
                     ? `Looking in the papers again, for ${asking.searches.join("; ")}…`
-                    : `Not settled by this list. Searching for ${asking.searches.join("; ")}…`
+                    : `${asking.organizing ? "" : "Not settled by this list. "}Searching for ${asking.searches.join("; ")}…`
                   : `Looking through ${papers.length === 1 ? "1 paper" : `${papers.length} papers`}…`}
             </p>
           </>
@@ -328,11 +367,11 @@ export function ListChat({
         <div className="composer">
           <textarea
             ref={box}
-            aria-label="Ask about these papers"
+            aria-label="Ask about these papers, or say what to change"
             rows={2}
             value={question}
             maxLength={4000}
-            placeholder="Ask about these papers…"
+            placeholder="Ask, or say what to change…"
             onChange={(event) => setQuestion(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {

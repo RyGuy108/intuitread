@@ -58,7 +58,7 @@ def api(settings: Settings, services: FakeServices, importer: FakeImporter) -> I
 
 
 def post(client: TestClient, path: str, body: dict[str, Any], expect: int = 200) -> Any:
-    response = client.post(f"/api/v1/assistant{path}", json=body)
+    response = client.post(f"/api/v1/own-assistant{path}", json=body)
     assert response.status_code == expect, response.text
     return response.json()
 
@@ -301,7 +301,7 @@ def test_an_abandoned_review_says_so_and_can_be_carried_on(api: TestClient) -> N
     api.portal.call(forget)  # type: ignore[union-attr]
     assert get(api, path)["status"] == "failed"
     assert "assistant stopped" in get(api, "/reviews")[0]["error"]
-    assert len(get(api, f"/assistant{path}")["to_rate"]) == 3
+    assert len(get(api, f"/own-assistant{path}")["to_rate"]) == 3
     rate_all(api, work)
     assert get(api, path)["status"] == "running"
 

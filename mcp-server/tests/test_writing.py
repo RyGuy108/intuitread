@@ -18,9 +18,12 @@ class FakeWithWriting(FakeIntuitRead):
         super().__init__()
         self.sent: list[tuple[str, Any]] = []
         self.answers: dict[str, Any] = {}
+        self.missing = False
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path.removeprefix("/api/v1")
+        if self.missing:
+            return httpx.Response(404, json={"detail": "Not Found"})
         if path == "/reading-maps" and request.method == "POST":
             body = json.loads(request.content)
             self.sent.append((path, body))
@@ -70,10 +73,10 @@ WORK = {
 
 @pytest.mark.anyio
 async def test_review_steps_say_what_comes_next(client: Client, fake: FakeWithWriting) -> None:
-    fake.answers["/assistant/reviews/r1/ratings"] = WORK
+    fake.answers["/own-assistant/reviews/r1/ratings"] = WORK
     rating = {"number": 1, "score": 9, "reason": "On point.", "quote": "A sentence."}
     out = await call(client, "rate_review_papers", review_id="r1", ratings=[rating])
-    assert fake.sent == [("/assistant/reviews/r1/ratings", {"ratings": [rating]})]
+    assert fake.sent == [("/own-assistant/reviews/r1/ratings", {"ratings": [rating]})]
     assert out["next_step"] == "follow_citations"
     assert out["review_url"] == "http://localhost:3000/?review=r1"
     assert "to_rate" not in out
@@ -108,7 +111,7 @@ async def test_a_map_with_no_papers_leaves_nothing(client: Client, fake: FakeWit
 
 @pytest.mark.anyio
 async def test_guide_uses_the_apps_levels(client: Client, fake: FakeWithWriting) -> None:
-    fake.answers["/assistant/papers/p1/guide"] = {
+    fake.answers["/own-assistant/papers/p1/guide"] = {
         "papers": [{"title": "Attention Is All You Need"}],
         "not_found": ["Made Up"],
         "unchecked": [],
@@ -131,3 +134,12 @@ async def test_replacing_tools_are_marked(client: Client) -> None:
     tools = {tool.name: tool for tool in (await client.list_tools()).tools}
     assert tools["save_guide"].annotations.destructive_hint is True  # type: ignore[union-attr]
     assert tools["save_answer"].annotations.destructive_hint is False  # type: ignore[union-attr]
+
+
+@pytest.mark.anyio
+async def test_an_app_older_than_the_tools_is_named(client: Client, fake: FakeWithWriting) -> None:
+    fake.missing = True
+    failed = await client.call_tool(
+        "save_found_quotes", {"paper_id": "p1", "question": "Q", "quotes": []}
+    )
+    assert failed.is_error and "docker compose up --build" in failed.content[0].text  # type: ignore[union-attr]

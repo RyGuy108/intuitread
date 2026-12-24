@@ -13,7 +13,7 @@ import { resolveWikiTarget, WIKI_SCHEME, wikilinksToMarkdown } from "@/lib/wikil
 const remarkPlugins = [remarkGfm, remarkMath];
 const rehypePlugins = [rehypeKatex];
 
-/** Links to the papers of a literature review or reading map, in an answer about that list. */
+/** Links to papers by their id, in an answer about a list of papers or about the library. */
 const PAPER_SCHEME = "paper:";
 /** Links to the passages that an answer cites, by their number. */
 const CITE_SCHEME = "cite:";
@@ -33,7 +33,8 @@ export function Markdown({
 }: {
   text: string;
   className?: string;
-  /** Draws a link to a paper of the list the text is about, given its id and title. */
+  /** Draws a link to a paper of the list the text is about, given its id and title. Without it,
+   * the link opens the paper in the library. */
   renderPaper?: (id: string, title: React.ReactNode) => React.ReactNode;
   /** Draws a link to the nth passage the text cites. */
   renderCitation?: (index: number, label: React.ReactNode) => React.ReactNode;
@@ -69,7 +70,9 @@ export function Markdown({
               );
             }
             if (href?.startsWith(PAPER_SCHEME)) {
-              return <>{renderPaper?.(href.slice(PAPER_SCHEME.length), children) ?? children}</>;
+              const id = href.slice(PAPER_SCHEME.length);
+              if (renderPaper) return <>{renderPaper(id, children)}</>;
+              return papers.some((p) => p.id === id) ? <Link href={`/papers/${id}`}>{children}</Link> : <>{children}</>;
             }
             if (href?.startsWith(CITE_SCHEME)) {
               return <>{renderCitation?.(Number(href.slice(CITE_SCHEME.length)), children) ?? children}</>;

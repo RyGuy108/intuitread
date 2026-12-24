@@ -5,7 +5,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import SessionDep
-from app.api.routes.library import descendants
 from app.api.schemas import (
     LibrarySearchOut,
     PaperPassagesOut,
@@ -15,6 +14,7 @@ from app.api.schemas import (
 )
 from app.db.models import Folder
 from app.domain.search_text import parse_search
+from app.services.folders import descendants
 from app.services.library_search import Passage, Scope, search_library
 
 router = APIRouter(tags=["library"])

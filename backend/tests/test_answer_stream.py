@@ -116,7 +116,7 @@ def test_an_answer_is_finished_when_the_reader_leaves() -> None:
     async def scenario() -> bool:
         finished = asyncio.Event()
 
-        async def work(on_text: Any, _: Any) -> list[ChatMessageOut]:
+        async def work(on_text: Any, _: Any, __: Any) -> list[ChatMessageOut]:
             on_text("First words")
             await asyncio.sleep(0.01)
             finished.set()
