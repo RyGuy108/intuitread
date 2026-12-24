@@ -14,6 +14,8 @@ from app.services.take_comparison import TakeComparison
 Result = ExplainOut | list[ChatMessageOut] | list[ListMessageOut] | TakeComparison
 # Hears which searches are being run before an answer is written.
 SearchWatcher = Callable[[list[str]], None]
+# Hears what is being done in the library, when the reader asked for changes.
+StepWatcher = Callable[[str], None]
 
 logger = logging.getLogger(__name__)
 
@@ -34,14 +36,15 @@ class AnswerStreams:
     def respond(
         self,
         work: Callable[
-            [AnswerWatcher, SearchWatcher],
+            [AnswerWatcher, SearchWatcher, StepWatcher],
             Awaitable[Result],
         ],
     ) -> StreamingResponse:
-        """Each line is a JSON object: ``searching`` with searches being run before the answer, or
-        ``text`` to add to the answer (or to start it again with, when ``restart`` is set), then as
-        the last line ``result``, or ``error`` with the status the plain request would have failed
-        with, since 200 was already sent."""
+        """Each line is a JSON object: ``searching`` with searches being run before the answer,
+        ``doing`` with a step of changing the library, or ``text`` to add to the
+        answer (or to start it again with, when ``restart`` is set), then as the last line
+        ``result``, or ``error`` with the status the plain request would have failed with, since
+        200 was already sent."""
 
         async def write(send: Callable[[AnswerEvent], None]) -> Result:
             sent = ""
@@ -57,7 +60,10 @@ class AnswerStreams:
             def on_search(queries: list[str]) -> None:
                 send(AnswerEvent(searching=queries))
 
-            return await work(on_text, on_search)
+            def on_step(step: str) -> None:
+                send(AnswerEvent(doing=step))
+
+            return await work(on_text, on_search, on_step)
 
         return self.stream(write)
 

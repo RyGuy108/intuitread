@@ -21,17 +21,13 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import defer
 
 from app.api.deps import (
-    ComparisonDep,
     DetailsDep,
     ImporterDep,
-    MemoryDep,
-    PrepDep,
-    PrereqDep,
     SessionDep,
     StorageDep,
-    SummaryDep,
     load_paper,
 )
+from app.api.discard import discard_paper
 from app.api.schemas import (
     DETAIL_FIELDS,
     AddedPaperOut,
@@ -56,8 +52,10 @@ from app.providers.base import (
     ProviderResponseError,
 )
 from app.providers.openalex import normalize_doi
-from app.services.duplicates import find_by_link, find_copy
+from app.services.add_paper import add_from_link
+from app.services.duplicates import find_copy
 from app.services.folder_export import NotesApp, folder_zip
+from app.services.folders import descendants
 from app.services.link_parser import UnsupportedLinkError
 from app.services.markdown_export import paper_markdown
 from app.services.paper_service import create_paper
@@ -195,18 +193,6 @@ async def _would_cycle(session: SessionDep, folder_id: str, parent_id: str) -> b
     return parent_id == folder_id or parent_id in descendants(folders, folder_id)
 
 
-def descendants(folders: list[Folder], folder_id: str) -> set[str]:
-    found: set[str] = set()
-    frontier = [folder_id]
-    while frontier:
-        current = frontier.pop()
-        for folder in folders:
-            if folder.parent_id == current and folder.id not in found:
-                found.add(folder.id)
-                frontier.append(folder.id)
-    return found
-
-
 def _depth(folders: list[Folder], folder_id: str) -> int:
     parents = {f.id: f.parent_id for f in folders}
     depth, current = 0, parents.get(folder_id)
@@ -286,27 +272,15 @@ async def import_paper(
     """Add a paper from an arXiv link, a DOI or a PDF link. A paper the library has already is
     treated as in an upload."""
     await _check_folder(session, payload.folder_id)
-    if not payload.allow_duplicate:
-        owned = await find_by_link(session, payload.link)
-        if owned is not None:
-            return _already_in_library(owned, response)
     try:
-        imported = await importer.fetch(payload.link)
-        extracted = extract_pdf(imported.data)
-        if not payload.allow_duplicate:
-            known = imported.metadata or printed_details(extracted)
-            owned = await find_copy(session, storage, imported.data, known)
-            if owned is not None:
-                return _already_in_library(owned, response)
-        paper = await create_paper(
+        added = await add_from_link(
             session,
             storage,
-            imported.data,
-            filename=imported.filename,
-            metadata=imported.metadata,
-            folder_id=payload.folder_id,
-            source_url=imported.source_url,
-            extracted=extracted,
+            importer,
+            details,
+            payload.link,
+            payload.folder_id,
+            allow_duplicate=payload.allow_duplicate,
         )
     except (UnsupportedLinkError, InvalidPdfError) as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
@@ -314,10 +288,10 @@ async def import_paper(
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from error
     except (PdfDownloadError, ProviderResponseError) as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
-    if imported.metadata is None:
-        details.start(paper.id)
-    return AddedPaperOut.model_validate(paper).model_copy(
-        update={"details_pending": imported.metadata is None}
+    if added.already:
+        return _already_in_library(added.paper, response)
+    return AddedPaperOut.model_validate(added.paper).model_copy(
+        update={"details_pending": added.details_pending}
     )
 
 
@@ -456,28 +430,8 @@ async def paper_opened(paper_id: str, payload: PaperOpened, session: SessionDep)
 
 
 @router.delete("/papers/{paper_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_paper(
-    paper_id: str,
-    session: SessionDep,
-    storage: StorageDep,
-    memory: MemoryDep,
-    details: DetailsDep,
-    prep: PrepDep,
-    prereqs: PrereqDep,
-    summaries: SummaryDep,
-    comparisons: ComparisonDep,
-) -> Response:
-    paper = await load_paper(session, paper_id)
-    key = paper.pdf_key
-    await session.delete(paper)
-    await session.commit()
-    storage.delete(key)
-    memory.delete(paper_id)
-    details.forget(paper_id)
-    prep.forget(paper_id)
-    prereqs.delete(paper_id)
-    summaries.delete(paper_id)
-    comparisons.delete(paper_id)
+async def delete_paper(paper_id: str, request: Request, session: SessionDep) -> Response:
+    await discard_paper(request.app.state, session, await load_paper(session, paper_id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

@@ -231,7 +231,7 @@ def test_ollama_gets_its_context_size_and_never_cuts_the_paper_quietly() -> None
     assert body["options"]["num_ctx"] == 8_192 and body["truncate"] is False
     assert body["think"] is False
     # Only the fields this feature uses, so a small model is not led astray.
-    assert list(body["format"]["properties"]) == ["answer", "quotes"]
+    assert list(body["format"]["properties"]) == ["organize", "answer", "quotes"]
 
 
 def test_a_server_without_json_schemas_is_told_the_format_in_words() -> None:

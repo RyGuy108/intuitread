@@ -39,6 +39,8 @@ from app.ai.base import (
     ListChatDraft,
     ListChatRequest,
     ListContext,
+    OrganizeDraft,
+    OrganizeRequest,
     PaperContext,
     PrereqDraft,
     PrereqRequest,
@@ -192,6 +194,9 @@ class ModelChoice:
 
     async def ask_folder(self, folder: FolderContext, request: FolderRequest) -> FolderDraft:
         return await self.current.ask_folder(folder, request)
+
+    async def organize(self, request: OrganizeRequest) -> OrganizeDraft:
+        return await self.current.organize(request)
 
     async def connect(self, paper_id: str, request: ConnectRequest) -> ConnectDraft:
         return await self.current.connect(paper_id, request)

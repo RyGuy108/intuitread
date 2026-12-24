@@ -20,6 +20,7 @@ import {
   type HighlightColor,
   type Level,
   type MarginNote,
+  type ChangesMade,
   type ChatMessage,
   type Citation,
   type Connection,
@@ -469,9 +470,9 @@ export function Reader({ paperId }: { paperId: string }) {
   }, []);
 
   const enqueue = useCallback(
-    (turn: PendingTurn, run: (onText: (text: string) => void) => Promise<void>) => {
+    (turn: PendingTurn, run: (onText: (text: string) => void, onStep: (doing: string) => void) => Promise<void>) => {
       const id = `q${++nextId.current}`;
-      jobs.current.push({ id, run: () => run((text) => liveAnswer.set({ id, text })) });
+      jobs.current.push({ id, run: () => run((text) => liveAnswer.set({ id, text }), (doing) => liveAnswer.set({ id, text: "", doing })) });
       setChat((current) => ({ ...current, queue: [...current.queue, { ...turn, id }], error: null }));
       void drain();
     },
@@ -524,7 +525,7 @@ export function Reader({ paperId }: { paperId: string }) {
       return;
     }
     const files = options.attachments ?? [];
-    enqueue({ kind: "chat", text: question, focus: focus?.text, attachments: files.map((f) => f.name) }, async (onText) => {
+    enqueue({ kind: "chat", text: question, focus: focus?.text, attachments: files.map((f) => f.name) }, async (onText, onStep) => {
       const added: ChatMessage[] = await client.ask(
         paperId,
         {
@@ -536,9 +537,29 @@ export function Reader({ paperId }: { paperId: string }) {
           attachments: files.length ? files : undefined,
         },
         onText,
+        onStep,
       );
       setChat((current) => ({ ...current, messages: [...current.messages, ...added] }));
+      if (added.some((message) => message.extra.changes?.done.length)) libraryChanged();
     });
+  }
+
+  /** The AI has moved or marked papers, perhaps this one, or that was undone. */
+  function libraryChanged() {
+    void refreshPaperTitles();
+    client.paper(paperId).then(
+      // The reader may be in the middle of writing their summary.
+      (found) => setPaper((current) => (current ? { ...found, summary: current.summary } : found)),
+      () => undefined,
+    );
+  }
+
+  function changesUndone(id: string, changes: ChangesMade) {
+    setChat((current) => ({
+      ...current,
+      messages: current.messages.map((m) => (m.id === id ? { ...m, extra: { ...m.extra, changes } } : m)),
+    }));
+    libraryChanged();
   }
 
   // A paper opened right after its upload gets its authors, year and venue once they are found.
@@ -1312,6 +1333,7 @@ export function Reader({ paperId }: { paperId: string }) {
           onFollowUp={followUp}
           onAsk={ask}
           onCancelQueued={cancelQueued}
+          onChangesUndone={changesUndone}
           ownModel={!!ownModel}
           answeredBy={answeredBy(aiStatus)}
           onPlan={aiStatus?.provider === "chatgpt"}

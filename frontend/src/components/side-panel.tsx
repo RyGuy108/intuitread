@@ -10,6 +10,7 @@ import {
   READING_STATUS,
   type Attachment,
   type Backlink,
+  type ChangesMade,
   type ChatMessage,
   type Citation,
   type Connection,
@@ -33,6 +34,7 @@ import { pageLabel, shownQuote } from "@/lib/quotes";
 
 import { ArrowRight, BookIcon, Check, ChevronDown, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, RouteIcon, Search, Trash } from "./icons";
 import { Answer } from "./answer";
+import { ChangesList } from "./changes-made";
 import { Citations } from "./citations";
 import { CiteTools } from "./cite-tools";
 import { ConnectView } from "./connect-view";
@@ -114,6 +116,8 @@ interface SidePanelProps {
   /** Take a Cite answer into a question, attached to the next question or Explain. */
   onFollowUp: (question: string, citations: Citation[]) => void;
   onCancelQueued: (id: string) => void;
+  /** What the AI changed in the library for a message was taken back. */
+  onChangesUndone: (messageId: string, changes: ChangesMade) => void;
   /** How far IntuitRead has read the paper ahead of questions. */
   /** The reader's own model answers: there is no stronger one to turn to. */
   ownModel: boolean;
@@ -795,6 +799,7 @@ function AnswerInProgress({ turn, answer, onGrow }: { turn: QueuedTurn; answer: 
   // Only the short version of a novice's explanation is shown as it is written, as afterwards.
   const { text: written, longer } = shortVersionSoFar(live?.id === turn.id ? live.text : "");
   const text = showable(written);
+  const doing = live?.id === turn.id ? live.doing : undefined;
 
   useEffect(() => {
     if (text) onGrow();
@@ -812,6 +817,11 @@ function AnswerInProgress({ turn, answer, onGrow }: { turn: QueuedTurn; answer: 
         <p className="turnStatus live" role="status">
           <span className="spinner" aria-hidden />
           {longer ? "That is the short version. Writing the longer one…" : "Writing. Quotes from the paper come last."}
+        </p>
+      ) : doing ? (
+        <p className="turnStatus live" role="status">
+          <span className="spinner" aria-hidden />
+          {doing}…
         </p>
       ) : (
         <WorkProgress steps={turn.kind === "explain" ? EXPLAIN_STEPS : ANSWER_STEPS} />
@@ -885,6 +895,7 @@ function AskPanel({
   onCite,
   onFollowUp,
   onCancelQueued,
+  onChangesUndone,
   onExplainAttached,
   onClearChat,
   onJump,
@@ -1011,6 +1022,10 @@ function AskPanel({
               Select text in the paper and choose Explain, or press S and click an equation or figure. Attach your own notes or
               PDFs to compare them with the paper.
             </p>
+            <p className="hint">
+              Ask can also do things for you: file this paper in a folder, put it on a reading map, or find related papers and
+              add them.
+            </p>
           </div>
         )}
         {messages.map((message, index) => {
@@ -1047,6 +1062,13 @@ function AskPanel({
               ) : message.role === "assistant" ? (
                 <>
                   <Answer text={message.content} citations={message.citations} onJump={onJump} />
+                  {message.extra.changes && (
+                    <ChangesList
+                      messageId={message.id}
+                      changes={message.extra.changes}
+                      onUndone={(changes) => onChangesUndone(message.id, changes)}
+                    />
+                  )}
                   {!!message.extra.unverified_quotes && (
                     <p className="hint">
                       {message.extra.unverified_quotes} quote{message.extra.unverified_quotes > 1 ? "s" : ""} the AI gave could

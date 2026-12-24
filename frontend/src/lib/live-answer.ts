@@ -2,6 +2,8 @@
 export interface LiveAnswer {
   id: string;
   text: string;
+  /** What it is doing, when it was asked to change something in the library. */
+  doing?: string;
 }
 
 /**

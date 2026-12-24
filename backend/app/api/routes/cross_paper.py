@@ -17,13 +17,14 @@ from app.ai.base import (
     Excerpt,
     Explainer,
     FolderContext,
+    FolderDraft,
     FolderRequest,
     SourcePaper,
 )
-from app.api.answer_stream import SearchWatcher
-from app.api.deps import AnswersDep, ExplainerDep, SessionDep, load_paper
+from app.api.answer_stream import SearchWatcher, StepWatcher
+from app.api.deps import AnswersDep, ExplainerDep, OrganizerDep, SessionDep, load_paper
 from app.api.routes.library_search import with_subfolders
-from app.api.routes.list_chat import NDJSON, messages_out
+from app.api.routes.list_chat import NDJSON, messages_out, organized_answer, save_turn
 from app.api.schemas import (
     ConnectedPassage,
     ConnectIn,
@@ -44,6 +45,7 @@ from app.services.cross_paper import (
     load_openings,
 )
 from app.services.library_search import PassageKind, Scope
+from app.services.organizer import Here, Organizer, chat_so_far, suggested
 from app.services.passages import Found, find_passages, query_words
 
 router = APIRouter(tags=["across papers"])
@@ -92,9 +94,11 @@ async def _ask(
     folder_id: str,
     payload: ListChatIn,
     explainer: Explainer,
+    organizer: Organizer,
     history_limit: int,
     on_text: AnswerWatcher,
     on_search: SearchWatcher,
+    on_step: StepWatcher,
 ) -> list[ListMessageOut]:
     folder = await _folder(session, folder_id)
     scope = Scope(folder_ids=await with_subfolders(session, folder_id))
@@ -102,8 +106,7 @@ async def _ask(
         select(Paper).where(*scope.conditions()).order_by(Paper.created_at, Paper.id)
     )
     sources = Sources([listed(paper) for paper in papers])
-    if not sources.papers:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "there are no papers here")
+    where: dict[str, str | None] = {"folder_id": folder_id}
     earlier = await _messages(session, folder_id)
     opened, shown = await load_openings(session, sources)
     context = FolderContext(folder.name, opened)
@@ -128,7 +131,27 @@ async def _ask(
     await session.commit()  # hold no database connection while the answer is written
     looked_for: list[str] = []
     try:
-        draft = await explainer.ask_folder(context, ask)
+        # With no papers to ask about, the reader can only want some put there.
+        draft = (
+            await explainer.ask_folder(context, ask)
+            if sources.papers
+            else FolderDraft(organize=True)
+        )
+        if draft.organize:
+            recent = earlier[-history_limit:]
+            organized = await organizer.run(
+                session,
+                payload.question,
+                Here(folder_id=folder_id),
+                conversation=chat_so_far(recent),
+                outside=suggested(recent),
+                on_step=on_step,
+                on_search=on_search,
+            )
+            await _folder(session, folder_id)  # it may have been deleted meanwhile
+            return await save_turn(
+                session, where, payload.question, organized_answer(where, organized)
+            )
         looked_for = clean_lookups(draft.look_for)
         if looked_for:
             on_search(looked_for)
@@ -150,9 +173,6 @@ async def _ask(
     # A scan has no text to look in. The answer can't take it into account, so the reader is told.
     if unread := [paper.title for paper in opened if paper.opening is None]:
         extra["unread"] = unread
-    question = ListMessage(
-        folder_id=folder_id, role="user", content=payload.question, quotes=[], papers=[], extra={}
-    )
     answer = ListMessage(
         folder_id=folder_id,
         role="assistant",
@@ -161,11 +181,7 @@ async def _ask(
         papers=[],
         extra=extra,
     )
-    session.add(question)
-    await session.flush()
-    session.add(answer)
-    await session.commit()
-    return await messages_out(session, [question, answer])
+    return await save_turn(session, where, payload.question, answer)
 
 
 @router.get("/folders/{folder_id}/chat", response_model=list[ListMessageOut])
@@ -179,6 +195,7 @@ async def ask_folder(
     folder_id: str,
     payload: ListChatIn,
     explainer: ExplainerDep,
+    organizer: OrganizerDep,
     answers: AnswersDep,
 ) -> StreamingResponse:
     """Ask about all the papers in a folder and in the folders inside it, sent as it is written (see
@@ -186,16 +203,20 @@ async def ask_folder(
     there is one AI call, or two when the first asks for other words to be looked for. In the answer
     "cite:<n>" links to the nth of its quotes, and "paper:<id>" to a paper."""
 
-    async def work(on_text: AnswerWatcher, on_search: SearchWatcher) -> list[ListMessageOut]:
+    async def work(
+        on_text: AnswerWatcher, on_search: SearchWatcher, on_step: StepWatcher
+    ) -> list[ListMessageOut]:
         async with request.app.state.session_factory() as session:
             return await _ask(
                 session,
                 folder_id,
                 payload,
                 explainer,
+                organizer,
                 request.app.state.settings.chat_history_limit,
                 on_text,
                 on_search,
+                on_step,
             )
 
     return answers.respond(work)

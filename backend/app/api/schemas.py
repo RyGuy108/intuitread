@@ -383,13 +383,25 @@ class KeyTermOut(BaseModel):
     meaning: str
 
 
+def _without_undo(extra: dict[str, Any]) -> dict[str, Any]:
+    """What it takes to undo the assistant's changes stays on the server."""
+    changes = extra.get("changes")
+    if not changes or "undo" not in changes:
+        return extra
+    shown = {key: value for key, value in changes.items() if key != "undo"}
+    return {**extra, "changes": {**shown, "can_undo": bool(changes["undo"])}}
+
+
+Extra = Annotated[dict[str, Any], AfterValidator(_without_undo)]
+
+
 class ChatMessageOut(ORM):
     id: str
     role: str
     kind: str
     content: str
     citations: list[dict[str, Any]]
-    extra: dict[str, Any]
+    extra: Extra
     created_at: datetime
 
 
@@ -470,16 +482,23 @@ class ListMessageOut(BaseModel):
     quotes: list[ListQuoteOut]
     # Papers suggested from outside the list, each found in a paper database.
     papers: list[CheckedPaper]
-    extra: dict[str, Any]
+    extra: Extra
     created_at: datetime
 
 
+class ChangesUndoneOut(BaseModel):
+    # What was left as it is, and why.
+    kept: list[str]
+
+
 class AnswerEvent(BaseModel):
-    """One line of a streamed answer: exactly one of searching, text, points,
+    """One line of a streamed answer: exactly one of searching, doing, text, points,
     result and error."""
 
     # The searches being run before the answer is written.
     searching: list[str] | None = None
+    # What is being done in the library, when the reader asked for changes.
+    doing: str | None = None
     text: str | None = None
     # The text replaces what was sent before: another model took over and began again.
     restart: bool = False
