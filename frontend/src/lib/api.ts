@@ -349,6 +349,28 @@ export interface StructuredSummary {
   created_at: string;
 }
 
+/** How something in the reader's own summary stands against the paper. */
+export type TakeVerdict = "differs" | "missed" | "supported" | "not_in_paper";
+
+export interface TakePoint {
+  verdict: TakeVerdict;
+  /** The reader's words it is about; empty for what they left out. */
+  claim: string;
+  text: string;
+  citations: Citation[];
+}
+
+/** The reader's own summary compared with the paper. */
+export interface TakeComparison {
+  /** The summary as it was when it was compared. */
+  take: string;
+  level: Level;
+  points: TakePoint[];
+  /** Points left out because their quotes could not be found in the paper. */
+  dropped: number;
+  created_at: string;
+}
+
 export interface Memory {
   markdown: string;
   notes: string;
@@ -709,6 +731,7 @@ interface AnswerEvent<T> {
   searching: string[] | null;
   text: string | null;
   restart: boolean;
+  points?: TakePoint[] | null;
   result: T | null;
   error: string | null;
   status: number | null;
@@ -747,6 +770,27 @@ async function streamAnswer<T>(
     "The connection to the IntuitRead server was lost during the answer. It may still be finished: reload the page in a minute before asking again.",
     0,
   );
+}
+
+/** Compare the reader's summary with the paper, hearing the points found so far as each is added. */
+async function compareTake(
+  paperId: string,
+  take: string,
+  level: Level,
+  onPoints: (points: TakePoint[]) => void,
+): Promise<TakeComparison> {
+  const response = await send(`/papers/${paperId}/comparison/stream`, json("POST", { take, level }));
+  try {
+    if (response.body)
+      for await (const event of readLines<AnswerEvent<TakeComparison>>(response.body)) {
+        if (event.error !== null) throw new ApiError(event.error, event.status ?? 500);
+        if (event.result !== null) return event.result;
+        if (event.points) onPoints(event.points);
+      }
+  } catch (caught) {
+    if (caught instanceof ApiError) throw caught;
+  }
+  throw new ApiError("The connection to the IntuitRead server was lost while comparing. Try again.", 0);
 }
 
 const json = (method: string, body: unknown): RequestInit => ({
@@ -903,6 +947,9 @@ export const client = {
     request<StructuredSummary | null>(`/papers/${paperId}/structured-summary?wait=true&level=${level}`),
   writeStructuredSummary: (paperId: string, level: Level) =>
     request<StructuredSummary>(`/papers/${paperId}/structured-summary`, json("POST", { level })),
+  /** The last comparison of the reader's summary with the paper; null before the first. */
+  comparison: (paperId: string) => request<TakeComparison | null>(`/papers/${paperId}/comparison`),
+  compareTake,
   memory: (paperId: string) => request<Memory>(`/papers/${paperId}/memory`),
   /** `opened` puts the paper ahead of others waiting to be read. */
   prep: (paperId: string, level: Level, opened = true) =>

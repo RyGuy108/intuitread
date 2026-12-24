@@ -16,6 +16,7 @@ from app.domain.venue import proceedings_volume, tidy_venue
 from app.services.library_search import Meaning, PassageKind
 from app.services.paper_check import CheckedPaper
 from app.services.reading_map import MapProgress
+from app.services.take_comparison import CheckedPoint, TakeComparison
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
@@ -435,14 +436,17 @@ class ListMessageOut(BaseModel):
 
 
 class AnswerEvent(BaseModel):
-    """One line of a streamed answer: exactly one of searching, text, result and error."""
+    """One line of a streamed answer: exactly one of searching, text, points,
+    result and error."""
 
     # The searches being run before the answer is written.
     searching: list[str] | None = None
     text: str | None = None
     # The text replaces what was sent before: another model took over and began again.
     restart: bool = False
-    result: ExplainOut | list[ChatMessageOut] | list[ListMessageOut] | None = None
+    # The points of a comparison finished so far, all of them each time.
+    points: list[CheckedPoint] | None = None
+    result: ExplainOut | list[ChatMessageOut] | list[ListMessageOut] | TakeComparison | None = None
     error: str | None = None
     status: int | None = None
 
@@ -471,6 +475,13 @@ class CiteIn(BaseModel):
     question: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1_000)
     ]
+
+
+class TakeIn(BaseModel):
+    """What the reader understood of the paper, in their own words."""
+
+    take: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20_000)]
+    level: Level = Level.UNDERGRAD
 
 
 class SummaryIn(BaseModel):

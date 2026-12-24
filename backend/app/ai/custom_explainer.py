@@ -23,6 +23,8 @@ from app.ai.base import (
     ChatRequest,
     CiteDraft,
     CiteRequest,
+    CompareDraft,
+    CompareRequest,
     DigestRequest,
     ExplainDraft,
     ExplainRequest,
@@ -48,6 +50,7 @@ from app.ai.base import (
     SummaryDraft,
     SummaryPoint,
     SummaryRequest,
+    TakePoint,
     ThemeDraft,
     ThemeRequest,
 )
@@ -58,6 +61,7 @@ from app.ai.hosted_explainer import (
     SCREEN_SCHEMA,
     THEME_SCHEMA,
     picks_from_titles,
+    point_watcher,
 )
 from app.ai.model_server import ModelClient, ModelServer, Prompt, PromptTooLongError, ServerKind
 from app.ai.prompts import (
@@ -71,6 +75,7 @@ from app.ai.prompts import (
     THEME_SYSTEM_PROMPT,
     chat_instruction,
     cite_instruction,
+    compare_instruction,
     digest_instruction,
     explain_instruction,
     library_block,
@@ -121,6 +126,7 @@ class _Output(BaseModel):
     quotes: list[str] = []
     papers: list[PaperSuggestion] = []
     points: list[SummaryPoint] = []
+    comparison: list[TakePoint] = []
 
 
 @dataclass(frozen=True)
@@ -208,6 +214,23 @@ class CustomExplainer:
     ) -> SummaryDraft:
         out = await self._on_paper(paper, summary_instruction(request), _fields("points"))
         return SummaryDraft(points=out.points)
+
+    async def compare_take(self, paper: PaperContext, request: CompareRequest) -> CompareDraft:
+        fields = _fields("comparison")
+
+        def points_so_far(text: str) -> dict[str, Any] | None:
+            found = parse_reply(text, partial=True)
+            return tidy(conform(found, fields)) if found else None
+
+        on_points = request.on_points
+        out = await self._on_paper(
+            paper,
+            compare_instruction(request),
+            fields,
+            Focus(text=request.take),
+            on_reply=point_watcher(on_points, points_so_far) if on_points else None,
+        )
+        return CompareDraft(points=out.comparison)
 
     async def prerequisites(self, paper: PaperContext, request: PrereqRequest) -> PrereqDraft:
         out = await self._on_paper(
@@ -305,6 +328,7 @@ class CustomExplainer:
         image: bytes | None = None,
         on_start: Callable[[], None] | None = None,
         on_text: AnswerWatcher | None = None,
+        on_reply: AnswerWatcher | None = None,
         keep_partial: bool = False,
     ) -> _Output:
         bare = record_block(replace(paper, digest=""))
@@ -334,6 +358,7 @@ class CustomExplainer:
             image=image,
             on_start=on_start,
             on_text=on_text,
+            on_reply=on_reply,
             keep_partial=keep_partial,
         )
 
@@ -346,16 +371,19 @@ class CustomExplainer:
         image: bytes | None = None,
         on_start: Callable[[], None] | None = None,
         on_text: AnswerWatcher | None = None,
+        on_reply: AnswerWatcher | None = None,
         keep_partial: bool = False,
     ) -> Draft:
         """``build`` writes the system prompt and the message, given how many characters there is
-        room for."""
+        room for. ``on_text`` hears the answer so far, ``on_reply`` the whole reply as written."""
         shown = ""
 
         def hear(text: str) -> None:
             nonlocal shown
             if on_start is not None:
                 on_start()  # on every event; only the first one matters
+            if on_reply is not None:
+                on_reply(text)
             if on_text is not None:
                 answer = _answer_so_far(text)
                 if answer and answer != shown:
@@ -605,7 +633,7 @@ def _answer_so_far(text: str) -> str:
 def tidy(reply: dict[str, Any]) -> dict[str, Any]:
     """Two habits of small models: writing the math in a quote as LaTeX ("$d_k$" where the PDF's
     text has "dk"), which would lose a true quote, and defining a term as itself."""
-    for part in (reply, *reply.get("points", ())):
+    for part in (reply, *reply.get("points", ()), *reply.get("comparison", ())):
         if "quotes" in part:
             part["quotes"] = [
                 re.sub(r"[$\\{}_^]", "", quote) if "$" in quote else quote

@@ -21,7 +21,6 @@ from app.ai.hosted_explainer import (
     Models,
     Reply,
     Stop,
-    answer_so_far,
 )
 from app.ai.pricing import Tokens
 
@@ -109,7 +108,7 @@ class OpenAIExplainer(HostedExplainer):
                     if event.type == "response.output_text.delta":
                         written += event.delta
                         if on_text is not None:
-                            answer = answer_so_far(written)
+                            answer = call.read(written)
                             if answer and answer != shown:
                                 shown = answer
                                 on_text(answer)

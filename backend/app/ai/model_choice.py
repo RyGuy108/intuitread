@@ -21,6 +21,8 @@ from app.ai.base import (
     ChatRequest,
     CiteDraft,
     CiteRequest,
+    CompareDraft,
+    CompareRequest,
     DigestRequest,
     ExplainDraft,
     Explainer,
@@ -170,6 +172,9 @@ class ModelChoice:
         self, paper: PaperContext, request: SummaryRequest
     ) -> SummaryDraft:
         return await self.current.structured_summary(paper, request)
+
+    async def compare_take(self, paper: PaperContext, request: CompareRequest) -> CompareDraft:
+        return await self.current.compare_take(paper, request)
 
     async def prerequisites(self, paper: PaperContext, request: PrereqRequest) -> PrereqDraft:
         return await self.current.prerequisites(paper, request)

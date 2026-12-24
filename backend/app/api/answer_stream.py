@@ -9,7 +9,9 @@ from fastapi.responses import StreamingResponse
 
 from app.ai.base import AnswerWatcher
 from app.api.schemas import AnswerEvent, ChatMessageOut, ExplainOut, ListMessageOut
+from app.services.take_comparison import TakeComparison
 
+Result = ExplainOut | list[ChatMessageOut] | list[ListMessageOut] | TakeComparison
 # Hears which searches are being run before an answer is written.
 SearchWatcher = Callable[[list[str]], None]
 
@@ -33,30 +35,41 @@ class AnswerStreams:
         self,
         work: Callable[
             [AnswerWatcher, SearchWatcher],
-            Awaitable[ExplainOut | list[ChatMessageOut] | list[ListMessageOut]],
+            Awaitable[Result],
         ],
     ) -> StreamingResponse:
         """Each line is a JSON object: ``searching`` with searches being run before the answer, or
         ``text`` to add to the answer (or to start it again with, when ``restart`` is set), then as
         the last line ``result``, or ``error`` with the status the plain request would have failed
         with, since 200 was already sent."""
+
+        async def write(send: Callable[[AnswerEvent], None]) -> Result:
+            sent = ""
+
+            def on_text(answer: str) -> None:
+                nonlocal sent
+                if answer.startswith(sent):
+                    send(AnswerEvent(text=answer[len(sent) :]))
+                else:
+                    send(AnswerEvent(text=answer, restart=True))
+                sent = answer
+
+            def on_search(queries: list[str]) -> None:
+                send(AnswerEvent(searching=queries))
+
+            return await work(on_text, on_search)
+
+        return self.stream(write)
+
+    def stream(
+        self, work: Callable[[Callable[[AnswerEvent], None]], Awaitable[Result]]
+    ) -> StreamingResponse:
+        """The lines ``work`` sends, then its result or error (see ``respond``)."""
         lines: asyncio.Queue[AnswerEvent | None] = asyncio.Queue()
-        sent = ""
-
-        def on_text(answer: str) -> None:
-            nonlocal sent
-            if answer.startswith(sent):
-                lines.put_nowait(AnswerEvent(text=answer[len(sent) :]))
-            else:
-                lines.put_nowait(AnswerEvent(text=answer, restart=True))
-            sent = answer
-
-        def on_search(queries: list[str]) -> None:
-            lines.put_nowait(AnswerEvent(searching=queries))
 
         async def run() -> None:
             try:
-                last = AnswerEvent(result=await work(on_text, on_search))
+                last = AnswerEvent(result=await work(lines.put_nowait))
             except HTTPException as error:
                 last = AnswerEvent(error=str(error.detail), status=error.status_code)
             except Exception:  # noqa: BLE001 - the reader must hear about it on the open stream
