@@ -50,7 +50,7 @@ from app.api.schemas import (
     PaperUpdate,
 )
 from app.core.config import Settings
-from app.db.models import Folder, Highlight, MarginNote, Paper, PaperPage
+from app.db.models import Folder, Highlight, MarginNote, Paper, PaperPage, WebLink
 from app.providers.base import (
     PaperNotFoundError,
     ProviderResponseError,
@@ -113,12 +113,14 @@ async def delete_folder(folder_id: str, session: SessionDep) -> Response:
     folder = await session.get(Folder, folder_id)
     if folder is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
-    # Papers are never deleted with a folder: they move to the parent (or the root).
+    # Papers and websites are never deleted with a folder: they move to the parent (or the root).
     folders = list((await session.scalars(select(Folder))).all())
     doomed = descendants(folders, folder_id) | {folder_id}
     papers = await session.scalars(select(Paper).where(Paper.folder_id.in_(doomed)))
     for paper in papers:
         paper.folder_id = folder.parent_id
+    for link in await session.scalars(select(WebLink).where(WebLink.folder_id.in_(doomed))):
+        link.folder_id = folder.parent_id
     for child in sorted(
         (f for f in folders if f.id in doomed), key=lambda f: -_depth(folders, f.id)
     ):

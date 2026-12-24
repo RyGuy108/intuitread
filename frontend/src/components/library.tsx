@@ -16,10 +16,12 @@ import {
   type ReadingMap,
   type ReadingStatus,
   type SearchScope,
+  type WebLink,
 } from "@/lib/api";
 import { authorLine } from "@/lib/format";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 import { tourSeen } from "@/lib/tour";
+import { matchesWebLink, websiteCount } from "@/lib/web-links";
 import {
   ArrowRight,
   ChevronDown,
@@ -28,6 +30,7 @@ import {
   DocIcon,
   Download,
   FolderIcon,
+  GlobeIcon,
   HelpIcon,
   MenuIcon,
   More,
@@ -52,6 +55,7 @@ import { paperCount, SelectAll, SelectionBar, usePaperSelection } from "./paper-
 import { ReviewDetail, ReviewsHome } from "./literature-review";
 import { LIBRARY_TOUR, Tour } from "./tour";
 import { ReadingMapDetail, ReadingMapsHome } from "./reading-maps";
+import { WebLinkDialog, WebLinkList, type WebLinkDraft } from "./web-links";
 import { ZoteroImport } from "./zotero-import";
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -81,6 +85,7 @@ export type View =
   | { kind: "all" }
   | { kind: "unfiled" }
   | { kind: "folder"; id: string }
+  | { kind: "websites" }
   | { kind: "maps"; topic?: string }
   | { kind: "map"; id: string }
   | { kind: "reviews" }
@@ -96,6 +101,7 @@ function viewFromParams(params: URLSearchParams): View {
   const view = params.get("view");
   if (view === "reviews") return { kind: "reviews" };
   if (view === "unfiled") return { kind: "unfiled" };
+  if (view === "websites") return { kind: "websites" };
   if (view === "maps") return { kind: "maps", topic: params.get("topic") ?? undefined };
   return { kind: "all" };
 }
@@ -104,6 +110,7 @@ function viewToQuery(view: View): string {
   if (view.kind === "folder") return `?folder=${view.id}`;
   if (view.kind === "map") return `?map=${view.id}`;
   if (view.kind === "unfiled") return "?view=unfiled";
+  if (view.kind === "websites") return "?view=websites";
   if (view.kind === "maps") return "?view=maps";
   if (view.kind === "reviews") return "?view=reviews";
   if (view.kind === "review") return `?review=${view.id}`;
@@ -117,6 +124,9 @@ export function Library() {
   const [folders, setFolders] = useState<Folder[]>([]);
   const [papers, setPapers] = useState<PaperSummary[]>([]);
   const [maps, setMaps] = useState<ReadingMap[]>([]);
+  const [links, setLinks] = useState<WebLink[]>([]);
+  // The website popup: adding one, or changing the one with an id.
+  const [linkDraft, setLinkDraft] = useState<WebLinkDraft | null>(null);
   // The search is kept in the address, so that coming back from a paper finds it again.
   const [query, setQueryState] = useState(() => params.get("q") ?? "");
   const addressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -191,14 +201,16 @@ export function Library() {
 
   const load = useCallback(async () => {
     try {
-      const [folderList, paperList, mapList] = await Promise.all([
+      const [folderList, paperList, mapList, linkList] = await Promise.all([
         client.folders(),
         client.papers(),
         client.readingMaps(),
+        client.webLinks(),
       ]);
       setFolders(folderList);
       setPapers(paperList);
       setMaps(mapList);
+      setLinks(linkList);
       setError(null);
       setLoadFailed(false);
     } catch (caught) {
@@ -243,6 +255,23 @@ export function Library() {
       clearTimeout(timer);
     };
   }, [awaiting]);
+
+  // A website is listed at once under its address. Its title and papers follow when its page is read.
+  const readingLinks = useRef(new Set<string>());
+  const readLink = useCallback(async (id: string) => {
+    if (readingLinks.current.has(id)) return;
+    readingLinks.current.add(id);
+    setLinks((all) => all.map((l) => (l.id === id ? { ...l, status: "pending" } : l)));
+    // Without the server there is no telling; the link stays, and is tried again from its menu.
+    const read = await client.readWebLink(id).catch(() => null);
+    setLinks((all) => all.map((l) => (l.id === id ? (read ?? { ...l, status: "failed" }) : l)));
+    readingLinks.current.delete(id);
+  }, []);
+  useEffect(() => {
+    for (const { id, status } of links) {
+      if (status === "pending" && !readingLinks.current.has(id)) setTimeout(() => void readLink(id), 0);
+    }
+  }, [links, readLink]);
 
   const closeDrawer = useCallback(() => {
     setDrawer(null);
@@ -311,6 +340,20 @@ export function Library() {
   const insideCount = inside.results?.total_papers ?? 0;
   const libraryQuery = new URLSearchParams(viewToQuery(view));
   if (query.trim()) libraryQuery.set("q", query.trim());
+
+  // Websites have no reading status, so picking one leaves them out.
+  const visibleLinks = useMemo(() => {
+    if (statusFilter && view.kind !== "websites") return [];
+    let list = links;
+    if (view.kind === "unfiled") list = links.filter((l) => !l.folder_id);
+    if (view.kind === "folder") {
+      const inside = new Set([view.id, ...descendants(folders, view.id)]);
+      list = links.filter((l) => l.folder_id && inside.has(l.folder_id));
+    }
+    return query.trim() ? list.filter((l) => matchesWebLink(l, query)) : list;
+  }, [links, folders, view, statusFilter, query]);
+  // All papers lists websites only when a search finds them; they have a page of their own.
+  const linksHere = view.kind === "all" && !query.trim() ? [] : visibleLinks;
 
   const showsPapers = view.kind === "all" || view.kind === "unfiled" || view.kind === "folder";
   const visibleIds = useMemo(() => visible.map((p) => p.id), [visible]);
@@ -391,6 +434,48 @@ export function Library() {
     else await load();
   }
 
+  /** Throws if it can't be saved, so the popup can say why. */
+  async function saveLink(draft: WebLinkDraft, newFolderName: string | null) {
+    const folderId = newFolderName ? (await client.createFolder(newFolderName, null)).id : draft.folderId;
+    if (newFolderName) {
+      setFolders(await client.folders());
+      // Trying again after an error must not make the folder twice.
+      setLinkDraft({ ...draft, folderId });
+    }
+    if (draft.id) {
+      const place = folderId ? { folder_id: folderId } : { move_to_root: true };
+      await client.updateWebLink(draft.id, { title: draft.title.trim() || undefined, note: draft.note, ...place });
+    } else {
+      const saved = await client.saveWebLink(draft.url, folderId, draft.note);
+      if (saved.already_saved) throw new Error(`This page is already in ${folderId ? "that folder" : "Unfiled"}.`);
+    }
+    await load();
+    // Show where it went, unless it is on screen already.
+    if (!draft.id && view.kind !== "websites" && (view.kind === "all" || folderId !== targetFolder)) {
+      go(folderId ? { kind: "folder", id: folderId } : { kind: "websites" });
+    }
+  }
+
+  const addWebsite = (url = "") => setLinkDraft({ id: null, url, title: "", note: "", folderId: targetFolder });
+
+  const linkList = (
+    <WebLinkList
+      links={linksHere}
+      papers={papers}
+      folderName={view.kind === "folder" ? null : folderName}
+      onEdit={(l) => setLinkDraft({ id: l.id, url: l.url, title: l.title ?? "", note: l.note, folderId: l.folder_id })}
+      onRead={(l) => void readLink(l.id)}
+      onDelete={(l) => void run("Deleting…", () => client.deleteWebLink(l.id))}
+      onAddPaper={async (l, paper) => {
+        const added = await client.importLink(paper.link, l.folder_id, storedLevel());
+        if (added.details_pending) awaitDetails(added.id);
+        await load();
+        void refreshPaperTitles();
+        return added.id;
+      }}
+    />
+  );
+
   async function uploadFiles(files: FileList | File[]) {
     const pdfs = Array.from(files).filter(
       (file) => file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf"),
@@ -452,6 +537,13 @@ export function Library() {
             icon={<Tray />}
             label="Unfiled"
             count={papers.filter((p) => !p.folder_id).length}
+          />
+          <NavButton
+            active={view.kind === "websites"}
+            onClick={() => go({ kind: "websites" })}
+            icon={<GlobeIcon />}
+            label="Websites"
+            count={links.length || undefined}
           />
         </ul>
 
@@ -529,6 +621,70 @@ export function Library() {
           <ThemePicker />
         </div>
       </aside>
+
+      {view.kind === "websites" && (
+        <section className="libraryMain" aria-labelledby="library-heading">
+          <header className="pageHeader">
+            <h1 id="library-heading">
+              Websites <span className="headingCount">{linksHere.length}</span>
+            </h1>
+            <span className="headerSpacer" />
+            <button className="button primary" onClick={() => addWebsite()}>
+              <Plus /> Add website
+            </button>
+          </header>
+          {links.length > 0 && (
+            <div className="listToolbar">
+              <label className="searchField">
+                <Search />
+                <span className="visuallyHidden">Search websites</span>
+                <input
+                  type="search"
+                  placeholder="Search titles, notes or linked papers"
+                  value={query}
+                  onChange={(event) => typeQuery(event.target.value)}
+                />
+              </label>
+              {busy && (
+                <span className="status" role="status">
+                  {busy}
+                </span>
+              )}
+              {error && (
+                <span className="error" role="alert">
+                  {error}
+                </span>
+              )}
+            </div>
+          )}
+          {linksHere.length > 0 ? (
+            linkList
+          ) : !loaded ? (
+            <p className="emptyState small" role="status">
+              Loading your websites…
+            </p>
+          ) : loadFailed ? (
+            <p className="emptyState small" role="alert">
+              Couldn’t reach the IntuitRead server. Check that it is running, then reload the page.
+            </p>
+          ) : links.length ? (
+            <p className="emptyState small" role="status">
+              No website matches “{query}”.
+            </p>
+          ) : (
+            <div className="emptyState">
+              <h2>No websites yet</h2>
+              <p>
+                Save a blog post, course or project page to the folder for its topic. IntuitRead fills in the title and lists the
+                papers the page links to, so you can add them too.
+              </p>
+              <button className="button" onClick={() => addWebsite()}>
+                <GlobeIcon /> Add website
+              </button>
+            </div>
+          )}
+        </section>
+      )}
 
       {view.kind === "maps" && (
         <section className="libraryMain">
@@ -640,7 +796,7 @@ export function Library() {
                   "divider",
                   {
                     label: "Delete folder",
-                    hint: "Its papers move up a level",
+                    hint: "Its papers and websites move up a level",
                     danger: true,
                     onSelect: () =>
                       void run("Deleting folder…", async () => {
@@ -679,12 +835,12 @@ export function Library() {
             )}
             <span data-tour="add-paper">
               <Menu
-                label="Add paper"
+                label="Add a paper or website"
                 buttonClassName="button primary"
                 align="end"
                 button={
                   <>
-                    <Plus /> Add paper <ChevronDown />
+                    <Plus /> Add <ChevronDown />
                   </>
                 }
                 items={[
@@ -708,6 +864,13 @@ export function Library() {
                     hint: "A collection or your whole library",
                     icon: <Download />,
                     onSelect: () => setAdding("zotero"),
+                  },
+                  "divider",
+                  {
+                    label: "Website link",
+                    hint: "A blog post, course or other page on the topic",
+                    icon: <GlobeIcon />,
+                    onSelect: () => addWebsite(),
                   },
                 ]}
               />
@@ -770,6 +933,20 @@ export function Library() {
                 <p className="error" role="alert">
                   {error}
                 </p>
+              )}
+              {error && /^https?:\/\//i.test(link.trim()) && (
+                <button
+                  type="button"
+                  className="button small"
+                  onClick={() => {
+                    setAdding(null);
+                    setError(null);
+                    addWebsite(link.trim());
+                    setLink("");
+                  }}
+                >
+                  Save it as a website instead
+                </button>
               )}
               <p className="hint">{targetFolder ? `It goes into ${heading}.` : "It goes to Unfiled."}</p>
             </form>
@@ -893,6 +1070,15 @@ export function Library() {
                 Found inside {paperCount(insideCount)}
               </button>
             )}
+            {visible.length > 0 && linksHere.length > 0 && (
+              // Below the papers, so say that they are there.
+              <button
+                className="textButton"
+                onClick={() => document.getElementById("web-links")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+              >
+                {websiteCount(linksHere.length)}
+              </button>
+            )}
             {busy && (
               <span className="status" role="status">
                 {busy}
@@ -952,7 +1138,7 @@ export function Library() {
               </button>
             </div>
           ) : visible.length === 0 ? (
-            papers.length === 0 ? (
+            papers.length === 0 && !linksHere.length ? (
               <div className="emptyState">
                 <h2>No papers yet</h2>
                 <p>Add one you want to understand. You can also drop PDFs on this page.</p>
@@ -987,7 +1173,7 @@ export function Library() {
                   onClick={() => go({ kind: "maps" })}
                 />
               </div>
-            ) : query && (insideCount > 0 || inside.error) ? null : (
+            ) : query && (insideCount > 0 || inside.error || linksHere.length > 0) ? null : (
               <p className="emptyState small" role="status">
                 {query
                   ? inside.current || query.trim().length < 2
@@ -995,7 +1181,9 @@ export function Library() {
                     : "Searching inside your papers…"
                   : statusFilter
                     ? `No papers marked ${READING_STATUS[statusFilter].toLowerCase()} here.`
-                    : "This folder is empty. Drag papers onto it in the sidebar, or add papers while it is open."}
+                    : linksHere.length
+                      ? "No papers here yet, only websites."
+                      : "This folder is empty. Drag papers onto it in the sidebar, or add papers while it is open."}
               </p>
             )
           ) : (
@@ -1045,6 +1233,12 @@ export function Library() {
               </tbody>
             </table>
           )}
+          {linksHere.length > 0 && (
+            <section id="web-links" className="webLinksSection" aria-labelledby="web-links-heading">
+              <h2 id="web-links-heading">Websites</h2>
+              {linkList}
+            </section>
+          )}
           <InsidePapers search={inside} query={query} scope={scope} papers={papers} libraryQuery={libraryQuery.toString()} />
           {selection.box && <div className="selectionBox" style={selection.box} aria-hidden />}
           <SelectionBar
@@ -1074,6 +1268,15 @@ export function Library() {
           moving={creatingFolder.paperIds.length}
           onCreate={createFolder}
           onClose={() => setCreatingFolder(null)}
+        />
+      )}
+      {linkDraft && (
+        <WebLinkDialog
+          key={linkDraft.id ?? "new"}
+          initial={linkDraft}
+          options={options}
+          onSave={saveLink}
+          onClose={() => setLinkDraft(null)}
         />
       )}
       {modelOpen && <ModelSettingsDialog onClose={() => setModelOpen(false)} />}

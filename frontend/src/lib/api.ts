@@ -129,6 +129,30 @@ export interface Folder {
   created_at: string;
 }
 
+/** A paper that a saved website links to. `link` is what adds it to the library. */
+export interface LinkedPaper {
+  label: string;
+  link: string;
+  arxiv_id: string | null;
+  doi: string | null;
+}
+
+/** A website kept in a folder, beside the papers on the topic. */
+export interface WebLink {
+  id: string;
+  url: string;
+  /** The page's own title, or the reader's. Null until the page has been read. */
+  title: string | null;
+  site: string | null;
+  description: string;
+  note: string;
+  papers: LinkedPaper[];
+  /** "pending" until the page is read for its title and papers. */
+  status: "pending" | "read" | "failed";
+  folder_id: string | null;
+  created_at: string;
+}
+
 export interface PaperSummary {
   id: string;
   title: string;
@@ -136,6 +160,8 @@ export interface PaperSummary {
   year: number | null;
   venue: string | null;
   arxiv_id: string | null;
+  doi: string | null;
+  source_url: string | null;
   folder_id: string | null;
   page_count: number;
   reading_status: ReadingStatus;
@@ -155,8 +181,6 @@ export const READING_STATUS: Record<ReadingStatus, string> = {
 
 export interface Paper extends PaperSummary {
   abstract: string | null;
-  doi: string | null;
-  source_url: string | null;
   /** The paper's page in its published proceedings, cited when there is no DOI. */
   published_url: string | null;
   summary: string;
@@ -744,6 +768,15 @@ export const client = {
     request<Folder>("/folders", json("POST", { name, parent_id })),
   renameFolder: (id: string, name: string) => request<Folder>(`/folders/${id}`, json("PATCH", { name })),
   deleteFolder: (id: string) => request<void>(`/folders/${id}`, { method: "DELETE" }),
+
+  webLinks: () => request<WebLink[]>("/web-links"),
+  /** Saves the address at once; `readWebLink` then fills in the title and papers. */
+  saveWebLink: (url: string, folder_id: string | null, note: string) =>
+    request<WebLink & { already_saved: boolean }>("/web-links", json("POST", { url, folder_id, note })),
+  readWebLink: (id: string) => request<WebLink>(`/web-links/${id}/read`, { method: "POST" }),
+  updateWebLink: (id: string, patch: { title?: string; note?: string; folder_id?: string; move_to_root?: boolean }) =>
+    request<WebLink>(`/web-links/${id}`, json("PATCH", patch)),
+  deleteWebLink: (id: string) => request<void>(`/web-links/${id}`, { method: "DELETE" }),
 
   papers: (params: { folder_id?: string; q?: string } = {}) => {
     const query = new URLSearchParams();

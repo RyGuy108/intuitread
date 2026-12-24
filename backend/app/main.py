@@ -37,6 +37,7 @@ from app.services.prerequisites import PrereqStore
 from app.services.reading_map import ReadingMapFinder
 from app.services.storage import PdfStorage
 from app.services.structured_summary import SummaryStore
+from app.services.web_page import WebPageReader
 
 USER_AGENT = "IntuitRead/0.1 (paper import)"
 
@@ -52,6 +53,7 @@ def create_app(
     literature_search: LiteratureSearch | None = None,
     crossref: CrossrefProvider | None = None,
     hosted_http: httpx2.AsyncClient | None = None,
+    web_pages: WebPageReader | None = None,
 ) -> FastAPI:
     """Assemble the API in one place so tests can swap the AI and network pieces."""
     resolved = settings or get_settings()
@@ -160,14 +162,16 @@ def create_app(
     )
     application.state.prereqs = PrereqStore(resolved.storage_dir)
     application.state.summaries = SummaryStore(resolved.storage_dir)
+    fetcher = PdfFetcher(
+        pdf_client,
+        max_bytes=resolved.max_pdf_bytes,
+        allow_private_hosts=resolved.allow_private_pdf_hosts,
+    )
+    application.state.web_pages = web_pages or WebPageReader(fetcher.page)
     application.state.importer = importer or LinkImporter(
         arxiv=arxiv,
         openalex=openalex,
-        fetcher=PdfFetcher(
-            pdf_client,
-            max_bytes=resolved.max_pdf_bytes,
-            allow_private_hosts=resolved.allow_private_pdf_hosts,
-        ),
+        fetcher=fetcher,
         arxiv_pdf_base_url=resolved.arxiv_pdf_base_url,
         crossref=crossref,
     )

@@ -19,6 +19,7 @@ from app.services.prerequisites import PrereqStore
 from app.services.reading_map import ReadingMapFinder
 from app.services.storage import PdfStorage
 from app.services.structured_summary import SummaryStore
+from app.services.web_page import WebPageReader
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
@@ -51,6 +52,11 @@ def get_details(request: Request) -> DetailsLookup:
 def get_importer(request: Request) -> LinkImporter:
     importer: LinkImporter = request.app.state.importer
     return importer
+
+
+def get_web_pages(request: Request) -> WebPageReader:
+    pages: WebPageReader = request.app.state.web_pages
+    return pages
 
 
 def get_zotero(request: Request) -> ZoteroClient:
@@ -106,6 +112,7 @@ ExplainerDep = Annotated[ModelChoice, Depends(get_explainer)]
 PrepDep = Annotated[PaperPrep, Depends(get_prep)]
 DetailsDep = Annotated[DetailsLookup, Depends(get_details)]
 ImporterDep = Annotated[LinkImporter, Depends(get_importer)]
+WebPagesDep = Annotated[WebPageReader, Depends(get_web_pages)]
 ZoteroDep = Annotated[ZoteroClient, Depends(get_zotero)]
 
 
