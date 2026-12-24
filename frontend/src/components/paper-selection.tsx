@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { READING_STATUS, type Folder, type ReadingStatus } from "@/lib/api";
 import { combine, edgeScroll, rangeOf, rowsBetween, type CombineMode } from "@/lib/multi-select";
-import { ChevronDown, Close, FolderIcon } from "./icons";
+import { ChevronDown, Close, FolderIcon, Plus } from "./icons";
 import { Menu } from "./menu";
 
 /** Mouse travel, in pixels, before a press counts as a drag rather than a click. */
@@ -252,6 +252,7 @@ export function SelectionBar({
   options,
   disabled,
   onMove,
+  onMoveToNew,
   onStatus,
   onDelete,
 }: {
@@ -259,6 +260,8 @@ export function SelectionBar({
   options: Array<{ folder: Folder; depth: number }>;
   disabled: boolean;
   onMove: (folderId: string | null) => void;
+  /** Make a folder, then move the selection into it. */
+  onMoveToNew: () => void;
   onStatus: (status: ReadingStatus) => void;
   onDelete: () => void;
 }) {
@@ -293,6 +296,8 @@ export function SelectionBar({
               </>
             }
             items={[
+              { key: "new", label: "New folder…", icon: <Plus />, onSelect: onMoveToNew },
+              "divider",
               { key: "unfiled", label: "Unfiled", onSelect: () => onMove(null) },
               ...options.map(({ folder, depth }) => ({
                 key: folder.id,

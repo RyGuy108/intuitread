@@ -618,14 +618,14 @@ textarea {
   font-size: 12px;
   color: var(--fg-faint);
 }
-.libSidebar .inlineInput {
-  flex-wrap: wrap;
-  padding: 0 4px;
-}
 
+/* Stays in view under a long list of folders. */
 .sidebarFoot {
-  margin-top: auto;
-  padding-top: 12px;
+  position: sticky;
+  bottom: -12px;
+  margin: auto 0 -12px;
+  padding: 12px 0;
+  background: var(--bg-sidebar);
   border-top: 1px solid var(--line);
 }
 .libraryMain {
@@ -2886,9 +2886,6 @@ a.button {
 .folderRow > button:first-child {
   padding-right: 30px;
 }
-.nestedInput {
-  padding-left: 14px;
-}
 
 .addPanel {
   margin: 16px 24px 0;
@@ -4606,6 +4603,16 @@ code.citeValue {
   .citeOptions {
     grid-template-columns: 1fr;
   }
+}
+
+/* New folder dialog */
+.folderDialog {
+  width: min(440px, 100%);
+}
+.folderAbout {
+  margin: 0 0 14px;
+  line-height: 1.5;
+  color: var(--fg-muted);
 }
 
 /* AI model settings */
