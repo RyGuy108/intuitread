@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { splitMath } from "./math-text";
+import { bareToLatex, markBareMath, splitMath } from "./math-text";
 
 const math = (text: string) => splitMath(text).filter((p) => p.kind === "math").map((p) => p.value);
 
@@ -27,5 +27,31 @@ describe("splitMath", () => {
     expect(splitMath("an \\emph{open} question, 5\\% of ``cases''")).toEqual([
       { kind: "text", value: "an open question, 5% of “cases”" },
     ]);
+  });
+});
+
+describe("math written without dollar signs", () => {
+  it("is typeset", () => {
+    expect(math("paths of length O(log_k n), or O(n/k)")).toEqual(["O(\\log_k n)", "O(n/k)"]);
+    expect(math("O(n·d²) and O(k * n log(n)) with d_model = 512 and n^2")).toEqual([
+      "O(n \\cdot d^2)",
+      "O(k \\cdot n \\log(n))",
+      "d_{\\text{model}}",
+      "n^2",
+    ]);
+    expect(bareToLatex("O(n sqrt(n))")).toBe("O(n \\sqrt{n})");
+  });
+
+  it("leaves words and names alone", () => {
+    for (const text of ["O(the usual thing)", "snake_case and x_train_data", "file_name", "C (O)", "NO(x)"]) {
+      expect(math(text)).toEqual([]);
+    }
+  });
+
+  it("is marked in Markdown, except in code, formulas and links", () => {
+    expect(markBareMath("**O(log_k n)** steps")).toBe("**$O(\\log_k n)$** steps");
+    for (const text of ["`O(n^2)`", "$O(n^2)$", "$$O(n)$$", "```\nO(n)\n```", "[[A O(n) sort]]", "https://x.org/O(n)"]) {
+      expect(markBareMath(text)).toBe(text);
+    }
   });
 });

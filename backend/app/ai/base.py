@@ -167,6 +167,8 @@ class PaperSuggestion(BaseModel):
     first_author: str = ""
     year: str = ""
     reason: str = ""
+    # Useful background, as opposed to a paper the reader needs first (the Guide).
+    optional: bool = False
 
 
 @dataclass(frozen=True)
@@ -226,6 +228,8 @@ class MapCandidate:
     year: int | None
     abstract: str
     citation_count: int | None = None
+    # How many of the closest matches on the topic cite it (reading maps).
+    cited_here: int = 0
 
 
 @dataclass(frozen=True)

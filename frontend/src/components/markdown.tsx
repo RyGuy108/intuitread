@@ -6,6 +6,7 @@ import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 
+import { markBareMath } from "@/lib/math-text";
 import { usePaperTitles } from "@/lib/paper-titles";
 import { resolveWikiTarget, WIKI_SCHEME, wikilinksToMarkdown } from "@/lib/wikilinks";
 
@@ -48,7 +49,7 @@ export function Markdown({ text, className }: { text: string; className?: string
           },
         }}
       >
-        {wikilinksToMarkdown(text)}
+        {wikilinksToMarkdown(markBareMath(text))}
       </ReactMarkdown>
     </div>
   );

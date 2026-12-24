@@ -312,3 +312,30 @@ def test_rename_and_reorder_a_map(client: TestClient, paper_id: str) -> None:
     assert client.patch(url, json={"paper_ids": [paper_id, other]}).status_code == 422
     assert client.patch(url, json={"paper_ids": [paper_id, paper_id]}).status_code == 422
     assert client.patch("/api/v1/reading-maps/nope", json={"topic": "x"}).status_code == 404
+
+
+def test_foundational_papers_the_ai_passed_over_are_listed(
+    client: TestClient, explainer: PickingExplainer, topic_search: FakeTopicSearch
+) -> None:
+    def record(number: int, title: str, **fields: object) -> PaperMetadata:
+        return PaperMetadata.model_validate({"title": title, "openalex_id": f"W{number}", **fields})
+
+    core = record(90, "Long documents with sparse attention", citation_count=900)
+    tool = record(91, "A famous optimizer", citation_count=90000)
+    topic_search.results = [
+        *(record(n, f"Long documents, study {n}", references=("W90", "W91")) for n in range(6)),
+        core,
+        tool,
+    ]
+    explainer.picks = [MapPick(number=1, reason="start here"), MapPick(number=2, reason="then")]
+    body = client.post("/api/v1/reading-maps/preview", json={"topic": "long documents"}).json()
+    # The optimizer is cited just as often but is not about the topic.
+    assert [p["title"] for p in body["left_out"]] == [core.title]
+    assert "Cited by 6" in body["left_out"][0]["reason"]
+    shown = {c.title: c.cited_here for c in explainer.requests[-1].candidates}
+    assert shown[core.title] == 6
+
+    number = [c.title for c in explainer.requests[-1].candidates].index(core.title) + 1
+    explainer.picks = [MapPick(number=number, reason="picked")]
+    body = client.post("/api/v1/reading-maps/preview", json={"topic": "long documents"}).json()
+    assert body["left_out"] == []

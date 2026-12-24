@@ -43,7 +43,11 @@ def _failure_status(error: Exception) -> int:
 
 def _preview_out(topic: str, found: MapPreview) -> ReadingMapPreviewOut:
     return ReadingMapPreviewOut(
-        topic=topic, papers=found.papers, sources=found.sources, candidates=found.candidates
+        topic=topic,
+        papers=found.papers,
+        left_out=found.left_out,
+        sources=found.sources,
+        candidates=found.candidates,
     )
 
 

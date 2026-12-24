@@ -1,4 +1,6 @@
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.domain.venue import tidy_venue
 
 
 class PaperMetadata(BaseModel):
@@ -15,6 +17,8 @@ class PaperMetadata(BaseModel):
     doi: str | None = None
     arxiv_id: str | None = None
     landing_page_url: str | None = None
+    # The paper's page in its published proceedings, for conferences that give no DOIs.
+    published_url: str | None = None
     pdf_url: str | None = None
     # How often other papers cite it, when the source says (topic searches use it to rank).
     citation_count: int | None = None
@@ -32,3 +36,8 @@ class PaperMetadata(BaseModel):
     references: tuple[str, ...] = ()
     # The journal withdrew it: never recommend it as if it still stood.
     retracted: bool = False
+
+    @field_validator("venue", mode="before")
+    @classmethod
+    def _tidy(cls, venue: object) -> object:
+        return tidy_venue(venue) or None if isinstance(venue, str) else venue

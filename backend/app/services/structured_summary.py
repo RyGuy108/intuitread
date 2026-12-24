@@ -20,6 +20,12 @@ from app.services.evidence_validator import validate_quotes
 class SummaryCitation(BaseModel):
     quote: str
     page_number: int
+    page_end: int | None = None
+
+    @property
+    def pages(self) -> str:
+        end = self.page_end
+        return f"pp. {self.page_number}-{end}" if end else f"p. {self.page_number}"
 
 
 class CitedPoint(BaseModel):
@@ -54,14 +60,23 @@ def cite_points(
             CitedPoint(
                 section=point.section,
                 text=point.text.strip(),
-                citations=[
-                    SummaryCitation(quote=c.quote, page_number=c.page_number)
-                    for c in checked.citations
-                ],
+                citations=[SummaryCitation.model_validate(c.as_dict()) for c in checked.citations],
             )
         )
     kept.sort(key=lambda p: SECTION_ORDER.index(p.section))  # stable: keeps the AI's order
     return StructuredSummary(level=level, points=kept, dropped=dropped)
+
+
+def recite(pages: list[tuple[int, str]], summary: StructuredSummary) -> StructuredSummary:
+    """The same summary with every quote looked up again, in this text of the paper."""
+    points = [
+        SummaryPoint(section=p.section, text=p.text, quotes=[c.quote for c in p.citations])
+        for p in summary.points
+    ]
+    found = cite_points(pages, points, summary.level)
+    return found.model_copy(
+        update={"created_at": summary.created_at, "dropped": summary.dropped + found.dropped}
+    )
 
 
 class SummaryStore:

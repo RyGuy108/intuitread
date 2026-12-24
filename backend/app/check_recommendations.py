@@ -37,9 +37,9 @@ from app.providers.arxiv import ArxivProvider
 from app.providers.openalex import OpenAlexProvider
 from app.providers.semantic_scholar import SemanticScholarProvider
 from app.services.literature_review import RELATED, RELEVANT, clean_queries
-from app.services.literature_search import Candidate, LiteratureSearch, SearchUnavailableError
+from app.services.literature_search import LiteratureSearch, SearchUnavailableError
 from app.services.paper_check import title_match
-from app.services.reading_map import NoResultsError, ReadingMapFinder
+from app.services.reading_map import NoResultsError, ReadingMapFinder, as_map_candidate
 
 MAP_SIZE = 10
 SAME_PAPER = 0.93
@@ -47,6 +47,17 @@ DECOYS = 6
 
 # Chosen before any search was run.
 TOPICS: dict[str, tuple[str, ...]] = {
+    # From the Dec 23 audit, where a five-paper map had only one of the first five.
+    "efficient attention for long sequences": (
+        "Longformer: The Long-Document Transformer",
+        "Big Bird: Transformers for Longer Sequences",
+        "Reformer: The Efficient Transformer",
+        "Linformer: Self-Attention with Linear Complexity",
+        "Rethinking Attention with Performers",
+        "Transformers are RNNs: Fast Autoregressive Transformers with Linear Attention",
+        "Generating Long Sequences with Sparse Transformers",
+        "FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness",
+    ),
     "retrieval augmented generation": (
         "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
         "REALM: Retrieval-Augmented Language Model Pre-Training",
@@ -146,11 +157,6 @@ def _find(title: str, titles: Sequence[str]) -> int | None:
     return next((n for n, t in enumerate(titles) if title_match(t, title) >= SAME_PAPER), None)
 
 
-def _as_candidate(candidate: Candidate) -> MapCandidate:
-    r = candidate.record
-    return MapCandidate(r.title, r.authors, r.year, r.abstract or "", r.citation_count)
-
-
 async def check_topic(topic: str, finder: ReadingMapFinder, explainer: Explainer | None) -> Outcome:
     wanted = TOPICS[topic]
     result = Outcome(topic, [f"## {topic}", ""], expected=len(wanted))
@@ -160,7 +166,7 @@ async def check_topic(topic: str, finder: ReadingMapFinder, explainer: Explainer
             plan = await explainer.plan_review(ReviewPlanRequest(topic))
             queries, criteria = clean_queries([topic, *plan.queries], topic), plan.criteria
         found, _, _ = await finder.candidates(topic, queries)
-        shown = [_as_candidate(c) for c in found]
+        shown = [as_map_candidate(c) for c in found]
         places = {title: _find(title, [c.title for c in shown]) for title in wanted}
         result.offered = sum(n is not None for n in places.values())
         result.lines += [f"Searches: {'; '.join(queries)}", ""]

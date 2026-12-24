@@ -350,6 +350,7 @@ async def lookup_details(
         venue=found.venue,
         doi=found.doi,
         arxiv_id=found.arxiv_id,
+        published_url=found.published_url,
         volume=found.volume,
         issue=found.issue,
         page_range=found.page_range,

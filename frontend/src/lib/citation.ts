@@ -14,6 +14,7 @@ export interface CitablePaper {
   doi: string | null;
   arxiv_id: string | null;
   source_url: string | null;
+  published_url?: string | null;
   volume?: string | null;
   issue?: string | null;
   page_range?: string | null;
@@ -122,7 +123,14 @@ export function parseName(raw: string): CslName {
   return { family: parts.slice(start).join(" "), given: parts.slice(0, start).join(" "), ...(suffix ? { suffix } : {}) };
 }
 
-const ascii = (text: string) => text.normalize("NFKD").replace(/[^A-Za-z0-9]/g, "").toLowerCase();
+/** Letters Unicode does not take apart into a plain letter and an accent. */
+const WHOLE: Record<string, string> = { ł: "l", ø: "o", đ: "d", ð: "d", ı: "i", ß: "ss", æ: "ae", œ: "oe", þ: "th" };
+const ascii = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[łøđðıßæœþ]/g, (letter) => WHOLE[letter])
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]/g, "");
 
 /** "vaswani2017attention": first author's surname, year, first real word of the title. */
 export function defaultCiteKey(paper: CitablePaper): string {
@@ -178,9 +186,11 @@ export function toCsl(paper: CitablePaper): CslItem {
   }
   const url = paper.doi
     ? null // styles print the DOI themselves
-    : paper.arxiv_id
-      ? `https://arxiv.org/abs/${paper.arxiv_id}`
-      : paper.source_url;
+    : paper.published_url && !preprint
+      ? paper.published_url
+      : paper.arxiv_id
+        ? `https://arxiv.org/abs/${paper.arxiv_id}`
+        : paper.source_url;
   if (url) item.URL = url;
   return item;
 }

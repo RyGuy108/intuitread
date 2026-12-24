@@ -10,21 +10,20 @@ Statements that the paper is only submitted or under review do not count.
 import re
 
 from app.domain.paper import PaperMetadata
+from app.domain.venue import ACL, EMNLP, NAACL, NEURIPS, proceedings_volume
 
 # Conferences by the short name printed on papers, as their proceedings are cited.
-_NEURIPS = "Advances in Neural Information Processing Systems"
 CONFERENCES = {
-    "NIPS": _NEURIPS,
-    "NEURIPS": _NEURIPS,
+    "NIPS": NEURIPS,
+    "NEURIPS": NEURIPS,
     "ICLR": "International Conference on Learning Representations",
     "ICML": "International Conference on Machine Learning",
     "CVPR": "IEEE/CVF Conference on Computer Vision and Pattern Recognition",
     "ICCV": "IEEE/CVF International Conference on Computer Vision",
     "ECCV": "European Conference on Computer Vision",
-    "ACL": "Annual Meeting of the Association for Computational Linguistics",
-    "EMNLP": "Conference on Empirical Methods in Natural Language Processing",
-    "NAACL": "Conference of the North American Chapter of the Association for "
-    "Computational Linguistics",
+    "ACL": ACL,
+    "EMNLP": EMNLP,
+    "NAACL": NAACL,
     "AAAI": "AAAI Conference on Artificial Intelligence",
     "IJCAI": "International Joint Conference on Artificial Intelligence",
     "AISTATS": "International Conference on Artificial Intelligence and Statistics",
@@ -50,9 +49,11 @@ _PRINTED = (
     # 119, 2020."
     re.compile(
         r"\bProceedings of the \d+\s?(?:st|nd|rd|th) (?P<name>[^,.;]{10,150}),"
-        rf"[^;]{{0,100}}?\b{_YEAR}\b"
+        rf"(?P<rest>[^;]{{0,100}}?)\b{_YEAR}\b"
     ),
 )
+# The volume of the Proceedings of Machine Learning Research an ICML paper is in.
+_SERIES = re.compile(r"\b(?:PMLR|JMLR: W&CP)(?: volume)? (\d+)\b")
 _COMMENT = re.compile(
     r"\b(?:accepted|published|to appear|appeared|appears|presented)\b[^.;,]{0,40}?\b"
     rf"(?P<short>{_NAMES})(?:[ ']| '?)?{_YEAR}\b",
@@ -91,6 +92,12 @@ def _published_in(record: PaperMetadata, found: dict[str, str | None]) -> PaperM
         return None
     short, name = found.get("short") or "", found.get("name") or ""
     venue = CONFERENCES.get(short.upper()) or name or short
+    series = _SERIES.search(found.get("rest") or "")
     return record.model_copy(
-        update={"venue": venue[:300], "year": year, "entry_type": "paper-conference"}
+        update={
+            "venue": venue[:300],
+            "year": year,
+            "entry_type": "paper-conference",
+            "volume": series.group(1) if series else proceedings_volume(venue, year),
+        }
     )

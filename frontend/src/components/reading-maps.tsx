@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   client,
@@ -14,6 +14,7 @@ import {
   type ReadingMapPreview,
   type ReadingStatus,
 } from "@/lib/api";
+import { placeByYear } from "@/lib/reading-order";
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, Close, FolderIcon, Minus, Pencil, Plus } from "./icons";
 import { MathText } from "./math-text";
 import { ConfirmButton, InlineInput } from "./inline-controls";
@@ -224,13 +225,24 @@ function MapPreviewView({
   onSaved: (id: string) => void | Promise<void>;
 }) {
   const canAdd = (paper: CheckedPaper) => !!(paper.library_paper_id || paper.link);
-  const [chosen, setChosen] = useState<boolean[]>(() => preview.papers.map(canAdd));
+  // The AI's picks, then the papers it left out; everything below names a paper by its place here.
+  const all = useMemo(
+    () => [...preview.papers, ...preview.left_out].map((paper, index) => ({ paper, index, year: paper.year })),
+    [preview],
+  );
+  const [chosen, setChosen] = useState<boolean[]>(() => all.map(({ paper, index }) => index < preview.papers.length && canAdd(paper)));
+  const [added, setAdded] = useState<number[]>([]);
   const [makeFolder, setMakeFolder] = useState(true);
   const [saving, setSaving] = useState<Record<number, SaveState>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const picked = preview.papers.map((paper, index) => ({ paper, index })).filter(({ index }) => chosen[index]);
+  const listed = placeByYear(
+    all.slice(0, preview.papers.length),
+    added.map((index) => all[index]),
+  );
+  const leftOut = all.slice(preview.papers.length).filter(({ index }) => !added.includes(index));
+  const picked = listed.filter(({ index }) => chosen[index]);
   const owned = picked.filter(({ paper }) => paper.library_paper_id).length;
   const fresh = picked.length - owned;
 
@@ -289,19 +301,20 @@ function MapPreviewView({
           Search again
         </button>
       </header>
-      <div className="mapsBody">
+      <div className={`mapsBody ${preview.left_out.length ? "withRail" : ""}`}>
         <div className="docHead">
           <h1 id="library-heading">{preview.topic}</h1>
           <p>
-            {preview.papers.length} papers in reading order, picked from {preview.candidates} found in{" "}
+            {listed.length} papers in reading order, picked from {preview.candidates} found in{" "}
             {listNames(preview.sources.map((s) => SOURCE_NAMES[s] ?? s))}. Untick any you don&apos;t want.
           </p>
         </div>
-        {preview.papers.length === 0 ? (
+        <div className="mapMain">
+        {listed.length === 0 ? (
           <p className="emptyState small">The search found papers, but none fit a reading path. Try a more specific topic.</p>
         ) : (
           <ol className="mapPath choosing">
-            {preview.papers.map((paper, index) => {
+            {listed.map(({ paper, index }, place) => {
               const status = saving[index];
               const addable = canAdd(paper);
               return (
@@ -314,7 +327,7 @@ function MapPreviewView({
                     onChange={(event) => setChosen((c) => c.map((v, i) => (i === index ? event.target.checked : v)))}
                   />
                   <span className="mapStep" aria-hidden>
-                    {index + 1}
+                    {place + 1}
                   </span>
                   <div className="mapPaper">
                     <RecordTitle title={paper.title} url={paper.url} />
@@ -347,7 +360,7 @@ function MapPreviewView({
             })}
           </ol>
         )}
-        {preview.papers.length > 0 && (
+        {listed.length > 0 && (
           <div className="mapSaveBar">
             <FolderIcon />
             <div className="mapSaveText">
@@ -369,6 +382,45 @@ function MapPreviewView({
           <p className="error" role="alert">
             {error}
           </p>
+        )}
+        </div>
+        {preview.left_out.length > 0 && (
+          <aside className="rail" aria-labelledby="left-out">
+            <h2 id="left-out">Foundational papers left out</h2>
+            {leftOut.length === 0 ? (
+              <p>You added all of them to the map.</p>
+            ) : (
+              <>
+                <p>Much of the work on this topic cites these, but they were not picked. Add any you want to read.</p>
+                <ul className="leftOut">
+                  {leftOut.map(({ paper, index }) => (
+                    <li key={index}>
+                      <div>
+                        <RecordTitle title={paper.title} url={paper.url} />
+                        <Byline authors={paper.authors} year={paper.year} venue={paper.venue} />
+                        {paper.reason && <span className="hint">{paper.reason}</span>}
+                      </div>
+                      {canAdd(paper) ? (
+                        <button
+                          className="button small"
+                          disabled={busy}
+                          aria-label={`Add ${paper.title} to the map`}
+                          onClick={() => {
+                            setAdded((indexes) => [...indexes, index]);
+                            setChosen((c) => c.map((v, i) => i === index || v));
+                          }}
+                        >
+                          Add
+                        </button>
+                      ) : (
+                        <span className="hint">No open PDF</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </aside>
         )}
       </div>
     </div>
@@ -560,7 +612,7 @@ export function ReadingMapDetail({
                 </label>
                   <span className="mapEdit">
                     <button
-                      className="iconButton small"
+                      className="iconButton"
                       disabled={index === 0}
                       onClick={() => move(index, -1)}
                       aria-label={`Move ${paper.title} earlier`}
@@ -569,7 +621,7 @@ export function ReadingMapDetail({
                       <ChevronUp />
                     </button>
                     <button
-                      className="iconButton small"
+                      className="iconButton"
                       disabled={index === map.papers.length - 1}
                       onClick={() => move(index, 1)}
                       aria-label={`Move ${paper.title} later`}
@@ -579,7 +631,7 @@ export function ReadingMapDetail({
                     </button>
                     {map.papers.length > 1 && (
                       <button
-                        className="iconButton small"
+                        className="iconButton"
                         onClick={() => void update({ paper_ids: ids.filter((id) => id !== paper.paper_id) })}
                         aria-label={`Remove ${paper.title} from this map`}
                         title="Remove from map (stays in your library)"

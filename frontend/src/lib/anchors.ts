@@ -34,6 +34,31 @@ export function findQuote(haystack: string | Compact, quote: string): [number, n
   return [hay.map[at], hay.map[at + needle.length - 1] + 1];
 }
 
+/** Shorter pieces of a quote are too likely to match somewhere else on the page. */
+const MIN_PART = 12;
+
+/**
+ * The part of `quote` that is on this page when the quote runs over a page break: its longest
+ * beginning on the first page ("start"), its longest ending on the last ("end").
+ */
+export function findQuotePart(haystack: string | Compact, quote: string, part: "start" | "end"): [number, number] | null {
+  const hay = typeof haystack === "string" ? compact(haystack) : haystack;
+  const needle = compact(quote).text;
+  const piece = (length: number) => (part === "start" ? needle.slice(0, length) : needle.slice(needle.length - length));
+  // Every shorter beginning (or ending) of a piece that is there is there too.
+  let found = 0;
+  for (let low = MIN_PART, high = needle.length; low <= high; ) {
+    const middle = (low + high) >> 1;
+    if (hay.text.includes(piece(middle))) {
+      found = middle;
+      low = middle + 1;
+    } else high = middle - 1;
+  }
+  if (!found) return null;
+  const at = part === "start" ? hay.text.lastIndexOf(piece(found)) : hay.text.indexOf(piece(found));
+  return [hay.map[at], hay.map[at + found - 1] + 1];
+}
+
 export interface Segment {
   text: string;
   /** The highlight covering this piece, if any. */
