@@ -10,14 +10,15 @@ import asyncio
 import difflib
 import logging
 import re
-import unicodedata
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from app.ai.base import PaperSuggestion
+from app.domain.letters import plain_letters
 from app.domain.paper import PaperMetadata
+from app.domain.venue import tidy_venue
 from app.providers.base import PaperNotFoundError, ProviderResponseError
 
 logger = logging.getLogger(__name__)
@@ -60,6 +61,13 @@ class CheckedPaper(BaseModel):
     library_paper_id: str | None = None
     # The journal withdrew it.
     retracted: bool = False
+    # Useful background, as opposed to a paper the reader needs first (the Guide).
+    optional: bool = False
+
+    @field_validator("venue")
+    @classmethod
+    def _tidy(cls, venue: str | None) -> str | None:
+        return tidy_venue(venue) or None if venue else None
 
 
 @dataclass(frozen=True)
@@ -82,9 +90,7 @@ class CheckResult:
 
 
 def normalize_title(title: str) -> str:
-    text = unicodedata.normalize("NFKD", title)
-    text = "".join(c for c in text if not unicodedata.combining(c)).lower()
-    return " ".join(re.findall(r"[a-z0-9]+", text))
+    return " ".join(re.findall(r"[a-z0-9]+", plain_letters(title).lower()))
 
 
 def title_match(a: str, b: str) -> float:
@@ -171,6 +177,7 @@ class PaperChecker:
                 arxiv_id=owned.arxiv_id,
                 doi=owned.doi,
                 library_paper_id=owned.paper_id,
+                optional=suggestion.optional,
             )
         found = await self._lookup(suggestion)
         if found is None or isinstance(found, str):
@@ -192,6 +199,7 @@ class PaperChecker:
             link=import_link(record),
             library_paper_id=library_owner(library, record),
             retracted=record.retracted,
+            optional=suggestion.optional,
         )
 
     async def _lookup(self, suggestion: PaperSuggestion) -> tuple[str, PaperMetadata] | str | None:

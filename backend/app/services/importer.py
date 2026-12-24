@@ -4,6 +4,7 @@ from collections.abc import Coroutine, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from app.domain.letters import with_accents
 from app.domain.paper import PaperMetadata
 from app.domain.printed_venue import with_printed_venue
 from app.providers.arxiv import ArxivProvider
@@ -26,11 +27,15 @@ IDENTIFY_SECONDS = 12.0
 # or when enough papers cite it. Crossref also holds reposts and copies under the same title.
 WELL_CITED = 20
 PUBLISHED = {"article-journal", "paper-conference", "chapter", "book"}
+# How long to look for a conference paper's own page, volume and pages.
+PROCEEDINGS_SECONDS = 8.0
 # How long to look for a downloadable copy of a DOI's paper, and how many links to try.
 OPEN_COPY_SECONDS = 60.0
 MAX_COPIES = 6
 # Recommended papers kept in memory after being downloaded ahead of time (a few MB each).
 KEEP_AHEAD = 12
+# A preprint and the published version are a few years apart at most.
+MAX_YEARS_APART = 3
 _FAILED = (PaperNotFoundError, ProviderResponseError)
 
 
@@ -111,14 +116,17 @@ class LinkImporter:
         if parsed.kind is LinkKind.ARXIV:
             pdf_url = f"{self._arxiv_pdf_base_url}/pdf/{parsed.value}"
 
-            async def record() -> tuple[PaperMetadata, PaperMetadata]:
+            async def record() -> tuple[PaperMetadata, PaperMetadata, list[PaperMetadata]]:
                 found = await self._arxiv.lookup(parsed.value)
-                return found, await self._published(found)
+                published = await self._published(found)
+                return found, published, await self._proceedings(published)
 
-            (metadata, published), data = await _together(record(), self._fetcher.fetch(pdf_url))
+            (metadata, published, proceedings), data = await _together(
+                record(), self._fetcher.fetch(pdf_url)
+            )
             return ImportedPdf(
                 data,
-                _with_printed_venue(published, data),
+                _completed(_with_printed_venue(published, data), proceedings),
                 metadata.landing_page_url or pdf_url,
                 f"{parsed.value}.pdf",
             )
@@ -207,10 +215,16 @@ class LinkImporter:
         except TimeoutError:
             logger.info("identify.failed", extra={"reason": "timeout"})
             return None
-        return with_printed_venue(found, extracted.pages[0]) if found else None
+        if found is None:
+            return None
+        return await self._with_proceedings(with_printed_venue(found, extracted.pages[0]))
 
     async def lookup(self, query: str) -> PaperMetadata | None:
         """The record for a DOI, an arXiv ID or link, or a title that a reader typed in."""
+        found = await self._lookup(query)
+        return await self._with_proceedings(found) if found else None
+
+    async def _lookup(self, query: str) -> PaperMetadata | None:
         try:
             parsed = parse_link(query)
         except UnsupportedLinkError:
@@ -312,6 +326,22 @@ class LinkImporter:
             return preprint
         return _merge(record, preprint)
 
+    async def _with_proceedings(self, record: PaperMetadata) -> PaperMetadata:
+        return _completed(record, await self._proceedings(record))
+
+    async def _proceedings(self, record: PaperMetadata) -> list[PaperMetadata]:
+        """OpenAlex's records of a paper without a DOI. NeurIPS, ICML and ICLR register no DOIs, so
+        Crossref does not know them; OpenAlex has their pages."""
+        if record.doi or self._openalex is None:
+            return []
+        try:
+            async with asyncio.timeout(PROCEEDINGS_SECONDS):
+                found = await self._openalex.search_title(record.title)
+        except (TimeoutError, *_FAILED) as error:
+            logger.info("import.proceedings_failed", extra={"reason": str(error)})
+            return []
+        return [r for r in found if _same_work(record, r)]
+
     async def _crossref_doi(self, doi: str) -> PaperMetadata | None:
         if self._crossref is None:
             return None
@@ -343,6 +373,39 @@ async def _together[A, B](
     finally:
         for task in tasks:
             task.cancel()
+
+
+def _completed(record: PaperMetadata, same: list[PaperMetadata]) -> PaperMetadata:
+    """``record`` completed from the proceedings it appeared in, and with authors' accents, which
+    arXiv often drops."""
+    if not same:
+        return record
+    authors = with_accents(record.authors, tuple(a for r in same for a in r.authors))
+    record = record.model_copy(update={"authors": authors})
+    known = next((r for r in same if r.published_url), None)
+    if known is None or record.entry_type not in (None, "article", "paper-conference"):
+        return record
+    return record.model_copy(
+        update={
+            "venue": record.venue or known.venue,
+            "year": record.year if record.venue else known.year or record.year,
+            "volume": record.volume or known.volume,
+            "page_range": record.page_range or known.page_range,
+            "published_url": known.published_url,
+            "entry_type": "paper-conference",
+        }
+    )
+
+
+def _same_work(ours: PaperMetadata, theirs: PaperMetadata) -> bool:
+    if title_match(ours.title, theirs.title) < 0.97:
+        return False
+    if ours.year and theirs.year and abs(ours.year - theirs.year) > MAX_YEARS_APART:
+        return False
+    if ours.arxiv_id and theirs.arxiv_id:
+        return ours.arxiv_id == theirs.arxiv_id
+    first = normalize_title(ours.authors[0]) if ours.authors else ""
+    return bool(first) and first in {normalize_title(a) for a in theirs.authors}
 
 
 def _with_printed_venue(record: PaperMetadata, data: bytes) -> PaperMetadata:

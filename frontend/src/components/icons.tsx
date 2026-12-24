@@ -43,6 +43,12 @@ export const Plus = (p: IconProps) => (
   </Icon>
 );
 
+export const MenuIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" />
+  </Icon>
+);
+
 export const Minus = (p: IconProps) => (
   <Icon {...p}>
     <path d="M3.5 8h9" />

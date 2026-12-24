@@ -25,6 +25,7 @@ import {
 import { AttachmentError, MAX_ATTACHMENTS, readAttachment } from "@/lib/attachments";
 import { dropDraft, highlightDraft, keepDraft, marginDraft, readDraft } from "@/lib/drafts";
 import { ENTRY_TYPES, entryType } from "@/lib/citation";
+import { pageLabel, shownQuote } from "@/lib/quotes";
 
 import { ArrowRight, BookIcon, Check, ChevronDown, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, RouteIcon, Search, Trash } from "./icons";
 import { CiteTools } from "./cite-tools";
@@ -99,7 +100,7 @@ interface SidePanelProps {
   onExplainAttached: () => void;
   onClearChat: () => void;
   /** Go to a page, and flash the quoted sentence on it when there is one. */
-  onJump: (page: number, quote?: string) => void;
+  onJump: (page: number, quote?: string, pageEnd?: number | null) => void;
   /** Save the reader's summary; resolves to whether the server has it. */
   onSummary: (summary: string) => Promise<boolean>;
   highlights: Highlight[];
@@ -625,16 +626,19 @@ function Citations({
   onJump,
 }: {
   citations: Citation[];
-  onJump: (page: number, quote?: string) => void;
+  onJump: (page: number, quote?: string, pageEnd?: number | null) => void;
 }) {
   if (!citations.length) return null;
   return (
     <ul className="citations" aria-label="Sources in the paper">
       {citations.map((citation, index) => (
         <li key={index}>
-          <button onClick={() => onJump(citation.page_number, citation.quote)} title="Go to this sentence in the paper">
-            <q>{citation.quote}</q>
-            <span className="pageRef">p. {citation.page_number}</span>
+          <button
+            onClick={() => onJump(citation.page_number, citation.quote, citation.page_end)}
+            title="Go to this sentence in the paper"
+          >
+            <q>{shownQuote(citation.quote)}</q>
+            <span className="pageRef">{pageLabel(citation)}</span>
           </button>
         </li>
       ))}
@@ -688,7 +692,7 @@ function QuoteCards({
   onFollowUp,
 }: {
   citations: Citation[];
-  onJump: (page: number, quote?: string) => void;
+  onJump: (page: number, quote?: string, pageEnd?: number | null) => void;
   onFollowUp?: () => void;
 }) {
   const [copied, copy] = useCopy();
@@ -701,17 +705,17 @@ function QuoteCards({
             <span>{citations.length > 1 ? `Exact quote ${index + 1} of ${citations.length}` : "Exact quote"}</span>
             <button
               className="textButton quiet"
-              onClick={() => copy(`q${index}`, `“${citation.quote}” (p. ${citation.page_number})`)}
+              onClick={() => copy(`q${index}`, `“${shownQuote(citation.quote)}” (${pageLabel(citation)})`)}
               aria-label={`Copy quote ${index + 1}`}
             >
               {copied === `q${index}` ? <Check /> : <Copy />}
               {copied === `q${index}` ? "Copied" : "Copy"}
             </button>
           </div>
-          <blockquote>“{citation.quote}”</blockquote>
+          <blockquote>“{shownQuote(citation.quote)}”</blockquote>
           <figcaption>
-            <button className="pageLink" onClick={() => onJump(citation.page_number, citation.quote)}>
-              Page {citation.page_number} <ArrowRight />
+            <button className="pageLink" onClick={() => onJump(citation.page_number, citation.quote, citation.page_end)}>
+              {citation.page_end ? `Pages ${citation.page_number}–${citation.page_end}` : `Page ${citation.page_number}`} <ArrowRight />
             </button>
           </figcaption>
         </figure>
@@ -1260,7 +1264,7 @@ function summaryMarkdown(found: StructuredSummary): string {
   return SECTIONS.map(({ id, title }) => {
     const points = found.points.filter((p) => p.section === id);
     if (!points.length) return "";
-    const lines = points.map((p) => `- ${p.text} (${[...new Set(p.citations.map((c) => `p. ${c.page_number}`))].join(", ")})`);
+    const lines = points.map((p) => `- ${p.text} (${[...new Set(p.citations.map(pageLabel))].join(", ")})`);
     return `### ${title}\n\n${lines.join("\n")}`;
   })
     .filter(Boolean)
@@ -1278,7 +1282,7 @@ function StructuredSummaryView({
 }: {
   paperId: string;
   level: Level;
-  onJump: (page: number, quote?: string) => void;
+  onJump: (page: number, quote?: string, pageEnd?: number | null) => void;
   onCopy: (markdown: string) => void;
 }) {
   const [found, setFound] = useState<StructuredSummary | null>(null);
@@ -1379,19 +1383,19 @@ function StructuredSummaryView({
               <ul className="summaryPoints">
                 {points.map((point, index) => {
                   const key = `${id}-${index}`;
-                  const pages = [...new Set(point.citations.map((c) => c.page_number))];
+                  const refs = point.citations.filter((c, at, all) => all.findIndex((other) => pageLabel(other) === pageLabel(c)) === at);
                   return (
                     <li key={key}>
                       <Markdown text={point.text} />
                       <span className="pointRefs">
-                        {pages.map((page) => (
+                        {refs.map((ref) => (
                           <button
-                            key={page}
+                            key={pageLabel(ref)}
                             className="pageRef"
-                            onClick={() => onJump(page, point.citations.find((c) => c.page_number === page)?.quote)}
+                            onClick={() => onJump(ref.page_number, ref.quote, ref.page_end)}
                             title="Go to the supporting sentence"
                           >
-                            p. {page}
+                            {pageLabel(ref)}
                           </button>
                         ))}
                         <button
@@ -1610,6 +1614,8 @@ function GuidePanel({
   onExplain: (concept: string) => void;
 }) {
   const [found, setFound] = useState<Prerequisites | null>(null);
+  const needed = found?.papers.filter((paper) => !paper.optional) ?? [];
+  const optional = found?.papers.filter((paper) => paper.optional) ?? [];
   const [state, setState] = useState<"loading" | "working" | "ready" | "error">("loading");
   const [error, setError] = useState<string | null>(null);
   const started = useRef(false);
@@ -1698,7 +1704,9 @@ function GuidePanel({
               {found.concepts.map((concept) => (
                 <div key={concept.term}>
                   <dt>
-                    <MathText text={concept.term} />
+                    <span>
+                      <MathText text={concept.term} />
+                    </span>
                     <button
                       className="textButton"
                       aria-label={`Explain ${concept.term} further`}
@@ -1717,12 +1725,28 @@ function GuidePanel({
             <p className="hint">Nothing beyond what this level already knows.</p>
           )}
           <h3 className="guideSection">
-            Read these first {found.papers.length > 0 && <span>{found.papers.length}</span>}
+            Read these first {needed.length > 0 && <span>{needed.length}</span>}
           </h3>
           {found.papers.length === 0 && (
             <p className="hint">No earlier papers to recommend that could be found in arXiv, OpenAlex or Semantic Scholar.</p>
           )}
-          <SuggestedPapers papers={found.papers} notFound={found.not_found} unchecked={found.unchecked} />
+          {optional.length > 0 && needed.length === 0 && (
+            <p className="hint">None. You can start this paper without reading another one first.</p>
+          )}
+          <SuggestedPapers
+            papers={needed}
+            notFound={optional.length ? [] : found.not_found}
+            unchecked={optional.length ? [] : found.unchecked}
+          />
+          {optional.length > 0 && (
+            <>
+              <h3 className="guideSection">
+                Optional background <span>{optional.length}</span>
+              </h3>
+              <p className="hint">Helpful for the wider picture. You can follow this paper without them.</p>
+              <SuggestedPapers papers={optional} notFound={found.not_found} unchecked={found.unchecked} ordered={false} />
+            </>
+          )}
           <p className="refreshLine">
             AI-written from this paper on {GUIDE_DATE.format(new Date(found.created_at))}.{" "}
             <button className="textButton" onClick={() => void work(level)}>

@@ -15,7 +15,14 @@ from app.db.base import Base
 from app.domain.paper import PaperMetadata
 from app.main import create_app
 from app.services.importer import ImportedPdf
-from app.services.literature_search import Candidate, CandidatePool, SearchReport, Years
+from app.services.literature_search import (
+    Candidate,
+    CandidatePool,
+    SearchReport,
+    SearchWatcher,
+    ServiceProgress,
+    Years,
+)
 from app.services.paper_check import PaperChecker
 from app.services.reading_map import ReadingMapFinder
 from tests.pdf_factory import make_pdf
@@ -187,9 +194,12 @@ class FakeTopicSearch:
         self.failed = failed or []
 
     async def search(
-        self, queries: Sequence[str], years: Years
+        self, queries: Sequence[str], years: Years, watch: SearchWatcher | None = None
     ) -> tuple[CandidatePool, SearchReport]:
         self.queries.append(list(queries))
+        if watch is not None:
+            watch({"fake": ServiceProgress("searching", queries[0])})
+            watch({"fake": ServiceProgress("done", found=len(self.results))})
         pool = CandidatePool()
         for rank, record in enumerate(self.results):
             pool.add(record, "fake", 1000.0**-rank)

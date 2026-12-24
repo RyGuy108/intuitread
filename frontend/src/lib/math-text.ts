@@ -23,10 +23,72 @@ function plain(text: string): string {
     .replace(/''/g, "”");
 }
 
+/**
+ * Math written without dollar signs: a growth rate such as "O(log_k n)", or one letter with a
+ * subscript or a power ("d_model", "n^2").
+ */
+const BARE =
+  /(?<![\w\\$^])(?:[OΘΩ]\((?:[^()$\n]|\([^()$\n]*\)){1,60}\)|[A-Za-z][_^](?:\{[^{}\n]{1,20}\}|[A-Za-z]{1,6}(?![\w({])|\d{1,3}(?![\w({]))(?:[_^](?:\{[^{}\n]{1,20}\}|\w(?!\w)))?)/g;
+const FUNCTIONS = new Set(["log", "ln", "exp", "min", "max"]);
+
+/** Bare math as LaTeX, or null when the parentheses hold words. */
+export function bareToLatex(bare: string): string | null {
+  let prose = false;
+  const latex = bare
+    .replace(/sqrt\(([^()]*)\)|√\(([^()]*)\)/g, (_, a, b) => `\\sqrt{${a ?? b}}`)
+    .replace(/√(\w)/g, "\\sqrt{$1}")
+    .replace(/²/g, "^2")
+    .replace(/³/g, "^3")
+    .replace(/\s*[·×*]\s*/g, " \\cdot ")
+    .replace(/Θ/g, "\\Theta")
+    .replace(/Ω/g, "\\Omega")
+    .replace(/([_^])([A-Za-z]{2,}|\d{2,})/g, (_, sign: string, word: string) => `${sign}{${/\d/.test(word) ? word : `\\text{${word}}`}}`)
+    .replace(/(\\text\{[^}]*\}|\\[A-Za-z]+)|[A-Za-z]{2,}/g, (word: string, command?: string) => {
+      if (command) return command;
+      if (FUNCTIONS.has(word.toLowerCase())) return `\\${word.toLowerCase()}`;
+      if (word.length > 3) prose = true;
+      return word;
+    });
+  return prose ? null : latex;
+}
+
+function pushText(pieces: TextPiece[], text: string): void {
+  let from = 0;
+  const push = (value: string) => value && pieces.push({ kind: "text", value: plain(value) });
+  for (const match of text.matchAll(BARE)) {
+    const latex = bareToLatex(match[0]);
+    if (latex === null) continue;
+    push(text.slice(from, match.index));
+    pieces.push({ kind: "math", value: latex });
+    from = match.index + match[0].length;
+  }
+  push(text.slice(from));
+}
+
+/** Code, formulas, links and addresses in Markdown, which are left exactly as they are. */
+const PROTECTED =
+  /```[\s\S]*?(?:```|$)|`[^`\n]*`|\$\$[\s\S]*?\$\$|\$[^$\n]+\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|\[\[[^\]\n]*\]\]|\]\([^)\n]*\)|https?:\/\/\S+/g;
+
+/** Markdown with its bare math put between dollar signs, so it is typeset like the rest. */
+export function markBareMath(markdown: string): string {
+  const mark = (text: string) =>
+    text.replace(BARE, (bare) => {
+      const latex = bareToLatex(bare);
+      return latex === null ? bare : `$${latex}$`;
+    });
+  let out = "";
+  let from = 0;
+  for (const match of markdown.matchAll(PROTECTED)) {
+    out += mark(markdown.slice(from, match.index)) + match[0];
+    from = match.index + match[0].length;
+  }
+  return out + mark(markdown.slice(from));
+}
+
 export function splitMath(text: string): TextPiece[] {
   const pieces: TextPiece[] = [];
   let from = 0;
-  const push = (value: string) => value && pieces.push({ kind: "text", value: plain(value) });
+  const push = (value: string) => pushText(pieces, value);
   FORMULA.lastIndex = 0;
   for (let match = FORMULA.exec(text); match; match = FORMULA.exec(text)) {
     const dollars = match[1] ?? match[2];

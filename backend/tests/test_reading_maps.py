@@ -1,4 +1,6 @@
 import asyncio
+import json
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -64,6 +66,48 @@ def test_preview_only_shows_searched_papers_in_the_ais_order(
     assert topic_search.queries[0][0] == "long documents"  # the reader's words are searched too
     assert explainer.requests[0].count == 3
     assert explainer.requests[0].candidates[1].citation_count == 100000
+
+
+def stream(client: TestClient, topic: str = "long documents") -> list[dict[str, Any]]:
+    response = client.post("/api/v1/reading-maps/preview/stream", json={"topic": topic, "count": 3})
+    assert response.status_code == 200, response.text
+    return [json.loads(line) for line in response.text.splitlines()]
+
+
+def test_streamed_preview_says_what_it_is_doing_then_gives_the_papers(client: TestClient) -> None:
+    *lines, last = stream(client)
+    progress = [line["progress"] for line in lines]
+    steps = list(dict.fromkeys(p["step"] for p in progress))
+    assert steps == ["planning", "searching", "citations", "checking", "choosing"]
+    searching = [p["services"]["fake"] for p in progress if p["services"]]
+    assert searching[0] == {"state": "searching", "query": "long documents", "found": 0}
+    assert searching[-1] == {"state": "done", "query": "", "found": 4}
+    assert (progress[-1]["unique"], progress[-1]["shortlist"]) == (4, 4)
+    plain = client.post(
+        "/api/v1/reading-maps/preview", json={"topic": "long documents", "count": 3}
+    ).json()
+    assert last["preview"] == plain
+
+
+def test_streamed_preview_ends_with_the_reason_it_failed(
+    client: TestClient, topic_search: FakeTopicSearch
+) -> None:
+    topic_search.results = []
+    last = stream(client, "nothing here")[-1]
+    assert last["status"] == 404
+    assert "No papers found" in last["error"]
+
+
+def test_streamed_preview_reports_a_crash_without_its_details(
+    client: TestClient, topic_search: FakeTopicSearch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(*_: Any) -> None:
+        raise RuntimeError("secret detail")
+
+    monkeypatch.setattr(topic_search, "follow_citations", broken)
+    last = stream(client)[-1]
+    assert last["status"] == 500
+    assert "secret" not in last["error"]
 
 
 def test_preview_marks_papers_already_in_the_library(client: TestClient, paper_id: str) -> None:
@@ -268,3 +312,30 @@ def test_rename_and_reorder_a_map(client: TestClient, paper_id: str) -> None:
     assert client.patch(url, json={"paper_ids": [paper_id, other]}).status_code == 422
     assert client.patch(url, json={"paper_ids": [paper_id, paper_id]}).status_code == 422
     assert client.patch("/api/v1/reading-maps/nope", json={"topic": "x"}).status_code == 404
+
+
+def test_foundational_papers_the_ai_passed_over_are_listed(
+    client: TestClient, explainer: PickingExplainer, topic_search: FakeTopicSearch
+) -> None:
+    def record(number: int, title: str, **fields: object) -> PaperMetadata:
+        return PaperMetadata.model_validate({"title": title, "openalex_id": f"W{number}", **fields})
+
+    core = record(90, "Long documents with sparse attention", citation_count=900)
+    tool = record(91, "A famous optimizer", citation_count=90000)
+    topic_search.results = [
+        *(record(n, f"Long documents, study {n}", references=("W90", "W91")) for n in range(6)),
+        core,
+        tool,
+    ]
+    explainer.picks = [MapPick(number=1, reason="start here"), MapPick(number=2, reason="then")]
+    body = client.post("/api/v1/reading-maps/preview", json={"topic": "long documents"}).json()
+    # The optimizer is cited just as often but is not about the topic.
+    assert [p["title"] for p in body["left_out"]] == [core.title]
+    assert "Cited by 6" in body["left_out"][0]["reason"]
+    shown = {c.title: c.cited_here for c in explainer.requests[-1].candidates}
+    assert shown[core.title] == 6
+
+    number = [c.title for c in explainer.requests[-1].candidates].index(core.title) + 1
+    explainer.picks = [MapPick(number=number, reason="picked")]
+    body = client.post("/api/v1/reading-maps/preview", json={"topic": "long documents"}).json()
+    assert body["left_out"] == []

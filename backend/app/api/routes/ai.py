@@ -1,6 +1,7 @@
 import base64
 import binascii
-from typing import Literal
+from collections.abc import Sequence
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from fastapi.responses import PlainTextResponse
@@ -43,10 +44,10 @@ from app.api.schemas import (
 from app.core.config import Settings
 from app.db.models import ChatMessage, Paper
 from app.services.chat_memory import ChatMemory, MemoryTurn, render
-from app.services.evidence_validator import validate_quotes
+from app.services.evidence_validator import is_cut_short, validate_quotes
 from app.services.paper_extras import SUMMARY
 from app.services.paper_prep import PaperPrep, PrepStatus, load_context
-from app.services.structured_summary import StructuredSummary
+from app.services.structured_summary import StructuredSummary, recite
 
 router = APIRouter(tags=["ai"])
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -142,7 +143,7 @@ async def explain(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
     checked = validate_quotes(context.pages, draft.quotes)
     key_terms = [KeyTermOut(term=t.term, meaning=t.meaning) for t in draft.key_terms]
-    citations = [CitationOut(quote=c.quote, page_number=c.page_number) for c in checked.citations]
+    citations = [CitationOut.model_validate(c.as_dict()) for c in checked.citations]
     saved: list[ChatMessage] = []
     if payload.save_to_chat:
         label = payload.label or _default_label(payload.target)
@@ -173,7 +174,7 @@ async def explain(
             role="assistant",
             kind="explain",
             content=_with_key_terms(draft.explanation, key_terms),
-            citations=[c.model_dump() for c in citations],
+            citations=[c.as_dict() for c in checked.citations],
             extra={"unverified_quotes": len(checked.rejected), "level": payload.level.value},
         )
         session.add(question)
@@ -194,14 +195,29 @@ async def explain(
 
 
 @router.get("/papers/{paper_id}/chat", response_model=list[ChatMessageOut])
-async def chat_history(paper_id: str, session: SessionDep) -> list[ChatMessage]:
+async def chat_history(paper_id: str, session: SessionDep) -> list[ChatMessageOut]:
     await load_paper(session, paper_id)
     query = (
         select(ChatMessage)
         .where(ChatMessage.paper_id == paper_id)
         .order_by(ChatMessage.created_at, ChatMessage.role.desc())
     )
-    return list((await session.scalars(query)).all())
+    messages = [ChatMessageOut.model_validate(m) for m in (await session.scalars(query)).all()]
+    if any(is_cut_short(str(c.get("quote", ""))) for m in messages for c in m.citations):
+        # Quotes saved before they were completed over page breaks: complete them now.
+        pages = (await load_context(session, paper_id)).pages
+        for message in messages:
+            message.citations = _recheck(pages, message.citations)
+    return messages
+
+
+def _recheck(
+    pages: Sequence[tuple[int, str]], citations: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    checked = validate_quotes(pages, [str(c.get("quote", "")) for c in citations])
+    if checked.rejected:
+        return citations
+    return [c.as_dict() for c in checked.citations]
 
 
 @router.post("/papers/{paper_id}/chat", response_model=list[ChatMessageOut])
@@ -246,7 +262,7 @@ async def chat(
         paper_id=paper_id,
         role="assistant",
         content=draft.answer,
-        citations=[{"quote": c.quote, "page_number": c.page_number} for c in checked.citations],
+        citations=[c.as_dict() for c in checked.citations],
     )
     session.add(question)
     await session.flush()
@@ -307,10 +323,10 @@ async def cite(
     except AIProviderError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
     checked = validate_quotes(context.pages, draft.quotes)
-    citations = [{"quote": c.quote, "page_number": c.page_number} for c in checked.citations]
+    citations = [c.as_dict() for c in checked.citations]
     # The memory file keeps the sentences themselves, so a follow-up question can use them.
     content = (
-        "\n".join(f'- "{c["quote"]}" (p. {c["page_number"]})' for c in citations)
+        "\n".join(f'- "{c.quote}" ({c.pages})' for c in checked.citations)
         if citations
         else NOTHING_FOUND
     )
@@ -348,7 +364,11 @@ async def get_structured_summary(
     if wait and summaries.read(paper_id) is None:
         await session.commit()  # hold no database connection while waiting
         await prep.await_extra(paper_id, SUMMARY, level)
-    return summaries.read(paper_id)
+    found = summaries.read(paper_id)
+    if found and any(is_cut_short(c.quote) for p in found.points for c in p.citations):
+        # Saved before quotes were completed over page breaks: complete them now.
+        return recite(list((await load_context(session, paper_id)).pages), found)
+    return found
 
 
 @router.post("/papers/{paper_id}/structured-summary", response_model=StructuredSummary)

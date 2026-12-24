@@ -52,6 +52,7 @@
 
   /* Tokens the light theme derives from the ones above; the other themes set their own. */
   --bg-elevated: var(--bg);
+  --quote-bg: #f3f3f1;
   --accent-text: var(--accent);
   --danger-text: var(--danger);
   --ok: #2f8a4c;
@@ -85,6 +86,7 @@
   --bg-active: #e2ad70;
   --bg-row-hover: #efcb97;
   --bg-elevated: #fbe8ca;
+  --quote-bg: #fbe8ca;
   --canvas: #ebc594;
   --page: #fbe8ca;
 
@@ -107,9 +109,9 @@
   --ok: #3f7d3a;
   --ok-text: #2e5e2a;
   --ok-tint: #d9d9a0;
-  --warn-fg: #5a4100;
-  --warn-tint: #f4c66b;
-  --warn-line: #d9a94f;
+  --warn-fg: #5c1f00;
+  --warn-tint: #ffedb8;
+  --warn-line: #b3601a;
 
   --code-bg: #ebc99b;
   --selection: rgb(214 140 40 / 0.32);
@@ -149,12 +151,13 @@
   --bg-active: #34343a;
   --bg-row-hover: #222225;
   --bg-elevated: #26262a;
+  --quote-bg: #28282d;
   --canvas: #111113;
   --page: #ffffff;
 
   --fg: #e9e9ec;
-  --fg-muted: #a3a3ab;
-  --fg-faint: #93939b;
+  --fg-muted: #b8b8c0;
+  --fg-faint: #a9a9b2;
   --heading: #f3f3f5;
 
   --line: #2e2e33;
@@ -203,6 +206,12 @@
 :root[data-theme="parchment"] .galleryImage img,
 :root[data-theme="parchment"] .snipPreview {
   mix-blend-mode: multiply;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .libSidebar {
+    transition: none;
+  }
 }
 
 *,
@@ -493,6 +502,12 @@ textarea {
   display: grid;
   grid-template-columns: 232px 1fr;
   min-height: 100vh;
+}
+
+/* Only on narrow windows, where the sidebar is a drawer. */
+.topBar,
+.drawerClose {
+  display: none;
 }
 
 .libSidebar {
@@ -1585,6 +1600,7 @@ body.resizing {
   padding: 0;
   margin: 0;
 }
+/* The paper's own words stand a step apart from the answer above them. */
 .citations button {
   display: block;
   width: 100%;
@@ -1593,8 +1609,8 @@ body.resizing {
   text-align: left;
   font-size: 13px;
   line-height: 1.5;
-  background: var(--bg-sidebar);
-  border: 1px solid transparent;
+  background: var(--quote-bg);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
   cursor: pointer;
 }
@@ -2213,43 +2229,66 @@ body.resizing {
 }
 
 @media (max-width: 720px) {
+  /* The sidebar is a drawer over the page, opened from the bar at the top. */
   .library {
-    grid-template-columns: 1fr;
-    align-content: start;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
   }
-  .libSidebar {
-    position: static;
-    height: auto;
-    padding: 12px;
-    border-right: 0;
+  .topBar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 48px;
+    padding: 0 12px 0 8px;
+    background: var(--bg-sidebar);
     border-bottom: 1px solid var(--line);
   }
-  .brand {
-    padding-bottom: 8px;
+  .topBar .iconButton {
+    width: 36px;
+    height: 36px;
   }
-  .navList {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
+  .topBar .brand {
+    margin-right: auto;
+    padding: 0 4px;
   }
-  .navList button {
-    width: auto;
-    background: var(--bg);
-    border: 1px solid var(--line);
+  .libSidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 60;
+    width: min(300px, calc(100vw - 48px));
+    height: auto;
+    box-shadow: var(--shadow-float);
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition:
+      transform 0.16s ease-out,
+      visibility 0.16s;
   }
-  .folderTree .folderTree {
-    padding-left: 0;
+  .libSidebar.open {
+    visibility: visible;
+    transform: none;
   }
-  .sectionHead {
-    margin-top: 10px;
+  .libSidebar .navList button,
+  .libSidebar .navLink {
+    min-height: 40px;
   }
-  .sidebarHint,
-  .sidebarFoot .themePicker {
-    display: none;
+  .libSidebar .folderRow > .rowAdd {
+    top: 0;
+    opacity: 1;
   }
-  .sidebarFoot {
-    margin-top: 10px;
-    padding-top: 8px;
+  .libSidebar .drawerClose {
+    display: grid;
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 36px;
+    height: 36px;
+  }
+  .drawerBackdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 59;
+    background: var(--scrim);
   }
   .listToolbar,
   .paperTable th:first-child,
@@ -3012,7 +3051,7 @@ a.button {
 
 /* Pages that hold a document: a title block, a main column, and notes beside it. */
 .mapsBody {
-  max-width: 1160px;
+  max-width: 1400px;
   padding: 28px 24px 64px;
 }
 .mapsBody.withRail,
@@ -3022,8 +3061,15 @@ a.button {
   align-items: start;
   gap: 0 48px;
 }
+.mapsBody.withRail {
+  grid-template-rows: auto 1fr;
+}
 .withRail > .rail {
   grid-area: 1 / 2 / span 2;
+}
+.withRail > .docHead,
+.withRail > .mapMain {
+  grid-column: 1;
 }
 .crumb {
   color: var(--fg-muted);
@@ -3274,7 +3320,7 @@ a.button {
   background: var(--accent);
 }
 .mapPath {
-  max-width: 920px;
+  container-type: inline-size;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -3296,9 +3342,9 @@ a.button {
   margin: 3px 0 0;
   accent-color: var(--accent);
 }
-.mapPath li.unpicked .recordTitle,
+.mapPath li.unpicked .recordTitle a,
 .mapPath li.unpicked .recordReason {
-  opacity: 0.55;
+  color: var(--fg-muted);
 }
 .mapStep {
   color: var(--fg-muted);
@@ -3323,6 +3369,22 @@ a.button {
 }
 .mapPaper .hint {
   font-size: 12px;
+}
+/* With room, why a paper is on the map stands beside it instead of underneath. */
+@container (min-width: 860px) {
+  .mapPaper {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-content: start;
+    gap: 2px 40px;
+  }
+  .mapPaper > * {
+    grid-column: 1;
+  }
+  .mapPaper > .recordReason {
+    grid-area: 1 / 2 / span 4;
+    margin-top: 2px;
+  }
 }
 .mapBadge {
   padding-top: 2px;
@@ -3364,7 +3426,6 @@ a.button {
   height: 12px;
 }
 .mapSaveBar {
-  max-width: 920px;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -3409,11 +3470,46 @@ a.button {
 }
 .mapEdit {
   display: inline-flex;
-  opacity: 0.55;
+  gap: 4px;
 }
-.mapPath li:hover .mapEdit,
-.mapEdit:focus-within {
-  opacity: 1;
+.mapEdit .iconButton {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line-strong);
+  color: var(--fg);
+}
+.mapEdit .iconButton:disabled {
+  border-color: var(--line);
+}
+@media (pointer: coarse) {
+  .mapEdit .iconButton {
+    width: 40px;
+    height: 40px;
+  }
+}
+.leftOut {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.leftOut li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.leftOut li > div {
+  flex: 1;
+  min-width: 0;
+}
+.leftOut .recordTitle {
+  font-size: 14px;
+}
+.leftOut .hint {
+  display: block;
+  margin: 2px 0 0;
+  font-size: 12px;
 }
 .mapLink > span:first-child {
   display: inline-flex;
@@ -3908,7 +4004,7 @@ a.button {
   border: 1px solid var(--line);
   border-left: 3px solid var(--accent);
   border-radius: var(--radius);
-  background: var(--bg);
+  background: var(--quote-bg);
 }
 .quoteHead {
   display: flex;
@@ -4849,9 +4945,10 @@ code.citeValue {
     -14px 0 0 var(--accent);
   background: var(--bg-row-hover);
 }
-.reviewPaper.skipped .reviewPaperBody,
-.reviewPaper.skipped .relScore {
-  opacity: 0.5;
+/* Set aside, but still easy to read: a skipped paper is often looked at again. */
+.reviewPaper.skipped :is(.recordTitle a, .recordReason, .reviewQuote, .relScore) {
+  color: var(--fg-muted);
+  font-weight: 450;
 }
 .relScore {
   color: var(--fg-muted);
@@ -4878,7 +4975,7 @@ code.citeValue {
 .reviewQuote {
   max-width: 680px;
   margin-top: 4px;
-  color: var(--fg-muted);
+  color: color-mix(in srgb, var(--fg) 82%, var(--bg));
   font-family: var(--serif);
   font-size: 14px;
   line-height: 1.5;
@@ -4979,6 +5076,7 @@ kbd {
   color: var(--fg-muted);
 }
 .reviewProgress li .hint {
+  margin-left: 6px;
   font-weight: 400;
 }
 .stageMark {
@@ -4988,6 +5086,57 @@ kbd {
   width: 16px;
   height: 16px;
   color: var(--ok-text);
+}
+.reviewProgress li > div {
+  flex: 1;
+  min-width: 0;
+}
+.reviewProgress > ol > li {
+  align-items: flex-start;
+}
+.reviewProgress > ol > li > .stageMark {
+  height: 1.5em;
+}
+.reviewProgress .serviceList {
+  list-style: none;
+  max-width: 620px;
+  margin: 4px 0 2px;
+  padding: 0;
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.reviewProgress .serviceList li {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 3px 0;
+  color: inherit;
+  font-weight: 400;
+}
+.serviceName {
+  color: var(--fg);
+}
+.serviceNow {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.serviceList .num {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 560px) {
+  .reviewProgress .serviceList li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 12px;
+  }
+  .serviceNow {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}
+.mapCreate .reviewProgress {
+  margin-top: 16px;
 }
 .reviewProgress > .hint {
   margin: 4px 0 0;
@@ -5288,6 +5437,68 @@ kbd {
 .duplicateNote > span {
   flex: 1 1 260px;
 }
+.duplicatesPanel {
+  margin: 16px 24px 0;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  font-size: 13px;
+}
+.duplicatesHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.duplicatesHead > span {
+  flex: 1 1 260px;
+}
+.copyChooser {
+  min-width: 0;
+  margin: 14px 0 0;
+  padding: 14px 0 4px;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.copyChooser legend {
+  float: left;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 0;
+  font-family: var(--serif);
+  font-size: 16px;
+  font-weight: 600;
+}
+.copyChooser legend + * {
+  clear: both;
+}
+.copyChoice {
+  display: flex;
+  gap: 10px;
+  padding: 8px 0;
+  cursor: pointer;
+}
+.copyChoice input {
+  flex: none;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+.copyFacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.copyWork {
+  color: var(--fg-muted);
+}
+.copyActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 10px;
+}
 
 /* Narrow windows and phones -------------------------------------------------- */
 
@@ -5345,11 +5556,8 @@ kbd {
   .paperTable .statusCol {
     width: 1%;
   }
-  .folderRow,
-  .folderRow > button:first-child {
-    max-width: 100%;
-  }
   .duplicateNote,
+  .duplicatesPanel,
   .addPanel,
   .resumeCard {
     margin-inline: 16px;
@@ -5374,11 +5582,6 @@ kbd {
   font-size: 12px;
   font-weight: 400;
   text-overflow: ellipsis;
-}
-@media (max-width: 720px) {
-  .navHint {
-    display: none;
-  }
 }
 .startActions {
   display: flex;

@@ -19,7 +19,8 @@ their counts and the rules are saved with the review, so it can be checked and r
 
 import asyncio
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import asdict
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -43,6 +44,7 @@ from app.services.literature_search import (
     CandidatePool,
     LiteratureSearch,
     SearchUnavailableError,
+    ServiceProgress,
 )
 from app.services.paper_check import title_match
 
@@ -116,11 +118,24 @@ class ReviewRunner:
         self._sessions = session_factory
         self._slots = asyncio.Semaphore(concurrency)
         self._tasks: dict[str, asyncio.Task[None]] = {}
+        # What each running review is doing within its stage. Only worth knowing while it runs,
+        # so it is not saved.
+        self._live: dict[str, dict[str, Any]] = {}
 
     def start(self, review_id: str) -> None:
         task = asyncio.get_running_loop().create_task(self._run(review_id))
         self._tasks[review_id] = task
-        task.add_done_callback(lambda _: self._tasks.pop(review_id, None))
+
+        def finished(_: asyncio.Task[None]) -> None:
+            self._tasks.pop(review_id, None)
+            self._live.pop(review_id, None)
+
+        task.add_done_callback(finished)
+
+    def live(self, review_id: str) -> dict[str, Any]:
+        """Progress within the current stage: ``services`` (each search service's state, current
+        search and records so far) and ``read`` of ``to_read`` abstracts."""
+        return dict(self._live.get(review_id, {}))
 
     def running(self, review_id: str) -> bool:
         return review_id in self._tasks
@@ -169,7 +184,15 @@ class ReviewRunner:
         criteria = criteria[:6]
         await self._update(review_id, {"stage": "searching"}, queries=queries, criteria=criteria)
 
-        pool, report = await self._search.search(queries, years)
+        live = self._live.setdefault(review_id, {})
+
+        def searching(services: dict[str, ServiceProgress]) -> None:
+            live["services"] = {name: asdict(service) for name, service in services.items()}
+
+        def read(count: int) -> None:
+            live["read"] += count
+
+        pool, report = await self._search.search(queries, years, searching)
         if not len(pool):
             if report.failed:
                 raise SearchUnavailableError(
@@ -192,9 +215,10 @@ class ReviewRunner:
             "unique": len(pool),
             "screening": len(first),
         }
+        live.update(read=0, to_read=len(first))
         await self._update(review_id, stats)
 
-        rated = await self._screen(question, criteria, first)
+        rated = await self._screen(question, criteria, first, read)
         best = sorted(rated, key=lambda item: -(item[1].score if item[1] else -1))
         seeds = [
             c.record
@@ -203,6 +227,7 @@ class ReviewRunner:
         ]
         extra: list[Candidate] = []
         if seeds and cited_limit:
+            live.update(read=0, to_read=0)
             await self._update(review_id, {**stats, "stage": "citations"})
             topic = " ".join([question, *queries])
             screened = CandidatePool()
@@ -215,7 +240,8 @@ class ReviewRunner:
                 earlier = pool.find(candidate.record)
                 if earlier is not None:
                     candidate.sources |= earlier.sources
-            rated += await self._screen(question, criteria, extra)
+            live.update(read=0, to_read=len(extra))
+            rated += await self._screen(question, criteria, extra, read)
 
         await self._use_publisher_details(
             [c for c, r in rated if r is not None and r.score >= RELATED]
@@ -243,7 +269,11 @@ class ReviewRunner:
             await session.commit()
 
     async def _screen(
-        self, question: str, criteria: Sequence[str], candidates: Sequence[Candidate]
+        self,
+        question: str,
+        criteria: Sequence[str],
+        candidates: Sequence[Candidate],
+        on_read: Callable[[int], None],
     ) -> list[tuple[Candidate, PaperRating | None]]:
         """Each candidate with its rating, or None where the model gave none."""
         batches = [
@@ -255,6 +285,7 @@ class ReviewRunner:
             request = ScreenRequest(question, criteria, [_as_candidate(c) for c in batch])
             async with self._slots:
                 draft = await self._explainer.screen_papers(request)
+            on_read(len(batch))
             ratings: dict[int, PaperRating] = {}
             for rating in draft.ratings:
                 if 1 <= rating.number <= len(batch):

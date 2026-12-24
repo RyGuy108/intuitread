@@ -142,7 +142,7 @@ def test_structured_summary_keeps_only_cited_points_and_is_saved(
     # In section order, problem before results, each with checked quotes and pages.
     assert [p["section"] for p in summary["points"]] == ["problem", "results"]
     assert summary["points"][0]["citations"] == [
-        {"quote": "attention cost grows quadratically", "page_number": 1}
+        {"quote": "attention cost grows quadratically", "page_number": 1, "page_end": None}
     ]
     assert summary["points"][1]["citations"][0]["page_number"] == 2
     assert client.get(url).json()["points"] == summary["points"]

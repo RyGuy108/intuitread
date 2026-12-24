@@ -1,12 +1,25 @@
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from app.ai.base import Level, Target
+from app.domain.venue import proceedings_volume, tidy_venue
 from app.services.paper_check import CheckedPaper
+from app.services.reading_map import MapProgress
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
+# Papers saved before venue names were tidied are tidied as they are read.
+Venue = Annotated[str | None, AfterValidator(lambda v: tidy_venue(v) or None if v else None)]
 
 
 class ORM(BaseModel):
@@ -36,12 +49,13 @@ class PaperSummaryOut(ORM):
     title: str
     authors: list[str]
     year: int | None
-    venue: str | None
+    venue: Venue
     folder_id: str | None
     page_count: int
     doi: str | None
     arxiv_id: str | None
     source_url: str | None
+    published_url: str | None
     volume: str | None
     issue: str | None
     page_range: str | None
@@ -55,6 +69,13 @@ class PaperSummaryOut(ORM):
     created_at: datetime
     updated_at: datetime
 
+    @model_validator(mode="after")
+    def with_volume(self) -> "PaperSummaryOut":
+        """Conference papers saved before their volume was looked up."""
+        if self.volume is None and not self.doi and self.details_source != "manual":
+            self.volume = proceedings_volume(self.venue, self.year)
+        return self
+
 
 class PaperOut(PaperSummaryOut):
     abstract: str | None
@@ -66,6 +87,26 @@ class AddedPaperOut(PaperOut):
     already_in_library: bool = False
     # Its authors, year and venue are still being looked up; read the paper again shortly.
     details_pending: bool = False
+
+
+class DuplicateCopyOut(BaseModel):
+    """One copy of a paper the library has more than once, with how much work is in it."""
+
+    paper: PaperSummaryOut
+    highlights: int
+    margin_notes: int
+    messages: int
+    has_summary: bool
+
+
+class DuplicateGroupOut(BaseModel):
+    copies: list[DuplicateCopyOut]
+
+
+class MergeIn(BaseModel):
+    keep_id: str
+    # Copies to delete once their notes, highlights, chat and progress are on ``keep_id``.
+    merge_ids: list[str] = Field(min_length=1, max_length=50)
 
 
 class PageTextOut(BaseModel):
@@ -110,6 +151,7 @@ DETAIL_FIELDS = (
     "venue",
     "doi",
     "arxiv_id",
+    "published_url",
     "volume",
     "issue",
     "page_range",
@@ -129,6 +171,14 @@ class PaperUpdate(BaseModel):
     venue: Long | None = None
     doi: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
     arxiv_id: Short | None = None
+    # The publisher's page for the paper, when it has no DOI (NeurIPS, ICLR, ICML).
+    published_url: (
+        Annotated[
+            str,
+            StringConstraints(strip_whitespace=True, max_length=1000, pattern=r"^(https?://\S+)?$"),
+        ]
+        | None
+    ) = None
     volume: Short | None = None
     issue: Short | None = None
     page_range: Short | None = None
@@ -164,9 +214,10 @@ class PaperDetailsOut(BaseModel):
     title: str
     authors: list[str]
     year: int | None
-    venue: str | None
+    venue: Venue
     doi: str | None
     arxiv_id: str | None
+    published_url: str | None
     volume: str | None
     issue: str | None
     page_range: str | None
@@ -238,6 +289,8 @@ class MarginNoteOut(ORM):
 class CitationOut(BaseModel):
     quote: str
     page_number: int
+    # The page the quote ends on, when it runs over a page break.
+    page_end: int | None = None
 
 
 class ExplainIn(BaseModel):
@@ -412,10 +465,22 @@ class ReadingMapPreviewIn(BaseModel):
 class ReadingMapPreviewOut(BaseModel):
     topic: str
     papers: list[CheckedPaper]
+    # Papers much of the topic builds on that the AI did not pick, for the reader to add.
+    left_out: list[CheckedPaper] = []
     # The search services the candidates came from ("semantic_scholar", "openalex", "arxiv").
     sources: list[str]
     # How many records the search returned before the picks.
     candidates: int
+
+
+class ReadingMapPreviewEvent(BaseModel):
+    """One line of the streamed preview: exactly one of progress, preview and error."""
+
+    progress: MapProgress | None = None
+    preview: ReadingMapPreviewOut | None = None
+    error: str | None = None
+    # The status the plain preview would have failed with.
+    status: int | None = None
 
 
 Line = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
@@ -449,7 +514,7 @@ class ReviewPaperOut(BaseModel):
     title: str
     authors: list[str]
     year: int | None
-    venue: str | None
+    venue: Venue
     abstract: str | None
     doi: str | None
     arxiv_id: str | None
@@ -523,7 +588,7 @@ class ReadingMapPaperOut(BaseModel):
     title: str
     authors: list[str]
     year: int | None
-    venue: str | None = None
+    venue: Venue = None
     reason: str
     reading_status: str
     last_page: int | None
