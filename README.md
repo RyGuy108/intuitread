@@ -199,7 +199,7 @@ answers are good, set `ANTHROPIC_API_KEY` in `.env`, start the app and run:
 docker compose exec backend python -m app.check_ai > ai-check.md
 ```
 
-It tries every AI feature on *Attention Is All You Need* (about 19 Claude calls, billed to your
+It tries every AI feature on *Attention Is All You Need* (about 20 Claude calls, billed to your
 key), checks known answers and that every quote is in the paper, and saves all the outputs in
 `ai-check.md` for you to read.
 

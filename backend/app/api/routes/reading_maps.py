@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, HTTPException, Response, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.ai.base import AIProviderError, AIRefusedError
 from app.api.deps import ExplainerDep, MapFinderDep, SessionDep
@@ -19,7 +19,7 @@ from app.api.schemas import (
     ReadingMapPreviewOut,
     ReadingMapUpdate,
 )
-from app.db.models import Folder, Paper, ReadingMap
+from app.db.models import Folder, ListMessage, Paper, ReadingMap
 from app.services.literature_search import SearchUnavailableError
 from app.services.paper_extras import library_entries as _library
 from app.services.reading_map import MapPreview, MapProgress, NoResultsError
@@ -218,6 +218,8 @@ async def update_reading_map(
 @router.delete("/reading-maps/{map_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_reading_map(map_id: str, session: SessionDep) -> Response:
     """Delete the map. Its papers and folder stay in the library."""
-    await session.delete(await _load(session, map_id))
+    reading_map = await _load(session, map_id)
+    await session.execute(delete(ListMessage).where(ListMessage.map_id == map_id))
+    await session.delete(reading_map)
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

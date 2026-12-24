@@ -7,6 +7,7 @@ from app.api.routes import (
     duplicates,
     health,
     library,
+    list_chat,
     reading_maps,
     reviews,
     zotero,
@@ -23,3 +24,4 @@ api_router.include_router(discover.router, dependencies=[Depends(require_write_a
 api_router.include_router(zotero.router, dependencies=[Depends(require_write_access)])
 api_router.include_router(reading_maps.router, dependencies=[Depends(require_write_access)])
 api_router.include_router(reviews.router, dependencies=[Depends(require_write_access)])
+api_router.include_router(list_chat.router, dependencies=[Depends(require_write_access)])

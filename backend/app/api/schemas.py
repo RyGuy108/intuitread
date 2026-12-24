@@ -336,13 +336,40 @@ class ExplainOut(BaseModel):
     messages: list[ChatMessageOut] = Field(default_factory=list)
 
 
+class ListChatIn(BaseModel):
+    question: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4_000)
+    ]
+    level: Level = Level.UNDERGRAD
+
+
+class ListQuoteOut(BaseModel):
+    quote: str
+    # The listed paper whose abstract it is from.
+    paper_id: str
+
+
+class ListMessageOut(BaseModel):
+    """A message in the chat of a literature review or a reading map."""
+
+    id: str
+    role: str
+    # Markdown, where a listed paper is a link to "paper:<its id>".
+    content: str
+    quotes: list[ListQuoteOut]
+    # Papers suggested from outside the list, each found in a paper database.
+    papers: list[CheckedPaper]
+    extra: dict[str, Any]
+    created_at: datetime
+
+
 class AnswerEvent(BaseModel):
     """One line of a streamed answer: exactly one of text, result and error."""
 
     text: str | None = None
     # The text replaces what was sent before: another model took over and began again.
     restart: bool = False
-    result: ExplainOut | list[ChatMessageOut] | None = None
+    result: ExplainOut | list[ChatMessageOut] | list[ListMessageOut] | None = None
     error: str | None = None
     status: int | None = None
 
