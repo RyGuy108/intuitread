@@ -1,3 +1,7 @@
+import io
+import zipfile
+from urllib.parse import parse_qs, unquote, urlsplit
+
 from fastapi.testclient import TestClient
 
 from app.domain.paper import PaperMetadata
@@ -108,6 +112,92 @@ def test_markdown_export(client: TestClient, paper_id: str) -> None:
     assert "[[Longformer Revisited]]" in markdown
     assert "[[Longformer Revisited|it]]" in markdown
     assert "> global tokens are essential (p. 2)" in markdown
+
+
+def _exported(client: TestClient, folder_id: str, app: str, opened_at: str) -> dict[str, str]:
+    response = client.get(
+        f"/api/v1/folders/{folder_id}/export/{app}.zip", params={"opened_at": opened_at}
+    )
+    assert response.status_code == 200, response.text
+    archive = zipfile.ZipFile(io.BytesIO(response.content))
+    return {name: archive.read(name).decode() for name in archive.namelist()}
+
+
+def test_folder_export(client: TestClient, paper_id: str) -> None:
+    def folder(name: str, parent: str | None = None) -> str:
+        made = client.post("/api/v1/folders", json={"name": name, "parent_id": parent})
+        return str(made.json()["id"])
+
+    def paper(title: str, folder_id: str | None) -> str:
+        added = client.post(
+            "/api/v1/papers/import", json={"link": "2608.00001", "allow_duplicate": True}
+        ).json()
+        change = {"title": title, "folder_id": folder_id}
+        client.patch(f"/api/v1/papers/{added['id']}", json=change)
+        return str(added["id"])
+
+    top = folder("Thesis: ch. 2")
+    inner = folder("..", folder("Methods", top))
+    client.patch(f"/api/v1/papers/{paper_id}", json={"folder_id": top})
+    paper("Why (and How)? 50% [Faster]", inner)
+    copy = paper("Sparse attention for long documents", inner)
+    elsewhere = paper("Longformer", None)
+    summary = "See [[paper:" + copy + "|the copy]], [[Longformer]] and [[Not added]]."
+    client.patch(f"/api/v1/papers/{paper_id}", json={"summary": summary})
+    words = "global *tokens* cost $5 & x_i, (see [[1]])"
+    client.post(
+        f"/api/v1/papers/{paper_id}/highlights",
+        json={"page_number": 2, "quote": words, "note": "Key [[paper:" + copy + "]]"},
+    )
+    client.post(
+        f"/api/v1/papers/{paper_id}/margin-notes",
+        json={"page_number": 1, "y": 0.5, "text": "Check $n^2$"},
+    )
+
+    client.post(
+        "/api/v1/web-links",
+        json={"url": "https://a.example/x_(y)", "folder_id": top, "note": "See [[Longformer]]"},
+    ).raise_for_status()
+
+    site = "http://localhost:3000"
+    main = "Thesis ch. 2/Sparse Attention for Long Documents.md"
+    second = f"Sparse attention for long documents ({copy[:6]})"
+    names = {
+        main,
+        "Thesis ch. 2/Methods/Untitled/Why (and How) 50% Faster.md",
+        f"Thesis ch. 2/Methods/Untitled/{second}.md",
+        "Thesis ch. 2/Websites in Thesis ch. 2.md",
+    }
+
+    obsidian = _exported(client, top, "obsidian", site)
+    assert set(obsidian) == names
+    note = obsidian[main]
+    assert note.startswith('---\ntitle: "Sparse Attention for Long Documents"')
+    assert f"[[{second}|the copy]], [[Longformer]] and [[Not added]]." in note
+    assert f"Key [[{second}]]" in note
+    assert f"**[p. 1]({site}/papers/{paper_id}?page=1).** Check $n^2$" in note
+    # The words of the paper are not formatting, and the page opens the reader at the passage.
+    line = next(line for line in note.splitlines() if line.startswith("> "))
+    shown, _, address = line.removeprefix("> ").rpartition(" ([p. 2](")
+    assert shown == r"global \*tokens\* cost \$5 & x_i, (see \[[1]])"
+    assert parse_qs(urlsplit(address.removesuffix("))")).query) == {"page": ["2"], "quote": [words]}
+
+    websites = obsidian["Thesis ch. 2/Websites in Thesis ch. 2.md"]
+    assert "](https://a.example/x_%28y%29)\n\nSee [[Longformer]]\n" in websites
+
+    notion = _exported(client, top, "notion", site)
+    assert set(notion) == names
+    note = notion[main]
+    assert note.startswith("# Sparse Attention for Long Documents\n")
+    assert "\n---" not in note
+    assert f"[Longformer]({site}/papers/{elsewhere}) and [[Not added]]." in note
+    target = note.split("[the copy](")[1].split(")")[0]
+    assert f"Thesis ch. 2/{unquote(target)}" == f"Thesis ch. 2/Methods/Untitled/{second}.md"
+
+    # An address IntuitRead does not run at never gets into the files.
+    assert "evil" not in "".join(_exported(client, top, "notion", "https://evil.example").values())
+    assert client.get(f"/api/v1/folders/{top}/export/word.zip").status_code == 422
+    assert client.get("/api/v1/folders/none/export/notion.zip").status_code == 404
 
 
 def test_a_paper_is_not_added_twice(client: TestClient, importer: FakeImporter) -> None:

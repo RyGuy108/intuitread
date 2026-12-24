@@ -12,7 +12,16 @@ from dataclasses import dataclass
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import AICall, ChatMessage, Highlight, MarginNote, Paper, PaperPage, ReadingMap
+from app.db.models import (
+    AICall,
+    ChatMessage,
+    Highlight,
+    MarginNote,
+    Paper,
+    PaperPage,
+    PaperResource,
+    ReadingMap,
+)
 from app.services.chat_memory import ChatMemory
 from app.services.duplicates import MAX_YEARS_APART, MIN_TITLE_WORDS
 from app.services.evidence_validator import comparable_text, validate_quotes
@@ -130,6 +139,7 @@ async def merge_into(
     await session.execute(
         update(AICall).where(AICall.paper_id.in_([p.id for p in others])).values(paper_id=kept.id)
     )
+    await _move_resources(session, kept.id, [p.id for p in others])
     await _update_maps(session, kept.id, {p.id for p in others})
     await _update_links(session, kept, others)
     # A paper's rows are deleted with it, so what was moved has to be saved first.
@@ -259,6 +269,18 @@ def _carry_saved_ai(
             summaries.write(kept.id, checked)
     if prereqs.read(kept.id) is None and (guide := prereqs.read(other.id)) is not None:
         prereqs.write(kept.id, guide)
+
+
+async def _move_resources(session: AsyncSession, kept_id: str, gone: Sequence[str]) -> None:
+    """Carry over the code and data links the reader added or removed."""
+    ours = select(PaperResource.url).where(PaperResource.paper_id == kept_id)
+    known = {url.lower() for url in await session.scalars(ours)}
+    for link in await session.scalars(
+        select(PaperResource).where(PaperResource.paper_id.in_(gone))
+    ):
+        if link.url.lower() not in known:
+            known.add(link.url.lower())
+            session.add(PaperResource(paper_id=kept_id, url=link.url, hidden=link.hidden))
 
 
 async def _update_maps(session: AsyncSession, kept_id: str, gone: set[str]) -> None:

@@ -38,6 +38,7 @@ import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
 import { MathText } from "./math-text";
 import { NoteEditor } from "./note-editor";
+import { PaperResources } from "./paper-resources";
 import { PaperCostView } from "./paper-cost";
 import { SuggestedPapers } from "./paper-suggestions";
 
@@ -583,6 +584,8 @@ function OverviewPanel({ paper, level, onTab, onSummary, onJump, onStatus, onEdi
           <Pencil /> Edit details
         </button>
       </Fold>
+
+      <PaperResources key={paper.id} paperId={paper.id} onJump={onJump} />
 
       <section className="card" aria-labelledby="ai-summary">
         <h3 id="ai-summary" className="cardTitle">
