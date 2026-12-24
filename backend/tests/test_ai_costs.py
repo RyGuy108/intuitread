@@ -105,6 +105,29 @@ def _explainer(claude: FakeClaude, uses: list[AIUse] | None = None) -> Anthropic
     )
 
 
+def test_thinking_harder_on_the_same_model_leaves_the_everyday_copy_alone() -> None:
+    claude = FakeClaude()
+    explainer = AnthropicExplainer(
+        claude,  # type: ignore[arg-type]
+        model=OPUS,
+        effort="recommended",
+        max_tokens=16000,
+    )
+
+    async def run() -> None:
+        await explainer.chat(PAPER, ChatRequest("q", Level.GRAD))
+        await explainer.chat(PAPER, ChatRequest("q", Level.GRAD, hard=True))
+
+    asyncio.run(run())
+    sent = [
+        (call["output_config"]["effort"], call["system"][1]["cache_control"]["ttl"])
+        for call in claude.calls
+    ]
+    # Claude caches a paper for each effort; the copy for a hard question is needed only briefly.
+    assert sent == [("medium", "1h"), ("high", "5m")]
+    assert len(explainer._used_at) == 2
+
+
 def test_each_task_goes_to_its_model() -> None:
     claude, uses = FakeClaude(), []  # type: ignore[var-annotated]
     explainer = _explainer(claude, uses)

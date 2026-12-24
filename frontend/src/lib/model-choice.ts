@@ -1,10 +1,11 @@
-import type { AIStatus, Effort, Hosted, HostedModel, HostedTuning, ModelLocation } from "./api";
+import type { AIStatus, Effort, EffortLevel, Hosted, HostedModel, HostedTuning, ModelLocation } from "./api";
 import { modelName } from "./paper-cost";
 
 /** Where ChatGPT shows how much of a plan is used, and by which apps. */
 export const PLAN_USAGE_URL = "https://chatgpt.com/settings/usage";
 
 export const EFFORTS: Array<{ value: Effort; label: string }> = [
+  { value: "recommended", label: "Recommended: set for each task" },
   { value: "low", label: "Low: quickest and cheapest" },
   { value: "medium", label: "Medium" },
   { value: "high", label: "High" },
@@ -12,12 +13,19 @@ export const EFFORTS: Array<{ value: Effort; label: string }> = [
   { value: "max", label: "Max: slowest and dearest" },
 ];
 
-const EFFORT_NAMES: Record<Effort, string> = { low: "low", medium: "medium", high: "high", xhigh: "extra high", max: "max" };
+const EFFORT_NAMES: Record<EffortLevel, string> = { low: "low", medium: "medium", high: "high", xhigh: "extra high", max: "max" };
 
 /** "Sonnet 5.6, medium effort", for the line above a chat. Null when nothing can be tweaked there. */
 export function answeredBy(status: AIStatus | null): string | null {
   if (!status?.model) return null;
   return status.effort ? `${modelName(status.model)}, ${EFFORT_NAMES[status.effort]} effort` : modelName(status.model);
+}
+
+/** What ticking "Think harder" does, for its tooltip. */
+export function hardHint(status: AIStatus | null): string {
+  const model = status?.strong_model ? modelName(status.strong_model) : "the strongest model";
+  const effort = status?.hard_effort && status.hard_effort !== status.effort ? ` with ${EFFORT_NAMES[status.hard_effort]} effort` : "";
+  return `Tick to have ${model} answer this one question${effort}. Best for proofs, hard derivations and weighing up a method. Slower, and usually costs several times as much.`;
 }
 
 const price = (dollars: number) => `$${dollars < 1 ? dollars.toFixed(2) : dollars}`;

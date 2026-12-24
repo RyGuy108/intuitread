@@ -25,6 +25,7 @@ from app.ai.base import (
     Level,
     MapCandidate,
     PaperContext,
+    ReviewPlanRequest,
     ScreenRequest,
     Target,
     Task,
@@ -179,6 +180,35 @@ def test_each_job_goes_to_its_model_at_its_effort_and_is_counted() -> None:
     assert cost_usd(SOL, uses[1].tokens) == pytest.approx(expected)
 
 
+def test_the_recommended_effort_depends_on_the_task() -> None:
+    server = FakeOpenAI()
+    explainer = _explainer(server, effort="recommended")
+
+    async def run() -> None:
+        await explainer.digest(PAPER, DigestRequest(DigestStage.MAP))
+        await explainer.chat(PAPER, ChatRequest("q", Level.GRAD))
+        await explainer.chat(PAPER, ChatRequest("q", Level.GRAD, hard=True))
+        await explainer.explain(PAPER, ExplainRequest(Target.PAPER, Level.GRAD, hard=True))
+        server.text = '{"queries": ["a"], "criteria": ["b"]}'
+        await explainer.plan_review(ReviewPlanRequest("q"))
+        server.text = '{"ratings": []}'
+        papers = [MapCandidate("T", ["A"], 2020, "abstract")]
+        await explainer.screen_papers(ScreenRequest("q", ["c"], papers))
+        await explainer.screen_papers(ScreenRequest("q", ["c"], papers, closely=True))
+
+    asyncio.run(run())
+    assert [(body["model"], body["reasoning"]["effort"]) for body in server.bodies] == [
+        (LUNA, "medium"),
+        (SOL, "medium"),
+        (ASTRA, "high"),
+        (ASTRA, "high"),
+        (ASTRA, "medium"),
+        (LUNA, "low"),
+        (ASTRA, "low"),
+    ]
+    assert (explainer.usual_effort, explainer.hard_effort) == ("medium", "high")
+
+
 def test_long_prompts_cost_more_from_each_models_own_limit() -> None:
     assert cost_usd(SOL, Tokens(input=272_000)) == pytest.approx(0.544)
     assert cost_usd(SOL, Tokens(input=272_001)) == pytest.approx(1.088004)
@@ -322,6 +352,33 @@ def test_removing_the_key_never_moves_papers_to_another_company(tmp_path: Path) 
     explainer = later.app.state.explainer  # type: ignore[attr-defined]
     with pytest.raises(AIProviderError, match="OpenAI did not accept the API key"):
         asyncio.run(explainer.chat(PAPER, ChatRequest("q", Level.GRAD)))
+
+
+@pytest.mark.parametrize(
+    ("env", "effort", "hard"),
+    [
+        ({}, "medium", "high"),
+        # What every .env made from .env.example said before there was a recommended effort.
+        ({"openai_effort": "medium"}, "medium", "high"),
+        ({"openai_effort": "low"}, "low", "low"),
+    ],
+)
+def test_effort_from_env(tmp_path: Path, env: dict[str, str], effort: str, hard: str) -> None:
+    client = _client(tmp_path, FakeOpenAI(), openai_api_key="sk-good", **env)
+    status = client.get("/api/v1/ai/status").json()
+    assert (status["effort"], status["hard_effort"]) == (effort, hard)
+
+
+def test_a_level_chosen_in_the_app_is_kept_for_everything(tmp_path: Path) -> None:
+    server = FakeOpenAI()
+    client = _client(tmp_path, server, openai_api_key="sk-good")
+    client.put(f"{URL}/hosted", json={**CHATGPT, "effort": "medium"})
+    again = _client(tmp_path, server, openai_api_key="sk-good")
+    status = again.get("/api/v1/ai/status").json()
+    assert (status["effort"], status["hard_effort"]) == ("medium", "medium")
+    found = again.get(URL).json()["hosted"][2]
+    assert found["chosen"]["effort"] == "medium"
+    assert found["recommended"]["effort"] == "recommended"
 
 
 def test_nothing_can_be_chosen_where_that_is_turned_off(tmp_path: Path) -> None:

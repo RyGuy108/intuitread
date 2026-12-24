@@ -471,9 +471,10 @@ class PaperCostOut(BaseModel):
 class AIStatusOut(BaseModel):
     provider: str
     model: str | None
-    # With Claude or ChatGPT: the effort, and the model behind "Think harder".
+    # With Claude or ChatGPT: the effort, and the model and effort behind "Think harder".
     effort: str | None = None
     strong_model: str | None = None
+    hard_effort: str | None = None
     # With the reader's own model: how many of the open paper's pages it can read for one answer,
     # when that is not all of them.
     pages_read: int | None = None
