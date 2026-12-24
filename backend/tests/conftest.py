@@ -1,4 +1,5 @@
 import asyncio
+import time
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 
@@ -47,10 +48,18 @@ class FakeImporter:
         # What a lookup by DOI, arXiv ID or title finds.
         self.looked_up: PaperMetadata | None = None
         self.queries: list[str] = []
+        # Links of recommended papers to download ahead of time.
+        self.prefetched: list[str] = []
 
     async def lookup(self, query: str) -> PaperMetadata | None:
         self.queries.append(query)
         return self.looked_up
+
+    def prefetch(self, links: Sequence[str]) -> None:
+        self.prefetched = list(links)
+
+    async def aclose(self) -> None:
+        pass
 
     async def identify(self, data: bytes) -> PaperMetadata | None:
         return self.identified
@@ -251,4 +260,13 @@ def paper_id(client: TestClient, paper_pdf: bytes) -> str:
         "/api/v1/papers/upload", files={"file": ("sparse.pdf", paper_pdf, "application/pdf")}
     )
     assert response.status_code == 201, response.text
-    return str(response.json()["id"])
+    return wait_for_details(client, response.json()["id"])
+
+
+def wait_for_details(client: TestClient, paper_id: str) -> str:
+    """Wait for the background lookup of an uploaded paper's authors, year and venue."""
+    for _ in range(500):
+        if not client.app.state.details.running(paper_id):  # type: ignore[attr-defined]
+            return paper_id
+        time.sleep(0.01)
+    raise AssertionError("the details lookup never ended")

@@ -1,14 +1,13 @@
 "use client";
 
+import { storedLevel } from "@/lib/ahead";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
 import {
   client,
-  LEVELS,
   READING_STATUS,
   type CheckedPaper,
-  type Level,
   type MapProgress,
   type ReadingMap,
   type ReadingMapPreview,
@@ -25,12 +24,6 @@ const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "n
 
 const listNames = (names: string[]) =>
   names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-
-function storedLevel(): Level {
-  if (typeof window === "undefined") return "undergrad";
-  const stored = window.localStorage.getItem("intuitread.level");
-  return LEVELS.find((l) => l.value === stored)?.value ?? "undergrad";
-}
 
 const STARTING: MapProgress = { step: "planning", queries: [], services: {}, unique: null, shortlist: null };
 
@@ -262,7 +255,7 @@ function MapPreviewView({
           setSaving((s) => ({ ...s, [index]: { kind: "adding" } }));
           try {
             if (makeFolder && !folder) folder = await client.createFolder(preview.topic.slice(0, 120), null);
-            id = (await client.importLink(paper.link, folder?.id ?? null)).id;
+            id = (await client.importLink(paper.link, folder?.id ?? null, storedLevel())).id;
             filed += 1;
             setSaving((s) => ({ ...s, [index]: { kind: "added", id: id! } }));
           } catch (caught) {

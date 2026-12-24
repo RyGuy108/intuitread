@@ -3,7 +3,15 @@
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 
-from app.api.deps import MemoryDep, PrepDep, PrereqDep, SessionDep, StorageDep, SummaryDep
+from app.api.deps import (
+    DetailsDep,
+    MemoryDep,
+    PrepDep,
+    PrereqDep,
+    SessionDep,
+    StorageDep,
+    SummaryDep,
+)
 from app.api.routes.ai import _write_memory
 from app.api.schemas import DuplicateCopyOut, DuplicateGroupOut, MergeIn, PaperOut, PaperSummaryOut
 from app.db.models import Paper
@@ -39,6 +47,7 @@ async def merge_duplicates(
     session: SessionDep,
     storage: StorageDep,
     memory: MemoryDep,
+    details: DetailsDep,
     prep: PrepDep,
     prereqs: PrereqDep,
     summaries: SummaryDep,
@@ -74,6 +83,7 @@ async def merge_duplicates(
     for paper_id, key in keys:
         storage.delete(key)
         memory.delete(paper_id)
+        details.forget(paper_id)
         prep.forget(paper_id)
         prereqs.delete(paper_id)
         summaries.delete(paper_id)

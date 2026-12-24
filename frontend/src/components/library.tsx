@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { fetchPdfAhead, loadViewerAhead, storedLevel, whenIdle } from "@/lib/ahead";
 import {
   client,
   READING_STATUS,
@@ -184,6 +185,34 @@ export function Library() {
     return () => clearTimeout(timer);
   }, [load]);
 
+  // An upload shows up at once, under the title printed on it. Its authors, year and venue come
+  // a few seconds later; the list is read again when they do.
+  const [awaiting, setAwaiting] = useState<string[]>([]);
+  const awaitDetails = (id: string) => setAwaiting((ids) => [...ids, id]);
+  useEffect(() => {
+    if (!awaiting.length) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const pending = await Promise.all(
+        awaiting.map((id) => client.prep(id, storedLevel(), false).then((prep) => prep.details_pending, () => false)),
+      );
+      const list = pending.includes(false) ? await client.papers().catch(() => null) : null;
+      if (cancelled) return;
+      if (list) {
+        setPapers(list);
+        void refreshPaperTitles();
+        // With its real title and IDs, the paper may turn out to be a copy.
+        client.duplicates().then(setCopies, () => undefined);
+      }
+      // A new list, even of the same papers, sets the next check going.
+      setAwaiting((ids) => ids.filter((id) => !awaiting.includes(id) || pending[awaiting.indexOf(id)]));
+    }, 1500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [awaiting]);
+
   const closeDrawer = useCallback(() => {
     setDrawer(null);
     menuButton.current?.focus();
@@ -264,6 +293,16 @@ export function Library() {
     [papers],
   );
 
+  // The paper most likely to be opened next, and the viewer for it.
+  const resumeId = resume?.id;
+  useEffect(() => {
+    if (!loaded) return;
+    return whenIdle(() => {
+      loadViewerAhead();
+      if (resumeId) fetchPdfAhead(resumeId);
+    });
+  }, [loaded, resumeId]);
+
   async function run(label: string, action: () => Promise<unknown>) {
     setBusy(label);
     setDuplicates([]);
@@ -312,8 +351,10 @@ export function Library() {
     await run(`Adding ${pdfs.length === 1 ? pdfs[0].name : `${pdfs.length} PDFs`}…`, async () => {
       const known: typeof duplicates = [];
       for (const file of pdfs) {
-        const added = await client.upload(file, targetFolder);
-        if (added.already_in_library) known.push({ paper: added, addAnyway: () => client.upload(file, targetFolder, true) });
+        const added = await client.upload(file, targetFolder, storedLevel());
+        fetchPdfAhead(added.id);
+        if (added.details_pending) awaitDetails(added.id);
+        if (added.already_in_library) known.push({ paper: added, addAnyway: () => client.upload(file, targetFolder, storedLevel(), true) });
       }
       setDuplicates(known);
     });
@@ -619,10 +660,12 @@ export function Library() {
                 if (!link.trim()) return;
                 void run("Importing…", async () => {
                   const wanted = link.trim();
-                  const added = await client.importLink(wanted, targetFolder);
+                  const added = await client.importLink(wanted, targetFolder, storedLevel());
+                  fetchPdfAhead(added.id);
+                  if (added.details_pending) awaitDetails(added.id);
                   setDuplicates(
                     added.already_in_library
-                      ? [{ paper: added, addAnyway: () => client.importLink(wanted, targetFolder, true) }]
+                      ? [{ paper: added, addAnyway: () => client.importLink(wanted, targetFolder, storedLevel(), true) }]
                       : [],
                   );
                   setLink("");
@@ -1066,7 +1109,12 @@ function PaperRow({
         <input type="checkbox" aria-label={`Select ${paper.title}`} checked={selected} onChange={onToggle} />
       </td>
       <td className="titleCell">
-        <Link className="paperTitle" href={`/papers/${paper.id}`}>
+        <Link
+          className="paperTitle"
+          href={`/papers/${paper.id}`}
+          onMouseEnter={() => fetchPdfAhead(paper.id)}
+          onFocus={() => fetchPdfAhead(paper.id)}
+        >
           <MathText text={paper.title} />
         </Link>
         <span className="authors">

@@ -1306,19 +1306,24 @@ function StructuredSummaryView({
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    client.structuredSummary(paperId).then(
-      (saved) => {
-        if (saved) {
-          setFound(saved);
-          setState("ready");
-        } else setState("none");
-      },
-      (caught: Error) => {
+    client
+      .structuredSummary(paperId)
+      .then(async (saved) => {
+        let written = saved;
+        if (!written) {
+          // Most likely being written in the background since the upload.
+          setState("working");
+          written = await client.awaitStructuredSummary(paperId, level);
+        }
+        setFound(written);
+        setState(written ? "ready" : "none");
+      })
+      .catch((caught: Error) => {
         setError(caught.message);
         setState("error");
-      },
-    );
+      });
     // Runs once per paper; a level change offers a redo instead of spending a call by itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paperId]);
 
 
@@ -1637,8 +1642,14 @@ function GuidePanel({
           setFound(saved);
           setState("ready");
         } else {
-          // Nothing saved yet: work it out now, so the tab is useful the first time it opens.
-          void work(level);
+          // Most likely being written in the background since the upload. If not, ask for it now,
+          // so the tab is useful the first time it opens.
+          setState("working");
+          return client.awaitPrerequisites(paper.id, level).then((written) => {
+            if (!written) return work(level);
+            setFound(written);
+            setState("ready");
+          });
         }
       })
       .catch((caught: Error) => {

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { storedLevel } from "@/lib/ahead";
 import { client, type CheckedPaper } from "@/lib/api";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 
@@ -54,7 +55,7 @@ export function SuggestedPapers({
     if (!paper.link) return false;
     setState((s) => ({ ...s, [index]: { kind: "adding" } }));
     try {
-      const added = await client.importLink(paper.link, folderId);
+      const added = await client.importLink(paper.link, folderId, storedLevel());
       setState((s) => ({ ...s, [index]: { kind: "added", id: added.id } }));
       void refreshPaperTitles();
       return true;

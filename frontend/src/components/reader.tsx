@@ -4,10 +4,10 @@ import Link from "next/link";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { storedLevel, whenIdle } from "@/lib/ahead";
 import {
   client,
   exportUrl,
-  LEVELS,
   pdfUrl,
   type Attachment,
   type ReadingStatus,
@@ -26,7 +26,7 @@ import { pageLocator } from "@/lib/citation";
 import { dropDraft, highlightDraft, marginDraft, readDraft } from "@/lib/drafts";
 import { readPageSelection, snapToWords, type PageSegment } from "@/lib/page-selection";
 import { refreshPaperTitles } from "@/lib/paper-titles";
-import { openPdf, readOutline, readStructure, type OpenedPdf, type PageSize } from "@/lib/pdf";
+import { openPdf, readOutline, readStructure, type PageSize } from "@/lib/pdf";
 import { readLinks, type LinkReader, type PageLink } from "@/lib/references";
 import { tourSeen } from "@/lib/tour";
 import { outlineFromBlocks, type Block, type OutlineEntry } from "@/lib/structure";
@@ -50,7 +50,7 @@ import {
 } from "./icons";
 import { CiteTools, SelectionCite } from "./cite-tools";
 import { PaperDetailsDialog } from "./paper-details";
-import { FiguresView } from "./gallery-panel";
+import { FiguresView, prepareFigures } from "./gallery-panel";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
 import { ThemePicker } from "./theme-picker";
@@ -145,11 +145,7 @@ export function Reader({ paperId }: { paperId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>("select");
   const [scaleIndex, setScaleIndex] = useState(startingScale);
-  const [level, setLevel] = useState<Level>(() => {
-    if (typeof window === "undefined") return "undergrad";
-    const stored = window.localStorage.getItem("intuitread.level");
-    return LEVELS.find((l) => l.value === stored)?.value ?? "undergrad";
-  });
+  const [level, setLevel] = useState<Level>(storedLevel);
   const [tab, setTab] = useState<Tab>("overview");
   const [askMode, setAskMode] = useState<AskMode>("ask");
   const [figuresOpen, setFiguresOpen] = useState(false);
@@ -232,7 +228,10 @@ export function Reader({ paperId }: { paperId: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    let opened: OpenedPdf | null = null;
+    // The PDF opens alongside the notes and chat rather than after them. A failure is reported
+    // below, unless the paper itself could not be loaded, which says more.
+    const opening = openPdf(pdfUrl(paperId));
+    opening.catch(() => undefined);
     Promise.all([
       client.paper(paperId),
       client.highlights(paperId),
@@ -256,14 +255,13 @@ export function Reader({ paperId }: { paperId: string }) {
           (updated) => !cancelled && setPaper((current) => (current ? { ...current, reading_status: updated.reading_status } : updated)),
           () => undefined,
         );
-        const loaded = await openPdf(pdfUrl(paperId));
-        opened = loaded;
+        const loaded = await opening;
         if (!cancelled) setDoc({ pdf: loaded.doc, sizes: loaded.sizes });
       })
       .catch((caught: Error) => !cancelled && setError(caught.message));
     return () => {
       cancelled = true;
-      void (opened as OpenedPdf | null)?.destroy();
+      void opening.then((opened) => opened.destroy(), () => undefined);
     };
   }, [paperId]);
 
@@ -271,6 +269,7 @@ export function Reader({ paperId }: { paperId: string }) {
   useEffect(() => {
     if (!doc) return;
     let cancelled = false;
+    let stopFigures = () => {};
     void (async () => {
       void doc.pdf.getPageLabels().then(
         (labels) => !cancelled && setPageLabels(labels),
@@ -283,10 +282,14 @@ export function Reader({ paperId }: { paperId: string }) {
       if (!cancelled) setOutline(bookmarks.length ? bookmarks : outlineFromBlocks(pages));
       // Last, as nothing waits for it: the links light up when they are ready.
       const found = await readLinks(doc.pdf, doc.sizes).catch(() => null);
-      if (!cancelled) setLinks(found);
+      if (cancelled) return;
+      setLinks(found);
+      // Then cut the figures and tables out, so the Figures view opens with its pictures there.
+      stopFigures = whenIdle(() => void prepareFigures(doc.pdf, doc.sizes, pages, () => cancelled));
     })();
     return () => {
       cancelled = true;
+      stopFigures();
     };
   }, [doc]);
 
@@ -481,17 +484,34 @@ export function Reader({ paperId }: { paperId: string }) {
   }
 
   // IntuitRead reads the paper in the background as soon as it is added. Show how far it got,
-  // checking every few seconds until it is done.
+  // checking every few seconds until it is done. A paper opened right after its upload also gets
+  // its authors, year and venue this way, once they are found.
   const [prep, setPrep] = useState<Prep | null>(null);
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let detailsPending = false;
     const check = () =>
-      client.prep(paperId).then(
+      client.prep(paperId, storedLevel()).then(
         (status) => {
           if (cancelled) return;
           setPrep(status);
-          if (status.state === "reading" || status.state === "idle") timer = setTimeout(check, 3000);
+          if (detailsPending && !status.details_pending) {
+            client.paper(paperId).then(
+              // Keep what the reader may be changing on this page.
+              (found) =>
+                !cancelled &&
+                setPaper((current) => ({
+                  ...found,
+                  summary: current?.summary ?? found.summary,
+                  reading_status: current?.reading_status ?? found.reading_status,
+                })),
+              () => undefined,
+            );
+          }
+          detailsPending = status.details_pending;
+          if (detailsPending) timer = setTimeout(check, 1500);
+          else if (status.state === "reading" || status.state === "idle") timer = setTimeout(check, 3000);
           else if (status.state === "failed") timer = setTimeout(check, 30000);
         },
         () => undefined,

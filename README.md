@@ -96,7 +96,7 @@ If you set `WRITE_API_KEY` in `.env`, add `"env": {"INTUITREAD_API_KEY": "<the s
 | Area | Feature |
 |---|---|
 | First-time guide | A short tour points out the main tools the first time the library opens, and another does so in the first paper. Skip or Escape ends it. **Show the tour** in the library sidebar, or in the reader's ⋯ menu, opens it again. |
-| Add papers | Upload PDFs (or drop them; the citation details are looked up in arXiv and Crossref, see **Citation details**), or paste an arXiv link/ID, a DOI (no key needed; the PDF comes from arXiv, an open copy OpenAlex knows, or the publisher's page) or a direct PDF link. A paper that is already in the library is not added again unless you ask for a second copy. |
+| Add papers | Upload PDFs (or drop them; the paper is there at once, and its citation details follow from arXiv and Crossref, see **Citation details**), or paste an arXiv link/ID, a DOI (no key needed; the PDF comes from arXiv, an open copy OpenAlex knows, or the publisher's page) or a direct PDF link. A paper that is already in the library is not added again unless you ask for a second copy. |
 | Duplicate papers | When the library has a paper more than once (the same arXiv ID, DOI or title), a notice on All papers lists the copies. Choose the one to keep: highlights, notes, chat, your summary and reading progress move to it, reading maps follow it, and the other copies are deleted after you confirm. |
 | Zotero import | Copy a whole Zotero library or one collection, using a read-only Zotero API key. PDFs stored in Zotero come across as they are; other items are fetched by arXiv ID or DOI. |
 | Outline and pages | A sidebar beside the paper, collapsed to a labeled strip when a paper opens. It lists the paper's sections (from the PDF's bookmarks or, when it has none, from its headings) and page thumbnails; click either to jump. |
@@ -109,7 +109,7 @@ If you set `WRITE_API_KEY` in `.env`, add `"env": {"INTUITREAD_API_KEY": "<the s
 | Cite this paper | **Cite** in the toolbar (press C): the in-text citation, the full reference, the LaTeX citation and the BibTeX or BibLaTeX entry, each with Copy, plus `.bib` and `.ris` downloads. Styles: APA 7, IEEE, Chicago author-date, MLA 9, Harvard, Nature, Vancouver and ACM, formatted by [Citation.js](https://citation.js.org) from the official CSL styles. LaTeX commands: `\cite`, natbib `\citep`/`\citet`, biblatex `\parencite`/`\textcite`/`\autocite`. The reference is copied with its italics. The reader remembers your style and command. |
 | Cite a passage | Select text and choose **Cite**: the citation with its page, the quote with its citation, or the LaTeX citation with the page (`\citep[p.~3]{key}`). The page is the one printed on the paper when the PDF carries page labels or its page count matches the published page range; otherwise the PDF page, and the menu says which. |
 | Citations in the paper | In-line citations such as [12] or (Kingma & Ba, 2014) are clickable. Hover to read the reference, click to jump to it in the reference list, then **Back to page N** (or Alt+Left) to return. Uses the PDF's own links when it has them; otherwise the reference list is read from the text (numbered, lettered and author-year lists). Links to sections, figures and web addresses work too. Scanned PDFs and superscript citation numbers without links are not recognised. |
-| Summary | One structured summary per paper (problem, method, key results, limitations), every point cited with the paper's own sentences and pages; points whose quotes can't be found are left out. Written once per paper and level, then saved. Below it, your own editable summary, with **Copy into my summary**. |
+| Summary | One structured summary per paper (problem, method, key results, limitations), every point cited with the paper's own sentences and pages; points whose quotes can't be found are left out. Written in the background as soon as the paper is added, then saved. Below it, your own editable summary, with **Copy into my summary**. |
 | Figures | **Figures** in the reader toolbar swaps the pages for a grid of every figure and table with its caption. **Go to page** jumps to it; **Explain** sends it to Ask. Found from the PDF's text, so scanned PDFs show none. |
 | Notes | Every highlight and margin note in page order. Edit or delete any of them in place. |
 | Chat and Explain | One chat per paper. Select text and choose **Explain**, or **Ask in chat** to attach it and then press Explain or ask a question. **Snip** mode (S): click an equation, figure or table, or drag a box, and its image is explained. Answers cite the paper and come from it alone; tick **Outside papers** to let a question bring in other work. |
@@ -121,10 +121,23 @@ If you set `WRITE_API_KEY` in `.env`, add `"env": {"INTUITREAD_API_KEY": "<the s
 | Checked recommendations | AI recommendations are only leads. Every recommended paper is looked up by title in Semantic Scholar, OpenAlex and arXiv, and shown only if a record matches. The record supplies the authors, year and the arXiv ID or DOI used to add it; invented or misremembered titles are left out and counted. |
 | Level | Explanations for a high-school student, undergrad, grad student or expert. |
 | Library | All papers, Unfiled and nested folders (click a selected folder again to leave it), a Continue reading card, search, status filter and sort. Each paper has a reading status and remembers its last page. Add papers from one menu: upload, arXiv/DOI/link, or Zotero. |
-| Overview | The first reader tab: paper details, reading status, the cited AI summary (written when you ask), your own summary with bold, italic, lists and equations, the abstract, and the same citation tools as the Cite button. |
+| Overview | The first reader tab: paper details, reading status, the cited AI summary (written ahead of time), your own summary with bold, italic, lists and equations, the abstract, and the same citation tools as the Cite button. |
 | Ask with files | Attach up to five PDFs or text/Markdown files to a question in Ask. The assistant can use them but never quotes them as the paper. Ask and Find share one stream; Find answers show as exact quotes with Copy and a page link. |
 | Use from Claude | An MCP server lets Claude Desktop and Claude Code search the library, add papers, read them and leave highlights and notes. See [Use IntuitRead from Claude](#use-intuitread-from-claude). |
 | Your notes, your files | Notes are Markdown. `[[Paper title]]` links notes to papers, each paper lists its backlinks, and you can export a paper's notes as a `.md` file. |
+
+### Ready before you ask
+
+Adding a paper starts everything that takes time, so the tabs are filled when you open them:
+
+- the upload answers as soon as the PDF is saved; authors, year and venue follow a few seconds later;
+- Claude reads the paper (two calls), and the Guide and summary (one call each, for your reading
+  level) start as soon as the paper is in Claude's prompt cache, so they pay the cheap cached price;
+- papers the Guide recommends are downloaded, so **Add** is quick;
+- the browser caches the PDF and, once the paper is open, cuts out its figures and tables.
+
+The paper you open goes ahead of others in line. Papers from Zotero get their Guide and summary when
+first opened. `PREP_ON_UPLOAD=false` turns the AI part off; each piece is then written when asked for.
 
 Out of scope for now: two-way Zotero sync, the mind-map view, accounts.
 

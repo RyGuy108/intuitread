@@ -6,6 +6,7 @@ from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+from app.domain.paper import PaperMetadata
 
 
 def _id() -> str:
@@ -73,6 +74,25 @@ class Paper(Base):
     pages: Mapped[list["PaperPage"]] = relationship(
         cascade="all, delete-orphan", order_by="PaperPage.page_number", lazy="raise"
     )
+
+    def set_details(self, found: PaperMetadata) -> None:
+        """Take the bibliographic details of a record found for this paper."""
+        self.title = found.title
+        if found.authors:
+            self.authors = list(found.authors)
+        self.year = found.year
+        self.venue = found.venue
+        self.abstract = found.abstract
+        self.doi = found.doi
+        self.arxiv_id = found.arxiv_id
+        self.source_url = self.source_url or found.landing_page_url
+        self.published_url = found.published_url
+        self.volume = found.volume
+        self.issue = found.issue
+        self.page_range = found.page_range
+        self.publisher = found.publisher
+        self.entry_type = found.entry_type
+        self.details_source = found.source or "pdf"
 
 
 class PaperPage(Base):

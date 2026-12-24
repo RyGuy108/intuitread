@@ -8,6 +8,7 @@ from app.db.models import Paper
 from app.db.session import get_session
 from app.providers.zotero import ZoteroClient
 from app.services.chat_memory import ChatMemory
+from app.services.details_lookup import DetailsLookup
 from app.services.importer import LinkImporter
 from app.services.literature_review import ReviewRunner
 from app.services.paper_check import PaperChecker
@@ -38,6 +39,11 @@ def get_explainer(request: Request) -> Explainer:
 def get_prep(request: Request) -> PaperPrep:
     prep: PaperPrep = request.app.state.prep
     return prep
+
+
+def get_details(request: Request) -> DetailsLookup:
+    details: DetailsLookup = request.app.state.details
+    return details
 
 
 def get_importer(request: Request) -> LinkImporter:
@@ -84,6 +90,7 @@ StorageDep = Annotated[PdfStorage, Depends(get_storage)]
 MemoryDep = Annotated[ChatMemory, Depends(get_memory)]
 ExplainerDep = Annotated[Explainer, Depends(get_explainer)]
 PrepDep = Annotated[PaperPrep, Depends(get_prep)]
+DetailsDep = Annotated[DetailsLookup, Depends(get_details)]
 ImporterDep = Annotated[LinkImporter, Depends(get_importer)]
 ZoteroDep = Annotated[ZoteroClient, Depends(get_zotero)]
 

@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 
 from app.domain.paper import PaperMetadata
-from tests.conftest import FakeImporter
+from tests.conftest import FakeImporter, wait_for_details
 from tests.pdf_factory import make_pdf
 
 
@@ -138,12 +138,12 @@ def test_uploading_the_same_file_or_paper_again(
         return response.status_code, response.json()["id"]
 
     assert upload(paper_pdf) == (200, paper_id)
-    other_file = make_pdf(["Another scan of it."])
-    importer.identified = PaperMetadata(title="Sparse attention for long documents.", year=2026)
+    # Another file of the paper is known by the title printed on it, without asking any service.
+    other_file = make_pdf([["Another scan."]], title="Sparse attention for long documents.")
     assert upload(other_file) == (200, paper_id)
-    # The title of a yearly report, or one too short to tell papers apart, proves nothing.
-    client.patch(f"/api/v1/papers/{paper_id}", json={"year": 2010})
-    assert upload(other_file)[0] == 201
+    # A title too short to tell papers apart proves nothing.
+    client.patch(f"/api/v1/papers/{paper_id}", json={"title": "Sparse attention"})
+    assert upload(make_pdf([["Another."]], title="Sparse attention"))[0] == 201
     assert upload(paper_pdf, allow_duplicate="true")[0] == 201
 
 
@@ -164,7 +164,9 @@ def test_upload_uses_the_arxiv_record(
         title="Sparse Attention", authors=("Ada Researcher",), year=2026, arxiv_id="2608.00001"
     )
     files = {"file": ("sparse.pdf", paper_pdf, "application/pdf")}
-    paper = client.post("/api/v1/papers/upload", files=files).json()
+    added = client.post("/api/v1/papers/upload", files=files).json()
+    assert added["title"] == "Sparse Attention for Long Documents"  # as printed, for now
+    paper = client.get(f"/api/v1/papers/{wait_for_details(client, added['id'])}").json()
     assert (paper["title"], paper["authors"], paper["year"], paper["arxiv_id"]) == (
         "Sparse Attention",
         ["Ada Researcher"],

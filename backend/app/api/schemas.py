@@ -85,6 +85,8 @@ class PaperOut(PaperSummaryOut):
 class AddedPaperOut(PaperOut):
     # True when nothing was added because the library had this paper: it is the one returned.
     already_in_library: bool = False
+    # Its authors, year and venue are still being looked up; read the paper again shortly.
+    details_pending: bool = False
 
 
 class DuplicateCopyOut(BaseModel):
@@ -123,6 +125,8 @@ class PaperImport(BaseModel):
     folder_id: str | None = None
     # Add it even when the library has it already.
     allow_duplicate: bool = False
+    # The reading level its Guide and summary are written for.
+    level: Level = Level.UNDERGRAD
 
 
 ReadingStatus = Literal["not_started", "in_progress", "read"]
@@ -373,6 +377,10 @@ class PrepOut(BaseModel):
     stages_total: int
     stage: str | None
     error: str | None
+    # What is being written in the background now: "guide", "summary".
+    writing: list[str] = []
+    # The paper's authors, year and venue are still being looked up.
+    details_pending: bool = False
 
 
 class MemoryIn(BaseModel):

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { storedLevel } from "@/lib/ahead";
 import {
   client,
   reviewExportUrl,
@@ -375,7 +376,7 @@ export function ReviewDetail({
     if (!paper.link || paper.library_paper_id) return false;
     setAdding((state) => ({ ...state, [paper.id]: { kind: "adding" } }));
     try {
-      const added = await client.importLink(paper.link, await reviewFolder(question));
+      const added = await client.importLink(paper.link, await reviewFolder(question), storedLevel());
       madeFolder.current = false;
       patch(paper.id, { library_paper_id: added.id });
       setAdding((state) => {

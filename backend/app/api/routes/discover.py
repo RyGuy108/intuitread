@@ -11,10 +11,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.base import (
     AIProviderError,
     AIRefusedError,
+    Level,
     LibraryChatRequest,
     LibraryContext,
     LibraryPaper,
-    PrereqRequest,
 )
 from app.api.deps import (
     CheckerDep,
@@ -25,12 +25,14 @@ from app.api.deps import (
     SessionDep,
     load_paper,
 )
+from app.api.routes.ai import require_text, write_for_reader
 from app.api.schemas import LibraryChatIn, LibraryMessageOut, PrereqIn
 from app.core.config import Settings
 from app.db.models import LibraryMessage, Paper
 from app.services.chat_memory import ChatMemory, MemoryTurn, render
 from app.services.paper_check import CheckedPaper, LibraryEntry, mark_owned
-from app.services.paper_prep import PaperPrep, load_context
+from app.services.paper_extras import GUIDE, library_entries
+from app.services.paper_prep import PaperPrep
 from app.services.prerequisites import Prerequisites
 
 router = APIRouter(tags=["discover"])
@@ -39,26 +41,28 @@ router = APIRouter(tags=["discover"])
 LIBRARY_MEMORY_ID = "library"
 
 
-async def _library(session: AsyncSession) -> list[LibraryEntry]:
-    rows = await session.execute(
-        select(Paper.id, Paper.title, Paper.doi, Paper.arxiv_id, Paper.authors, Paper.year)
-    )
-    return [LibraryEntry(r.id, r.title, r.doi, r.arxiv_id, r.authors or (), r.year) for r in rows]
-
-
 # Prerequisites ------------------------------------------------------------------------------
 
 
 @router.get("/papers/{paper_id}/prerequisites", response_model=Prerequisites | None)
 async def get_prerequisites(
-    paper_id: str, session: SessionDep, prereqs: PrereqDep
+    paper_id: str,
+    session: SessionDep,
+    prereqs: PrereqDep,
+    prep: PrepDep,
+    wait: bool = False,
+    level: Level = Level.UNDERGRAD,
 ) -> Prerequisites | None:
-    """The saved prerequisites, or null before they are first worked out."""
+    """The saved prerequisites, or null before they are first worked out. With ``wait``, a guide
+    being written in the background is waited for."""
     await load_paper(session, paper_id)
+    if wait and prereqs.read(paper_id) is None:
+        await session.commit()  # hold no database connection while waiting
+        await prep.await_extra(paper_id, GUIDE, level)
     found = prereqs.read(paper_id)
     if found is None:
         return None
-    papers = mark_owned(found.papers, await _library(session))
+    papers = mark_owned(found.papers, await library_entries(session))
     return found.model_copy(update={"papers": papers})
 
 
@@ -67,42 +71,13 @@ async def find_prerequisites(
     paper_id: str,
     payload: PrereqIn,
     session: SessionDep,
-    explainer: ExplainerDep,
-    checker: CheckerDep,
     prereqs: PrereqDep,
     prep: PrepDep,
-) -> Prerequisites:
+) -> Prerequisites | None:
     """Work out what to know and read before this paper (one AI call), and save it."""
-    await load_paper(session, paper_id)
-    prep.start(paper_id)
-    context = await load_context(session, paper_id, prep.digest(paper_id))
-    if not any(text.strip() for _, text in context.pages):
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "this PDF has no text layer (it may be a scan), so its prerequisites can't be found",
-        )
-    try:
-        draft = await explainer.prerequisites(context, PrereqRequest(level=payload.level))
-    except AIRefusedError as error:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
-    except AIProviderError as error:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
-    entries = await _library(session)
-    library = [e for e in entries if e.paper_id != paper_id]
-    checked = await checker.check(draft.papers, library)
-    # A paper is never its own prerequisite.
-    itself = [e for e in entries if e.paper_id == paper_id]
-    checked.papers = [p for p in checked.papers if not mark_owned([p], itself)[0].library_paper_id]
-    found = Prerequisites(
-        level=payload.level,
-        overview=draft.overview,
-        concepts=draft.concepts,
-        papers=checked.papers,
-        not_found=checked.not_found,
-        unchecked=checked.unchecked,
-    )
-    prereqs.write(paper_id, found)
-    return found
+    await require_text(session, paper_id, "given a guide")
+    await write_for_reader(prep, paper_id, GUIDE, payload.level)
+    return prereqs.read(paper_id)
 
 
 # Library chat -------------------------------------------------------------------------------
@@ -160,7 +135,7 @@ async def _library_context(session: AsyncSession, prep: PaperPrep) -> LibraryCon
 
 @router.get("/library/chat", response_model=list[LibraryMessageOut])
 async def library_chat_history(session: SessionDep) -> list[LibraryMessageOut]:
-    library = await _library(session)
+    library = await library_entries(session)
     return [_out(m, library) for m in await _messages(session)]
 
 
@@ -194,7 +169,7 @@ async def library_chat(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     except AIProviderError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
-    library = await _library(session)
+    library = await library_entries(session)
     checked = await checker.check(draft.papers, library)
     question = LibraryMessage(role="user", content=payload.question, papers=[], extra={})
     answer = LibraryMessage(
