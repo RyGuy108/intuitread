@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { storedLevel, whenIdle } from "@/lib/ahead";
 import { keepWhileReading } from "@/lib/keep-while-reading";
@@ -25,6 +25,7 @@ import {
   type Citation,
   type Connection,
   type Paper,
+  type PaperInTeam,
   type Rect,
 } from "@/lib/api";
 import { pageLocator } from "@/lib/citation";
@@ -79,16 +80,19 @@ import {
   type PendingTurn,
   type Tab,
 } from "./side-panel";
+import { SharingProvider, type Sharing } from "./team-notes";
 import { READER_TOUR, Tour } from "./tour";
 
 interface Layout {
   dock: Dock;
   width: number;
   margin: boolean;
+  /** Teammates' shared notes on the pages. */
+  team: boolean;
 }
 
 const LAYOUT_KEY = "intuitread.layout";
-const DEFAULT_LAYOUT: Layout = { dock: "right", width: 380, margin: true };
+const DEFAULT_LAYOUT: Layout = { dock: "right", width: 380, margin: true, team: true };
 
 /** Panel side, width and margin notes are remembered in this browser. */
 function loadLayout(): Layout {
@@ -99,6 +103,7 @@ function loadLayout(): Layout {
       dock: saved.dock === "left" ? "left" : "right",
       width: Math.min(MAX_PANEL, Math.max(MIN_PANEL, Number(saved.width) || DEFAULT_LAYOUT.width)),
       margin: saved.margin !== false,
+      team: saved.team !== false,
     };
   } catch {
     return DEFAULT_LAYOUT;
@@ -138,6 +143,8 @@ interface ExplainJob {
   question?: string;
 }
 
+const TEAM_REFRESH_MS = 30_000;
+
 const SCALES = [0.6, 0.8, 1, 1.2, 1.4, 1.7, 2];
 
 /** 120%, or on a narrow window the largest size at which a Letter page (612 pt) fits its width. */
@@ -154,6 +161,9 @@ export function Reader({ paperId }: { paperId: string }) {
   const [doc, setDoc] = useState<{ pdf: PDFDocumentProxy; sizes: PageSize[] } | null>(null);
   const [highlights, setHighlights] = useState<Highlight[]>([]);
   const [notes, setNotes] = useState<MarginNote[]>([]);
+  // The team folders the paper is in, and what is shared there.
+  const [places, setPlaces] = useState<PaperInTeam[]>([]);
+  const [teamFocus, setTeamFocus] = useState<{ id: string; key: number } | null>(null);
   const [backlinks, setBacklinks] = useState<Backlink[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>("select");
@@ -310,9 +320,33 @@ export function Reader({ paperId }: { paperId: string }) {
     };
   }, [paperId, arrival]);
 
+  const loadPlaces = useCallback(() => client.paperTeams(paperId).then(setPlaces, () => undefined), [paperId]);
+  useEffect(() => void loadPlaces(), [loadPlaces]);
+  // Teammates may be reading along, so their notes and replies turn up while the paper is open.
+  const inTeam = places.length > 0;
+  useEffect(() => {
+    if (!inTeam) return;
+    const timer = setInterval(() => document.visibilityState === "visible" && void loadPlaces(), TEAM_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [inTeam, loadPlaces]);
+  const changePlace = useCallback(
+    (changed: PaperInTeam) => setPlaces((all) => all.map((p) => (p.team_paper.id === changed.team_paper.id ? changed : p))),
+    [],
+  );
+  const sharing = useMemo<Sharing>(
+    () => ({ places, onChange: changePlace, onError: (caught) => setError((caught as Error).message) }),
+    [places, changePlace],
+  );
+  const teammatesNotes = useMemo(() => {
+    // A note shared in two folders is drawn once.
+    const notes = places.flatMap((place) => place.notes).filter((note) => !note.mine && (note.rects.length || note.y !== null));
+    return layout.team ? [...new Map(notes.map((note) => [note.note_id, note])).values()] : [];
+  }, [places, layout.team]);
+
   // Notes and answers added meanwhile outside this page. Only new ones: what is being written here
   // stays as it is.
   useOnReturn(() => {
+    void loadPlaces();
     client.highlights(paperId).then((saved) => setHighlights((now) => withNew(now, saved)), () => undefined);
     client.marginNotes(paperId).then((saved) => setNotes((now) => withNew(now, saved)), () => undefined);
     client.chat(paperId).then(
@@ -1129,6 +1163,9 @@ export function Reader({ paperId }: { paperId: string }) {
               icon: <Pencil />,
               onSelect: () => setDetailsOpen(true),
             },
+            ...(inTeam
+              ? [{ label: "Show teammates’ notes on the pages", checked: layout.team, onSelect: () => setLayout({ team: !layout.team }) }]
+              : []),
             "divider",
             {
               label: "Show the tour",
@@ -1264,6 +1301,12 @@ export function Reader({ paperId }: { paperId: string }) {
                   onOpenHandled={() => setOpenHighlight(null)}
                   highlights={highlights.filter((h) => h.page_number === number)}
                   notes={notes.filter((n) => n.page_number === number)}
+                  teamNotes={teammatesNotes.filter((n) => n.page_number === number)}
+                  onTeamNote={(note) => {
+                    setTeamFocus({ id: note.id, key: Date.now() });
+                    setTab("team");
+                    setPanelOpen(true);
+                  }}
                   blocks={structure?.[index]}
                   showMargin={layout.margin}
                   onSnip={(page, image, text, _y, label) => {
@@ -1307,6 +1350,7 @@ export function Reader({ paperId }: { paperId: string }) {
           )}
         </div>
         {panelShown && (
+        <SharingProvider value={sharing}>
         <SidePanel
           kept={
             kept && doc && (
@@ -1323,7 +1367,7 @@ export function Reader({ paperId }: { paperId: string }) {
               />
             )
           }
-          tab={tab}
+          tab={tab === "team" && !inTeam ? "overview" : tab}
           onTab={setTab}
           paper={paper}
           level={level}
@@ -1374,6 +1418,9 @@ export function Reader({ paperId }: { paperId: string }) {
           onJump={(page, quote, pageEnd) => jumpTo(page, true, quote, pageEnd)}
           onSummary={saveSummary}
           onEditDetails={() => setDetailsOpen(true)}
+          places={places}
+          onPlace={changePlace}
+          teamFocus={teamFocus}
           highlights={highlights}
           notes={notes}
           backlinks={backlinks}
@@ -1387,6 +1434,7 @@ export function Reader({ paperId }: { paperId: string }) {
           width={layout.width}
           onWidth={(width) => setLayout({ width })}
         />
+        </SharingProvider>
         )}
       </div>
 

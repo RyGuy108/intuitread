@@ -79,7 +79,8 @@ function Month() {
     <section aria-labelledby="account-month">
       <h3 id="account-month">{usage.plan} plan</h3>
       <p className="folderAbout">
-        The AI has worked on {usage.papers} of {usage.papers_included} new papers this month, and {share}% of the AI in your plan is used.
+        {usage.people > 1 && `Your team’s plan is shared by ${usage.people} people. `}
+        The AI has worked on {usage.papers} of {usage.papers_included} new papers this month, and {share}% of the AI in {usage.people > 1 ? "the" : "your"} plan is used.
         Both start again on {renews}. Reading, notes and citations are not limited.
       </p>
     </section>

@@ -205,6 +205,29 @@ People see only what is theirs, in the app and through the API.
   the library. It is offered while you have the only account.
 - Under "AI model", the first account chooses the AI for everyone who uses this copy.
 
+## Teams
+
+A team shares folders of papers and the notes its members choose. It needs accounts. **New team** in
+the sidebar makes one; its owner invites people by email address, with a link that works once and for
+that address only. On a copy that runs on your own computer the link opens on that computer alone, so
+a team of several computers needs IntuitRead on a server ([docs/hosting.md](docs/hosting.md)).
+
+- **Papers.** Select papers and choose **Share with team**, or drag them onto a team folder. Whoever
+  opens one gets a copy in their own library. A folder can let members add and remove papers or only
+  read, with exceptions for single people.
+- **PDFs.** One from arXiv is passed on. Any other only when the person sharing it says they may;
+  without it, teammates see the paper's details and shared notes, and read it with a PDF of their own.
+- **Notes are private until shared.** The people button on a highlight, margin note, your summary or
+  an AI answer shows it to the team, and takes it back. A shared note changes along with the original.
+  Teammates see it on the page with its writer's name and in the reader's **Team** tab, where they can
+  compare summaries and reply. **Export team notes** saves them as one Markdown file.
+- **Owners** manage people and see how many new papers the AI took on for each, never private notes.
+- Someone who leaves takes their shared notes along. Papers they added stay with the team, and
+  everyone keeps their own copies.
+- A team whose owner is on the Enterprise plan shares one allowance (see docs/hosting.md).
+
+Websites, reviews and reading maps can't be shared with a team yet.
+
 ## What the MVP does
 
 | Area | Feature |

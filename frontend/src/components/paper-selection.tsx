@@ -253,6 +253,7 @@ export function SelectionBar({
   disabled,
   onMove,
   onMoveToNew,
+  onShare,
   onStatus,
   onDelete,
 }: {
@@ -262,6 +263,8 @@ export function SelectionBar({
   onMove: (folderId: string | null) => void;
   /** Make a folder, then move the selection into it. */
   onMoveToNew: () => void;
+  /** Put the selection in a team folder. Left out where there can be no teams. */
+  onShare?: () => void;
   onStatus: (status: ReadingStatus) => void;
   onDelete: () => void;
 }) {
@@ -321,6 +324,11 @@ export function SelectionBar({
               onSelect: () => onStatus(status),
             }))}
           />
+          {onShare && (
+            <button className="button small" disabled={disabled} onClick={onShare}>
+              Share with team
+            </button>
+          )}
           <button className="button small dangerText" disabled={disabled} onClick={() => selection.setConfirming(true)}>
             Delete
           </button>

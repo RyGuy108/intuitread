@@ -19,13 +19,13 @@ from hashlib import sha256
 
 from argon2 import PasswordHasher
 from argon2.exceptions import Argon2Error, InvalidHashError
-from sqlalchemy import delete, exists, func, select, update
+from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import AccountsMode, Settings, SignUps
 from app.core.viewer import LOCAL_USER_ID
-from app.db.models import AccessKey, Invite, PasswordReset, SignIn, User
+from app.db.models import AccessKey, Invite, PasswordReset, SignIn, TeamMember, User
 
 SIGNED_IN_FOR = timedelta(days=60)
 RENEW_AFTER = timedelta(days=1)
@@ -178,7 +178,9 @@ class Accounts:
             if user is None:
                 user = User(**details)
                 session.add(user)
-            await session.execute(delete(Invite).where(Invite.email == email))
+            if invite is not None:
+                await session.flush()
+                await self.use_invite(session, invite, user)
             await session.commit()
         except IntegrityError as error:
             raise AccountError("There is an account with this email already. Sign in.") from error
@@ -239,21 +241,43 @@ class Accounts:
 
     # Invitations
 
-    async def make_invite(self, session: AsyncSession, email: str) -> str:
-        """What goes in a link with which someone can make an account."""
+    async def make_invite(
+        self, session: AsyncSession, email: str, team_id: str | None = None
+    ) -> str:
+        """What goes in a link with which someone can make an account, and join a team."""
         email = tidy_email(email)
-        if await session.scalar(select(exists().where(User.email == email))):
+        if team_id is None and await session.scalar(select(exists().where(User.email == email))):
             raise AccountError(f"{email} has an account already.")
         token = secrets.token_urlsafe(32)
         now = datetime.now(UTC)
-        await session.execute(delete(Invite).where(Invite.expires_at < now))
-        session.add(Invite(token_hash=_hashed(token), email=email, expires_at=now + INVITED_FOR))
+        await session.execute(
+            delete(Invite).where(
+                or_(
+                    Invite.expires_at < now,
+                    and_(Invite.email == email, Invite.team_id == team_id),
+                )
+            )
+        )
+        session.add(
+            Invite(
+                token_hash=_hashed(token),
+                email=email,
+                team_id=team_id,
+                expires_at=now + INVITED_FOR,
+            )
+        )
         await session.commit()
         return token
 
     async def invite(self, session: AsyncSession, token: str) -> Invite | None:
         found = await session.scalar(select(Invite).where(Invite.token_hash == _hashed(token)))
         return found if found and _aware(found.expires_at) > datetime.now(UTC) else None
+
+    async def use_invite(self, session: AsyncSession, invite: Invite, user: User) -> None:
+        """Does not commit."""
+        if invite.team_id and await session.get(TeamMember, (invite.team_id, user.id)) is None:
+            session.add(TeamMember(team_id=invite.team_id, user_id=user.id))
+        await session.delete(invite)
 
     # Passwords
 

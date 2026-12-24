@@ -74,3 +74,14 @@ def invite_mail(settings: Settings, email: str, token: str) -> tuple[str, str, s
         f"You are invited to IntuitRead, for reading and annotating research papers.\n\n"
         f"Make your account within 14 days:\n\n{join_link(settings, token)}\n",
     )
+
+
+def team_invite_mail(
+    settings: Settings, email: str, token: str, *, team: str, inviter: str
+) -> tuple[str, str, str]:
+    return (
+        email,
+        "Your invitation to a team on IntuitRead",
+        f"{inviter} invites you to the team “{team}” on IntuitRead, to read research papers "
+        f"together.\n\nJoin within 14 days:\n\n{join_link(settings, token)}\n",
+    )

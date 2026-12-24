@@ -12,6 +12,28 @@ import { PersonIcon } from "./icons";
 import { Menu } from "./menu";
 import { SignUpForm } from "./sign-in";
 
+/** Making the first account of this copy of IntuitRead, which takes over the library in it. */
+export function CreateAccountForm({ onCancel, onDone }: { onCancel: () => void; onDone: () => void }) {
+  return (
+    <>
+      <p className="folderAbout">
+        Your papers, notes and folders stay as they are and become your account’s. From then on this copy of IntuitRead asks people to
+        sign in, and each person who makes an account gets a library of their own.
+      </p>
+      <p className="folderAbout">
+        If Claude uses your library, it needs a key from then on. You can make one in Account settings, under your name in the sidebar.
+      </p>
+      <SignUpForm
+        onCancel={onCancel}
+        onDone={(made) => {
+          setAccount(made);
+          onDone();
+        }}
+      />
+    </>
+  );
+}
+
 /** Who is signed in, at the foot of the sidebar; or making an account, where there is none. */
 export function AccountButton() {
   const account = useAccount();
@@ -48,20 +70,7 @@ export function AccountButton() {
       {open === "create" &&
         createPortal(
           <Dialog title="Create an account" className="folderDialog" onClose={() => setOpen(null)}>
-            <p className="folderAbout">
-              Your papers, notes and folders stay as they are and become your account’s. From then on this copy of IntuitRead asks
-              people to sign in, and each person who makes an account gets a library of their own.
-            </p>
-            <p className="folderAbout">
-              If Claude uses your library, it needs a key from then on. You can make one in the next step.
-            </p>
-            <SignUpForm
-              onCancel={() => setOpen(null)}
-              onDone={(made) => {
-                setAccount(made);
-                setOpen("settings");
-              }}
-            />
+            <CreateAccountForm onCancel={() => setOpen(null)} onDone={() => setOpen("settings")} />
           </Dialog>,
           document.body,
         )}

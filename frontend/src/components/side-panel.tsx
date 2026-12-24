@@ -18,6 +18,7 @@ import {
   type Level,
   type MarginNote,
   type Paper,
+  type PaperInTeam,
   type Prerequisites,
   type ReadingStatus,
   type StructuredSummary,
@@ -51,10 +52,11 @@ import { NoteEditor } from "./note-editor";
 import { PaperResources } from "./paper-resources";
 import { PaperCostView } from "./paper-cost";
 import { SuggestedPapers } from "./paper-suggestions";
+import { SharedMark, ShareToggle, TeamPanel } from "./team-notes";
 import { WorkProgress, WriteProgress } from "./work-progress";
 
-export type Tab = "overview" | "guide" | "ask" | "notes";
-export const TABS: Tab[] = ["overview", "guide", "ask", "notes"];
+export type Tab = "overview" | "guide" | "ask" | "notes" | "team";
+const TABS: Tab[] = ["overview", "guide", "ask", "notes"];
 export type AskMode = "ask" | "cite";
 export type Dock = "left" | "right";
 
@@ -139,6 +141,11 @@ interface SidePanelProps {
   onJump: (page: number, quote?: string, pageEnd?: number | null) => void;
   /** Save the reader's summary; resolves to whether the server has it. */
   onSummary: (summary: string) => Promise<boolean>;
+  /** The team folders this paper is in. Without any there is no Team tab. */
+  places: PaperInTeam[];
+  onPlace: (place: PaperInTeam) => void;
+  /** A shared note to bring into view on the Team tab. */
+  teamFocus: { id: string; key: number } | null;
   highlights: Highlight[];
   notes: MarginNote[];
   backlinks: Backlink[];
@@ -161,12 +168,14 @@ const LABELS: Record<Tab, string> = {
   guide: "Guide",
   ask: "Ask",
   notes: "Notes",
+  team: "Team",
 };
 const TITLES: Record<Tab, string> = {
   overview: "Details, summaries, abstract and citation",
   guide: "What to know and read before this paper",
   ask: "Ask about the paper, or find its exact sentences (F)",
   notes: "Your highlights and margin notes",
+  team: "What your team has shared on this paper",
 };
 export const MIN_PANEL = 300;
 export const MAX_PANEL = 640;
@@ -222,10 +231,12 @@ export function SidePanel(props: SidePanelProps) {
   const tabRow = useRef<HTMLDivElement>(null);
   const dragged = useRef(false);
   const noteCount = props.highlights.length + props.notes.length;
+  const tabs: Tab[] = props.places.length ? [...TABS, "team"] : TABS;
+  const teamCount = props.places.reduce((sum, place) => sum + place.notes.length, 0);
   // Kept here so an unsent question survives a look at another tab.
   const [question, setQuestion] = useState("");
   const [files, setFiles] = useState<Attachment[]>([]);
-  const overflow = useOverflow(tabRow, [noteCount, props.width]);
+  const overflow = useOverflow(tabRow, [noteCount, teamCount, tabs.length, props.width]);
 
   // Keep the open tab in view when the row is too narrow for all of them.
   useEffect(() => {
@@ -275,8 +286,8 @@ export function SidePanel(props: SidePanelProps) {
 
   function onTabKey(event: React.KeyboardEvent) {
     if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
-    const index = TABS.indexOf(props.tab);
-    const next = TABS[(index + (event.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length];
+    const index = tabs.indexOf(props.tab);
+    const next = tabs[(index + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
     props.onTab(next);
     document.getElementById(`tab-${next}`)?.focus();
   }
@@ -314,7 +325,7 @@ export function SidePanel(props: SidePanelProps) {
           </button>
         )}
         <div className="tabList" role="tablist" aria-label="Panel" onKeyDown={onTabKey} ref={tabRow}>
-          {TABS.map((id) => (
+          {tabs.map((id) => (
             <button
               key={id}
               role="tab"
@@ -329,6 +340,7 @@ export function SidePanel(props: SidePanelProps) {
             >
               {LABELS[id]}
               {id === "notes" && noteCount > 0 && <span className="tabCount">{noteCount}</span>}
+              {id === "team" && teamCount > 0 && <span className="tabCount">{teamCount}</span>}
             </button>
           ))}
         </div>
@@ -384,6 +396,9 @@ export function SidePanel(props: SidePanelProps) {
             <AskPanel {...props} question={question} setQuestion={setQuestion} files={files} setFiles={setFiles} />
           )}
           {props.tab === "notes" && <NotesPanel {...props} />}
+          {props.tab === "team" && (
+            <TeamPanel places={props.places} onChange={props.onPlace} onJump={props.onJump} focus={props.teamFocus} />
+          )}
         </ConceptHelp>
       </div>
     </aside>
@@ -658,6 +673,7 @@ function OverviewPanel({ paper, level, onTab, onSummary, onJump, onStatus, onEdi
           rows={6}
           placeholder="Summarize the paper in your own words. Markdown, equations and [[links]] to other papers work here."
         />
+        {paper.summary.trim() && <ShareToggle kind="summary" noteId={paper.id} />}
         <CompareTake paperId={paper.id} take={text} level={level} onJump={onJump} />
       </section>
 
@@ -1085,6 +1101,7 @@ function AskPanel({
                       not be found word for word in the paper and {message.extra.unverified_quotes > 1 ? "were" : "was"} removed.
                     </p>
                   )}
+                  <ShareToggle kind="answer" noteId={message.id} />
                 </>
               ) : (
                 <>
@@ -1714,8 +1731,10 @@ function NotesPanel({
                 <button className="pageLink" onClick={() => onJump(item.page, item.kind === "highlight" ? item.h.quote : undefined)}>
                   p. {item.page}
                 </button>
+                <SharedMark kind={item.kind === "highlight" ? "highlight" : "margin_note"} noteId={item.id} />
                 {!isEditing && (
                   <span className="noteItemActions">
+                    <ShareToggle compact kind={item.kind === "highlight" ? "highlight" : "margin_note"} noteId={item.id} />
                     <button
                       className="iconButton small"
                       aria-label={item.kind === "highlight" && !original ? "Add a note" : "Edit note"}

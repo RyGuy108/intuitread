@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { setAccount, useAccount } from "@/lib/account";
-import { client, type Account } from "@/lib/api";
+import { client, type Account, type Invitation } from "@/lib/api";
 
 import { ThemePicker } from "./theme-picker";
 
@@ -63,8 +63,17 @@ export function SignUpForm({
   );
 }
 
-function SignInForm({ onDone }: { onDone: (account: Account) => void }) {
-  const [email, setEmail] = useState("");
+function SignInForm({
+  email: known,
+  submitLabel = "Sign in",
+  onDone,
+}: {
+  /** The only address that will do. */
+  email?: string;
+  submitLabel?: string;
+  onDone: (account: Account) => void | Promise<void>;
+}) {
+  const [email, setEmail] = useState(known ?? "");
   const [password, setPassword] = useState("");
   const { saving, error, submit } = useSubmit(async () => onDone(await client.signIn({ email, password })));
 
@@ -72,7 +81,7 @@ function SignInForm({ onDone }: { onDone: (account: Account) => void }) {
     <form className="detailsForm" onSubmit={submit}>
       <label className="wide">
         Email
-        <input autoFocus required type="email" value={email} autoComplete="email" onChange={(event) => setEmail(event.target.value)} />
+        <input autoFocus={!known} required type="email" value={email} readOnly={Boolean(known)} autoComplete="email" onChange={(event) => setEmail(event.target.value)} />
       </label>
       <label className="wide">
         Password
@@ -87,7 +96,7 @@ function SignInForm({ onDone }: { onDone: (account: Account) => void }) {
       </label>
       <FormFoot error={error}>
         <button className="button primary" disabled={saving}>
-          Sign in
+          {submitLabel}
         </button>
       </FormFoot>
     </form>
@@ -153,35 +162,72 @@ function ForgotForm() {
   );
 }
 
-/** Where an invitation leads: making an account with the email it was sent to. */
+/** Where an invitation leads: into a team, a new account, or both, with the email it was sent to. */
 export function JoinPage() {
-  const [invitation, setInvitation] = useState<{ token: string; email: string } | null>(null);
+  const account = useAccount();
+  const [invitation, setInvitation] = useState<(Invitation & { token: string }) | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const token = window.location.hash.slice(1);
     client.invitation(token).then(
-      ({ email }) => setInvitation({ token, email }),
+      (found) => setInvitation({ token, ...found }),
       (caught: Error) => setError(caught.message),
     );
   }, []);
+
+  const enter = () => window.location.replace("/");
+  const join = async () => {
+    if (invitation) await client.joinTeam(invitation.token);
+    enter();
+  };
+  const signedInAs = account?.user?.email;
+  const signedIn = !!signedInAs && signedInAs === invitation?.email;
 
   return (
     <div className="signInPage">
       <section className="signInCard" aria-labelledby="join-title">
         <p className="brand">IntuitRead</p>
-        <h1 id="join-title">Create an account</h1>
+        <h1 id="join-title">{invitation?.team ? `Join ${invitation.team}` : "Create an account"}</h1>
         {error && (
           <p className="error" role="alert">
             {error}
           </p>
         )}
-        {invitation && <SignUpForm invitation={invitation} onDone={() => window.location.replace("/")} />}
-        <p className="signInSwitch">
-          Have an account already? <Link href="/">Sign in</Link>
-        </p>
+        {invitation?.team && (
+          <p className="folderAbout">
+            You share folders of papers with this team. Your own library, notes and chats stay private, and you choose which notes the
+            team sees.
+          </p>
+        )}
+        {invitation &&
+          (invitation.team && signedIn ? (
+            <JoinForm onJoin={join} />
+          ) : invitation.team && invitation.has_account ? (
+            <SignInForm email={invitation.email} submitLabel="Sign in and join" onDone={join} />
+          ) : (
+            <SignUpForm invitation={invitation} onDone={enter} />
+          ))}
+        {!invitation?.has_account && (
+          <p className="signInSwitch">
+            Have an account already? <Link href="/">Sign in</Link>
+          </p>
+        )}
       </section>
     </div>
+  );
+}
+
+function JoinForm({ onJoin }: { onJoin: () => Promise<void> }) {
+  const { saving, error, submit } = useSubmit(onJoin);
+  return (
+    <form className="detailsForm" onSubmit={submit}>
+      <FormFoot error={error}>
+        <button className="button primary" disabled={saving}>
+          Join team
+        </button>
+      </FormFoot>
+    </form>
   );
 }
 
