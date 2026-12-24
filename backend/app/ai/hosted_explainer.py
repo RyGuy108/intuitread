@@ -268,6 +268,8 @@ class HostedExplainer(ABC):
     label: str
     # The fewest tokens a request may ask for.
     _least_tokens = 1
+    # Whether the reader's subscription pays, and not an API key.
+    on_plan = False
 
     def __init__(
         self,
@@ -581,7 +583,7 @@ class HostedExplainer(ABC):
             self.usage["cache read"] += tokens.cache_read
             self.usage["output"] += tokens.output
             if self._record is not None:
-                await self._record(AIUse(task, used_model, tokens, paper_id))
+                await self._record(AIUse(task, used_model, tokens, paper_id, self.on_plan))
         return reply
 
     @abstractmethod

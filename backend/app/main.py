@@ -13,6 +13,7 @@ from app.ai.factory import build_choice
 from app.ai.hosted_models import HostedModels
 from app.api.answer_stream import AnswerStreams
 from app.api.router import api_router
+from app.api.routes import ai_model
 from app.core.config import Settings, get_settings
 from app.core.observability import RequestObservabilityMiddleware, configure_logging
 from app.db.session import create_engine, create_session_factory
@@ -173,7 +174,7 @@ def create_app(
         enabled=lambda: (
             choice.saved is not None and choice.saved.prepare_ahead
             if choice.own
-            else resolved.prep_on_upload
+            else hosted.prepares_ahead
         ),
         extras=[
             GuideExtra(
@@ -198,6 +199,7 @@ def create_app(
         allow_headers=["*"],
     )
     application.include_router(api_router, prefix=resolved.api_prefix)
+    application.include_router(ai_model.callback_router)
 
     @application.get("/")
     async def root() -> dict[str, str]:

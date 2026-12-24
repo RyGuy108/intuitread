@@ -275,7 +275,7 @@ def test_chatgpt_can_be_chosen_with_a_key_and_stays_chosen(tmp_path: Path) -> No
     assert again.get("/api/v1/ai/status").json()["provider"] == "openai"
     # Back to what .env says, with the choices still filled in.
     assert again.put(f"{URL}/default").json()["default_provider"] == "anthropic"
-    assert _client(tmp_path, server).get(URL).json()["hosted"][1]["key_from"] == "app"
+    assert _client(tmp_path, server).get(URL).json()["hosted"][2]["key_from"] == "app"
 
 
 def test_a_key_or_model_that_does_not_work_is_not_saved(tmp_path: Path) -> None:

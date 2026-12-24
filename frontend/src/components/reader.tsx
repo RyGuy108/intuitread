@@ -1281,6 +1281,7 @@ export function Reader({ paperId }: { paperId: string }) {
           prep={prep}
           ownModel={!!ownModel}
           answeredBy={answeredBy(aiStatus)}
+          onPlan={aiStatus?.provider === "chatgpt"}
           strongModel={aiStatus?.strong_model ? modelName(aiStatus.strong_model) : null}
           onModel={() => setModelOpen(true)}
           onExplainAttached={() => {

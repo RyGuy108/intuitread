@@ -1,10 +1,14 @@
 """The AI model setting: Claude, ChatGPT, or a model of the reader's own (experimental)."""
 
+from html import escape
+
 from fastapi import APIRouter, HTTPException, Request, status
+from fastapi.responses import HTMLResponse
 
 from app.ai.base import AIProviderError
+from app.ai.chatgpt_plan import SignInError
 from app.ai.custom_explainer import CustomExplainer
-from app.ai.hosted_models import CATALOG, LABELS, HostedModels, Provider, Tuning
+from app.ai.hosted_models import LABELS, HostedModels, Provider, Tuning
 from app.ai.model_choice import ModelChoice, SavedModel, try_out
 from app.ai.model_server import ModelClient, ModelServer, normalize_address, origin
 from app.ai.pricing import PRICES
@@ -21,14 +25,21 @@ from app.api.schemas import (
     ModelTrialOut,
     OwnModelIn,
     OwnModelOut,
+    PlanOut,
+    PlanSignInIn,
+    PlanSignInOut,
 )
 
 router = APIRouter(prefix="/ai/model", tags=["ai"])
+# Where OpenAI's page sends the browser back to. That visit can't carry the write key; the state in
+# its address, which only the page this app opened knows, takes its place.
+callback_router = APIRouter(tags=["ai"])
+LOOPBACK = {"localhost", "127.0.0.1", "::1"}
 
 
 def _hosted_out(hosted: HostedModels, provider: Provider) -> HostedOut:
     chosen, recommended = hosted.tuning(provider), hosted.recommended(provider)
-    listed = {info.id: (info.name, info.note) for info in CATALOG[provider]}
+    listed = {info.id: (info.name, info.note) for info in hosted.models(provider)}
     # Another model can be named in .env; it stays on the list.
     for model in (
         chosen.reader_model,
@@ -37,7 +48,8 @@ def _hosted_out(hosted: HostedModels, provider: Provider) -> HostedOut:
         recommended.strong_model,
     ):
         listed.setdefault(model, (model, "set in .env"))
-    prices = {model: PRICES.get(model) for model in listed}
+    on_plan = provider is Provider.CHATGPT
+    prices = {model: None if on_plan else PRICES.get(model) for model in listed}
     return HostedOut(
         provider=provider,
         label=LABELS[provider],
@@ -59,6 +71,23 @@ def _hosted_out(hosted: HostedModels, provider: Provider) -> HostedOut:
     )
 
 
+def _local(request: Request) -> bool:
+    """Whether the app is open in a browser on the computer it runs on."""
+    return request.url.hostname in LOOPBACK
+
+
+def _plan_out(request: Request, hosted: HostedModels) -> PlanOut:
+    account = hosted.plan.account
+    return PlanOut(
+        available=_local(request),
+        signed_in=account.tokens is not None,
+        email=account.email,
+        known=account.client_id is not None,
+        background=hosted.saved.plan_background,
+        notice=hosted.plan.notice,
+    )
+
+
 def _settings_out(request: Request, choice: ModelChoice) -> ModelSettingsOut:
     hosted: HostedModels = request.app.state.hosted
     saved = choice.saved
@@ -67,6 +96,7 @@ def _settings_out(request: Request, choice: ModelChoice) -> ModelSettingsOut:
         active=choice.own is not None,
         default_provider=choice.default.name,
         hosted=[_hosted_out(hosted, provider) for provider in Provider],
+        plan=_plan_out(request, hosted),
         own=saved
         and OwnModelOut(
             address=saved.address,
@@ -199,6 +229,8 @@ async def use_hosted_model(
     _allowed(choice)
     hosted: HostedModels = request.app.state.hosted
     provider = payload.provider
+    if provider is Provider.CHATGPT:
+        return await _use_plan(request, payload, choice)
     entered = None if payload.api_key is None else _printable(payload.api_key.strip())
     key = entered or (hosted.env_key(provider) if entered == "" else hosted.key(provider))
     if key is None:
@@ -216,6 +248,79 @@ async def use_hosted_model(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
     choice.use_hosted(hosted.save(provider, tuning, entered))
     return _settings_out(request, choice)
+
+
+async def _use_plan(request: Request, payload: HostedIn, choice: ModelChoice) -> ModelSettingsOut:
+    hosted: HostedModels = request.app.state.hosted
+    if hosted.plan.account.tokens is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "sign in with ChatGPT first")
+    tuning = Tuning(
+        reader_model=payload.reader_model,
+        strong_model=payload.strong_model,
+        effort=payload.effort.value,
+    )
+    try:
+        await hosted.check_plan(tuning)
+    except AIProviderError as error:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
+    hosted.plan.notice = None
+    choice.use_hosted(
+        hosted.save(Provider.CHATGPT, tuning, None, plan_background=payload.background)
+    )
+    return _settings_out(request, choice)
+
+
+@router.post("/chatgpt/sign-in", response_model=PlanSignInOut)
+async def sign_in_with_chatgpt(
+    request: Request, payload: PlanSignInIn, choice: ExplainerDep
+) -> PlanSignInOut:
+    """Start signing in, to use the reader's ChatGPT plan. The page to open is OpenAI's."""
+    _allowed(choice)
+    if not _local(request):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "signing in with ChatGPT works only on the computer IntuitRead runs on",
+        )
+    hosted: HostedModels = request.app.state.hosted
+    back = f"http://127.0.0.1:{request.url.port or 80}/auth/callback"
+    return PlanSignInOut(url=hosted.plan.begin(back, new_account=payload.new_account))
+
+
+@router.post("/chatgpt/sign-out", response_model=ModelSettingsOut)
+async def sign_out_of_chatgpt(request: Request, choice: ExplainerDep) -> ModelSettingsOut:
+    """Forget the sign-in. If the plan was answering, questions fail until the reader signs in
+    again or chooses another AI: nothing moves to another company, or to a key, by itself."""
+    _allowed(choice)
+    hosted: HostedModels = request.app.state.hosted
+    await hosted.plan.sign_out()
+    return _settings_out(request, choice)
+
+
+@callback_router.get("/auth/callback", response_class=HTMLResponse, include_in_schema=False)
+async def signed_in_with_chatgpt(request: Request, choice: ExplainerDep) -> HTMLResponse:
+    _allowed(choice)
+    hosted: HostedModels = request.app.state.hosted
+    try:
+        await hosted.plan.finish(request.query_params)
+    except SignInError as error:
+        return _page("Not signed in", str(error), status.HTTP_400_BAD_REQUEST)
+    return _page("You are signed in", "Close this tab and go back to IntuitRead to finish.")
+
+
+def _page(title: str, text: str, status_code: int = status.HTTP_200_OK) -> HTMLResponse:
+    return HTMLResponse(
+        "<!doctype html><html lang=en><meta charset=utf-8>"
+        f"<title>{escape(title)} - IntuitRead</title>"
+        "<style>body{font:16px/1.5 system-ui,sans-serif;max-width:28rem;margin:20vh auto;"
+        "padding:0 1rem;color-scheme:light dark}h1{font-size:1.4rem}</style>"
+        f"<h1>{escape(title)}</h1><p>{escape(text)}</p></html>",
+        status_code=status_code,
+        headers={
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+        },
+    )
 
 
 @router.put("/default", response_model=ModelSettingsOut)

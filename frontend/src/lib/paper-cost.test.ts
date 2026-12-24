@@ -23,12 +23,14 @@ describe("paper cost", () => {
       tasks: [
         { task: "question", model: "claude-sonnet-5-6", calls: 2, cost_usd: 0.02 },
         { task: "new_task", model: "llama", calls: 1, cost_usd: null },
+        { task: "guide", model: "gpt-6.2-sol", calls: 1, cost_usd: 0, on_plan: true },
       ],
       library: { papers: 1, cost_usd: 0.02 },
     });
     expect(rows.map((row) => [row.label, row.detail, row.cost])).toEqual([
       ["Questions", "Sonnet 5.6, 2 calls", "$0.020"],
       ["new_task", "llama, 1 call", "not known"],
+      ["Guide", "GPT-6.2 Sol, 1 call", "on your plan"],
     ]);
   });
 });

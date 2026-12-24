@@ -1,10 +1,14 @@
-"""Claude and ChatGPT: which of them answers, with which models, how much effort and whose key.
+"""Claude and ChatGPT: which of them answers, with which models, how much effort and who pays.
+
+ChatGPT is here twice, because its two ways of paying have nothing in common: an OpenAI API key
+(``Provider.OPENAI``), or the reader's ChatGPT plan after signing in (``Provider.CHATGPT``).
 
 What is set in .env holds until the reader chooses in the app. Their choice is kept in
 ``<storage>/settings/assistant.json``, keys included, so the file is readable by its owner only.
 """
 
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -16,9 +20,10 @@ from pydantic import BaseModel, SecretStr, ValidationError
 
 from app.ai.anthropic_explainer import AnthropicExplainer
 from app.ai.base import AIProviderError, Explainer, UseRecorder
+from app.ai.chatgpt_plan import ChatGPTPlan
 from app.ai.demo_explainer import DemoExplainer
 from app.ai.hosted_explainer import Models
-from app.ai.openai_explainer import OpenAIExplainer
+from app.ai.openai_explainer import ChatGPTPlanExplainer, OpenAIExplainer
 from app.ai.private_file import write_private
 from app.core.config import AIProviderName, Settings
 
@@ -27,6 +32,7 @@ logger = logging.getLogger(__name__)
 
 class Provider(StrEnum):
     ANTHROPIC = "anthropic"
+    CHATGPT = "chatgpt"
     OPENAI = "openai"
 
 
@@ -47,6 +53,12 @@ class ModelInfo:
 
 # What can be chosen in the app, strongest first. All of them take every effort. When a new model
 # comes out, add it here and its price to pricing.py.
+OPENAI_MODELS = (
+    ModelInfo("gpt-6.3-astra", "GPT-6.3 Astra", "the strongest"),
+    ModelInfo("gpt-6.2-sol", "GPT-6.2 Sol", "balanced"),
+    ModelInfo("gpt-6.1-terra", "GPT-6.1 Terra", "cheaper"),
+    ModelInfo("gpt-6-luna", "GPT-6 Luna", "the cheapest"),
+)
 CATALOG: dict[Provider, tuple[ModelInfo, ...]] = {
     Provider.ANTHROPIC: (
         ModelInfo("claude-fable-5-2", "Fable 5.2", "the strongest"),
@@ -55,14 +67,15 @@ CATALOG: dict[Provider, tuple[ModelInfo, ...]] = {
         ModelInfo("claude-sonnet-5-6", "Sonnet 5.6", "balanced"),
         ModelInfo("claude-haiku-5-5", "Haiku 5.5", "the cheapest"),
     ),
-    Provider.OPENAI: (
-        ModelInfo("gpt-6.3-astra", "GPT-6.3 Astra", "the strongest"),
-        ModelInfo("gpt-6.2-sol", "GPT-6.2 Sol", "balanced"),
-        ModelInfo("gpt-6.1-terra", "GPT-6.1 Terra", "cheaper"),
-        ModelInfo("gpt-6-luna", "GPT-6 Luna", "the cheapest"),
-    ),
+    # Until a sign-in says which models the plan has.
+    Provider.CHATGPT: OPENAI_MODELS,
+    Provider.OPENAI: OPENAI_MODELS,
 }
-LABELS = {Provider.ANTHROPIC: "Claude", Provider.OPENAI: "ChatGPT"}
+LABELS = {
+    Provider.ANTHROPIC: "Claude",
+    Provider.CHATGPT: "ChatGPT",
+    Provider.OPENAI: "ChatGPT",
+}
 
 
 class Tuning(BaseModel):
@@ -75,6 +88,8 @@ class SavedAssistant(BaseModel):
     provider: Provider | None = None
     tuning: dict[Provider, Tuning] = {}
     keys: dict[Provider, str] = {}
+    # The reader said IntuitRead may use their ChatGPT plan to prepare papers in the background.
+    plan_background: bool = False
 
 
 class HostedModels:
@@ -89,6 +104,7 @@ class HostedModels:
         self._record = record
         self._http = http
         self._path = settings.storage_dir / "settings" / "assistant.json"
+        self.plan = ChatGPTPlan(settings.storage_dir / "settings" / "chatgpt.json", http)
         # With choosing in the app turned off, what was chosen before no longer counts either.
         self.saved = self._load(self._path) if settings.own_model_enabled else SavedAssistant()
 
@@ -102,7 +118,29 @@ class HostedModels:
             logger.warning("hosted_models.unreadable", exc_info=True)
         return SavedAssistant()
 
+    def models(self, provider: Provider) -> tuple[ModelInfo, ...]:
+        """What can be chosen."""
+        found = self.plan.account.models if provider is Provider.CHATGPT else []
+        if not found:
+            return CATALOG[provider]
+        notes = {info.id: info.note for info in OPENAI_MODELS}
+        return tuple(ModelInfo(m.slug, m.name, notes.get(m.slug, "")) for m in found)
+
+    def _on_plan(self, model: str, otherwise: str | None = None) -> str:
+        """The model if the plan has it, else the other one, else the first the plan lists."""
+        listed = [info.id for info in self.models(Provider.CHATGPT)]
+        return model if model in listed else otherwise or listed[0]
+
+    @property
+    def prepares_ahead(self) -> bool:
+        """Whether papers may be read before anyone asks about them."""
+        if self.provider is Provider.CHATGPT and not self.saved.plan_background:
+            return False
+        return self._settings.prep_on_upload
+
     def env_key(self, provider: Provider) -> str | None:
+        if provider is Provider.CHATGPT:
+            return None
         found: SecretStr | None = (
             self._settings.anthropic_api_key
             if provider is Provider.ANTHROPIC
@@ -115,6 +153,8 @@ class HostedModels:
         return self.saved.keys.get(provider) or self.env_key(provider)
 
     def key_from(self, provider: Provider) -> str | None:
+        if provider is Provider.CHATGPT:
+            return "plan" if self.plan.account.tokens else None
         if self.saved.keys.get(provider):
             return "app"
         return "env" if self.env_key(provider) else None
@@ -123,6 +163,8 @@ class HostedModels:
         """Writes the background notes. Set in .env, and not worth a choice in the app."""
         s = self._settings
         claude = provider is Provider.ANTHROPIC
+        if provider is Provider.CHATGPT:
+            return self._on_plan(s.openai_notes_model, self.tuning(provider).reader_model)
         return s.anthropic_notes_model if claude else s.openai_notes_model
 
     def recommended(self, provider: Provider) -> Tuning:
@@ -133,6 +175,12 @@ class HostedModels:
                 reader_model=s.anthropic_reader_model,
                 strong_model=s.anthropic_model,
                 effort=s.anthropic_effort,
+            )
+        if provider is Provider.CHATGPT:
+            return Tuning(
+                reader_model=self._on_plan(s.openai_reader_model),
+                strong_model=self._on_plan(s.openai_model),
+                effort=s.openai_effort,
             )
         return Tuning(
             reader_model=s.openai_reader_model,
@@ -155,6 +203,8 @@ class HostedModels:
         provider = self.provider
         if provider is None:
             return DemoExplainer()
+        if provider is Provider.CHATGPT:
+            return self._plan_explainer()
         key = self.key(provider)
         if key is None and self.saved.provider is None:
             name = f"{provider.value.upper()}_API_KEY"
@@ -191,20 +241,44 @@ class HostedModels:
             record=self._record,
         )
 
+    def _plan_explainer(self) -> Explainer:
+        tuning, small = self.tuning(Provider.CHATGPT), self.small_model(Provider.CHATGPT)
+        screen = self._on_plan(self._settings.openai_screen_model, tuning.reader_model)
+        return ChatGPTPlanExplainer(
+            # Asks for the token at each request. OpenAI wants no automatic repeats here.
+            self._chatgpt(self.plan.token, max_retries=0),
+            Models(
+                strong=tuning.strong_model, reader=tuning.reader_model, notes=small, screen=screen
+            ),
+            effort=tuning.effort,
+            max_tokens=self._settings.ai_max_output_tokens,
+            record=self._record,
+        )
+
     def _claude(self, key: str) -> anthropic.AsyncAnthropic:
         return anthropic.AsyncAnthropic(
             api_key=key, timeout=self._settings.ai_timeout_seconds, http_client=self._http
         )
 
-    def _chatgpt(self, key: str) -> openai.AsyncOpenAI:
+    def _chatgpt(
+        self, key: str | Callable[[], Awaitable[str]], max_retries: int = 2
+    ) -> openai.AsyncOpenAI:
         # Its address is given so that an OPENAI_BASE_URL meant for another program is not used.
         # While ChatGPT thinks it can send nothing for minutes, and the time limit is on silence.
         return openai.AsyncOpenAI(
             api_key=key,
             base_url="https://api.openai.com/v1",
             timeout=max(self._settings.ai_timeout_seconds, 600.0),
+            max_retries=max_retries,
             http_client=self._http,
         )
+
+    async def check_plan(self, tuning: Tuning) -> None:
+        """Make sure the reader is signed in and their plan has both models. Free too."""
+        listed = {model.slug for model in await self.plan.refresh_models()}
+        for model in (tuning.reader_model, tuning.strong_model):
+            if model not in listed:
+                raise AIProviderError(f"your ChatGPT plan can't use {name_of(model)}")
 
     async def check(self, provider: Provider, key: str, tuning: Tuning) -> None:
         """Make sure the key works and may use both models. Free: it asks about the models, and
@@ -225,11 +299,20 @@ class HostedModels:
             except (anthropic.APIError, openai.APIError) as error:
                 raise AIProviderError(f"{label} could not check the key; try again") from error
 
-    def save(self, provider: Provider | None, tuning: Tuning | None, key: str | None) -> Explainer:
+    def save(
+        self,
+        provider: Provider | None,
+        tuning: Tuning | None,
+        key: str | None,
+        *,
+        plan_background: bool | None = None,
+    ) -> Explainer:
         """Keep the reader's choice and return what now answers. ``key``: None keeps the saved
         one, "" removes it. No provider means what .env says."""
         saved = self.saved.model_copy(deep=True)
         saved.provider = provider
+        if plan_background is not None:
+            saved.plan_background = plan_background
         if provider is not None:
             if tuning is not None:
                 saved.tuning[provider] = tuning

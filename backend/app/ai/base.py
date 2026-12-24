@@ -34,6 +34,8 @@ class AIUse:
     model: str
     tokens: Tokens
     paper_id: str | None = None
+    # Paid for by the reader's ChatGPT plan rather than billed.
+    on_plan: bool = False
 
 
 UseRecorder = Callable[[AIUse], Awaitable[None]]

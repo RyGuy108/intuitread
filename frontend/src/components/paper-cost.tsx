@@ -49,6 +49,8 @@ export function PaperCostView({ paperId }: { paperId: string }) {
       <p className="hint">
         {papers > 1 && `Your ${papers} papers average ${dollars(spent / papers)} each. `}
         Worked out from the tokens each call used, at Anthropic&rsquo;s and OpenAI&rsquo;s list prices.
+        {cost.tasks.some((task) => task.on_plan) &&
+          " Calls on your ChatGPT plan are not billed; they count toward the plan's limits."}
         {cost.unpriced_calls > 0 && " Models whose price isn't known are left out of the total."}
       </p>
     </>

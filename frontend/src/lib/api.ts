@@ -15,7 +15,7 @@ export const LEVELS: Array<{ value: Level; label: string }> = [
 ];
 
 export interface AIStatus {
-  /** "anthropic", "openai", "demo", or "custom" for the reader's own model. */
+  /** "anthropic", "chatgpt" (a plan), "openai" (a key), "demo", or "custom" for the reader's own model. */
   provider: string;
   model: string | null;
   /** With Claude or ChatGPT: the effort, and the model behind "Think harder". */
@@ -50,7 +50,8 @@ export interface ModelCheck extends ModelFound {
   seconds: number;
 }
 
-export type HostedProvider = "anthropic" | "openai";
+/** ChatGPT is there twice: paid for by the reader's ChatGPT plan ("chatgpt") or by an API key ("openai"). */
+export type HostedProvider = "anthropic" | "chatgpt" | "openai";
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
 export interface HostedTuning {
@@ -74,7 +75,7 @@ export interface HostedModel {
 export interface Hosted {
   provider: HostedProvider;
   label: string;
-  key_from: "app" | "env" | null;
+  key_from: "app" | "env" | "plan" | null;
   /** Whether .env has a key to go back to when the one entered in the app is removed. */
   env_key: boolean;
   models: HostedModel[];
@@ -83,13 +84,29 @@ export interface Hosted {
   small_model: string;
 }
 
+/** The reader's ChatGPT plan. */
+export interface Plan {
+  /** False unless the app is open on the computer it runs on. */
+  available: boolean;
+  signed_in: boolean;
+  /** The account signed in, or the last one. */
+  email: string | null;
+  /** Whether an account has been signed in before. */
+  known: boolean;
+  /** It may be used to prepare papers in the background. */
+  background: boolean;
+  /** What came of the last sign-in or sign-out, when the reader should know. */
+  notice: string | null;
+}
+
 export interface ModelSettings {
   enabled: boolean;
   /** The reader's own model answers. */
   active: boolean;
-  /** What answers when it does not: "anthropic", "openai" or "demo". */
+  /** What answers when it does not: "anthropic", "chatgpt", "openai" or "demo". */
   default_provider: string;
   hosted: Hosted[];
+  plan: Plan;
   own: {
     address: string;
     model: string;
@@ -305,7 +322,7 @@ export interface PaperCost {
   calls: number;
   /** Calls left out of the cost, because their model's price is not known. */
   unpriced_calls: number;
-  tasks: Array<{ task: string; model: string; calls: number; cost_usd: number | null }>;
+  tasks: Array<{ task: string; model: string; calls: number; cost_usd: number | null; on_plan?: boolean }>;
   /** Every paper worked on since costs began to be counted. */
   library: { papers: number; cost_usd: number };
 }
@@ -688,8 +705,12 @@ export const client = {
   useOwnModel: (body: ModelServer & { model: string; prepare_ahead: boolean }) =>
     request<ModelSettings>("/ai/model/own", json("PUT", body)),
   /** `api_key` left out keeps the saved key; "" removes it. */
-  useHostedModel: (body: HostedTuning & { provider: HostedProvider; api_key?: string }) =>
+  useHostedModel: (body: HostedTuning & { provider: HostedProvider; api_key?: string; background?: boolean }) =>
     request<ModelSettings>("/ai/model/hosted", json("PUT", body)),
+  /** The address of OpenAI's sign-in page. */
+  signInWithChatGPT: (newAccount: boolean) =>
+    request<{ url: string }>("/ai/model/chatgpt/sign-in", json("POST", { new_account: newAccount })),
+  signOutOfChatGPT: () => request<ModelSettings>("/ai/model/chatgpt/sign-out", { method: "POST" }),
 
   folders: () => request<Folder[]>("/folders"),
   createFolder: (name: string, parent_id: string | null) =>

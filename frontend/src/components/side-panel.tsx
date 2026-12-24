@@ -26,6 +26,7 @@ import { AttachmentError, MAX_ATTACHMENTS, readAttachment } from "@/lib/attachme
 import { dropDraft, highlightDraft, keepDraft, marginDraft, readDraft } from "@/lib/drafts";
 import { ENTRY_TYPES, entryType } from "@/lib/citation";
 import { showable, type LiveAnswerStore } from "@/lib/live-answer";
+import { PLAN_USAGE_URL } from "@/lib/model-choice";
 import { pageLabel, shownQuote } from "@/lib/quotes";
 
 import { ArrowRight, BookIcon, Check, ChevronDown, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, RouteIcon, Search, Trash } from "./icons";
@@ -107,6 +108,8 @@ interface SidePanelProps {
   ownModel: boolean;
   /** Which model answers and at what effort, or null in demo mode. */
   answeredBy: string | null;
+  /** The reader's ChatGPT plan pays for the answers. */
+  onPlan: boolean;
   /** The model behind "Think harder". */
   strongModel: string | null;
   /** Open the AI model settings. */
@@ -865,6 +868,7 @@ function AskPanel({
   prep,
   ownModel,
   answeredBy,
+  onPlan,
   strongModel,
   onModel,
   question,
@@ -963,6 +967,14 @@ function AskPanel({
           <button className="textButton quiet" onClick={onModel} title="Change the AI model or its effort">
             {answeredBy}
           </button>
+          {onPlan && (
+            <span>
+              Using ChatGPT plan.{" "}
+              <a href={PLAN_USAGE_URL} target="_blank" rel="noreferrer">
+                Manage usage
+              </a>
+            </span>
+          )}
         </p>
       )}
       <PrepLine prep={prep} />
