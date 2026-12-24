@@ -12,6 +12,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    false,
     true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -197,6 +198,8 @@ class AICall(Base):
     output_tokens: Mapped[int] = mapped_column(Integer)
     # At the prices of the day; null when the model's price is not known (app.ai.pricing).
     cost_usd: Mapped[float | None] = mapped_column(Float)
+    # Paid for by the reader's ChatGPT plan; its cost is then 0.
+    on_plan: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

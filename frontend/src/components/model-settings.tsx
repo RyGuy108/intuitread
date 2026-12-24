@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import {
   client,
@@ -11,22 +11,27 @@ import {
   type ModelCheck,
   type ModelFound,
   type ModelSettings,
+  type Plan,
 } from "@/lib/api";
-import { CONTEXT_CHOICES, dearer, EFFORTS, MODEL_PRESETS, modelLabel, parseContext, whereTextGoes } from "@/lib/model-choice";
+import { CONTEXT_CHOICES, dearer, EFFORTS, MODEL_PRESETS, modelLabel, parseContext, PLAN_USAGE_URL, whereTextGoes } from "@/lib/model-choice";
 import { modelName } from "@/lib/paper-cost";
 
 import { Check, Close } from "./icons";
 
-const PICKS: Record<HostedProvider, { name: string; about: string; keys: string; where: string }> = {
+const PICKS: Record<HostedProvider, { name: string; about: string; keys?: string; where?: string }> = {
   anthropic: {
     name: "Claude",
     about: "Anthropic's models. IntuitRead's instructions to the AI were written for these.",
     keys: "https://platform.claude.com/settings/keys",
     where: "platform.claude.com",
   },
+  chatgpt: {
+    name: "ChatGPT, with your plan",
+    about: "OpenAI's models, on your ChatGPT Plus or Pro plan. You sign in, and your use counts toward the plan's limits.",
+  },
   openai: {
-    name: "ChatGPT",
-    about: "OpenAI's models, with an OpenAI API key. A ChatGPT subscription does not pay for this.",
+    name: "ChatGPT, with an API key",
+    about: "OpenAI's models, billed by use to an OpenAI API key.",
     keys: "https://platform.openai.com/api-keys",
     where: "platform.openai.com",
   },
@@ -54,6 +59,9 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
   const [apiKey, setApiKey] = useState<string | null>(null);
   const [context, setContext] = useState("");
   const [prepareAhead, setPrepareAhead] = useState(false);
+  const [planBackground, setPlanBackground] = useState(false);
+  // OpenAI's sign-in page is open in another tab.
+  const [signingIn, setSigningIn] = useState(false);
   const [found, setFound] = useState<ModelFound | null>(null);
   const [check, setCheck] = useState<ModelCheck | null>(null);
   const [busy, setBusy] = useState<"find" | "check" | "save" | null>(null);
@@ -67,8 +75,9 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
     client.modelSettings().then(
       (loaded) => {
         setSettings(loaded);
-        setChoice(loaded.active ? "own" : loaded.default_provider === "openai" ? "openai" : "anthropic");
+        setChoice(loaded.active ? "own" : loaded.hosted.find((hosted) => hosted.provider === loaded.default_provider)?.provider ?? "anthropic");
         setEdits(Object.fromEntries(loaded.hosted.map((hosted) => [hosted.provider, { tuning: hosted.chosen, key: null }])));
+        setPlanBackground(loaded.plan.background);
         if (!loaded.own) return;
         setAddress(loaded.own.address);
         setModel(loaded.own.model);
@@ -78,6 +87,48 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
       (caught: Error) => setError(caught.message),
     );
   }, []);
+
+  // Wait for the reader to come back from OpenAI's page, which ends in the other tab.
+  useEffect(() => {
+    if (!signingIn) return;
+    let stopped = false;
+    const timer = window.setInterval(() => {
+      client.modelSettings().then(
+        (loaded) => {
+          if (stopped || !(loaded.plan.signed_in || loaded.plan.notice)) return;
+          setSettings(loaded);
+          setSigningIn(false);
+          // The plan has said which models it has.
+          const plan = loaded.hosted.find((hosted) => hosted.provider === "chatgpt");
+          if (plan) setEdits((current) => ({ ...current, chatgpt: { tuning: plan.chosen, key: null } }));
+        },
+        () => undefined, // asked again shortly
+      );
+    }, 1500);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [signingIn]);
+
+  async function signIn(newAccount: boolean) {
+    setError(null);
+    // Opened at the click: a tab opened after waiting for the server counts as a pop-up.
+    const tab = window.open("", "_blank");
+    try {
+      const { url } = await client.signInWithChatGPT(newAccount);
+      if (!tab) throw new Error("Your browser blocked the sign-in page. Allow pop-ups for IntuitRead and try again.");
+      tab.opener = null;
+      tab.location.href = url;
+      setSettings((current) => current && { ...current, plan: { ...current.plan, notice: null } });
+      setSigningIn(true);
+    } catch (caught) {
+      tab?.close();
+      setError((caught as Error).message);
+    }
+  }
+
+  const signOut = () => run("save", client.signOutOfChatGPT, setSettings);
 
   /** Something the results depend on was changed. */
   function changed() {
@@ -136,7 +187,7 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
       () =>
         choice === "own" || !edit
           ? client.useOwnModel({ ...server, model: model.trim(), prepare_ahead: prepareAhead })
-          : client.useHostedModel({ provider: choice, ...edit.tuning, api_key: edit.key ?? undefined }),
+          : client.useHostedModel({ provider: choice, ...edit.tuning, api_key: edit.key ?? undefined, background: planBackground }),
       onClose,
     );
 
@@ -148,7 +199,10 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
     setEdits((current) => ({ ...current, [provider]: next }));
   };
   // Claude or ChatGPT reads papers as they are added.
-  const nowHosted = settings?.active ? undefined : settings?.hosted.find((found) => found.provider === settings.default_provider);
+  const nowHosted =
+    settings?.active || (settings?.default_provider === "chatgpt" && !settings.plan.background)
+      ? undefined
+      : settings?.hosted.find((found) => found.provider === settings.default_provider);
   const saved = settings?.own;
   const known = check ?? (found?.model === model.trim() ? found : null);
   const location = known?.location ?? (saved?.address === address.trim() && saved.model === model.trim() ? saved.location : null);
@@ -235,7 +289,32 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
               <p className="hint modelNow">Now in demo mode: answers are placeholders until you set one of these up.</p>
             )}
 
-            {hosted && edit && <HostedFields hosted={hosted} edit={edit} disabled={!settings.enabled} onChange={(next) => changeHosted(hosted.provider, next)} />}
+            {choice === "chatgpt" && (
+              <PlanAccount
+                plan={settings.plan}
+                waiting={signingIn}
+                disabled={!settings.enabled || busy !== null}
+                onSignIn={(newAccount) => void signIn(newAccount)}
+                onCancel={() => setSigningIn(false)}
+                onSignOut={() => void signOut()}
+              />
+            )}
+            {hosted && edit && (choice !== "chatgpt" || settings.plan.signed_in) && (
+              <HostedFields hosted={hosted} edit={edit} disabled={!settings.enabled} onChange={(next) => changeHosted(hosted.provider, next)}>
+                {choice === "chatgpt" && (
+                  <label className="wide modelToggle">
+                    <input type="checkbox" checked={planBackground} onChange={(event) => setPlanBackground(event.target.checked)} />
+                    <span>
+                      Let IntuitRead use my plan in the background
+                      <small>
+                        It then prepares each paper as you add it, so the Guide, summary and answers come sooner. Off, it uses your plan
+                        only when you ask for something.
+                      </small>
+                    </span>
+                  </label>
+                )}
+              </HostedFields>
+            )}
 
             {own && (
               <div className="detailsForm">
@@ -397,7 +476,7 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
                 Cancel
               </button>
               <button type="submit" className="button primary" disabled={busy !== null || !settings.enabled || (own ? !address.trim() || !model.trim() : !edit || !hosted || !hasKey(hosted, edit))}>
-                {busy === "save" ? (own ? "Saving…" : "Checking the key…") : own ? "Use this model" : `Use ${hosted?.label ?? "it"}`}
+                {busy === "save" ? (own ? "Saving…" : choice === "chatgpt" ? "Checking…" : "Checking the key…") : own ? "Use this model" : `Use ${hosted?.label ?? "it"}`}
               </button>
             </div>
           </form>
@@ -408,6 +487,69 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
           </p>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Signing in with ChatGPT, and who is signed in. */
+function PlanAccount({
+  plan,
+  waiting,
+  disabled,
+  onSignIn,
+  onCancel,
+  onSignOut,
+}: {
+  plan: Plan;
+  waiting: boolean;
+  disabled: boolean;
+  onSignIn: (newAccount: boolean) => void;
+  onCancel: () => void;
+  onSignOut: () => void;
+}) {
+  const usage = (
+    <a href={PLAN_USAGE_URL} target="_blank" rel="noreferrer">
+      Manage usage
+    </a>
+  );
+  return (
+    <div className="planAccount" role="status">
+      {plan.notice && <p className="error">{plan.notice}</p>}
+      {plan.signed_in ? (
+        <>
+          <p>
+            Signed in to ChatGPT{plan.email && <> as {plan.email}</>}. What you ask IntuitRead uses your ChatGPT plan, up to its limits.{" "}
+            {usage}
+          </p>
+          <button type="button" className="textButton" disabled={disabled} onClick={onSignOut}>
+            Sign out of ChatGPT
+          </button>
+        </>
+      ) : waiting ? (
+        <>
+          <p>Finish signing in on the ChatGPT page that opened. This page updates by itself.</p>
+          <button type="button" className="textButton" onClick={onCancel}>
+            Cancel
+          </button>
+        </>
+      ) : plan.available ? (
+        <>
+          <button type="button" className="button" disabled={disabled} onClick={() => onSignIn(false)}>
+            Continue with ChatGPT
+          </button>
+          {plan.known && (
+            <button type="button" className="textButton" disabled={disabled} onClick={() => onSignIn(true)}>
+              Use a different account
+            </button>
+          )}
+          <p className="hint">
+            The sign-in and your email address are kept on this computer. IntuitRead can&rsquo;t see your ChatGPT conversations. When you use
+            it, paper text, notes and questions are sent to OpenAI.
+          </p>
+        </>
+      ) : (
+        <p className="hint">This works only on the computer IntuitRead runs on. Open IntuitRead there at its localhost address, or use an API key.</p>
+      )}
     </div>
   );
 }
@@ -424,11 +566,13 @@ function HostedFields({
   edit,
   disabled,
   onChange,
+  children,
 }: {
   hosted: Hosted;
   edit: HostedEdit;
   disabled: boolean;
   onChange: (edit: HostedEdit) => void;
+  children?: ReactNode;
 }) {
   const { tuning, key } = edit;
   const { recommended } = hosted;
@@ -436,6 +580,8 @@ function HostedFields({
   const changedFrom = (Object.keys(recommended) as Array<keyof HostedTuning>).some((name) => tuning[name] !== recommended[name]);
   const more = dearer(hosted, tuning);
   const { keys, where } = PICKS[hosted.provider];
+  const onPlan = hosted.provider === "chatgpt";
+  const maker = hosted.provider === "anthropic" ? "Anthropic" : "OpenAI";
   return (
     <fieldset className="detailsForm hostedFields" disabled={disabled}>
       <legend className="visuallyHidden">{hosted.label} settings</legend>
@@ -448,7 +594,10 @@ function HostedFields({
             </option>
           ))}
         </select>
-        <small>Writes the Guide, summary, explanations and answers. Prices are per million tokens; a page is about 1,400. {more}</small>
+        <small>
+          Writes the Guide, summary, explanations and answers.{" "}
+          {onPlan ? "Stronger models use up a plan sooner." : <>Prices are per million tokens; a page is about 1,400. {more}</>}
+        </small>
       </label>
       <label className="wide">
         <span>Model for harder work</span>
@@ -472,7 +621,7 @@ function HostedFields({
           ))}
         </select>
         <small>
-          How long both models think before they answer. More effort can help with hard papers, but answers take longer and cost more.
+          How long both models think before they answer. More effort can help with hard papers, but answers take longer and {onPlan ? "use more of your plan" : "cost more"}.
           Background notes stay on {modelName(hosted.small_model)}.
         </small>
       </label>
@@ -483,42 +632,45 @@ function HostedFields({
           </button>
         </div>
       )}
-      <label className="wide">
-        <span>API key</span>
-        <input
-          type="password"
-          autoComplete="off"
-          value={key ?? ""}
-          onChange={(event) => onChange({ ...edit, key: event.target.value })}
-          maxLength={1000}
-          placeholder={
-            key !== null || !hosted.key_from
-              ? hosted.env_key
-                ? "Using the key in your .env file"
-                : "Paste your key"
-              : hosted.key_from === "app"
-                ? "Saved. Type to replace it."
-                : "Using the key in your .env file"
-          }
-        />
-        <small>
-          {hosted.key_from === "app" && key === null ? (
-            <button type="button" className="textButton" onClick={() => onChange({ ...edit, key: "" })}>
-              Remove the saved key
-            </button>
-          ) : (
-            <>
-              Get one at{" "}
-              <a href={keys} target="_blank" rel="noreferrer">
-                {where}
-              </a>
-              . It is kept on this computer and sent only to {hosted.provider === "openai" ? "OpenAI" : "Anthropic"}, which bills your use to it.
-            </>
-          )}
-        </small>
-      </label>
+      {children}
+      {!onPlan && (
+        <label className="wide">
+          <span>API key</span>
+          <input
+            type="password"
+            autoComplete="off"
+            value={key ?? ""}
+            onChange={(event) => onChange({ ...edit, key: event.target.value })}
+            maxLength={1000}
+            placeholder={
+              key !== null || !hosted.key_from
+                ? hosted.env_key
+                  ? "Using the key in your .env file"
+                  : "Paste your key"
+                : hosted.key_from === "app"
+                  ? "Saved. Type to replace it."
+                  : "Using the key in your .env file"
+            }
+          />
+          <small>
+            {hosted.key_from === "app" && key === null ? (
+              <button type="button" className="textButton" onClick={() => onChange({ ...edit, key: "" })}>
+                Remove the saved key
+              </button>
+            ) : (
+              <>
+                Get one at{" "}
+                <a href={keys} target="_blank" rel="noreferrer">
+                  {where}
+                </a>
+                . It is kept on this computer and sent only to {maker}, which bills your use to it.
+              </>
+            )}
+          </small>
+        </label>
+      )}
       <p className="wide hint">
-        Paper text, notes and questions are sent to {hosted.provider === "openai" ? "OpenAI" : "Anthropic"}. Guides and summaries already
+        Paper text, notes and questions are sent to {maker}. Guides and summaries already
         written stay as they are.
       </p>
     </fieldset>

@@ -44,6 +44,7 @@ test("models are listed with their price, and a dearer choice says so", () => {
   expect(modelLabel(hosted.models[1], "gpt-6.2-sol")).toBe("GPT-6.2 Sol, recommended (balanced, $2 in, $10 out)");
   expect(modelLabel(hosted.models[2], "gpt-6.2-sol")).toContain("$0.10 in, $0.50 out");
   expect(modelLabel({ ...hosted.models[2], input_price: null }, "")).toBe("GPT-6 Luna (the cheapest)");
+  expect(modelLabel({ ...hosted.models[2], note: "", input_price: null }, "")).toBe("GPT-6 Luna");
   expect(dearer(hosted, { ...hosted.chosen, reader_model: "gpt-6.3-astra" })).toContain("about 4 times");
   expect(dearer(hosted, hosted.chosen)).toBeNull();
 });

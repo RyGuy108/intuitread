@@ -448,6 +448,8 @@ class TaskCostOut(BaseModel):
     calls: int
     # Null when the model's price is not known.
     cost_usd: float | None
+    # Paid for by the reader's ChatGPT plan, so it cost nothing here.
+    on_plan: bool = False
 
 
 class LibraryCostOut(BaseModel):
@@ -526,7 +528,8 @@ class HostedTuning(BaseModel):
 class HostedOut(BaseModel):
     provider: Provider
     label: str
-    # Where the key comes from: "app", "env", or None without one. It is never sent back.
+    # Where the key comes from: "app", "env", "plan" for a ChatGPT sign-in, or None without one.
+    # It is never sent back.
     key_from: str | None
     # Whether .env has a key to go back to when the one entered in the app is removed.
     env_key: bool
@@ -542,6 +545,32 @@ class HostedIn(HostedTuning):
     provider: Provider
     # Left out keeps the saved key; "" removes it.
     api_key: str | None = Field(default=None, max_length=1_000)
+    # With a ChatGPT plan: whether it may be used to prepare papers in the background.
+    background: bool = False
+
+
+class PlanSignInIn(BaseModel):
+    # Sign in with another ChatGPT account than last time.
+    new_account: bool = False
+
+
+class PlanSignInOut(BaseModel):
+    # OpenAI's sign-in page.
+    url: str
+
+
+class PlanOut(BaseModel):
+    """The reader's ChatGPT plan."""
+
+    # False unless the app is opened on the computer it runs on: OpenAI allows it only there.
+    available: bool
+    signed_in: bool
+    # The account signed in, or the last one.
+    email: str | None
+    known: bool
+    background: bool
+    # What came of the last sign-in or sign-out, when the reader should know.
+    notice: str | None
 
 
 class ModelSettingsOut(BaseModel):
@@ -549,9 +578,11 @@ class ModelSettingsOut(BaseModel):
     enabled: bool
     # Whether the reader's own model is the one that answers.
     active: bool
-    # What answers when it is not: "anthropic", "openai" or "demo".
+    # What answers when it is not: "anthropic", "chatgpt" (a plan), "openai" (a key)
+    # or "demo".
     default_provider: str
     hosted: list[HostedOut]
+    plan: PlanOut
     own: OwnModelOut | None
 
 

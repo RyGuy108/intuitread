@@ -33,10 +33,10 @@ export interface CostRow {
 }
 
 export function costRows(cost: PaperCost): CostRow[] {
-  return cost.tasks.map(({ task, model, calls, cost_usd }) => ({
-    key: `${task} ${model}`,
+  return cost.tasks.map(({ task, model, calls, cost_usd, on_plan }) => ({
+    key: `${task} ${model}${on_plan ? " plan" : ""}`,
     label: TASKS[task] ?? task,
     detail: `${modelName(model)}, ${calls} ${calls === 1 ? "call" : "calls"}`,
-    cost: cost_usd === null ? "not known" : dollars(cost_usd),
+    cost: on_plan ? "on your plan" : cost_usd === null ? "not known" : dollars(cost_usd),
   }));
 }

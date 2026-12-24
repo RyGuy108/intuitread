@@ -1,6 +1,9 @@
 import type { AIStatus, Effort, Hosted, HostedModel, HostedTuning, ModelLocation } from "./api";
 import { modelName } from "./paper-cost";
 
+/** Where ChatGPT shows how much of a plan is used, and by which apps. */
+export const PLAN_USAGE_URL = "https://chatgpt.com/settings/usage";
+
 export const EFFORTS: Array<{ value: Effort; label: string }> = [
   { value: "low", label: "Low: quickest and cheapest" },
   { value: "medium", label: "Medium" },
@@ -22,7 +25,8 @@ const price = (dollars: number) => `$${dollars < 1 ? dollars.toFixed(2) : dollar
 /** A model in a list: "Sonnet 5.6 (balanced, $2 in, $10 out)". */
 export function modelLabel(model: HostedModel, recommended: string): string {
   const cost = model.input_price !== null && model.output_price !== null ? `, ${price(model.input_price)} in, ${price(model.output_price)} out` : "";
-  return `${model.name}${model.id === recommended ? ", recommended" : ""} (${model.note}${cost})`;
+  const about = `${model.note}${cost}`;
+  return `${model.name}${model.id === recommended ? ", recommended" : ""}${about ? ` (${about})` : ""}`;
 }
 
 /** Roughly how many times the recommended model's price a choice costs, when that is worth saying. */

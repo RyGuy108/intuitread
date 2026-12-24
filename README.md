@@ -54,8 +54,11 @@ If something goes wrong: make sure Docker Desktop is open, and that nothing else
 Open **AI model** at the bottom of the library's sidebar, or click the model's name above a chat.
 
 - **Claude** (recommended) needs a key from [platform.claude.com](https://platform.claude.com/settings/keys).
-- **ChatGPT** needs a key from [platform.openai.com](https://platform.openai.com/api-keys). A ChatGPT
-  Plus or Pro subscription does not include API use.
+- **ChatGPT, with your plan** uses your ChatGPT Plus or Pro plan: click **Continue with ChatGPT** and
+  sign in. Your use counts toward the plan's limits, which you can see and change under
+  [Manage usage](https://chatgpt.com/settings/usage) in ChatGPT.
+- **ChatGPT, with an API key** needs a key from [platform.openai.com](https://platform.openai.com/api-keys)
+  and is billed by use. A ChatGPT subscription does not pay for this one.
 - **Model for reading papers** writes the Guide, summary, explanations and answers. **Model for harder
   work** does Think harder, reading maps and literature reviews. Each is listed with its price.
 - **Effort** is how long they think before they answer: low, medium, high, extra high or max. More is
@@ -64,6 +67,13 @@ Open **AI model** at the bottom of the library's sidebar, or click the model's n
 IntuitRead checks the key with its maker, for free, before it saves it. The key is kept in the app's
 storage folder, is sent only to that maker, and is never shown again. What is chosen here wins over
 `.env`. If the chosen AI fails you see the error; papers are never sent to another one instead.
+
+Signing in with ChatGPT is a preview by OpenAI for open-source apps and apps that run on your own
+computer, so it works only when IntuitRead is open at `localhost`. A paid or hosted version of
+IntuitRead would need OpenAI's approval first ([interest form](https://openai.com/form/sign-in-with-chatgpt-interest/),
+[terms](https://openai.com/policies/sign-in-with-chatgpt-terms/)). The sign-in is kept in the app's
+storage folder and never leaves your computer except to go to OpenAI. IntuitRead uses the plan only
+when you ask for something, unless you let it prepare papers in the background.
 
 ## Use your own model (experimental)
 
@@ -236,6 +246,8 @@ Out of scope for now: two-way Zotero sync, the mind-map view, accounts.
   feature calls one `ModelChoice`, which passes it on to Claude, ChatGPT or the reader's model. Ollama is
   spoken to in its own API, because its OpenAI-compatible one can't set the context size; anything
   else in the OpenAI chat completions API.
+- **Signing in with ChatGPT** (`app/ai/chatgpt_plan.py`): OAuth with PKCE, back to `/auth/callback` on
+  the backend's own port. The tokens stay in the backend and never reach the browser.
 - **Demo mode**: with no key, a stand-in explainer quotes the paper's own
   sentences so every flow works offline and in tests. The reader shows a banner when this is on.
 

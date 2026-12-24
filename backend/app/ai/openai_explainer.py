@@ -1,12 +1,19 @@
 """Answers from ChatGPT: OpenAI's models, through its Responses API."""
 
 import base64
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import openai
 
-from app.ai.base import AIProviderError, AIRefusedError, AnswerWatcher, UseRecorder
+from app.ai.base import (
+    AIProviderError,
+    AIRefusedError,
+    AnswerWatcher,
+    PaperContext,
+    UseRecorder,
+)
+from app.ai.chatgpt_plan import plan_problem
 from app.ai.hosted_explainer import (
     Block,
     Call,
@@ -49,13 +56,8 @@ class OpenAIExplainer(HostedExplainer):
         )
         self._client = client
 
-    async def _request(
-        self,
-        call: Call,
-        on_start: Callable[[], None] | None,
-        on_text: AnswerWatcher | None,
-    ) -> Reply:
-        request: dict[str, Any] = {
+    def _body(self, call: Call) -> dict[str, Any]:
+        return {
             "model": call.model,
             # The instructions go first in the input, not in ``instructions``, which newer models
             # read after the input: the paper could then not be cached.
@@ -78,10 +80,28 @@ class OpenAIExplainer(HostedExplainer):
             # Keep no copy of the paper and the conversation at OpenAI for later retrieval.
             "store": False,
         }
+
+    def _problem(self, error: openai.OpenAIError) -> AIProviderError:
+        return explained(error)
+
+    def _failure(self, code: str | None) -> AIProviderError:
+        """An answer that broke off with an error."""
+        if code in DECLINED:
+            return AIRefusedError("ChatGPT declined to answer this request")
+        if code == "rate_limit_exceeded":
+            return AIProviderError("ChatGPT is rate limited; try again in a moment")
+        return AIProviderError(f"ChatGPT request failed ({code or 'no reason given'})")
+
+    async def _request(
+        self,
+        call: Call,
+        on_start: Callable[[], None] | None,
+        on_text: AnswerWatcher | None,
+    ) -> Reply:
         written, shown = "", ""
         response: Any = None
         try:
-            stream: Any = await self._client.responses.create(stream=True, **request)
+            stream: Any = await self._client.responses.create(stream=True, **self._body(call))
             async with stream:
                 async for event in stream:
                     if on_start is not None and event.type not in NOT_YET_READING:
@@ -100,18 +120,49 @@ class OpenAIExplainer(HostedExplainer):
                     ):
                         response = event.response
         except openai.OpenAIError as error:
-            raise explained(error) from error
+            raise self._problem(error) from error
         if response is None:
             raise AIProviderError("ChatGPT stopped before it finished; try again")
         if response.status == "failed":
-            code = response.error.code if response.error else None
-            if code in DECLINED:
-                raise AIRefusedError("ChatGPT declined to answer this request")
-            if code == "rate_limit_exceeded":
-                raise AIProviderError("ChatGPT is rate limited; try again in a moment")
-            raise AIProviderError(f"ChatGPT request failed ({code or 'no reason given'})")
+            raise self._failure(response.error.code if response.error else None)
         uses = [(_model(call.model, response.model), _tokens(response.usage))]
         return Reply(_text(response), _stop(response), uses if response.usage else [])
+
+
+class ChatGPTPlanExplainer(OpenAIExplainer):
+    """The same models, paid for by the reader's own ChatGPT plan (see chatgpt_plan)."""
+
+    name = "chatgpt"
+    on_plan = True
+
+    def _body(self, call: Call) -> dict[str, Any]:
+        body = super()._body(call)
+        # A plan's requests can't set these.
+        del body["max_output_tokens"], body["prompt_cache_options"]
+        for part in body["input"][0]["content"]:
+            part.pop("prompt_cache_breakpoint", None)
+        return body
+
+    async def keep_ready(self, paper_id: str, load: Callable[[], Awaitable[PaperContext]]) -> None:
+        """Nothing: it would use up the plan in the background, with no cache to keep."""
+
+    def _problem(self, error: openai.OpenAIError) -> AIProviderError:
+        code = getattr(error, "code", None)
+        if isinstance(error, openai.APIStatusError) and not isinstance(error, openai.NotFoundError):
+            return AIProviderError(plan_problem(code, error.status_code))
+        # An error sent in the middle of an answer has a code and no status.
+        if code and not isinstance(error, openai.APIStatusError):
+            return self._failure(code)
+        if isinstance(error, openai.NotFoundError):
+            return AIProviderError(
+                "your ChatGPT plan can't use the chosen model; choose another under AI model"
+            )
+        return explained(error)
+
+    def _failure(self, code: str | None) -> AIProviderError:
+        if code is not None and code.startswith("subscription_sharing_"):
+            return AIProviderError(plan_problem(code))
+        return super()._failure(code)
 
 
 def explained(error: openai.OpenAIError) -> AIProviderError:

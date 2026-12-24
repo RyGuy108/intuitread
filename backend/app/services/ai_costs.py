@@ -41,7 +41,8 @@ class CostLog:
                     cache_write_1h_tokens=tokens.cache_write_1h,
                     cache_read_tokens=tokens.cache_read,
                     output_tokens=tokens.output,
-                    cost_usd=cost_usd(use.model, tokens),
+                    cost_usd=0.0 if use.on_plan else cost_usd(use.model, tokens),
+                    on_plan=use.on_plan,
                 )
             )
             await session.commit()
@@ -51,22 +52,37 @@ async def paper_cost(session: AsyncSession, paper_id: str) -> PaperCostOut:
     """What the AI calls on a paper cost, by task, beside the average over all papers."""
     total = func.coalesce(func.sum(AICall.cost_usd), 0.0)
     rows = await session.execute(
-        select(AICall.task, AICall.model, func.count(), func.count(AICall.cost_usd), total)
+        select(
+            AICall.task,
+            AICall.model,
+            AICall.on_plan,
+            func.count(),
+            func.count(AICall.cost_usd),
+            total,
+        )
         .where(AICall.paper_id == paper_id)
-        .group_by(AICall.task, AICall.model)
+        .group_by(AICall.task, AICall.model, AICall.on_plan)
         .order_by(total.desc(), AICall.task, AICall.model)
     )
     tasks: list[TaskCostOut] = []
     unpriced = 0
-    for task, model, calls, priced, cost in rows:
+    for task, model, on_plan, calls, priced, cost in rows:
         unpriced += calls - priced
         tasks.append(
-            TaskCostOut(task=task, model=model, calls=calls, cost_usd=cost if priced else None)
+            TaskCostOut(
+                task=task,
+                model=model,
+                calls=calls,
+                cost_usd=cost if priced else None,
+                on_plan=on_plan,
+            )
         )
     papers, spent = (
         await session.execute(
             select(func.count(AICall.paper_id.distinct()), total).where(
-                AICall.paper_id.is_not(None)
+                # A paper read on a plan would pull the average down.
+                AICall.paper_id.is_not(None),
+                AICall.on_plan.is_(False),
             )
         )
     ).one()

@@ -319,6 +319,19 @@ def _paper(client: TestClient, title: str) -> str:
     return str(client.post("/api/v1/papers/upload", files=files).json()["id"])
 
 
+def test_calls_on_a_chatgpt_plan_cost_nothing_and_are_told_apart(client: TestClient) -> None:
+    first, second = _paper(client, "Paper One About Sparse"), _paper(client, "Paper Two On Dense")
+    log = CostLog(client.app.state.session_factory)  # type: ignore[attr-defined]
+    for paper_id, on_plan in ((first, True), (first, False), (second, True)):
+        use = AIUse(Task.QUESTION, "gpt-6.2-sol", Tokens(output=10_000), paper_id, on_plan)
+        client.portal.call(log.record, use)  # type: ignore[union-attr]
+    found = client.get(f"/api/v1/papers/{first}/cost").json()
+    assert [(t["on_plan"], t["cost_usd"]) for t in found["tasks"]] == [(False, 0.1), (True, 0.0)]
+    assert (found["cost_usd"], found["unpriced_calls"]) == (0.1, 0)
+    # The paper read only on the plan does not pull the average down.
+    assert found["library"] == {"papers": 1, "cost_usd": 0.1}
+
+
 def test_the_counter_adds_up_a_paper_and_the_library(client: TestClient) -> None:
     first, second = _paper(client, "Paper One About Sparse"), _paper(client, "Paper Two On Dense")
     log = CostLog(client.app.state.session_factory)  # type: ignore[attr-defined]
