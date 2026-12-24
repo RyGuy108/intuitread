@@ -52,7 +52,7 @@ import { NoteEditor } from "./note-editor";
 import { PaperResources } from "./paper-resources";
 import { PaperCostView } from "./paper-cost";
 import { SuggestedPapers } from "./paper-suggestions";
-import { ShareToggle, TeamPanel } from "./team-notes";
+import { SharedMark, ShareToggle, TeamPanel } from "./team-notes";
 import { WorkProgress, WriteProgress } from "./work-progress";
 
 export type Tab = "overview" | "guide" | "ask" | "notes" | "team";
@@ -1731,6 +1731,7 @@ function NotesPanel({
                 <button className="pageLink" onClick={() => onJump(item.page, item.kind === "highlight" ? item.h.quote : undefined)}>
                   p. {item.page}
                 </button>
+                <SharedMark kind={item.kind === "highlight" ? "highlight" : "margin_note"} noteId={item.id} />
                 {!isEditing && (
                   <span className="noteItemActions">
                     <ShareToggle compact kind={item.kind === "highlight" ? "highlight" : "margin_note"} noteId={item.id} />

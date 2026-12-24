@@ -75,6 +75,12 @@ export function ShareToggle({ kind, noteId, compact }: { kind: SharedKind; noteI
   );
 }
 
+/** Says, without a hover, that a team sees this note. */
+export function SharedMark({ kind, noteId }: { kind: SharedKind; noteId: string }) {
+  const { places } = useContext(SharingContext);
+  return places.some((place) => shareOf(place, kind, noteId)) ? <span className="sharedMark">Shared</span> : null;
+}
+
 /** The Team tab of the reader. */
 export function TeamPanel({ places, onChange, onJump, focus }: { places: PaperInTeam[]; onChange: (place: PaperInTeam) => void; onJump: Jump; focus: { id: string; key: number } | null }) {
   const [picked, setPicked] = useState<string | null>(null);

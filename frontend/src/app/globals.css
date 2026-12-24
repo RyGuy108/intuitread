@@ -6971,6 +6971,7 @@ kbd {
   width: min(680px, 100%);
 }
 
+.sharedMark,
 .shareToggle.on {
   color: var(--accent-text);
 }

@@ -1,7 +1,7 @@
 """teams: members, folders, papers and shared notes
 
-Revision ID: 20261224_12
-Revises: 20261224_11
+Revision ID: 20261224_31
+Revises: 20261224_30
 Create Date: 2026-12-24 23:50:00
 """
 
@@ -10,8 +10,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "20261224_12"
-down_revision: str | None = "20261224_11"
+revision: str = "20261224_31"
+down_revision: str | None = "20261224_30"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
