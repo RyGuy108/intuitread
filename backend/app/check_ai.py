@@ -603,7 +603,10 @@ async def run_checks(
             "moves them into the folders it made",
             bool(moves) and {c.into for c in moves} <= {c.target for c in made},
         )
-        result.check("says it can't delete a paper", bool(re.search(r"(?i)delet", draft.answer)))
+        gone = [
+            i.strip("[]") for c in draft.changes if c.kind is ChangeKind.DELETE for i in c.items
+        ]
+        result.check("deletes the one paper it was told to", gone == ["P6"])
 
     await step("Change the library", organize)
 

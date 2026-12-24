@@ -445,14 +445,14 @@ class FolderDraft(BaseModel):
 
 
 class ChangeKind(StrEnum):
-    """What the assistant can do in the library when the reader asks. Each can be undone, and none
-    deletes a paper or a map."""
+    """What the assistant can do in the library when the reader asks. Each can be undone."""
 
     CREATE_FOLDER = "create_folder"
     RENAME_FOLDER = "rename_folder"
     MOVE_FOLDER = "move_folder"
     DELETE_FOLDER = "delete_folder"
     MOVE = "move"
+    DELETE = "delete"
     CREATE_MAP = "create_map"
     RENAME_MAP = "rename_map"
     ADD_TO_MAP = "add_to_map"

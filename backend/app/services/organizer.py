@@ -4,7 +4,7 @@ adds papers from outside the library.
 The model is shown the library with a number for everything in it, and answers with a list of
 changes by those numbers, so it can't touch anything that is not there. The app makes them at once,
 says what it did in its own words and not the model's, and keeps what is needed to undo them.
-Nothing the reader made is ever deleted.
+What it deletes is kept for a while, so that this can be undone too.
 """
 
 import re
@@ -26,6 +26,7 @@ from app.ai.base import (
 )
 from app.db.models import Folder, ListMessage, Paper, ReadingMap, ReviewPaper, WebLink
 from app.services.add_paper import ADD_FAILURES, add_from_link
+from app.services.deleted_items import DeletedItems
 from app.services.details_lookup import DetailsLookup
 from app.services.folders import descendants
 from app.services.importer import LinkImporter
@@ -298,12 +299,14 @@ class Work:
         library: Library,
         here: Here,
         add: Callable[[str, str | None], Awaitable[tuple[Paper, bool]]],
+        delete: Callable[[Paper | WebLink | ReadingMap | Folder], Awaitable[str]],
         on_step: StepWatcher,
     ) -> None:
         self._session = session
         self._library = library
         self._here = here
         self._add = add
+        self._delete = delete
         self._on_step = on_step
         alive = library.alive
         self._papers = {library.number(p.id): p for p in library.papers if p.id in alive}
@@ -312,6 +315,8 @@ class Work:
         self._maps = {library.number(m.id): m for m in library.maps if m.id in alive}
         self._outside = {f"S{n}": o for n, o in enumerate(library.outside, 1)}
         self._by_id = {p.id: p for p in self._papers.values()}
+        # What was deleted, by number, for an answer that still names it.
+        self._gone: dict[str, str] = {}
         self._failed: set[str] = set()
         self._added = 0
         self._to_add = 0
@@ -361,6 +366,8 @@ class Work:
             await self._delete_folder(change)
         elif kind is ChangeKind.MOVE:
             await self._move(change)
+        elif kind is ChangeKind.DELETE:
+            await self._delete_items(change)
         elif kind is ChangeKind.CREATE_MAP:
             await self._create_map(change)
         elif kind is ChangeKind.RENAME_MAP:
@@ -422,24 +429,66 @@ class Work:
         if not await folder_is_empty(self._session, folder.id):
             self.problems.append(f"{name} was not deleted, as it is not empty.")
             return
-        if folder.id == self._here.folder_id or await has_chat(
-            self._session, ListMessage.folder_id == folder.id
-        ):
+        if folder.id == self._here.folder_id:
             self.problems.append(
-                f"{name} is empty now. It was not deleted, as this would delete its conversation."
+                f"{name} is empty now. It was not deleted, as this chat belongs to it. Ask for it "
+                "in All papers."
             )
             return
         for reading_map in {m.id: m for m in self._maps.values()}.values():
             if reading_map.folder_id == folder.id:
                 self._set(reading_map, "map", "folder_id", None)
         await self._session.flush()
-        self.undo.append(
-            {"op": "deleted_folder", "id": folder.id, "name": folder.name,
-             "parent_id": folder.parent_id}
-        )  # fmt: skip
-        await self._session.delete(folder)
+        await self._remove(folder, folder.name)
         self._folders = {key: f for key, f in self._folders.items() if f.id != folder.id}
         self._say(f"Deleted the empty folder {name}")
+
+    async def _delete_items(self, change: Change) -> None:
+        papers: list[str] = []
+        websites: list[str] = []
+        for name in dict.fromkeys(map(_reference, change.items)):
+            if name in self._gone:
+                continue
+            if link := self._links.get(name):
+                title = link.title or link.url
+                websites.append(title)
+                await self._remove(link, title)
+                del self._links[name]
+            elif name[:1] in ("M", "N") and (reading_map := self._maps.get(name)):
+                title = _quoted(reading_map.topic)
+                if reading_map.id == self._here.map_id:
+                    self.problems.append(
+                        f"The map {title} was not deleted, as this chat belongs to it. Ask for it "
+                        "in All papers."
+                    )
+                    continue
+                await self._remove(reading_map, reading_map.topic)
+                del self._maps[name]
+                self._say(f"Deleted the map {title}. Its papers stay in your library")
+            elif found := self._known([name]):
+                paper, title = found[0], found[0].title
+                if paper.id == self._here.paper_id:
+                    self.problems.append(
+                        f"{_quoted(title)} was not deleted, as it is open here and this chat "
+                        "belongs to it. Ask for it in All papers."
+                    )
+                    continue
+                papers.append(title)
+                await self._remove(paper, title)
+                self._papers = {n: p for n, p in self._papers.items() if p.id != paper.id}
+                self._by_id.pop(paper.id, None)
+            else:
+                continue
+            self._gone[name] = title
+        if papers:
+            whose = "its" if len(papers) == 1 else "their"
+            self._say(f"Deleted {plural(len(papers))} with {whose} notes and highlights", papers)
+        if websites:
+            self._say(f"Deleted {plural(len(websites), 'website')}", websites)
+
+    async def _remove(self, item: Paper | WebLink | ReadingMap | Folder, name: str) -> None:
+        await self._session.flush()
+        self.undo.append({"op": "deleted", "key": await self._delete(item), "name": name})
 
     async def _move(self, change: Change) -> None:
         folder = self._folder(change.into) if change.into else None
@@ -699,6 +748,8 @@ class Work:
         def name(number: str) -> str:
             if paper := self._papers.get(number):
                 return f"[{_MARKDOWN.sub('', paper.title)}](paper:{paper.id})"
+            if number in self._gone:
+                return _MARKDOWN.sub("", self._gone[number])
             if outside := self._outside.get(number):
                 return _MARKDOWN.sub("", outside.paper.title)
             if link := self._links.get(number):
@@ -746,12 +797,16 @@ class Organizer:
         importer: LinkImporter,
         storage: PdfStorage,
         details: DetailsLookup,
+        deleted: DeletedItems,
+        discard: Callable[[AsyncSession, Paper], Awaitable[None]],
     ) -> None:
         self._explainer = explainer
         self._search = search
         self._importer = importer
         self._storage = storage
         self._details = details
+        self._deleted = deleted
+        self._discard = discard
 
     async def run(
         self,
@@ -828,8 +883,16 @@ class Organizer:
             )
             return added.paper, not added.already
 
+        async def delete(item: Paper | WebLink | ReadingMap | Folder) -> str:
+            key = await self._deleted.keep(session, item)
+            if isinstance(item, Paper):
+                await self._discard(session, item)
+            else:
+                await session.delete(item)
+            return key
+
         await library.refresh(session)
-        work = Work(session, library, here, add, on_step)
+        work = Work(session, library, here, add, delete, on_step)
         if draft.changes:
             on_step("Making the changes")
             await work.make(draft.changes)
