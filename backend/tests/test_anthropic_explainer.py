@@ -26,10 +26,13 @@ class FakeStream:
     def __init__(self, text: str, stop_reason: str = "end_turn") -> None:
         self._message = SimpleNamespace(
             stop_reason=stop_reason,
+            model="claude-served",
             content=[SimpleNamespace(type="text", text=text)],
             usage=SimpleNamespace(
                 input_tokens=10,
                 cache_creation_input_tokens=None,
+                cache_creation=None,
+                iterations=None,
                 cache_read_input_tokens=90,
                 output_tokens=5,
             ),
@@ -40,6 +43,9 @@ class FakeStream:
 
     async def __aexit__(self, *_: object) -> None:
         return None
+
+    async def __aiter__(self) -> Any:
+        yield SimpleNamespace(type="message_start")
 
     async def get_final_message(self) -> Any:
         return self._message

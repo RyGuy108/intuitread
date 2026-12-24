@@ -9,10 +9,10 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import ChatMessage, Highlight, MarginNote, Paper, PaperPage, ReadingMap
+from app.db.models import AICall, ChatMessage, Highlight, MarginNote, Paper, PaperPage, ReadingMap
 from app.services.chat_memory import ChatMemory
 from app.services.duplicates import MAX_YEARS_APART, MIN_TITLE_WORDS
 from app.services.evidence_validator import comparable_text, validate_quotes
@@ -127,6 +127,9 @@ async def merge_into(
         _carry_progress(kept, other)
         _fill_details(kept, other)
         _carry_saved_ai(kept, pages, other, prereqs, summaries)
+    await session.execute(
+        update(AICall).where(AICall.paper_id.in_([p.id for p in others])).values(paper_id=kept.id)
+    )
     await _update_maps(session, kept.id, {p.id for p in others})
     await _update_links(session, kept, others)
     # A paper's rows are deleted with it, so what was moved has to be saved first.

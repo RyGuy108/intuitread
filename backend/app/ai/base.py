@@ -1,12 +1,42 @@
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.ai.pricing import Tokens
+
 # Hears the answer so far, each time the model has written more of it.
 AnswerWatcher = Callable[[str], None]
+
+
+class Task(StrEnum):
+    """What an AI call was for, as the cost counter lists it."""
+
+    NOTES = "notes"
+    GUIDE = "guide"
+    SUMMARY = "summary"
+    QUESTION = "question"
+    EXPLAIN = "explain"
+    FIND = "find"
+    KEEP_READY = "keep_ready"
+    LIBRARY = "library"
+    MAP = "map"
+    REVIEW = "review"
+
+
+@dataclass(frozen=True)
+class AIUse:
+    """The tokens one model used on one call."""
+
+    task: Task
+    model: str
+    tokens: Tokens
+    paper_id: str | None = None
+
+
+UseRecorder = Callable[[AIUse], Awaitable[None]]
 
 
 class Level(StrEnum):
@@ -76,6 +106,8 @@ class ExplainRequest:
     memory: str | None = None
     # The reader's own question about the region, in place of a general explanation.
     question: str | None = None
+    # Use the strongest model: slower and dearer, for what the usual one gets wrong.
+    hard: bool = False
     on_text: AnswerWatcher | None = None
 
 
@@ -91,6 +123,8 @@ class ChatRequest:
     # Answers come from the open paper only, unless the reader allows outside papers and
     # background for this question.
     outside: bool = False
+    # Use the strongest model: slower and dearer, for what the usual one gets wrong.
+    hard: bool = False
     on_text: AnswerWatcher | None = None
 
 
@@ -139,8 +173,8 @@ class SummaryDraft(BaseModel):
 @dataclass(frozen=True)
 class DigestRequest:
     stage: DigestStage
-    # Called when the model begins to answer: from then on the paper is in its prompt cache, and
-    # other calls on the same paper read it from there instead of paying for it again.
+    # Called once other calls on the paper need not wait for this one: when the model begins to
+    # answer, as the paper is then in its prompt cache, or at once when they use another model.
     on_start: Callable[[], None] | None = None
 
 
@@ -350,6 +384,11 @@ class Explainer(Protocol):
     async def chat(self, paper: PaperContext, request: ChatRequest) -> ChatDraft: ...
 
     async def digest(self, paper: PaperContext, request: DigestRequest) -> str: ...
+
+    async def keep_ready(self, paper_id: str, load: Callable[[], Awaitable[PaperContext]]) -> None:
+        """The reader still has the paper open: keep it quick to ask about. Called every minute,
+        so it must cost nothing unless there is something to keep."""
+        ...
 
     async def cite(self, paper: PaperContext, request: CiteRequest) -> CiteDraft: ...
 

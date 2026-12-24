@@ -19,6 +19,7 @@ from app.providers.crossref import CrossrefProvider
 from app.providers.openalex import OpenAlexProvider
 from app.providers.semantic_scholar import SemanticScholarProvider
 from app.providers.zotero import ZoteroClient
+from app.services.ai_costs import CostLog
 from app.services.chat_memory import ChatMemory
 from app.services.details_lookup import DetailsLookup
 from app.services.importer import LinkImporter
@@ -98,7 +99,9 @@ def create_app(
     application.state.answers = AnswerStreams()
     application.state.storage = PdfStorage(resolved.storage_dir)
     application.state.memory = ChatMemory(resolved.storage_dir)
-    application.state.explainer = explainer or build_explainer(resolved)
+    application.state.explainer = explainer or build_explainer(
+        resolved, CostLog(application.state.session_factory).record
+    )
     arxiv = ArxivProvider(arxiv_client)
     # OpenAlex answers without a key too, on a smaller daily allowance.
     openalex = OpenAlexProvider(
