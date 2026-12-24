@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { storedLevel } from "@/lib/ahead";
 import { client, type CheckedPaper } from "@/lib/api";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 
@@ -51,11 +50,11 @@ export function SuggestedPapers({
     .map((paper, index) => ({ paper, index }))
     .filter(({ paper, index }) => paper.link && !ownedId(paper, index) && state[index]?.kind !== "adding");
 
-  async function add(paper: CheckedPaper, index: number, one_of_several = false): Promise<boolean> {
+  async function add(paper: CheckedPaper, index: number): Promise<boolean> {
     if (!paper.link) return false;
     setState((s) => ({ ...s, [index]: { kind: "adding" } }));
     try {
-      const added = await client.importLink(paper.link, folderId, storedLevel(), { one_of_several });
+      const added = await client.importLink(paper.link, folderId);
       setState((s) => ({ ...s, [index]: { kind: "added", id: added.id } }));
       void refreshPaperTitles();
       return true;
@@ -68,7 +67,7 @@ export function SuggestedPapers({
   async function addAll() {
     setAddingAll(true);
     // One at a time: each import downloads a PDF, and arXiv asks for gentle traffic.
-    for (const { paper, index } of addable) await add(paper, index, addable.length > 1);
+    for (const { paper, index } of addable) await add(paper, index);
     setAddingAll(false);
     onAdded?.();
   }

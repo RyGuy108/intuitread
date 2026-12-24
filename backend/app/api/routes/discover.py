@@ -11,7 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.base import (
     AIProviderError,
     AIRefusedError,
-    Level,
     LibraryChatRequest,
     LibraryContext,
     LibraryPaper,
@@ -51,14 +50,13 @@ async def get_prerequisites(
     prereqs: PrereqDep,
     prep: PrepDep,
     wait: bool = False,
-    level: Level = Level.UNDERGRAD,
 ) -> Prerequisites | None:
     """The saved prerequisites, or null before they are first worked out. With ``wait``, a guide
-    being written in the background is waited for."""
+    being written now is waited for."""
     await load_paper(session, paper_id)
     if wait and prereqs.read(paper_id) is None:
         await session.commit()  # hold no database connection while waiting
-        await prep.await_extra(paper_id, GUIDE, level)
+        await prep.await_extra(paper_id, GUIDE)
     found = prereqs.read(paper_id)
     if found is None:
         return None

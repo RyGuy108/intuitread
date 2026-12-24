@@ -1,4 +1,4 @@
-"""What is prepared before anyone asks: notes, Guide, summary, details, recommended papers."""
+"""What is written only when the reader asks, and what (without AI) is prepared ahead."""
 
 import asyncio
 import time
@@ -10,9 +10,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.ai.base import (
-    AIProviderError,
     DigestRequest,
     DigestStage,
+    Level,
     PaperContext,
     PaperSuggestion,
     PrereqDraft,
@@ -23,20 +23,16 @@ from app.ai.base import (
 from app.ai.demo_explainer import DemoExplainer
 from app.domain.paper import PaperMetadata
 from app.services.importer import LinkImporter
-from app.services.paper_prep import _Slots
 from tests.conftest import PAPER_PAGES, FakeImporter, wait_for_details
 from tests.pdf_factory import make_pdf
 
 
 class HeldExplainer(DemoExplainer):
-    """Records every call in order. The first read can be held before or after it begins."""
+    """Records every call in order. The first read can be held before it begins."""
 
     def __init__(self) -> None:
         self.calls: list[str] = []
-        self.levels: list[str] = []
-        self.titles: list[str] = []
-        self.hold_begin = self.hold_end = False
-        self.broken = False
+        self.hold_begin = False
 
     async def _until(self, ready: Callable[[], bool]) -> None:
         while not ready():
@@ -44,19 +40,14 @@ class HeldExplainer(DemoExplainer):
 
     async def digest(self, paper: PaperContext, request: DigestRequest) -> str:
         self.calls.append(request.stage.value)
-        self.titles.append(paper.title)
-        if self.broken:
-            raise AIProviderError("out of credit")
         if request.stage is DigestStage.MAP:
             await self._until(lambda: not self.hold_begin)
             assert request.on_start is not None
             request.on_start()
-            await self._until(lambda: not self.hold_end)
         return f"{request.stage.value} notes"
 
     async def prerequisites(self, paper: PaperContext, request: PrereqRequest) -> PrereqDraft:
         self.calls.append("guide")
-        self.levels.append(request.level.value)
         return PrereqDraft(
             overview="O", papers=[PaperSuggestion(title="Attention Is All You Need")]
         )
@@ -65,7 +56,6 @@ class HeldExplainer(DemoExplainer):
         self, paper: PaperContext, request: SummaryRequest
     ) -> SummaryDraft:
         self.calls.append("summary")
-        self.levels.append(request.level.value)
         return SummaryDraft(points=[])
 
 
@@ -93,97 +83,80 @@ def _upload(client: TestClient, number: int = 0, **form: str) -> str:
     return str(response.json()["id"])
 
 
-def test_upload_prepares_the_guide_and_summary_for_the_readers_level(
+def test_nothing_is_asked_of_the_ai_until_the_reader_does(
+    client: TestClient, explainer: HeldExplainer
+) -> None:
+    link = client.post("/api/v1/papers/import", json={"link": "2608.00001"})
+    for paper_id in (_upload(client), link.json()["id"]):
+        wait_for_details(client, paper_id)
+        url = f"/api/v1/papers/{paper_id}"
+        # Everything the page reads when a paper and its tabs are opened.
+        client.post(f"{url}/opened", json={"page": 1})
+        status = client.get(f"{url}/prep").json()
+        assert (status["state"], status["writing"]) == ("idle", {})
+        for name in ("prerequisites", "structured-summary"):
+            assert client.get(f"{url}/{name}").json() is None
+            assert client.get(f"{url}/{name}", params={"wait": True}).json() is None
+        client.post(f"{url}/keep-ready")
+    time.sleep(0.05)
+    assert explainer.calls == []
+
+
+def test_a_click_writes_that_one_thing_at_the_readers_level(
     client: TestClient, explainer: HeldExplainer, importer: FakeImporter
 ) -> None:
-    url = f"/api/v1/papers/{_upload(client, level='expert')}"
-    for name in ("prerequisites", "structured-summary"):
-        _until(lambda name=name: client.get(f"{url}/{name}").json() is not None)  # type: ignore[misc]
-    assert explainer.levels == ["expert", "expert"]
-    # The recommended paper is downloaded too, so that adding it is quick.
+    url = f"/api/v1/papers/{_upload(client)}"
+    guide = client.post(f"{url}/prerequisites", json={"level": "expert"})
+    assert guide.json()["level"] == "expert"
+    # The recommended paper is downloaded, so that adding it is quick.
     assert importer.prefetched == ["1706.03762"]
-    # Opening the paper finds everything there and spends nothing more.
-    client.get(f"{url}/prep")
-    client.get(f"{url}/prerequisites", params={"wait": True})
-    assert sorted(explainer.calls) == ["deep", "guide", "map", "summary"]
+    client.get(f"{url}/prerequisites")
+    assert explainer.calls == ["guide"]  # not the summary, and no reading notes
+    client.post(f"{url}/structured-summary", json={})
+    assert explainer.calls == ["guide", "summary"]
 
 
-def test_papers_added_together_get_their_guide_when_opened(
+def test_the_step_a_write_has_reached_is_told(client: TestClient, explainer: HeldExplainer) -> None:
+    paper_id = _upload(client)
+    seen: list[str] = []
+    prep = client.app.state.prep  # type: ignore[attr-defined]
+
+    async def summary(paper: PaperContext, request: SummaryRequest) -> SummaryDraft:
+        seen.append(prep.writing(paper_id)["summary"].value)
+        assert request.on_start is not None
+        request.on_start()
+        seen.append(prep.writing(paper_id)["summary"].value)
+        return SummaryDraft(points=[])
+
+    explainer.structured_summary = summary  # type: ignore[method-assign]
+    client.post(f"/api/v1/papers/{paper_id}/structured-summary", json={})
+    assert seen == ["reading", "writing"]
+    assert client.get(f"/api/v1/papers/{paper_id}/prep").json()["writing"] == {}
+
+
+def test_a_write_under_way_is_found_again_and_joined(
     client: TestClient, explainer: HeldExplainer
 ) -> None:
-    link = {"link": "2608.00001", "one_of_several": True}
-    ids = [_upload(client, one_of_several="true")]
-    ids.append(client.post("/api/v1/papers/import", json=link).json()["id"])
-    _until(lambda: explainer.calls.count("deep") == 2)
-    # The library asks how far each has got while it looks up their details. That is not opening.
-    for paper_id in ids:
-        status = client.get(f"/api/v1/papers/{paper_id}/prep", params={"opened": False}).json()
-        assert (status["state"], status["writing"]) == ("ready", [])
-    assert sorted(set(explainer.calls)) == ["deep", "map"]
-    url = f"/api/v1/papers/{ids[0]}"
-    client.get(f"{url}/prep", params={"level": "expert"})
-    for name in ("prerequisites", "structured-summary"):
-        assert client.get(f"{url}/{name}", params={"wait": True}).json() is not None
-    assert (explainer.calls.count("guide"), explainer.calls.count("summary")) == (1, 1)
-    assert explainer.levels == ["expert", "expert"]
-
-
-def test_extras_wait_for_the_cached_paper_but_not_for_the_whole_read(
-    client: TestClient, explainer: HeldExplainer
-) -> None:
-    explainer.hold_begin = explainer.hold_end = True
-    url = f"/api/v1/papers/{_upload(client)}"
-    _until(lambda: explainer.calls == ["map"])
-    assert set(client.get(f"{url}/prep").json()["writing"]) == {"guide", "summary"}
-    time.sleep(0.05)
-    assert explainer.calls == ["map"]
-    explainer.hold_begin = False
-    assert client.get(f"{url}/structured-summary", params={"wait": True}).json() is not None
-    # A click while the background write runs, or just after it, is served by that write.
-    assert client.get(f"{url}/prerequisites", params={"wait": True}).json() is not None
-    assert sorted(explainer.calls) == ["guide", "map", "summary"]  # still on the first read
-    explainer.hold_end = False
-
-
-def test_asking_joins_the_background_write(client: TestClient, explainer: HeldExplainer) -> None:
     explainer.hold_begin = True
-    url = f"/api/v1/papers/{_upload(client)}"
+    paper_id = _upload(client)
+    url = f"/api/v1/papers/{paper_id}"
+    client.post(f"{url}/chat", json={"question": "Why?"})
     _until(lambda: explainer.calls == ["map"])
+    prep = client.app.state.prep  # type: ignore[attr-defined]
+    write = client.portal.start_task_soon(  # type: ignore[union-attr]
+        prep.write_extra, paper_id, "summary", Level.UNDERGRAD
+    )
+    _until(lambda: client.get(f"{url}/prep").json()["writing"] == {"summary": "reading"})
     client.portal.start_task_soon(_release_later, explainer)  # type: ignore[union-attr]
-    response = client.post(f"{url}/structured-summary", json={"level": "undergrad"})
-    assert response.status_code == 200
+    assert client.post(f"{url}/structured-summary", json={}).status_code == 200
+    assert client.get(f"{url}/structured-summary", params={"wait": True}).json() is not None
+    write.result()
     assert explainer.calls.count("summary") == 1
 
 
 async def _release_later(explainer: HeldExplainer) -> None:
     await asyncio.sleep(0.1)
     explainer.hold_begin = False
-
-
-def test_a_failed_read_does_not_spend_more_calls_in_the_background(
-    client: TestClient, explainer: HeldExplainer
-) -> None:
-    explainer.broken = True
-    url = f"/api/v1/papers/{_upload(client)}"
-    assert client.get(f"{url}/structured-summary", params={"wait": True}).json() is None
-    assert client.get(f"{url}/prep").json()["state"] == "failed"
-    assert explainer.calls == ["map"]
-    # Asked for by the reader, it is still tried.
-    assert client.post(f"{url}/structured-summary", json={}).status_code == 200
-    assert explainer.calls == ["map", "summary"]
-
-
-def test_the_paper_being_opened_is_read_before_those_in_line(
-    client: TestClient, explainer: HeldExplainer
-) -> None:
-    explainer.hold_begin = True
-    ids = [_upload(client, n) for n in range(4)]
-    _until(lambda: len(explainer.titles) == 2)  # two at a time; two more in line
-    client.get(f"/api/v1/papers/{ids[3]}/prep")
-    _until(lambda: len(explainer.titles) == 3)
-    assert explainer.titles[2] == "Sparse Attention Paper Number 3"
-    explainer.hold_begin = False
-    _until(lambda: explainer.calls.count("deep") == 4)
 
 
 def test_details_the_reader_typed_meanwhile_are_kept(
@@ -204,31 +177,6 @@ def test_details_the_reader_typed_meanwhile_are_kept(
     wait_for_details(client, paper_id)
     paper = client.get(url).json()
     assert (paper["venue"], paper["details_source"]) == ("My Venue", "manual")
-
-
-def test_slots_recover_after_a_cancelled_wait() -> None:
-    async def run() -> None:
-        slots = _Slots(1)
-        await slots.acquire("a")
-        waiting = asyncio.create_task(slots.acquire("b"))
-        await asyncio.sleep(0)
-        waiting.cancel()
-        await asyncio.gather(waiting, return_exceptions=True)
-        slots.release()
-        await asyncio.wait_for(slots.acquire("c"), 1)
-        # A hurried paper runs beside a full set, and its slot is not handed on twice.
-        hurried = asyncio.create_task(slots.acquire("d"))
-        later = asyncio.create_task(slots.acquire("e"))
-        await asyncio.sleep(0)
-        slots.hurry("d")
-        await asyncio.wait_for(hurried, 1)
-        slots.release()
-        await asyncio.sleep(0)
-        assert not later.done()
-        slots.release()
-        await asyncio.wait_for(later, 1)
-
-    asyncio.run(run())
 
 
 class FakeFetcher:

@@ -356,18 +356,14 @@ def test_problems_with_the_plan_are_explained(
     assert len(server.requests) == sent + 1  # not tried again by itself
 
 
-def test_papers_are_prepared_in_the_background_only_with_the_readers_yes(tmp_path: Path) -> None:
+def test_a_plan_writes_no_reading_notes_in_the_background(tmp_path: Path) -> None:
     server = FakeSignIn()
     client = _client(tmp_path, server)
-    ahead = client.app.state.prep._enabled
-    assert ahead()
+    wanted = client.app.state.prep._notes_wanted
+    assert wanted()
     _sign_in(client, server)
     client.put(f"{URL}/hosted", json=PLAN)
-    assert not ahead()
-    settings = client.put(f"{URL}/hosted", json={**PLAN, "background": True}).json()
-    assert settings["plan"]["background"] and ahead()
-    # Still so after a restart.
-    assert _client(tmp_path, server).app.state.prep._enabled()
+    assert not wanted()
 
 
 def test_a_plan_without_the_usual_models(tmp_path: Path) -> None:

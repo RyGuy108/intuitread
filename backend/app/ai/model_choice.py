@@ -70,8 +70,6 @@ class SavedModel(BaseModel):
     api_key: str | None = None
     # As typed by the reader; None leaves it to IntuitRead.
     context_tokens: int | None = None
-    # Prepare papers as they are added. Off at first: on a laptop it can take many minutes.
-    prepare_ahead: bool = False
     # What the server said when the model was chosen.
     kind: ServerKind
     base: str

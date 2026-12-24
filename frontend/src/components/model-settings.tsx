@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   client,
@@ -58,8 +58,6 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
   // Null keeps the saved key.
   const [apiKey, setApiKey] = useState<string | null>(null);
   const [context, setContext] = useState("");
-  const [prepareAhead, setPrepareAhead] = useState(false);
-  const [planBackground, setPlanBackground] = useState(false);
   // OpenAI's sign-in page is open in another tab.
   const [signingIn, setSigningIn] = useState(false);
   const [found, setFound] = useState<ModelFound | null>(null);
@@ -77,12 +75,10 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
         setSettings(loaded);
         setChoice(loaded.active ? "own" : loaded.hosted.find((hosted) => hosted.provider === loaded.default_provider)?.provider ?? "anthropic");
         setEdits(Object.fromEntries(loaded.hosted.map((hosted) => [hosted.provider, { tuning: hosted.chosen, key: null }])));
-        setPlanBackground(loaded.plan.background);
         if (!loaded.own) return;
         setAddress(loaded.own.address);
         setModel(loaded.own.model);
         setContext(loaded.own.context_tokens ? String(loaded.own.context_tokens) : "");
-        setPrepareAhead(loaded.own.prepare_ahead);
       },
       (caught: Error) => setError(caught.message),
     );
@@ -186,8 +182,8 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
       "save",
       () =>
         choice === "own" || !edit
-          ? client.useOwnModel({ ...server, model: model.trim(), prepare_ahead: prepareAhead })
-          : client.useHostedModel({ provider: choice, ...edit.tuning, api_key: edit.key ?? undefined, background: planBackground }),
+          ? client.useOwnModel({ ...server, model: model.trim() })
+          : client.useHostedModel({ provider: choice, ...edit.tuning, api_key: edit.key ?? undefined }),
       onClose,
     );
 
@@ -198,11 +194,6 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
     setError(null);
     setEdits((current) => ({ ...current, [provider]: next }));
   };
-  // Claude or ChatGPT reads papers as they are added.
-  const nowHosted =
-    settings?.active || (settings?.default_provider === "chatgpt" && !settings.plan.background)
-      ? undefined
-      : settings?.hosted.find((found) => found.provider === settings.default_provider);
   const saved = settings?.own;
   const known = check ?? (found?.model === model.trim() ? found : null);
   const location = known?.location ?? (saved?.address === address.trim() && saved.model === model.trim() ? saved.location : null);
@@ -300,20 +291,7 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
               />
             )}
             {hosted && edit && (choice !== "chatgpt" || settings.plan.signed_in) && (
-              <HostedFields hosted={hosted} edit={edit} disabled={!settings.enabled} onChange={(next) => changeHosted(hosted.provider, next)}>
-                {choice === "chatgpt" && (
-                  <label className="wide modelToggle">
-                    <input type="checkbox" checked={planBackground} onChange={(event) => setPlanBackground(event.target.checked)} />
-                    <span>
-                      Let IntuitRead use my plan in the background
-                      <small>
-                        It then prepares each paper as you add it, so the Guide, summary and answers come sooner. Off, it uses your plan
-                        only when you ask for something.
-                      </small>
-                    </span>
-                  </label>
-                )}
-              </HostedFields>
+              <HostedFields hosted={hosted} edit={edit} disabled={!settings.enabled} onChange={(next) => changeHosted(hosted.provider, next)} />
             )}
 
             {own && (
@@ -413,14 +391,6 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
                     also load the model with this size.
                   </small>
                 </label>
-                <label className="wide modelToggle">
-                  <input type="checkbox" checked={prepareAhead} onChange={(event) => setPrepareAhead(event.target.checked)} />
-                  <span>
-                    Prepare papers as soon as they are added
-                    <small>Off, the Guide and summary are written when you ask for them. On a laptop, preparing a paper can take many minutes.</small>
-                  </span>
-                </label>
-
                 <div className="wide modelTest">
                   <button type="button" className="button" disabled={!address.trim() || busy !== null} onClick={() => void tryOut()}>
                     {busy === "check" ? "Testing…" : "Test this model"}
@@ -452,9 +422,6 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
                   <h3>Before you switch</h3>
                   <ul>
                     <li>{whereTextGoes(location)}</li>
-                    {nowHosted && (
-                      <li>{nowHosted.label} reads each paper as it is added, so switch before you add one you want to keep off the internet.</li>
-                    )}
                     <li>
                       Smaller models make more mistakes, most of all with equations and long papers. Quotes are still checked against the
                       paper, but explanations are not.
@@ -566,13 +533,11 @@ function HostedFields({
   edit,
   disabled,
   onChange,
-  children,
 }: {
   hosted: Hosted;
   edit: HostedEdit;
   disabled: boolean;
   onChange: (edit: HostedEdit) => void;
-  children?: ReactNode;
 }) {
   const { tuning, key } = edit;
   const { recommended } = hosted;
@@ -634,7 +599,6 @@ function HostedFields({
           </button>
         </div>
       )}
-      {children}
       {!onPlan && (
         <label className="wide">
           <span>API key</span>

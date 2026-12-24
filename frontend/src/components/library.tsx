@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { fetchPdfAhead, loadViewerAhead, storedLevel, whenIdle } from "@/lib/ahead";
+import { fetchPdfAhead, loadViewerAhead, whenIdle } from "@/lib/ahead";
 import {
   client,
   folderExportUrl,
@@ -253,7 +253,7 @@ export function Library() {
     let cancelled = false;
     const timer = setTimeout(async () => {
       const pending = await Promise.all(
-        awaiting.map((id) => client.prep(id, storedLevel(), false).then((prep) => prep.details_pending, () => false)),
+        awaiting.map((id) => client.prep(id).then((prep) => prep.details_pending, () => false)),
       );
       const list = pending.includes(false) ? await client.papers().catch(() => null) : null;
       if (cancelled) return;
@@ -490,7 +490,7 @@ export function Library() {
       onRead={(l) => void readLink(l.id)}
       onDelete={(l) => void run("Deleting…", () => client.deleteWebLink(l.id))}
       onAddPaper={async (l, paper) => {
-        const added = await client.importLink(paper.link, l.folder_id, storedLevel());
+        const added = await client.importLink(paper.link, l.folder_id);
         if (added.details_pending) awaitDetails(added.id);
         await load();
         void refreshPaperTitles();
@@ -510,10 +510,10 @@ export function Library() {
     await run(`Adding ${pdfs.length === 1 ? pdfs[0].name : `${pdfs.length} PDFs`}…`, async () => {
       const known: typeof duplicates = [];
       for (const file of pdfs) {
-        const added = await client.upload(file, targetFolder, storedLevel(), { one_of_several: pdfs.length > 1 });
+        const added = await client.upload(file, targetFolder);
         fetchPdfAhead(added.id);
         if (added.details_pending) awaitDetails(added.id);
-        if (added.already_in_library) known.push({ paper: added, addAnyway: () => client.upload(file, targetFolder, storedLevel(), { allow_duplicate: true }) });
+        if (added.already_in_library) known.push({ paper: added, addAnyway: () => client.upload(file, targetFolder, { allow_duplicate: true }) });
       }
       setDuplicates(known);
     });
@@ -942,12 +942,12 @@ export function Library() {
                 if (!link.trim()) return;
                 void run("Importing…", async () => {
                   const wanted = link.trim();
-                  const added = await client.importLink(wanted, targetFolder, storedLevel());
+                  const added = await client.importLink(wanted, targetFolder);
                   fetchPdfAhead(added.id);
                   if (added.details_pending) awaitDetails(added.id);
                   setDuplicates(
                     added.already_in_library
-                      ? [{ paper: added, addAnyway: () => client.importLink(wanted, targetFolder, storedLevel(), { allow_duplicate: true }) }]
+                      ? [{ paper: added, addAnyway: () => client.importLink(wanted, targetFolder, { allow_duplicate: true }) }]
                       : [],
                   );
                   setLink("");

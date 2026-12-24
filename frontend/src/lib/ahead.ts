@@ -3,7 +3,7 @@
 import { LEVELS, pdfUrl, type Level } from "./api";
 import { loadPdfJs } from "./pdf";
 
-/** The reading level picked in the toolbar, for what is written before the reader asks. */
+/** The reading level last picked in the toolbar. */
 export function storedLevel(): Level {
   if (typeof window === "undefined") return "undergrad";
   const stored = window.localStorage.getItem("intuitread.level");

@@ -96,8 +96,6 @@ export interface Plan {
   email: string | null;
   /** Whether an account has been signed in before. */
   known: boolean;
-  /** It may be used to prepare papers in the background. */
-  background: boolean;
   /** What came of the last sign-in or sign-out, when the reader should know. */
   notice: string | null;
 }
@@ -116,7 +114,6 @@ export interface ModelSettings {
     has_key: boolean;
     context_tokens: number | null;
     context_used: number;
-    prepare_ahead: boolean;
     vision: boolean | null;
     location: ModelLocation;
   } | null;
@@ -234,7 +231,6 @@ export type AddedPaper = Paper & {
 export interface AddOptions {
   /** Add it even when the library has it already. */
   allow_duplicate?: boolean;
-  one_of_several?: boolean;
 }
 
 /** The bibliographic details a reader can correct. */
@@ -374,7 +370,7 @@ export interface TakeComparison {
 export interface Memory {
   markdown: string;
   notes: string;
-  /** IntuitRead's own reading notes on the paper, written in the background after upload. */
+  /** IntuitRead's own reading notes on the paper, written once something is asked about it. */
   reading_notes: string;
 }
 
@@ -389,15 +385,10 @@ export interface PaperCost {
   library: { papers: number; cost_usd: number };
 }
 
-/** How far IntuitRead has read a paper ahead of questions. */
+/** What is being worked out for a paper now. */
 export interface Prep {
-  state: "idle" | "reading" | "ready" | "failed" | "off";
-  stages_done: number;
-  stages_total: number;
-  stage: "map" | "deep" | null;
-  error: string | null;
-  /** What is being written in the background now. */
-  writing: Array<"guide" | "summary">;
+  /** What is being written, and how far it has got. */
+  writing: Partial<Record<"guide" | "summary", "reading" | "writing" | "checking">>;
   /** The paper's authors, year and venue are still being looked up. */
   details_pending: boolean;
 }
@@ -847,10 +838,10 @@ export const client = {
   modelSettings: () => request<ModelSettings>("/ai/model"),
   findModels: (server: ModelServer) => request<ModelFound>("/ai/model/find", json("POST", server)),
   checkModel: (server: ModelServer) => request<ModelCheck>("/ai/model/check", json("POST", server)),
-  useOwnModel: (body: ModelServer & { model: string; prepare_ahead: boolean }) =>
+  useOwnModel: (body: ModelServer & { model: string }) =>
     request<ModelSettings>("/ai/model/own", json("PUT", body)),
   /** `api_key` left out keeps the saved key; "" removes it. */
-  useHostedModel: (body: HostedTuning & { provider: HostedProvider; api_key?: string; background?: boolean }) =>
+  useHostedModel: (body: HostedTuning & { provider: HostedProvider; api_key?: string }) =>
     request<ModelSettings>("/ai/model/hosted", json("PUT", body)),
   /** The address of OpenAI's sign-in page. */
   signInWithChatGPT: (newAccount: boolean) =>
@@ -892,15 +883,11 @@ export const client = {
     return request<LibrarySearch>(`/search?${query}`, { signal });
   },
   paper: (id: string) => request<Paper>(`/papers/${id}`),
-  /** `level` is the one the paper's Guide and summary are written for: right after the upload, or
-   * once the paper is opened when it is `one_of_several` added together. */
-  upload: (file: File, folder_id: string | null, level: Level, { allow_duplicate = false, one_of_several = false }: AddOptions = {}) => {
+  upload: (file: File, folder_id: string | null, { allow_duplicate = false }: AddOptions = {}) => {
     const body = new FormData();
     body.set("file", file);
     if (allow_duplicate) body.set("allow_duplicate", "true");
-    if (one_of_several) body.set("one_of_several", "true");
     if (folder_id) body.set("folder_id", folder_id);
-    body.set("level", level);
     return request<AddedPaper>("/papers/upload", { method: "POST", body });
   },
   zoteroCollections: (user_id: string, api_key: string) =>
@@ -912,8 +899,8 @@ export const client = {
     collection_name?: string;
     limit: number;
   }) => request<ZoteroImportResult>("/import/zotero", json("POST", body)),
-  importLink: (link: string, folder_id: string | null, level: Level, options: AddOptions = {}) =>
-    request<AddedPaper>("/papers/import", json("POST", { link, folder_id, level, ...options })),
+  importLink: (link: string, folder_id: string | null, options: AddOptions = {}) =>
+    request<AddedPaper>("/papers/import", json("POST", { link, folder_id, ...options })),
   updatePaper: (
     id: string,
     patch: Partial<Pick<Paper, "summary" | "folder_id" | "reading_status" | "cite_key" | "details_source"> & PaperDetails> & {
@@ -979,9 +966,9 @@ export const client = {
     request<ChatMessage[]>(`/papers/${paperId}/cite`, json("POST", { question })),
   structuredSummary: (paperId: string) =>
     request<StructuredSummary | null>(`/papers/${paperId}/structured-summary`),
-  /** The summary once the background write of it ends; null when there is none to wait for. */
-  awaitStructuredSummary: (paperId: string, level: Level) =>
-    request<StructuredSummary | null>(`/papers/${paperId}/structured-summary?wait=true&level=${level}`),
+  /** The summary once the write of it that is under way ends; null when none is. */
+  awaitStructuredSummary: (paperId: string) =>
+    request<StructuredSummary | null>(`/papers/${paperId}/structured-summary?wait=true`),
   writeStructuredSummary: (paperId: string, level: Level) =>
     request<StructuredSummary>(`/papers/${paperId}/structured-summary`, json("POST", { level })),
   /** The last comparison of the reader's summary with the paper; null before the first. */
@@ -989,8 +976,7 @@ export const client = {
   compareTake,
   memory: (paperId: string) => request<Memory>(`/papers/${paperId}/memory`),
   /** `opened` puts the paper ahead of others waiting to be read. */
-  prep: (paperId: string, level: Level, opened = true) =>
-    request<Prep>(`/papers/${paperId}/prep?level=${level}&opened=${opened}`),
+  prep: (paperId: string) => request<Prep>(`/papers/${paperId}/prep`),
   /** The paper is still open: keeps the AI from forgetting it, which would make the next answer slow and dear. */
   keepReady: (paperId: string) => request<void>(`/papers/${paperId}/keep-ready`, { method: "POST" }),
   cost: (paperId: string) => request<PaperCost>(`/papers/${paperId}/cost`),
@@ -998,9 +984,9 @@ export const client = {
     request<Memory>(`/papers/${paperId}/memory`, json("PUT", { notes })),
 
   prerequisites: (paperId: string) => request<Prerequisites | null>(`/papers/${paperId}/prerequisites`),
-  /** The Guide once the background write of it ends; null when there is none to wait for. */
-  awaitPrerequisites: (paperId: string, level: Level) =>
-    request<Prerequisites | null>(`/papers/${paperId}/prerequisites?wait=true&level=${level}`),
+  /** The Guide once the write of it that is under way ends; null when none is. */
+  awaitPrerequisites: (paperId: string) =>
+    request<Prerequisites | null>(`/papers/${paperId}/prerequisites?wait=true`),
   findPrerequisites: (paperId: string, level: Level) =>
     request<Prerequisites>(`/papers/${paperId}/prerequisites`, json("POST", { level })),
   libraryChat: () => request<LibraryMessage[]>("/library/chat"),

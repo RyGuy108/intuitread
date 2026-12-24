@@ -474,14 +474,12 @@ def test_a_failing_model_is_never_replaced_by_another(
     assert response.status_code == 502 and "crashed" in response.json()["detail"]
 
 
-def test_papers_are_prepared_ahead_only_when_asked(
+def test_the_readers_model_writes_no_reading_notes(
     client: TestClient, server: FakeServer, paper_id: str
 ) -> None:
-    prep = client.app.state.prep  # type: ignore[attr-defined]
     client.put("/api/v1/ai/model/own", json=OWN)
-    assert not prep._enabled()
-    client.put("/api/v1/ai/model/own", json={**OWN, "prepare_ahead": True})
-    assert prep._enabled()
+    client.post(f"/api/v1/papers/{paper_id}/chat", json={"question": "Why?"})
+    assert client.get(f"/api/v1/papers/{paper_id}/prep").json()["state"] == "off"
 
 
 def test_the_key_is_kept_secret_and_for_its_own_server(

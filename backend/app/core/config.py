@@ -65,8 +65,6 @@ class Settings(BaseSettings):
     # How long Claude keeps a paper in its prompt cache after each use: "5m" or "1h". The hour
     # costs more to write but keeps answers fast between a reader's questions.
     anthropic_cache_ttl: Literal["5m", "1h"] = "1h"
-    # Read each paper and write reading notes as soon as it is added, before anyone asks.
-    prep_on_upload: bool = True
     # Lets the reader choose the AI in the app: the model, the effort, a key, or a model of their
     # own (experimental). The server then uses whatever key and address they enter, for everyone,
     # so turn it off before hosting IntuitRead for others.

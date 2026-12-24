@@ -20,7 +20,6 @@ from fastapi.responses import FileResponse
 from sqlalchemy import or_, select
 from sqlalchemy.orm import defer
 
-from app.ai.base import Level
 from app.api.deps import (
     ComparisonDep,
     DetailsDep,
@@ -241,19 +240,15 @@ async def upload_paper(
     session: SessionDep,
     storage: StorageDep,
     details: DetailsDep,
-    prep: PrepDep,
     file: Annotated[UploadFile, File()],
     folder_id: Annotated[str | None, Form()] = None,
     allow_duplicate: Annotated[bool, Form()] = False,
-    level: Annotated[Level, Form()] = Level.UNDERGRAD,
-    one_of_several: Annotated[bool, Form()] = False,
 ) -> AddedPaperOut:
     """Add a PDF. When the library has the paper already, that copy is returned with status 200
     and ``already_in_library``, and nothing is added unless ``allow_duplicate`` is set.
 
-    Answers as soon as the paper is saved. Its details are looked up, and its notes, Guide and
-    summary (for ``level``) written, in the background. The Guide and summary of a paper that is
-    ``one_of_several`` added together wait until it is opened: many of those never are."""
+    Answers as soon as the paper is saved. Its details are looked up in the background. No AI is
+    used until the reader asks for something."""
     settings: Settings = request.app.state.settings
     data = await file.read(settings.max_pdf_bytes + 1)
     if len(data) > settings.max_pdf_bytes:
@@ -276,7 +271,6 @@ async def upload_paper(
     except InvalidPdfError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     details.start(paper.id)
-    prep.start(paper.id, level, extras=not one_of_several)
     return AddedPaperOut.model_validate(paper).model_copy(update={"details_pending": True})
 
 
@@ -288,7 +282,6 @@ async def import_paper(
     storage: StorageDep,
     importer: ImporterDep,
     details: DetailsDep,
-    prep: PrepDep,
 ) -> AddedPaperOut:
     """Add a paper from an arXiv link, a DOI or a PDF link. A paper the library has already is
     treated as in an upload."""
@@ -323,7 +316,6 @@ async def import_paper(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
     if imported.metadata is None:
         details.start(paper.id)
-    prep.start(paper.id, payload.level, extras=not payload.one_of_several)
     return AddedPaperOut.model_validate(paper).model_copy(
         update={"details_pending": imported.metadata is None}
     )

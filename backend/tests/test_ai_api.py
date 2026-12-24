@@ -232,58 +232,45 @@ def _wait_until_read(client: TestClient, paper_id: str) -> dict[str, object]:
     raise AssertionError("the paper was never read")
 
 
-def test_paper_is_read_on_upload_and_answers_use_the_notes(
+def test_the_first_question_starts_the_reading_notes_later_ones_use(
     client: TestClient, paper_id: str, explainer: RecordingExplainer
 ) -> None:
+    url = f"/api/v1/papers/{paper_id}"
+    assert explainer.digests == []
+    client.post(f"{url}/chat", json={"question": "What is new?"})
+    assert explainer.chat_digests == [""]  # it does not wait for them
     status = _wait_until_read(client, paper_id)
-    status.pop("writing")
-    assert status == {
-        "state": "ready",
-        "stages_done": 2,
-        "stages_total": 2,
-        "stage": None,
-        "error": None,
-        "details_pending": False,
-    }
-    # Read once, map then deep, with no question asked.
+    assert (status["state"], status["stages_done"], status["stages_total"]) == ("ready", 2, 2)
     assert [d.stage for d in explainer.digests] == ["map", "deep"]
-    assert explainer.chats == []
 
-    client.post(f"/api/v1/papers/{paper_id}/chat", json={"question": "What is new?"})
-    notes = explainer.chat_digests[0]
-    assert "map pass" in notes and "deep pass" in notes
+    client.post(f"{url}/chat", json={"question": "What else?"})
+    notes = explainer.chat_digests[1]
     assert notes.index("map pass") < notes.index("deep pass")
+    assert "deep pass" in client.get(f"{url}/memory").json()["reading_notes"]
+    assert len(explainer.digests) == 2  # written once
 
-    memory = client.get(f"/api/v1/papers/{paper_id}/memory").json()
-    assert "deep pass" in memory["reading_notes"]
-
-    # Opening the paper again does not read it again.
-    client.get(f"/api/v1/papers/{paper_id}/prep")
-    assert len(explainer.digests) == 2
-
-    assert client.delete(f"/api/v1/papers/{paper_id}").status_code == 204
+    assert client.delete(url).status_code == 204
     assert not list((client.app.state.settings.storage_dir / "digest").glob("*.md"))  # type: ignore[attr-defined]
 
 
-def test_failed_read_is_reported_and_not_retried_at_once(
+def test_failed_notes_are_reported_and_not_retried_at_once(
     client: TestClient, paper_id: str, explainer: RecordingExplainer
 ) -> None:
-    _wait_until_read(client, paper_id)
-    prep = client.app.state.prep  # type: ignore[attr-defined]
-    prep.forget(paper_id)
+    tries = 0
 
     async def broken(paper: PaperContext, request: DigestRequest) -> str:
+        nonlocal tries
+        tries += 1
         raise AIProviderError("Claude is rate limited; try again in a moment")
 
     explainer.digest = broken  # type: ignore[method-assign]
-    status = _wait_until_read(client, paper_id)
-    assert status["state"] == "failed"
-    assert "rate limited" in str(status["error"])
-    # Questions still work while the read is failing; they just go without notes.
-    response = client.post(f"/api/v1/papers/{paper_id}/chat", json={"question": "What is new?"})
-    assert response.status_code == 200
-    assert explainer.chat_digests[-1] == ""
-    assert client.get(f"/api/v1/papers/{paper_id}/prep").json()["state"] == "failed"
+    # Questions still work while the notes fail; they just go without.
+    for _ in range(2):
+        response = client.post(f"/api/v1/papers/{paper_id}/chat", json={"question": "Why?"})
+        assert response.status_code == 200
+        status = _wait_until_read(client, paper_id)
+        assert status["state"] == "failed" and "rate limited" in str(status["error"])
+    assert explainer.chat_digests == ["", ""] and tries == 1
 
 
 def test_chat_passes_attached_documents_and_cites_only_the_paper(

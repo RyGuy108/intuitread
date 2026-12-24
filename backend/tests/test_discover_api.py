@@ -60,7 +60,6 @@ def test_prerequisites_are_saved_and_only_real_papers_offered(
     client: TestClient, paper_id: str, lookup: FakeLookup
 ) -> None:
     url = f"/api/v1/papers/{paper_id}/prerequisites"
-    assert client.get(url, params={"wait": True}).json()["level"] == "undergrad"
     response = client.post(url, json={"level": "grad"})
     assert response.status_code == 200, response.text
     body = response.json()

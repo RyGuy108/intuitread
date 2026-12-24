@@ -3,7 +3,7 @@
 This is OpenAI's "Sign in with ChatGPT" plan usage for apps that run on the user's own computer:
 https://developers.openai.com/siwc/token-sharing-open-source. OpenAI's terms ask that the tokens
 stay on that computer, that they serve only the person who signed in, and that nothing runs in the
-background unless that person said it may (see ``SavedAssistant.plan_background``).
+background unless that person said it may. Nothing does: the plan is used only when they ask.
 """
 
 import asyncio

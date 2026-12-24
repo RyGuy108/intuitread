@@ -54,7 +54,7 @@ from app.services.ai_costs import paper_cost
 from app.services.chat_memory import ChatMemory, MemoryTurn, condensed, render
 from app.services.evidence_validator import is_cut_short, validate_quotes
 from app.services.paper_extras import SUMMARY
-from app.services.paper_prep import PaperPrep, PrepStatus, load_context
+from app.services.paper_prep import PaperPrep, PrepStatus, WriteStep, load_context
 from app.services.structured_summary import StructuredSummary, recite
 
 router = APIRouter(tags=["ai"])
@@ -89,12 +89,11 @@ async def ai_status(
 
 async def _context(session: SessionDep, prep: PaperPrep, paper_id: str) -> PaperContext:
     await load_paper(session, paper_id)
-    # Start the background read if it never ran (a paper added before it existed, or a restart).
-    prep.start(paper_id, extras=False, opened=True)
+    prep.start_notes(paper_id)
     return await load_context(session, paper_id, prep.digest(paper_id))
 
 
-def _prep_out(found: PrepStatus, writing: list[str], details_pending: bool) -> PrepOut:
+def _prep_out(found: PrepStatus, writing: dict[str, WriteStep], details_pending: bool) -> PrepOut:
     return PrepOut(
         state=found.state.value,
         stages_done=found.stages_done,
@@ -108,20 +107,11 @@ def _prep_out(found: PrepStatus, writing: list[str], details_pending: bool) -> P
 
 @router.get("/papers/{paper_id}/prep", response_model=PrepOut)
 async def prep_status(
-    paper_id: str,
-    session: SessionDep,
-    prep: PrepDep,
-    details: DetailsDep,
-    level: Level = Level.UNDERGRAD,
-    opened: bool = True,
+    paper_id: str, session: SessionDep, prep: PrepDep, details: DetailsDep
 ) -> PrepOut:
-    """How far IntuitRead has got with the paper ahead of questions. Starts what is missing: the
-    reading notes, and the Guide and summary for ``level``. An ``opened`` paper goes ahead of
-    others in line. Pass false to look without opening it: the Guide and summary of a paper added
-    along with others wait for the reader."""
+    """What is being worked out for the paper now. Looking starts nothing."""
     await load_paper(session, paper_id)
-    found = prep.start(paper_id, level, extras=opened, opened=opened)
-    return _prep_out(found, prep.writing(paper_id), details.running(paper_id))
+    return _prep_out(prep.status(paper_id), prep.writing(paper_id), details.running(paper_id))
 
 
 @router.post("/papers/{paper_id}/keep-ready", status_code=status.HTTP_204_NO_CONTENT)
@@ -496,14 +486,13 @@ async def get_structured_summary(
     summaries: SummaryDep,
     prep: PrepDep,
     wait: bool = False,
-    level: Level = Level.UNDERGRAD,
 ) -> StructuredSummary | None:
     """The saved structured summary, or null before it is first written. With ``wait``, one being
-    written in the background is waited for."""
+    written now is waited for."""
     await load_paper(session, paper_id)
     if wait and summaries.read(paper_id) is None:
         await session.commit()  # hold no database connection while waiting
-        await prep.await_extra(paper_id, SUMMARY, level)
+        await prep.await_extra(paper_id, SUMMARY)
     found = summaries.read(paper_id)
     if found and any(is_cut_short(c.quote) for p in found.points for c in p.citations):
         # Saved before quotes were completed over page breaks: complete them now.
@@ -538,8 +527,7 @@ async def require_text(session: AsyncSession, paper_id: str, verb: str) -> None:
 
 
 async def write_for_reader(prep: PaperPrep, paper_id: str, name: str, level: Level) -> None:
-    """Write the Guide or summary now, or join the background write of it."""
-    prep.start(paper_id, extras=False, opened=True)
+    """Write the Guide or summary now, or join a write of it that is under way."""
     try:
         await prep.write_extra(paper_id, name, level)
     except AIRefusedError as error:

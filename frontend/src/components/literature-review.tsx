@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { storedLevel } from "@/lib/ahead";
 import {
   client,
   reviewExportUrl,
@@ -424,11 +423,11 @@ export function ReviewDetail({
     return folder.current;
   }
 
-  async function add(paper: ReviewPaper, question: string, one_of_several = false): Promise<boolean> {
+  async function add(paper: ReviewPaper, question: string): Promise<boolean> {
     if (!paper.link || paper.library_paper_id) return false;
     setAdding((state) => ({ ...state, [paper.id]: { kind: "adding" } }));
     try {
-      const added = await client.importLink(paper.link, await reviewFolder(question), storedLevel(), { one_of_several });
+      const added = await client.importLink(paper.link, await reviewFolder(question));
       madeFolder.current = false;
       patch(paper.id, { library_paper_id: added.id });
       setAdding((state) => {
@@ -458,7 +457,7 @@ export function ReviewDetail({
     // One at a time: each add downloads a PDF, and arXiv asks for gentle traffic.
     for (const [index, paper] of wanted.entries()) {
       setBulk(`Adding ${index + 1} of ${wanted.length}…`);
-      if (await add(paper, question, wanted.length > 1)) done += 1;
+      if (await add(paper, question)) done += 1;
     }
     setBulk(done === wanted.length ? null : `Added ${done} of ${wanted.length}. The others show why they failed.`);
   }

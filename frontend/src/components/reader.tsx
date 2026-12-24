@@ -24,7 +24,6 @@ import {
   type Citation,
   type Connection,
   type Paper,
-  type Prep,
   type Rect,
 } from "@/lib/api";
 import { pageLocator } from "@/lib/citation";
@@ -542,19 +541,15 @@ export function Reader({ paperId }: { paperId: string }) {
     });
   }
 
-  // IntuitRead reads the paper in the background as soon as it is added. Show how far it got,
-  // checking every few seconds until it is done. A paper opened right after its upload also gets
-  // its authors, year and venue this way, once they are found.
-  const [prep, setPrep] = useState<Prep | null>(null);
+  // A paper opened right after its upload gets its authors, year and venue once they are found.
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let detailsPending = false;
     const check = () =>
-      client.prep(paperId, storedLevel()).then(
+      client.prep(paperId).then(
         (status) => {
           if (cancelled) return;
-          setPrep(status);
           if (detailsPending && !status.details_pending) {
             client.paper(paperId).then(
               // Keep what the reader may be changing on this page.
@@ -570,8 +565,6 @@ export function Reader({ paperId }: { paperId: string }) {
           }
           detailsPending = status.details_pending;
           if (detailsPending) timer = setTimeout(check, 1500);
-          else if (status.state === "reading" || status.state === "idle") timer = setTimeout(check, 3000);
-          else if (status.state === "failed") timer = setTimeout(check, 30000);
         },
         () => undefined,
       );
@@ -1319,7 +1312,6 @@ export function Reader({ paperId }: { paperId: string }) {
           onFollowUp={followUp}
           onAsk={ask}
           onCancelQueued={cancelQueued}
-          prep={prep}
           ownModel={!!ownModel}
           answeredBy={answeredBy(aiStatus)}
           onPlan={aiStatus?.provider === "chatgpt"}

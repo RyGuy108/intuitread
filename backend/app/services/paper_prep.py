@@ -1,21 +1,14 @@
-"""Reads each paper in the background as soon as it is added, so later answers are fast.
+"""What the AI writes about a paper once and keeps: reading notes, the Guide and the summary.
 
-Without this, the reader's first Explain or question had to wait while Claude read the whole
-paper from scratch. Now, right after an upload or import, IntuitRead:
+Nothing here runs until the reader asks for something. Adding or opening a paper costs nothing.
 
-1. writes a short map (overview, sections, notation) with a small, cheap model;
-2. then works through every equation, figure and step of the method in a second pass.
+- The Guide and structured summary (see app.services.paper_extras) are each written when their
+  button is pressed. The writing goes on if the reader leaves the page, and is found on return.
+- The first question about a paper also starts its reading notes, with a small, cheap model: a
+  short map (overview, sections, notation), then every equation, figure and step of the method.
+  The question does not wait for them; later answers draw on them.
 
-Beside these, the paper's Guide and structured summary (see app.services.paper_extras) are written,
-so their tabs are filled before anyone opens them. The first of them also puts the paper in the
-prompt cache of the model that answers the reader, so the first question skips the slow read. (If
-one model does everything, they wait until the notes have put it there.)
-
-Papers wait their turn, but one the reader opens goes ahead of the rest.
-
-Each stage is saved as Markdown in ``<storage>/digest/<paper id>.<stage>.md``. Every explain and
-chat call reads the notes written so far next to the paper, so answers can lean on work done
-ahead of time instead of redoing it.
+Each stage of the notes is saved as Markdown in ``<storage>/digest/<paper id>.<stage>.md``.
 """
 
 import asyncio
@@ -42,11 +35,11 @@ RETRY_AFTER_SECONDS = 120.0
 
 
 class PrepState(StrEnum):
-    IDLE = "idle"  # not started (for example, the server restarted mid-read)
+    IDLE = "idle"  # nothing asked about the paper yet, or the server restarted mid-read
     READING = "reading"
     READY = "ready"
     FAILED = "failed"
-    OFF = "off"  # background reading is turned off, or the paper has no text layer
+    OFF = "off"  # the AI in use gets no notes, or the paper has no text layer
 
 
 @dataclass(frozen=True)
@@ -59,48 +52,23 @@ class PrepStatus:
     error: str | None = None
 
 
+class WriteStep(StrEnum):
+    """How far the Guide or summary being written has got."""
+
+    READING = "reading"  # the model is reading the paper
+    WRITING = "writing"
+    CHECKING = "checking"  # its quotes, or the papers it recommends, are looked up
+
+
+StepWatcher = Callable[[WriteStep], None]
+
+
 class Extra(Protocol):
     """Something written once per paper from its text, such as the Guide."""
 
     name: str
 
-    def saved(self, paper_id: str) -> bool: ...
-
-    async def write(self, context: PaperContext, level: Level) -> None: ...
-
-
-class _Slots:
-    """Lets a few papers through at a time, first come first served, except that one the reader
-    opens stops waiting at once."""
-
-    def __init__(self, size: int) -> None:
-        self._free = size
-        self._waiting: dict[str, asyncio.Event] = {}
-
-    async def acquire(self, paper_id: str) -> None:
-        if self._free > 0:
-            self._free -= 1
-            return
-        turn = self._waiting[paper_id] = asyncio.Event()
-        try:
-            await turn.wait()
-        except asyncio.CancelledError:
-            if self._waiting.pop(paper_id, None) is None:
-                self.release()  # the slot was handed over just before the cancel
-            raise
-
-    def release(self) -> None:
-        self._free += 1
-        while self._free > 0 and self._waiting:
-            self._let_in(next(iter(self._waiting)))
-
-    def hurry(self, paper_id: str) -> None:
-        if paper_id in self._waiting:
-            self._let_in(paper_id)
-
-    def _let_in(self, paper_id: str) -> None:
-        self._free -= 1  # below zero while a hurried paper runs beside a full set
-        self._waiting.pop(paper_id).set()
+    async def write(self, context: PaperContext, level: Level, on_step: StepWatcher) -> None: ...
 
 
 async def load_context(session: AsyncSession, paper_id: str, digest: str = "") -> PaperContext:
@@ -126,23 +94,22 @@ class PaperPrep:
         explainer: Explainer,
         session_factory: async_sessionmaker[AsyncSession],
         *,
-        enabled: Callable[[], bool] = lambda: True,
+        notes_wanted: Callable[[], bool] = lambda: True,
         concurrency: int = 2,
         extras: Sequence[Extra] = (),
     ) -> None:
         self._dir = storage_dir / "digest"
         self._explainer = explainer
         self._sessions = session_factory
-        self._enabled = enabled
+        self._notes_wanted = notes_wanted
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._working: dict[str, DigestStage] = {}
         self._failed: dict[str, tuple[float, str]] = {}
         self._no_text: set[str] = set()
-        # Bulk imports (Zotero) would otherwise fire every paper at Claude at once.
-        self._slots = _Slots(concurrency)
+        self._slots = asyncio.Semaphore(concurrency)
         self._extras = {extra.name: extra for extra in extras}
         self._writing: dict[tuple[str, str], tuple[Level, asyncio.Task[None]]] = {}
-        self._extra_failed: dict[tuple[str, str], float] = {}
+        self._steps: dict[tuple[str, str], WriteStep] = {}
         # Set once the extras need not wait for the notes (see DigestRequest.on_start).
         self._cached: dict[str, asyncio.Event] = {}
 
@@ -166,98 +133,67 @@ class PaperPrep:
             return PrepStatus(PrepState.READY, done, total)
         if paper_id in self._working or paper_id in self._tasks:
             return PrepStatus(PrepState.READING, done, total, stage=self._working.get(paper_id))
-        if not self._enabled() or paper_id in self._no_text:
+        if not self._notes_wanted() or paper_id in self._no_text:
             return PrepStatus(PrepState.OFF, done, total)
         if paper_id in self._failed:
             return PrepStatus(PrepState.FAILED, done, total, error=self._failed[paper_id][1])
         return PrepStatus(PrepState.IDLE, done, total)
 
-    def start(
-        self,
-        paper_id: str,
-        level: Level = Level.UNDERGRAD,
-        *,
-        extras: bool = True,
-        opened: bool = False,
-    ) -> PrepStatus:
-        """Start reading the paper unless it is read, being read, or failed a moment ago, and
-        write the extras it lacks. ``opened`` puts it ahead of papers nobody is looking at."""
-        current = self.status(paper_id)
-        if current.state is PrepState.OFF:
-            return current
-        if opened:
-            self._slots.hurry(paper_id)
-        if current.state not in (PrepState.READY, PrepState.READING):
-            failed = self._failed.get(paper_id)
-            if failed and time.monotonic() - failed[0] < RETRY_AFTER_SECONDS:
-                return current
-            self._failed.pop(paper_id, None)
-            self._cached[paper_id] = asyncio.Event()
-            task = asyncio.get_running_loop().create_task(self._run(paper_id))
-            self._tasks[paper_id] = task
-            task.add_done_callback(lambda _: self._tasks.pop(paper_id, None))
-            if opened:
-                # The task has not run yet, so it is not waiting for a slot yet either.
-                asyncio.get_running_loop().call_soon(self._slots.hurry, paper_id)
-        if extras:
-            for name in self._extras:
-                self._write_ahead(paper_id, name, level)
-        return self.status(paper_id)
+    def start_notes(self, paper_id: str) -> None:
+        """Write the reading notes, unless they are written, being written, or failed a moment
+        ago. Called when the reader asks something about the paper."""
+        if self.status(paper_id).state in (PrepState.OFF, PrepState.READY, PrepState.READING):
+            return
+        failed = self._failed.get(paper_id)
+        if failed and time.monotonic() - failed[0] < RETRY_AFTER_SECONDS:
+            return
+        self._failed.pop(paper_id, None)
+        self._cached[paper_id] = asyncio.Event()
+        task = asyncio.get_running_loop().create_task(self._run(paper_id))
+        self._tasks[paper_id] = task
+        task.add_done_callback(lambda _: self._tasks.pop(paper_id, None))
 
     # Extras ---------------------------------------------------------------------------------
 
-    def writing(self, paper_id: str) -> list[str]:
-        """The extras being written now."""
-        return [name for name in self._extras if (paper_id, name) in self._writing]
+    def writing(self, paper_id: str) -> dict[str, WriteStep]:
+        """The extras being written now, and how far each has got."""
+        return {
+            name: self._steps.get((paper_id, name), WriteStep.READING)
+            for name in self._extras
+            if (paper_id, name) in self._writing
+        }
 
     async def write_extra(self, paper_id: str, name: str, level: Level) -> None:
-        """Write an extra because the reader asked, again if it is there already. Joins the
-        background write when that is under way. Raises what the AI raises."""
+        """Write an extra because the reader asked, again if it is there already. Joins a
+        write that is under way. Raises what the AI raises."""
         running = self._writing.get((paper_id, name))
         if running is not None and running[0] is level:
-            self._slots.hurry(paper_id)
             await asyncio.shield(running[1])
             return
         if running is not None:
             running[1].cancel()  # another level: it must not overwrite this one later
         await asyncio.shield(self._spawn_extra(paper_id, name, level))
 
-    async def await_extra(self, paper_id: str, name: str, level: Level) -> None:
-        """Wait until the background write of an extra ends, starting it if need be. Returns
-        with nothing saved when background reading is off or the write failed."""
-        self.start(paper_id, level, opened=True)
+    async def await_extra(self, paper_id: str, name: str) -> None:
+        """Wait until a write of an extra that is under way ends. Never starts one."""
         running = self._writing.get((paper_id, name))
         if running is not None:
             await asyncio.wait([running[1]])
 
-    def _write_ahead(self, paper_id: str, name: str, level: Level) -> None:
+    def _spawn_extra(self, paper_id: str, name: str, level: Level) -> asyncio.Task[None]:
         key = (paper_id, name)
-        if key in self._writing or self._extras[name].saved(paper_id):
-            return
-        failed = self._extra_failed.get(key)
-        if failed is not None and time.monotonic() - failed < RETRY_AFTER_SECONDS:
-            return
-        self._spawn_extra(paper_id, name, level, ahead=True)
-
-    def _spawn_extra(
-        self, paper_id: str, name: str, level: Level, *, ahead: bool = False
-    ) -> asyncio.Task[None]:
-        key = (paper_id, name)
-        task = asyncio.get_running_loop().create_task(
-            self._run_extra(paper_id, name, level, ahead=ahead)
-        )
+        task = asyncio.get_running_loop().create_task(self._run_extra(paper_id, name, level))
         self._writing[key] = (level, task)
+        self._steps[key] = WriteStep.READING
 
         def finished(done: asyncio.Task[None]) -> None:
             if self._writing.get(key, (None, None))[1] is done:
                 del self._writing[key]
+                self._steps.pop(key, None)
             if done.cancelled():
                 return
             error = done.exception()  # also marks it seen when nobody waited for the result
-            if error is None:
-                self._extra_failed.pop(key, None)
-            elif not isinstance(error, LookupError):  # a LookupError: deleted meanwhile
-                self._extra_failed[key] = time.monotonic()
+            if error is not None and not isinstance(error, LookupError):  # LookupError: deleted
                 logger.warning(
                     "paper_prep.extra_failed",
                     extra={"paper_id": paper_id, "extra": name, "reason": str(error)},
@@ -266,17 +202,17 @@ class PaperPrep:
         task.add_done_callback(finished)
         return task
 
-    async def _run_extra(self, paper_id: str, name: str, level: Level, *, ahead: bool) -> None:
+    async def _run_extra(self, paper_id: str, name: str, level: Level) -> None:
         cached = self._cached.get(paper_id)
         if cached is not None:
             await cached.wait()
-        if ahead and (paper_id in self._failed or paper_id in self._no_text):
-            return  # it would fail the same way; the reader can still ask for it
         async with self._sessions() as session:
             context = await load_context(session, paper_id, self.digest(paper_id))
-        if ahead and not self._enabled():
-            return  # turned off since; the reader can still ask for it
-        await self._extras[name].write(context, level)
+
+        def on_step(step: WriteStep) -> None:
+            self._steps[(paper_id, name)] = step
+
+        await self._extras[name].write(context, level, on_step)
 
     async def wait(self, paper_id: str) -> PrepStatus:
         task = self._tasks.get(paper_id)
@@ -293,7 +229,6 @@ class PaperPrep:
             writing = self._writing.pop((paper_id, name), None)
             if writing is not None:
                 writing[1].cancel()
-            self._extra_failed.pop((paper_id, name), None)
         for stage in STAGES:
             self._path(paper_id, stage).unlink(missing_ok=True)
         self._failed.pop(paper_id, None)
@@ -308,7 +243,7 @@ class PaperPrep:
     async def _run(self, paper_id: str) -> None:
         cached = self._cached[paper_id]
         try:
-            await self._slots.acquire(paper_id)
+            await self._slots.acquire()
             try:
                 for stage in STAGES:
                     if self._path(paper_id, stage).is_file():
@@ -319,7 +254,7 @@ class PaperPrep:
                     if not any(text.strip() for _, text in context.pages):
                         self._no_text.add(paper_id)
                         return
-                    if not self._enabled():
+                    if not self._notes_wanted():
                         return  # turned off since, by a switch to a model that is slow at this
                     started = time.monotonic()
                     notes = await self._explainer.digest(

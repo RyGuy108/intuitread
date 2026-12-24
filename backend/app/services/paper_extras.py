@@ -1,7 +1,5 @@
-"""The Guide ("Before you read") and the structured summary, each written once per paper.
-
-app.services.paper_prep decides when: in the background as soon as a paper is added, or when the
-reader asks for one again.
+"""The Guide ("Before you read") and the structured summary, written when the reader asks for them
+(see app.services.paper_prep) and saved.
 """
 
 from collections.abc import Callable, Sequence
@@ -12,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.ai.base import Explainer, Level, PaperContext, PrereqRequest, SummaryRequest
 from app.db.models import Paper
 from app.services.paper_check import LibraryEntry, PaperChecker, mark_owned
+from app.services.paper_prep import StepWatcher, WriteStep
 from app.services.prerequisites import PrereqStore, Prerequisites
 from app.services.structured_summary import SummaryStore, cite_points
 
@@ -44,11 +43,10 @@ class GuideExtra:
         # Downloads the recommended papers ahead of time, so Add takes a moment.
         self._prefetch = prefetch
 
-    def saved(self, paper_id: str) -> bool:
-        return self._store.read(paper_id) is not None
-
-    async def write(self, context: PaperContext, level: Level) -> None:
-        draft = await self._explainer.prerequisites(context, PrereqRequest(level=level))
+    async def write(self, context: PaperContext, level: Level, on_step: StepWatcher) -> None:
+        request = PrereqRequest(level, on_start=lambda: on_step(WriteStep.WRITING))
+        draft = await self._explainer.prerequisites(context, request)
+        on_step(WriteStep.CHECKING)
         async with self._sessions() as session:
             entries = await library_entries(session)
         library = [e for e in entries if e.paper_id != context.paper_id]
@@ -77,9 +75,8 @@ class SummaryExtra:
         self._explainer = explainer
         self._store = store
 
-    def saved(self, paper_id: str) -> bool:
-        return self._store.read(paper_id) is not None
-
-    async def write(self, context: PaperContext, level: Level) -> None:
-        draft = await self._explainer.structured_summary(context, SummaryRequest(level=level))
+    async def write(self, context: PaperContext, level: Level, on_step: StepWatcher) -> None:
+        request = SummaryRequest(level, on_start=lambda: on_step(WriteStep.WRITING))
+        draft = await self._explainer.structured_summary(context, request)
+        on_step(WriteStep.CHECKING)
         self._store.write(context.paper_id, cite_points(list(context.pages), draft.points, level))

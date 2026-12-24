@@ -10,7 +10,7 @@ from starlette.responses import Response
 
 from app.ai.base import Explainer
 from app.ai.factory import build_choice
-from app.ai.hosted_models import HostedModels
+from app.ai.hosted_models import HostedModels, Provider
 from app.api.answer_stream import AnswerStreams
 from app.api.router import api_router
 from app.api.routes import ai_model
@@ -186,11 +186,8 @@ def create_app(
         resolved.storage_dir,
         application.state.explainer,
         application.state.session_factory,
-        enabled=lambda: (
-            choice.saved is not None and choice.saved.prepare_ahead
-            if choice.own
-            else hosted.prepares_ahead
-        ),
+        # Notes take a laptop's own model many minutes, and use up a ChatGPT plan's limits.
+        notes_wanted=lambda: not choice.own and hosted.provider is not Provider.CHATGPT,
         extras=[
             GuideExtra(
                 application.state.explainer,
