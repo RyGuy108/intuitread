@@ -47,6 +47,52 @@ class FolderUpdate(BaseModel):
     move_to_root: bool = False
 
 
+class LinkedPaperOut(BaseModel):
+    """A paper that a saved website links to. ``link`` is what adds it to the library."""
+
+    label: str
+    link: str
+    arxiv_id: str | None = None
+    doi: str | None = None
+
+
+class WebLinkOut(ORM):
+    id: str
+    url: str
+    title: str | None
+    site: str | None
+    description: str
+    note: str
+    papers: list[LinkedPaperOut]
+    status: Literal["pending", "read", "failed"]
+    folder_id: str | None
+    created_at: datetime
+
+
+class SavedWebLinkOut(WebLinkOut):
+    # True when nothing was added because the folder had this page: it is the one returned.
+    already_saved: bool = False
+
+
+Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=5000)]
+
+
+class WebLinkCreate(BaseModel):
+    url: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    folder_id: str | None = None
+    note: Note = ""
+
+
+class WebLinkUpdate(BaseModel):
+    title: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+        | None
+    ) = None
+    note: Note | None = None
+    folder_id: str | None = None
+    move_to_root: bool = False
+
+
 class PaperSummaryOut(ORM):
     id: str
     title: str
