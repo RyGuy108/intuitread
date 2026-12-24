@@ -5,6 +5,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { storedLevel, whenIdle } from "@/lib/ahead";
+import { LiveAnswerStore } from "@/lib/live-answer";
 import {
   client,
   exportUrl,
@@ -398,6 +399,7 @@ export function Reader({ paperId }: { paperId: string }) {
   const jobs = useRef<Array<{ id: string; run: () => Promise<void> }>>([]);
   const draining = useRef(false);
   const nextId = useRef(0);
+  const [liveAnswer] = useState(() => new LiveAnswerStore());
 
   const drain = useCallback(async () => {
     if (draining.current) return;
@@ -416,13 +418,13 @@ export function Reader({ paperId }: { paperId: string }) {
   }, []);
 
   const enqueue = useCallback(
-    (turn: PendingTurn, run: () => Promise<void>) => {
+    (turn: PendingTurn, run: (onText: (text: string) => void) => Promise<void>) => {
       const id = `q${++nextId.current}`;
-      jobs.current.push({ id, run });
+      jobs.current.push({ id, run: () => run((text) => liveAnswer.set({ id, text })) });
       setChat((current) => ({ ...current, queue: [...current.queue, { ...turn, id }], error: null }));
       void drain();
     },
-    [drain],
+    [drain, liveAnswer],
   );
 
   function cancelQueued(id: string) {
@@ -444,8 +446,8 @@ export function Reader({ paperId }: { paperId: string }) {
         image: job.image,
         question: job.question,
       };
-      enqueue(turn, async () => {
-        const result = await client.explain(paperId, { ...body, level, save_to_chat: true, label: job.label });
+      enqueue(turn, async (onText) => {
+        const result = await client.explain(paperId, { ...body, level, save_to_chat: true, label: job.label }, onText);
         setChat((current) => ({
           ...current,
           messages: [...current.messages, ...result.messages],
@@ -471,14 +473,18 @@ export function Reader({ paperId }: { paperId: string }) {
       return;
     }
     const files = options.attachments ?? [];
-    enqueue({ kind: "chat", text: question, focus: focus?.text, attachments: files.map((f) => f.name) }, async () => {
-      const added: ChatMessage[] = await client.ask(paperId, {
-        question,
-        level,
-        focus_text: focus?.text,
-        outside: options.outside || undefined,
-        attachments: files.length ? files : undefined,
-      });
+    enqueue({ kind: "chat", text: question, focus: focus?.text, attachments: files.map((f) => f.name) }, async (onText) => {
+      const added: ChatMessage[] = await client.ask(
+        paperId,
+        {
+          question,
+          level,
+          focus_text: focus?.text,
+          outside: options.outside || undefined,
+          attachments: files.length ? files : undefined,
+        },
+        onText,
+      );
       setChat((current) => ({ ...current, messages: [...current.messages, ...added] }));
     });
   }
@@ -1114,6 +1120,7 @@ export function Reader({ paperId }: { paperId: string }) {
           askMode={askMode}
           onAskMode={setAskMode}
           chat={chat}
+          liveAnswer={liveAnswer}
           attached={attached?.text ?? null}
           attachedLabel={attached?.label ?? null}
           attachedImage={attached?.image ?? null}

@@ -5,6 +5,9 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
+# Hears the answer so far, each time the model has written more of it.
+AnswerWatcher = Callable[[str], None]
+
 
 class Level(StrEnum):
     HIGH_SCHOOL = "high_school"
@@ -69,6 +72,7 @@ class ExplainRequest:
     memory: str | None = None
     # The reader's own question about the region, in place of a general explanation.
     question: str | None = None
+    on_text: AnswerWatcher | None = None
 
 
 @dataclass(frozen=True)
@@ -83,6 +87,7 @@ class ChatRequest:
     # Answers come from the open paper only, unless the reader allows outside papers and
     # background for this question.
     outside: bool = False
+    on_text: AnswerWatcher | None = None
 
 
 @dataclass(frozen=True)

@@ -9,6 +9,7 @@ from starlette.responses import Response
 
 from app.ai.base import Explainer
 from app.ai.factory import build_explainer
+from app.api.answer_stream import AnswerStreams
 from app.api.router import api_router
 from app.core.config import Settings, get_settings
 from app.core.observability import RequestObservabilityMiddleware, configure_logging
@@ -72,6 +73,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
+        await application.state.answers.aclose()
         await application.state.prep.aclose()
         await application.state.details.aclose()
         await application.state.importer.aclose()
@@ -93,6 +95,7 @@ def create_app(
     application.state.settings = resolved
     application.state.engine = engine
     application.state.session_factory = create_session_factory(engine)
+    application.state.answers = AnswerStreams()
     application.state.storage = PdfStorage(resolved.storage_dir)
     application.state.memory = ChatMemory(resolved.storage_dir)
     application.state.explainer = explainer or build_explainer(resolved)

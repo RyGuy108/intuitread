@@ -2345,6 +2345,10 @@ body.resizing {
 .message.user.explain .turnStatus {
   margin-left: 0;
 }
+.messages > .turnStatus {
+  margin-left: 0;
+}
+.messages > .turnStatus,
 .message.queued.active .turnStatus {
   color: var(--accent-text);
   font-weight: 500;

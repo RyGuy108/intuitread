@@ -336,6 +336,17 @@ class ExplainOut(BaseModel):
     messages: list[ChatMessageOut] = Field(default_factory=list)
 
 
+class AnswerEvent(BaseModel):
+    """One line of a streamed answer: exactly one of text, result and error."""
+
+    text: str | None = None
+    # The text replaces what was sent before: another model took over and began again.
+    restart: bool = False
+    result: ExplainOut | list[ChatMessageOut] | None = None
+    error: str | None = None
+    status: int | None = None
+
+
 class Attachment(BaseModel):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
     text: Annotated[str, StringConstraints(max_length=60_000)]

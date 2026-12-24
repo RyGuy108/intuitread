@@ -4,6 +4,7 @@ from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.base import Explainer
+from app.api.answer_stream import AnswerStreams
 from app.db.models import Paper
 from app.db.session import get_session
 from app.providers.zotero import ZoteroClient
@@ -81,6 +82,12 @@ def get_review_runner(request: Request) -> ReviewRunner:
     return runner
 
 
+def get_answers(request: Request) -> AnswerStreams:
+    answers: AnswerStreams = request.app.state.answers
+    return answers
+
+
+AnswersDep = Annotated[AnswerStreams, Depends(get_answers)]
 ReviewRunnerDep = Annotated[ReviewRunner, Depends(get_review_runner)]
 MapFinderDep = Annotated[ReadingMapFinder, Depends(get_map_finder)]
 CheckerDep = Annotated[PaperChecker, Depends(get_checker)]
