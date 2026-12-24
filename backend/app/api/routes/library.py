@@ -1,6 +1,9 @@
+import asyncio
 import re
+from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import (
     APIRouter,
@@ -15,6 +18,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse
 from sqlalchemy import or_, select
+from sqlalchemy.orm import defer
 
 from app.ai.base import Level
 from app.api.deps import (
@@ -53,12 +57,18 @@ from app.providers.base import (
 )
 from app.providers.openalex import normalize_doi
 from app.services.duplicates import find_by_link, find_copy
+from app.services.folder_export import NotesApp, folder_zip
 from app.services.link_parser import UnsupportedLinkError
 from app.services.markdown_export import paper_markdown
 from app.services.paper_service import create_paper
 from app.services.pdf_fetcher import PdfDownloadError
 from app.services.pdf_text import InvalidPdfError, clean_pages, extract_pdf, printed_details
-from app.services.wikilinks import LinkResolver, excerpt_around_link, safe_filename
+from app.services.wikilinks import (
+    LinkResolver,
+    excerpt_around_link,
+    rewrite_for_export,
+    safe_filename,
+)
 
 router = APIRouter(tags=["library"])
 
@@ -117,6 +127,65 @@ async def delete_folder(folder_id: str, session: SessionDep) -> Response:
         await session.delete(child)
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/folders/{folder_id}/export/{app}.zip")
+async def export_folder(
+    folder_id: str,
+    app: NotesApp,
+    request: Request,
+    session: SessionDep,
+    opened_at: Annotated[str | None, Query(max_length=200)] = None,
+) -> Response:
+    """Every paper in a folder and the folders inside it, with its notes, and the
+    websites kept there, for Obsidian or Notion.
+    ``opened_at`` is the address IntuitRead is open at, which page numbers link back to."""
+    folders = list((await session.scalars(select(Folder))).all())
+    folder = next((f for f in folders if f.id == folder_id), None)
+    if folder is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
+    inside = descendants(folders, folder_id)
+    in_export = Paper.folder_id.in_({folder_id, *inside})
+    # Oldest first, so that of two papers with one title the same one keeps its file name.
+    papers = await session.scalars(
+        select(Paper).where(in_export).order_by(Paper.created_at, Paper.id)
+    )
+    highlights: defaultdict[str, list[Highlight]] = defaultdict(list)
+    for highlight in await session.scalars(
+        select(Highlight).join(Paper).where(in_export).options(defer(Highlight.rects))
+    ):
+        highlights[highlight.paper_id].append(highlight)
+    notes: defaultdict[str, list[MarginNote]] = defaultdict(list)
+    for note in await session.scalars(select(MarginNote).join(Paper).where(in_export)):
+        notes[note.paper_id].append(note)
+    websites: defaultdict[str, list[WebLink]] = defaultdict(list)
+    for website in await session.scalars(
+        select(WebLink)
+        .where(WebLink.folder_id.in_({folder_id, *inside}))
+        .order_by(WebLink.created_at)
+    ):
+        websites[website.folder_id or ""].append(website)
+    titles = {row.id: row.title for row in await session.execute(select(Paper.id, Paper.title))}
+    settings: Settings = request.app.state.settings
+    body = await asyncio.to_thread(
+        folder_zip,
+        folder,
+        [f for f in folders if f.id in inside],
+        papers.all(),
+        highlights,
+        notes,
+        websites,
+        titles,
+        app,
+        # Only an address IntuitRead is known to run at: a made-up one would end up in the files.
+        opened_at if opened_at in settings.cors_origins else None,
+    )
+    filename = f"{safe_filename(folder.name)} ({app.value.capitalize()}).zip"
+    return Response(
+        body,
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
+    )
 
 
 async def _would_cycle(session: SessionDep, folder_id: str, parent_id: str) -> bool:
@@ -489,7 +558,7 @@ async def export_paper(paper_id: str, session: SessionDep) -> Response:
         (await session.scalars(select(MarginNote).where(MarginNote.paper_id == paper_id))).all()
     )
     titles = {row.id: row.title for row in await session.execute(select(Paper.id, Paper.title))}
-    body = paper_markdown(paper, highlights, notes, titles)
+    body = paper_markdown(paper, highlights, notes, lambda text: rewrite_for_export(text, titles))
     filename = safe_filename(paper.title).encode("ascii", "ignore").decode() or "paper"
     return Response(
         body,
