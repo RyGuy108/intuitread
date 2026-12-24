@@ -246,7 +246,10 @@ async def main() -> int:
     settings = get_settings()
     explainer = None if args.search_only else HostedModels(settings).explainer()
     if explainer is not None and not isinstance(explainer, HostedExplainer):
-        print("Choose Claude or ChatGPT under AI model in the app first, or use --search-only.", file=sys.stderr)
+        print(
+            "Choose Claude or ChatGPT under AI model in the app first, or use --search-only.",
+            file=sys.stderr,
+        )
         return 2
 
     def secret(value: object) -> str | None:
