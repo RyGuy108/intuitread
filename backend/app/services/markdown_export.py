@@ -32,6 +32,8 @@ def paper_markdown(
     lines += [f"# {' '.join(paper.title.split())}", ""]
     if not front_matter:
         lines += _details(paper, app_url)
+    if paper.saved_note.strip():
+        lines += ["## Why I saved it", "", links(paper.saved_note.strip()), ""]
     if paper.summary.strip():
         lines += ["## Summary", "", links(paper.summary.strip()), ""]
     if highlights:

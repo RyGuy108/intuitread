@@ -66,6 +66,7 @@ import { ReviewDetail, ReviewsHome } from "./literature-review";
 import { AskButton, ListChat, WithListChat } from "./list-chat";
 import { LIBRARY_TOUR, Tour } from "./tour";
 import { ReadingMapDetail, ReadingMapsHome } from "./reading-maps";
+import { AddedAt, WhySavedForm } from "./why-saved";
 import { WebLinkDialog, WebLinkList, type WebLinkDraft } from "./web-links";
 import { ZoteroImport } from "./zotero-import";
 
@@ -213,6 +214,8 @@ export function Library() {
   const [link, setLink] = useState("");
   // Papers just added that the library already had, and how to add each again all the same.
   const [duplicates, setDuplicates] = useState<Array<{ paper: PaperSummary; addAnyway: () => Promise<unknown> }>>([]);
+  // Papers just added, to ask why while the reader still knows.
+  const [justAdded, setJustAdded] = useState<PaperSummary[]>([]);
   // An earlier literature search, opened to change and run again.
   const [reviewDraft, setReviewDraft] = useState<ReviewRequest | null>(null);
   // An earlier draft, opened to change and check again.
@@ -247,6 +250,7 @@ export function Library() {
       setRenaming(false);
       setQuery("");
       setDrawer(null);
+      setJustAdded([]);
       router.push(`/${viewToQuery(next)}`, { scroll: false });
     },
     [router, setQuery],
@@ -374,7 +378,7 @@ export function Library() {
     [],
   );
 
-  // Search matches titles, authors and venue as you type; no round trip needed.
+  // Search matches titles, authors, venue and why a paper was saved as you type; no round trip needed.
   const visible = useMemo(() => {
     let list = papers;
     if (view.kind === "unfiled") list = papers.filter((p) => !p.folder_id);
@@ -386,7 +390,7 @@ export function Library() {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     if (words.length) {
       list = list.filter((p) => {
-        const haystack = `${p.title} ${p.authors.join(" ")} ${p.venue ?? ""} ${p.year ?? ""}`.toLowerCase();
+        const haystack = `${p.title} ${p.authors.join(" ")} ${p.venue ?? ""} ${p.year ?? ""} ${p.saved_note}`.toLowerCase();
         return words.every((word) => haystack.includes(word));
       });
     }
@@ -512,6 +516,14 @@ export function Library() {
     setBusy(null);
   }
 
+  /** Throws if it can't be saved, so the form can say why. */
+  async function saveWhy(ids: string[], note: string) {
+    for (const id of ids) {
+      await client.updatePaper(id, { saved_note: note });
+      setPapers((all) => all.map((p) => (p.id === id ? { ...p, saved_note: note } : p)));
+    }
+  }
+
   const movePapers = (ids: string[], folderId: string | null) =>
     runForEach(ids, `Moving ${paperCount(ids.length)}…`, "moved", (id) =>
       client.updatePaper(id, folderId ? { folder_id: folderId } : { move_to_root: true }),
@@ -577,6 +589,7 @@ export function Library() {
       setError("Only PDF files can be added.");
       return;
     }
+    setJustAdded([]);
     await run(`Adding ${pdfs.length === 1 ? pdfs[0].name : `${pdfs.length} PDFs`}…`, async () => {
       const known: typeof duplicates = [];
       for (const file of pdfs) {
@@ -584,6 +597,7 @@ export function Library() {
         fetchPdfAhead(added.id);
         if (added.details_pending) awaitDetails(added.id);
         if (added.already_in_library) known.push({ paper: added, addAnyway: () => client.upload(file, targetFolder, { allow_duplicate: true }) });
+        else setJustAdded((all) => [...all, added]);
       }
       setDuplicates(known);
     });
@@ -1156,6 +1170,7 @@ export function Library() {
                       ? [{ paper: added, addAnyway: () => client.importLink(wanted, targetFolder, { allow_duplicate: true }) }]
                       : [],
                   );
+                  setJustAdded(added.already_in_library ? [] : [added]);
                   setLink("");
                   setAdding(null);
                 });
@@ -1210,6 +1225,29 @@ export function Library() {
                 go({ kind: "folder", id: folderId });
               }}
             />
+          )}
+
+          {justAdded.length > 0 && !busy && !adding && (
+            <section className="duplicateNote" aria-label="Why you saved it">
+              <span role="status">
+                Added{" "}
+                <strong>
+                  {justAdded.length === 1 ? (
+                    <MathText text={papers.find((p) => p.id === justAdded[0].id)?.title ?? justAdded[0].title} />
+                  ) : (
+                    paperCount(justAdded.length)
+                  )}
+                </strong>
+                . Why did you save {justAdded.length === 1 ? "it" : "them"}?
+              </span>
+              <WhySavedForm
+                key={justAdded[0].id}
+                label={`Why you saved ${justAdded.length === 1 ? "it" : "them"}`}
+                cancelLabel="Skip"
+                onSave={(note) => saveWhy(justAdded.map((p) => p.id), note)}
+                onClose={() => setJustAdded([])}
+              />
+            </section>
           )}
 
           {duplicates.map(({ paper, addAnyway }) => (
@@ -1452,6 +1490,9 @@ export function Library() {
                     Status
                   </th>
                   <th scope="col" className="date">
+                    Added
+                  </th>
+                  <th scope="col" className="date openedCol">
                     Last opened
                   </th>
                   <th scope="col" className="actionsCol">
@@ -1477,6 +1518,7 @@ export function Library() {
                       )
                     }
                     onMoveToNew={() => newFolder(null, [paper.id])}
+                    onWhy={(note) => saveWhy([paper.id], note)}
                     onShare={canShare ? () => shareWithTeam([paper.id]) : undefined}
                     onStatus={(status) => void run("Saving…", () => client.updatePaper(paper.id, { reading_status: status }))}
                     onDelete={() => void run("Deleting…", () => client.deletePaper(paper.id))}
@@ -1621,6 +1663,7 @@ function PaperRow({
   options,
   onMove,
   onMoveToNew,
+  onWhy,
   onShare,
   onStatus,
   onDelete,
@@ -1635,12 +1678,14 @@ function PaperRow({
   onMove: (folderId: string | null) => void;
   /** Make a folder, then move the paper into it. */
   onMoveToNew: () => void;
+  /** Save why the paper was saved. */
+  onWhy: (note: string) => Promise<unknown>;
   /** Put it in a team folder. Left out where there can be no teams. */
   onShare?: () => void;
   onStatus: (status: ReadingStatus) => void;
   onDelete: () => void;
 }) {
-  const [mode, setMode] = useState<"move" | "delete" | null>(null);
+  const [mode, setMode] = useState<"move" | "why" | "delete" | null>(null);
   return (
     // A selected row can be dragged from anywhere. Otherwise only its title drags, and the rest of
     // the row starts a selection.
@@ -1667,6 +1712,15 @@ function PaperRow({
           {authorLine(paper.authors, paper.year)}
           {paper.venue && <span className="venue">{paper.venue}</span>}
         </span>
+        {mode === "why" ? (
+          <WhySavedForm label={`Why you saved ${paper.title}`} initial={paper.saved_note} autoFocus onSave={onWhy} onClose={() => setMode(null)} />
+        ) : (
+          paper.saved_note && (
+            <span className="savedNote" title={paper.saved_note}>
+              {paper.saved_note}
+            </span>
+          )
+        )}
       </td>
       <td className="folderCol">
         {mode === "move" ? (
@@ -1702,7 +1756,10 @@ function PaperRow({
       <td className="statusCol">
         <StatusBadge status={paper.reading_status} />
       </td>
-      <td className="date">{paper.last_opened_at ? DATE_FORMAT.format(new Date(paper.last_opened_at)) : "—"}</td>
+      <td className="date">
+        <AddedAt at={paper.created_at} />
+      </td>
+      <td className="date openedCol">{paper.last_opened_at ? DATE_FORMAT.format(new Date(paper.last_opened_at)) : "—"}</td>
       <td className="actionsCol">
         {mode === "delete" ? (
           <span className="confirm" role="group" aria-label="Delete this paper and its notes?">
@@ -1722,6 +1779,7 @@ function PaperRow({
             align="end"
             items={[
               { label: "Move to folder…", onSelect: () => setMode("move") },
+              { label: paper.saved_note ? "Edit why I saved it…" : "Add why I saved it…", onSelect: () => setMode("why") },
               ...(onShare ? [{ label: "Share with team…", onSelect: onShare }] : []),
               "divider",
               ...STATUS_ORDER.map((status) => ({

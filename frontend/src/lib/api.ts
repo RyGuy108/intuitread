@@ -335,6 +335,8 @@ export interface PaperSummary {
   reading_status: ReadingStatus;
   last_opened_at: string | null;
   last_page: number | null;
+  /** Why the reader saved it, in their words, or "". */
+  saved_note: string;
   created_at: string;
   updated_at: string;
 }
@@ -1336,7 +1338,7 @@ export const client = {
     request<AddedPaper>("/papers/import", json("POST", { link, folder_id, ...options })),
   updatePaper: (
     id: string,
-    patch: Partial<Pick<Paper, "summary" | "folder_id" | "reading_status" | "cite_key" | "details_source"> & PaperDetails> & {
+    patch: Partial<Pick<Paper, "summary" | "saved_note" | "folder_id" | "reading_status" | "cite_key" | "details_source"> & PaperDetails> & {
       move_to_root?: boolean;
     },
   ) => request<Paper>(`/papers/${id}`, json("PATCH", patch)),

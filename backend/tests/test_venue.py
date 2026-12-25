@@ -48,6 +48,7 @@ def test_a_saved_conference_paper_gets_its_volume() -> None:
         "authors": [],
         "page_count": 15,
         "reading_status": "read",
+        "saved_note": "",
         "created_at": "2026-01-01T00:00:00Z",
         "updated_at": "2026-01-01T00:00:00Z",
         "venue": NEURIPS,

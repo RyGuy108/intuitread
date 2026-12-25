@@ -7215,3 +7215,58 @@ kbd {
   padding: 0;
   margin-bottom: 8px;
 }
+
+/* When and why a paper was saved --------------------------------------------- */
+
+.addedTime {
+  color: var(--fg-muted);
+}
+.paperTable .addedTime {
+  display: block;
+  font-size: 12px;
+}
+.savedNote {
+  color: var(--fg);
+  font-size: 13px;
+}
+.titleCell .savedNote {
+  display: block;
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.whySavedForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 340px;
+}
+.whySavedForm input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.titleCell .whySavedForm {
+  margin-top: 6px;
+}
+.whySaved {
+  margin-top: 10px;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+.whySaved p {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1100px) {
+  .paperTable .openedCol {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .titleCell .savedNote {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

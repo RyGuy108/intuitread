@@ -53,6 +53,7 @@ import { PaperResources } from "./paper-resources";
 import { PaperCostView } from "./paper-cost";
 import { SuggestedPapers } from "./paper-suggestions";
 import { SharedMark, ShareToggle, TeamPanel } from "./team-notes";
+import { AddedAt, WhySavedForm } from "./why-saved";
 import { WorkProgress, WriteProgress } from "./work-progress";
 
 export type Tab = "overview" | "guide" | "ask" | "notes" | "team";
@@ -141,6 +142,8 @@ interface SidePanelProps {
   onJump: (page: number, quote?: string, pageEnd?: number | null) => void;
   /** Save the reader's summary; resolves to whether the server has it. */
   onSummary: (summary: string) => Promise<boolean>;
+  /** Save why the paper was saved; rejects when it can't be. */
+  onWhySaved: (note: string) => Promise<unknown>;
   /** The team folders this paper is in. Without any there is no Team tab. */
   places: PaperInTeam[];
   onPlace: (place: PaperInTeam) => void;
@@ -465,9 +468,29 @@ function useCopy(): [string | null, (key: string, text: string) => void] {
   ];
 }
 
-const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
+/** When the paper was added, and why, in the reader's words. */
+function WhySaved({ paper, onSave }: { paper: Paper; onSave: (note: string) => Promise<unknown> }) {
+  const [editing, setEditing] = useState(false);
+  return (
+    <div className="whySaved">
+      <p>
+        Added <AddedAt at={paper.created_at} />
+      </p>
+      {editing ? (
+        <WhySavedForm label="Why I saved it" initial={paper.saved_note} autoFocus onSave={onSave} onClose={() => setEditing(false)} />
+      ) : (
+        <>
+          {paper.saved_note && <p className="savedNote">{paper.saved_note}</p>}
+          <button type="button" className="textButton" onClick={() => setEditing(true)}>
+            <Pencil /> {paper.saved_note ? "Edit why I saved it" : "Add why I saved it"}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
 
-function OverviewPanel({ paper, level, onTab, onSummary, onJump, onStatus, onEditDetails }: SidePanelProps) {
+function OverviewPanel({ paper, level, onTab, onSummary, onWhySaved, onJump, onStatus, onEditDetails }: SidePanelProps) {
   const [text, setText] = useState(paper.summary);
   const [saveState, setSaveState] = useState<"saved" | "editing" | "failed">("saved");
   const saved = useRef(paper.summary);
@@ -545,6 +568,7 @@ function OverviewPanel({ paper, level, onTab, onSummary, onJump, onStatus, onEdi
             ))}
           </select>
         </label>
+        <WhySaved paper={paper} onSave={onWhySaved} />
       </header>
 
       <FeatureLink
@@ -624,8 +648,6 @@ function OverviewPanel({ paper, level, onTab, onSummary, onJump, onStatus, onEdi
               </dd>
             </>
           )}
-          <dt>Added</dt>
-          <dd>{DATE_FORMAT.format(new Date(paper.created_at))}</dd>
         </dl>
         <button type="button" className="textButton detailsEdit" onClick={onEditDetails}>
           <Pencil /> Edit details

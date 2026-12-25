@@ -178,6 +178,8 @@ class Paper(Owned, Reference, Base):
         ForeignKey("folders.id", ondelete="SET NULL"), index=True
     )
     summary: Mapped[str] = mapped_column(Text, default="")
+    # Why the reader saved it, in their words.
+    saved_note: Mapped[str] = mapped_column(Text, default="", server_default="")
     # "not_started", "in_progress" (set when the paper is first opened) or "read".
     reading_status: Mapped[str] = mapped_column(
         String(20), default="not_started", server_default="not_started"
