@@ -339,6 +339,8 @@ async def update_paper(paper_id: str, payload: PaperUpdate, session: SessionDep)
     correct_details(paper, payload)
     if payload.summary is not None:
         paper.summary = payload.summary
+    if payload.saved_note is not None:
+        paper.saved_note = payload.saved_note
     if payload.reading_status is not None:
         paper.reading_status = payload.reading_status
     if payload.move_to_root:

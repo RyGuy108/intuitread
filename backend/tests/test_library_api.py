@@ -86,6 +86,22 @@ def test_delete_paper_removes_it(client: TestClient, paper_id: str) -> None:
     assert client.get(f"/api/v1/papers/{paper_id}").status_code == 404
 
 
+def test_why_a_paper_was_saved(client: TestClient, paper_id: str) -> None:
+    path = f"/api/v1/papers/{paper_id}"
+    assert client.get(path).json()["saved_note"] == ""
+    added = client.get(path).json()["created_at"]
+    client.patch(path, json={"saved_note": "  Baseline for section 3 "})
+    client.patch(path, json={"reading_status": "read"})  # leaves the note as it is
+    listed = client.get("/api/v1/papers").json()[0]
+    assert (listed["saved_note"], listed["created_at"]) == ("Baseline for section 3", added)
+    assert "## Why I saved it\n\nBaseline for section 3" in client.get(f"{path}/export.md").text
+
+    assert client.patch(path, json={"saved_note": "x" * 501}).status_code == 422
+    client.patch(path, json={"saved_note": ""})
+    assert client.get(path).json()["saved_note"] == ""
+    assert "Why I saved it" not in client.get(f"{path}/export.md").text
+
+
 def test_markdown_export(client: TestClient, paper_id: str) -> None:
     other = client.post(
         "/api/v1/papers/import", json={"link": "2608.00001", "allow_duplicate": True}

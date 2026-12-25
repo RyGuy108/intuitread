@@ -136,6 +136,7 @@ async def merge_into(
         same = await _move_annotations(session, kept, pages, other)
         await _move_team_copies(session, kept, other, same_pages=same)
         _add_summary(kept, other)
+        _keep_why_saved(kept, other)
         _carry_progress(kept, other)
         _fill_details(kept, other)
         _carry_saved_ai(kept, pages, other, prereqs, summaries)
@@ -252,6 +253,14 @@ def _add_summary(kept: Paper, other: Paper) -> None:
     text = other.summary.strip()
     if text and text not in kept.summary:
         kept.summary = f"{kept.summary.rstrip()}\n\n{text}".strip()
+
+
+def _keep_why_saved(kept: Paper, other: Paper) -> None:
+    """The reader first saved the paper when they added the older copy."""
+    kept.created_at = min(kept.created_at, other.created_at)
+    note = other.saved_note.strip()
+    if note and note not in kept.saved_note:
+        kept.saved_note = f"{kept.saved_note.strip()} / {note}" if kept.saved_note else note
 
 
 def _carry_progress(kept: Paper, other: Paper) -> None:

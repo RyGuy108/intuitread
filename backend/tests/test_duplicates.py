@@ -78,7 +78,12 @@ def test_merging_keeps_all_the_readers_work(client: TestClient, paper_id: str) -
     client.post(f"{API}/papers/{paper_id}/chat", json={"question": "What is the method?"})
     client.put(f"{API}/papers/{paper_id}/memory", json={"notes": "I know calculus."})
     client.post(f"{API}/papers/{paper_id}/opened", json={"page": 2})
-    client.patch(f"{API}/papers/{paper_id}", json={"reading_status": "read"})
+    client.patch(
+        f"{API}/papers/{paper_id}",
+        json={"reading_status": "read", "saved_note": "For related work"},
+    )
+    client.patch(f"{API}/papers/{kept}", json={"saved_note": "A baseline"})
+    first_added = client.get(f"{API}/papers/{paper_id}").json()["created_at"]
     linking = _add(client, [["A Different Paper Entirely", "Text."]])
     client.patch(f"{API}/papers/{linking}", json={"summary": f"See [[paper:{paper_id}|this]]."})
     items = [{"paper_id": p, "reason": p} for p in (paper_id, linking, kept)]
@@ -88,6 +93,8 @@ def test_merging_keeps_all_the_readers_work(client: TestClient, paper_id: str) -
     assert merged.status_code == 200, merged.text
     paper = merged.json()
     assert paper["summary"] == "Kept summary.\n\nMy summary."
+    assert paper["saved_note"] == "A baseline / For related work"
+    assert paper["created_at"] == first_added
     assert (paper["reading_status"], paper["last_page"], paper["doi"]) == ("read", 2, "10.1/a")
 
     highlights = client.get(f"{API}/papers/{kept}/highlights").json()

@@ -104,6 +104,8 @@ def create_server(api: IntuitReadApi) -> MCPServer:
             "arxiv_id": paper.get("arxiv_id"),
             "doi": paper.get("doi"),
             "page_count": paper["page_count"],
+            "added": paper.get("created_at"),
+            "why_saved": paper.get("saved_note") or None,
             "reader_url": api.reader_url(paper["id"]),
         }
 

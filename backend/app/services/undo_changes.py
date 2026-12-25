@@ -144,7 +144,12 @@ async def _take_out(
     paper = await session.get(Paper, step["id"])
     if paper is None:
         return None
-    used = bool(paper.summary or paper.last_opened_at or paper.reading_status != "not_started")
+    used = bool(
+        paper.summary
+        or paper.saved_note
+        or paper.last_opened_at
+        or paper.reading_status != "not_started"
+    )
     for column in (
         Highlight.paper_id,
         MarginNote.paper_id,

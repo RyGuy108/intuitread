@@ -1418,6 +1418,10 @@ export function Reader({ paperId }: { paperId: string }) {
           }
           onJump={(page, quote, pageEnd) => jumpTo(page, true, quote, pageEnd)}
           onSummary={saveSummary}
+          onWhySaved={async (saved_note) => {
+            await client.updatePaper(paperId, { saved_note });
+            setPaper((current) => (current ? { ...current, saved_note } : current));
+          }}
           onEditDetails={() => setDetailsOpen(true)}
           places={places}
           onPlace={changePlace}

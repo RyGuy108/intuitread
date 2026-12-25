@@ -146,6 +146,8 @@ class PaperSummaryOut(ORM):
     reading_status: str
     last_opened_at: datetime | None
     last_page: int | None
+    # Why the reader saved it, or "".
+    saved_note: str
     created_at: datetime
     updated_at: datetime
 
@@ -280,6 +282,9 @@ class DetailsUpdate(BaseModel):
 
 class PaperUpdate(DetailsUpdate):
     summary: Annotated[str, StringConstraints(max_length=100_000)] | None = None
+    saved_note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = (
+        None
+    )
     folder_id: str | None = None
     move_to_root: bool = False
     reading_status: ReadingStatus | None = None
