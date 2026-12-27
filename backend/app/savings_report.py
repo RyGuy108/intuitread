@@ -14,9 +14,13 @@ from app.ai.hosted_models import name_of
 from app.ai.savings import SAVINGS, Saving
 from app.compare_savings import (
     AGAIN,
+    AGAIN_LATER,
     HARD_NEW,
     HARD_TODAY,
+    LATER,
+    PLAIN_SHORT,
     TODAY,
+    TODAY_LATER,
     TOGETHER,
     Answer,
     Asked,
@@ -217,6 +221,7 @@ SIDES = (
     (Saving.SHORT_ANSWERS, FIVE, _visit),
     (Saving.SENTENCE_NUMBERS, FIVE, _visit),
     (Saving.SHORT_RULES, FIVE, _visit),
+    (Saving.PLAIN_TERMS, FIVE, _visit),
     (Saving.LIST_CHAT, "five questions about one list", _visit),
 )
 
@@ -225,14 +230,16 @@ def sides() -> list[Side]:
     made = []
     for saving, when, cost in SIDES:
         info, hard = SAVINGS[saving], saving is Saving.THINK_HARDER
+        later = saving.value in {arm.name for arm in LATER}
+        today, again = (TODAY_LATER, AGAIN_LATER) if later else (TODAY.name, AGAIN.name)
         made.append(
             Side(
                 saving.value,
                 f"{info.number}. {info.title}",
                 info.change,
-                HARD_TODAY.name if hard else TODAY.name,
+                HARD_TODAY.name if hard else today,
                 HARD_NEW.name if hard else saving.value,
-                None if hard else AGAIN.name,
+                None if hard else again,
                 when,
                 cost,
             )
@@ -245,6 +252,18 @@ def sides() -> list[Side]:
             TODAY.name,
             TOGETHER.name,
             AGAIN.name,
+            FIVE,
+            _visit,
+        )
+    )
+    made.append(
+        Side(
+            PLAIN_SHORT.name,
+            "28 and 16 together",
+            "Every term explained, in answers of about 120 words.",
+            TODAY_LATER,
+            PLAIN_SHORT.name,
+            AGAIN_LATER,
             FIVE,
             _visit,
         )
@@ -580,7 +599,8 @@ def _checklist() -> str:
         for saving, info in SAVINGS.items()
     )
     return (
-        '<section class="saving" id="try"><h2>Try them in the app</h2><p>All of them are off. '
+        '<section class="saving" id="try"><h2>Try them in the app</h2><p>All of them are off, but '
+        "for less thinking for the summary, which you accepted. "
         "Open AI model in the library, then Cost savings to check, and switch on one at a time."
         f'</p><ol class="try">{items}</ol></section>'
     )

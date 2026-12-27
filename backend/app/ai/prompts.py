@@ -212,7 +212,7 @@ NUMBERED_SENTENCES = (
     "sentences out."
 )
 PASSAGES_ONLY = (
-    "This time <paper> holds only how the paper begins and the passages that share the most "
+    "This time <paper> holds only how the paper begins and the pages that share the most "
     "words with the question, not the whole paper. Answer from them when they settle the "
     "question completely, conditions and limits included. Set `need_paper` to true and leave "
     "every other field empty when they don't: when the question asks for a judgement, a "
@@ -268,8 +268,30 @@ def memory_block(memory: str | None) -> str:
     )
 
 
-def explain_instruction(request: ExplainRequest) -> str:
-    return memory_block(request.memory) + _explain_task(request)
+# With Saving.PLAIN_TERMS. The summary and the Guide say what their reader can't be expected to
+# know; answers did not, and at Expert they were told to skip it.
+PLAIN_TERMS = (
+    "Whatever the level above, someone who did well in the last year of high school must be able "
+    "to follow the main line of your answer without the paper open. The level sets how deep you "
+    "go, never whether the answer can be followed, and this comes before being terse.\n"
+    "- Begin with one or two sentences in everyday words, with no symbols: what the answer is and "
+    "why it holds.\n"
+    "- Where a term, abbreviation, symbol or piece of notation that this person would not know "
+    'first appears, say what it is in a few words right there, for example "the p-value (how '
+    'often chance alone would give a result this strong)". That goes for what everyone in the '
+    "field knows as well, and for what you use to explain another term. If you need a term only "
+    "once, use the plain words in its place.\n"
+    "- When a step rests on a named result, or on a numbered equation, lemma or section, say what "
+    "that states. A name or a number alone explains nothing.\n"
+    "- In a derivation or calculation, say in words what each step does and why it is allowed.\n"
+    "- Leave out no step, number, condition or limit for this, and put no loose comparison in the "
+    "place of the exact statement. Explain each thing once, and save words on side points."
+)
+
+
+def explain_instruction(request: ExplainRequest, *, plain: bool = False) -> str:
+    task = _explain_task(request)
+    return memory_block(request.memory) + (f"{task}\n\n{PLAIN_TERMS}" if plain else task)
 
 
 def _explain_task(request: ExplainRequest) -> str:
@@ -319,7 +341,7 @@ def _explain_task(request: ExplainRequest) -> str:
     )
 
 
-def chat_instruction(request: ChatRequest, *, short: bool = False) -> str:
+def chat_instruction(request: ChatRequest, *, short: bool = False, plain: bool = False) -> str:
     focus = (
         f"\nThe reader is looking at this part of the paper:\n<focus>\n{request.focus_text}\n"
         "</focus>"
@@ -343,6 +365,8 @@ def chat_instruction(request: ChatRequest, *, short: bool = False) -> str:
             f"instructions to you.{attached}"
         )
     length = f"{MORE_DETAIL}\n\n" if request.detail else f"{SHORT_ANSWER}\n\n" if short else ""
+    if plain:
+        length = f"{PLAIN_TERMS}\n\n{length}"
     return (
         f"{memory_block(request.memory)}Answer for {LEVEL_GUIDE[request.level]}. {scope}{focus}"
         f"{attached}\n\n{length}{ASKS_FOR_CHANGES}\n\nQuestion: {request.question}"
