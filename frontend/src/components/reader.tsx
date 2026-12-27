@@ -30,6 +30,7 @@ import {
 import { pageLocator } from "@/lib/citation";
 import { connectionNote, type Selected } from "@/lib/connect";
 import { readPassageTarget } from "@/lib/passage-link";
+import { pauseDrawing } from "@/lib/draw-order";
 import { dropDraft, highlightDraft, marginDraft, readDraft } from "@/lib/drafts";
 import { answeredBy, hardHint, ownModelNotice } from "@/lib/model-choice";
 import { readPageSelection, snapToWords, type PageSegment } from "@/lib/page-selection";
@@ -994,7 +995,7 @@ export function Reader({ paperId }: { paperId: string }) {
   return (
     <div className="reader">
       <div className="readerBar">
-        <Link href={arrival.back} className="iconButton" aria-label={backLabel} title={backLabel}>
+        <Link href={arrival.back} className="iconButton" aria-label={backLabel} title={backLabel} onNavigate={pauseDrawing}>
           <ChevronLeft />
         </Link>
         {editingTitle ? (

@@ -24,3 +24,20 @@ export function afterPagesInView(): Promise<void> {
   // A moment first, as the pages in view may only be about to start.
   return new Promise<void>((go) => setTimeout(go, 0)).then(() => (drawing ? new Promise<void>((go) => waiting.push(go)) : undefined));
 }
+
+// Leaving a paper while its pages are being drawn: the next page has to wait for each piece of the
+// drawing, which nobody will see any more.
+const LEAVING_MS = 1000;
+let leavingUntil = 0;
+
+/** The reader is about to leave the paper. Drawing goes on by itself if they stay after all. */
+export function pauseDrawing(): void {
+  leavingUntil = performance.now() + LEAVING_MS;
+}
+
+/** For a page's drawing, before each next piece of it. */
+export function drawOn(next: () => void): void {
+  const wait = leavingUntil - performance.now();
+  if (wait > 0) setTimeout(next, wait);
+  else next();
+}

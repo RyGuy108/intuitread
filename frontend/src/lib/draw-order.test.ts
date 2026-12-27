@@ -1,6 +1,6 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
-import { afterPagesInView, drawFirst } from "./draw-order";
+import { afterPagesInView, drawFirst, drawOn, pauseDrawing } from "./draw-order";
 
 const moment = () => new Promise((go) => setTimeout(go, 5));
 
@@ -21,4 +21,18 @@ test("other pages wait for every page in view", async () => {
 
 test("nothing in view is being drawn", async () => {
   await expect(afterPagesInView()).resolves.toBeUndefined();
+});
+
+test("drawing waits while the reader leaves, and goes on if they stay", () => {
+  vi.useFakeTimers();
+  const next = vi.fn();
+  drawOn(next);
+  expect(next).toHaveBeenCalledTimes(1);
+  pauseDrawing();
+  drawOn(next);
+  vi.advanceTimersByTime(900);
+  expect(next).toHaveBeenCalledTimes(1);
+  vi.advanceTimersByTime(200);
+  expect(next).toHaveBeenCalledTimes(2);
+  vi.useRealTimers();
 });

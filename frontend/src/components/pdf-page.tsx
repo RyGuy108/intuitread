@@ -1,11 +1,11 @@
 "use client";
 
-import type { PDFDocumentProxy } from "pdfjs-dist";
+import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { findQuote, findQuotePart } from "@/lib/anchors";
 import type { Highlight, MarginNote, Rect, SharedNote } from "@/lib/api";
-import { afterPagesInView, drawFirst } from "@/lib/draw-order";
+import { afterPagesInView, drawFirst, drawOn } from "@/lib/draw-order";
 import { dropDraft, highlightDraft, keepDraft, keepNewNote, marginDraft, newMarginDraft, readDraft, readNewNote } from "@/lib/drafts";
 import { textInside, toPageRects, type Box, type TextBox } from "@/lib/geometry";
 import type { PaperObject } from "@/lib/objects";
@@ -166,7 +166,7 @@ export function PdfPage(props: PdfPageProps) {
       return;
     }
     let cancelled = false;
-    let renderTask: { cancel: () => void; promise: Promise<unknown> } | null = null;
+    let renderTask: RenderTask | null = null;
     let textLayer: { cancel: () => void } | null = null;
     let releaseLayer: (() => void) | null = null;
     const inView = isInView(wrapper.current);
@@ -187,6 +187,7 @@ export function PdfPage(props: PdfPageProps) {
         viewport,
         transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
       });
+      renderTask.onContinue = drawOn;
       try {
         await renderTask.promise;
       } catch {
