@@ -712,7 +712,7 @@ export interface ServiceProgress {
 
 /** What the server is doing while it finds the papers for a reading map. */
 export interface MapProgress {
-  step: "planning" | "searching" | "citations" | "checking" | "choosing" | string;
+  step: "planning" | "searching" | "citations" | "choosing" | string;
   queries: string[];
   services: Record<string, ServiceProgress>;
   /** Different papers the searches found. */
