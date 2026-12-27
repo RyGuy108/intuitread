@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import type { Hosted } from "./api";
-import { answeredBy, dearer, hardHint, modelLabel, ownModelNotice, parseContext, whereTextGoes } from "./model-choice";
+import { answeredBy, dearer, hardHint, modelLabel, ownModelNotice, parseContext, strongFor, whereTextGoes } from "./model-choice";
 
 test("no notice unless the reader's own model answers", () => {
   expect(ownModelNotice({ provider: "anthropic", model: "claude-opus-5-5", pages_read: null, pages_total: null })).toBeNull();
@@ -45,6 +45,21 @@ test("Think harder names its effort when that is more than usual", () => {
   expect(hardHint({ ...status, effort: "medium", hard_effort: "high" })).toContain("GPT-6.3 Astra answer this one question with high effort.");
   expect(hardHint({ ...status, effort: "max", hard_effort: "max" })).toContain("answer this one question. ");
   expect(hardHint(null)).toContain("the strongest model");
+});
+
+test("Think harder on the reading model doesn't claim to cost several times as much", () => {
+  const status = { provider: "anthropic", model: "claude-sonnet-5-6", strong_model: "claude-sonnet-5-6", pages_read: null, pages_total: null };
+  const hint = hardHint({ ...status, effort: "medium", hard_effort: "high" });
+  expect(hint).toContain("with high effort");
+  expect(hint).not.toContain("several times");
+});
+
+test("the model for harder work says what is left for it", () => {
+  const saving = (id: string, on: boolean) => ({ id, on, number: 1, title: "", change: "", try_it: "", watch_for: "" });
+  expect(strongFor([])).toContain("Think harder; reading maps");
+  expect(strongFor([saving("think-harder", true), saving("map-picks", true)])).toBe(
+    "For planning and rating literature reviews; chats about your library, reviews and maps.",
+  );
 });
 
 test("models are listed with their price, and a dearer choice says so", () => {

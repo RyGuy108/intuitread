@@ -31,7 +31,7 @@ services:
       ANTHROPIC_DRAFT_MODEL: ${ANTHROPIC_DRAFT_MODEL:-}
       ANTHROPIC_EFFORT: ${ANTHROPIC_EFFORT:-recommended}
       ANTHROPIC_CACHE_TTL: ${ANTHROPIC_CACHE_TTL:-1h}
-      AI_SAVINGS: ${AI_SAVINGS-low-effort}
+      AI_SAVINGS: ${AI_SAVINGS-five-minutes,think-harder,low-effort,draft-check,map-picks,overnight,plain-terms}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.3-astra}
       OPENAI_READER_MODEL: ${OPENAI_READER_MODEL:-gpt-6.2-sol}

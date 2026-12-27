@@ -1,4 +1,4 @@
-import type { AIStatus, Effort, EffortLevel, Hosted, HostedModel, HostedTuning, ModelLocation } from "./api";
+import type { AIStatus, Effort, EffortLevel, Hosted, HostedModel, HostedTuning, ModelLocation, Saving } from "./api";
 import { modelName } from "./paper-cost";
 
 /** Where ChatGPT shows how much of a plan is used, and by which apps. */
@@ -21,10 +21,24 @@ export function answeredBy(status: AIStatus | null): string | null {
   return status.effort ? `${modelName(status.model)}, ${EFFORT_NAMES[status.effort]} effort` : modelName(status.model);
 }
 
+/** What the model for harder work does, which depends on the savings that hand its work to the reading model. */
+export function strongFor(savings: Saving[]): string {
+  const on = new Set(savings.filter((saving) => saving.on).map((saving) => saving.id));
+  const tasks = [
+    ...(on.has("think-harder") ? [] : ["Think harder"]),
+    on.has("map-picks") ? "planning and rating literature reviews" : "reading maps and literature reviews",
+    on.has("list-chat") ? "chats about your library" : "chats about your library, reviews and maps",
+  ];
+  return `For ${tasks.join("; ")}.`;
+}
+
 /** What ticking "Think harder" does, for its tooltip. */
 export function hardHint(status: AIStatus | null): string {
   const model = status?.strong_model ? modelName(status.strong_model) : "the strongest model";
   const effort = status?.hard_effort && status.hard_effort !== status.effort ? ` with ${EFFORT_NAMES[status.hard_effort]} effort` : "";
+  if (status?.strong_model && status.strong_model === status.model) {
+    return `Tick to have ${model} answer this one question${effort}. Best for proofs, hard derivations and weighing up a method. Slower, and may cost a little more.`;
+  }
   return `Tick to have ${model} answer this one question${effort}. Best for proofs, hard derivations and weighing up a method. Slower, and usually costs several times as much.`;
 }
 
