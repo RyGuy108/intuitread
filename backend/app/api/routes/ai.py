@@ -1,10 +1,11 @@
+import asyncio
 import base64
 import binascii
 import logging
 from collections.abc import Sequence
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,6 +26,9 @@ from app.ai.base import (
     Target,
 )
 from app.ai.hosted_explainer import HostedExplainer
+from app.ai.hosted_models import HostedModels
+from app.ai.model_choice import ModelChoice
+from app.ai.savings import Saving
 from app.api.answer_stream import SearchWatcher, StepWatcher
 from app.api.deps import (
     AnswersDep,
@@ -50,6 +54,7 @@ from app.api.schemas import (
     MemoryIn,
     MemoryOut,
     PaperCostOut,
+    PaperPassageOut,
     PrepOut,
     SummaryIn,
 )
@@ -61,7 +66,9 @@ from app.services.evidence_validator import ValidatedQuotes, is_cut_short, valid
 from app.services.organizer import Here, Organizer, Outside
 from app.services.paper_extras import SUMMARY
 from app.services.paper_prep import PaperPrep, PrepStatus, WriteStep, load_context
+from app.services.passages import question_passages
 from app.services.prerequisites import PrereqStore
+from app.services.reused_answers import KEY, request_key, reused, saved_answer
 from app.services.structured_summary import StructuredSummary, recite
 
 router = APIRouter(tags=["ai"])
@@ -71,10 +78,11 @@ PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 @router.get("/ai/status", response_model=AIStatusOut)
 async def ai_status(
-    session: SessionDep, explainer: ExplainerDep, paper_id: str | None = None
+    request: Request, session: SessionDep, explainer: ExplainerDep, paper_id: str | None = None
 ) -> AIStatusOut:
+    savings = _hosted(request).savings.on
     if explainer.own is not None:
-        found = AIStatusOut(provider=explainer.name, model=explainer.own.model)
+        found = AIStatusOut(provider=explainer.name, model=explainer.own.model, savings=savings)
         if paper_id is not None:
             await load_paper(session, paper_id)
             context = await load_context(session, paper_id)
@@ -84,14 +92,36 @@ async def ai_status(
         return found
     hosted = explainer.default
     if not isinstance(hosted, HostedExplainer):
-        return AIStatusOut(provider=explainer.name, model=None)
+        return AIStatusOut(provider=explainer.name, model=None, savings=savings)
     return AIStatusOut(
         provider=hosted.name,
         model=hosted.models.reader,
         effort=hosted.usual_effort,
-        strong_model=hosted.models.strong,
+        strong_model=hosted.hard_model,
         hard_effort=hosted.hard_effort,
+        savings=savings,
+        can_wait=hosted.can_wait,
     )
+
+
+def _hosted(request: Request) -> HostedModels:
+    hosted: HostedModels = request.app.state.hosted
+    return hosted
+
+
+def _asked(request: Request, explainer: Explainer, question: str, *settings: object) -> str | None:
+    """What identifies a request to answer it from memory next time. None: always ask the AI."""
+    savings = _hosted(request).savings
+    if Saving.REUSE not in savings or not isinstance(explainer, ModelChoice):
+        return None
+    hosted = explainer.default
+    # Another model, or another way of asking it, may well answer differently.
+    who: list[object] = [explainer.name, *savings.on]
+    if explainer.own is not None:
+        who.append(explainer.own.model)
+    elif isinstance(hosted, HostedExplainer):
+        who += [hosted.models, hosted.effort]
+    return request_key(question, *settings, *who)
 
 
 async def _context(session: SessionDep, prep: PaperPrep, paper_id: str) -> PaperContext:
@@ -412,6 +442,24 @@ async def _chat(
 ) -> list[ChatMessage]:
     settings: Settings = request.app.state.settings
     context = await _context(session, prep, paper_id)
+    key = None
+    if not payload.attachments:
+        key = _asked(
+            request,
+            explainer,
+            payload.question,
+            payload.level,
+            payload.outside,
+            payload.hard,
+            payload.detail,
+            payload.focus_text,
+            memory.notes(paper_id),
+        )
+    earlier = None if payload.fresh else await saved_answer(session, paper_id, "chat", key)
+    if earlier is not None:
+        return await _save_turn(
+            session, memory, paper_id, _question(paper_id, payload), _again(earlier)
+        )
     remembered = await _prompt_memory(session, memory, context, settings.chat_history_limit)
     try:
         draft = await explainer.chat(
@@ -423,6 +471,7 @@ async def _chat(
                 memory=remembered,
                 outside=payload.outside,
                 hard=payload.hard,
+                detail=payload.detail,
                 attachments=[(a.name, a.text) for a in payload.attachments],
                 on_text=on_text,
             ),
@@ -449,7 +498,14 @@ async def _chat(
     if organized:
         draft = ChatDraft(answer=organized.answer)
     checked = validate_quotes(context.pages, draft.quotes)
-    extra = organized.extra if organized else None
+    extra: dict[str, Any] = dict(organized.extra) if organized else {}
+    if not organized:
+        if key is not None:
+            extra[KEY] = key
+        shortens = isinstance(explainer, ModelChoice) and explainer.own is None
+        shortens = shortens and Saving.SHORT_ANSWERS in _hosted(request).savings
+        if shortens and not (payload.hard or payload.detail or payload.attachments):
+            extra["short"] = True
     return await save_answer(session, memory, paper_id, payload, draft, checked, extra)
 
 
@@ -463,16 +519,6 @@ async def save_answer(
     mark: dict[str, Any] | None = None,
 ) -> list[ChatMessage]:
     """Add a question and its answer to the paper's chat."""
-    extra: dict[str, object] = {"outside": True} if payload.outside else {}
-    if payload.hard:
-        extra["hard"] = True
-    if payload.focus_text:
-        extra["focus"] = payload.focus_text[:2000]
-    if payload.attachments:
-        extra["attachments"] = [a.name for a in payload.attachments]
-    question = ChatMessage(
-        paper_id=paper_id, role="user", content=payload.question, citations=[], extra=extra
-    )
     answer = ChatMessage(
         paper_id=paper_id,
         role="assistant",
@@ -480,7 +526,34 @@ async def save_answer(
         citations=[c.as_dict() for c in checked.citations],
         extra=mark or {},
     )
-    return await _save_turn(session, memory, paper_id, question, answer)
+    return await _save_turn(session, memory, paper_id, _question(paper_id, payload), answer)
+
+
+def _again(answer: ChatMessage) -> ChatMessage:
+    """A saved answer, shown once more under the question that was asked again."""
+    return ChatMessage(
+        paper_id=answer.paper_id,
+        role="assistant",
+        kind=answer.kind,
+        content=answer.content,
+        citations=answer.citations,
+        extra=reused(answer),
+    )
+
+
+def _question(paper_id: str, payload: ChatIn) -> ChatMessage:
+    extra: dict[str, object] = {"outside": True} if payload.outside else {}
+    if payload.hard:
+        extra["hard"] = True
+    if payload.focus_text:
+        extra["focus"] = payload.focus_text[:2000]
+    if payload.attachments:
+        extra["attachments"] = [a.name for a in payload.attachments]
+    if payload.detail:
+        extra["detail"] = True
+    return ChatMessage(
+        paper_id=paper_id, role="user", content=payload.question, citations=[], extra=extra
+    )
 
 
 @router.delete("/papers/{paper_id}/chat", status_code=status.HTTP_204_NO_CONTENT)
@@ -503,11 +576,30 @@ async def clear_chat(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+# How much of a question's rarest words a passage must have to be shown beside it.
+WORTH_SHOWING = 0.3
+
+
+@router.get("/papers/{paper_id}/passages", response_model=list[PaperPassageOut])
+async def matching_passages(
+    paper_id: str, q: Annotated[str, Query(max_length=1_000)], session: SessionDep
+) -> list[PaperPassageOut]:
+    """The passages of the paper that share the most with a question. Uses no AI."""
+    await load_paper(session, paper_id)
+    pages = (await load_context(session, paper_id)).pages
+    await session.commit()
+    found = await asyncio.to_thread(
+        question_passages, pages, q, max_chars=2_500, least=WORTH_SHOWING
+    )
+    return [PaperPassageOut(page_number=page, text=text) for page, text in found[:3]]
+
+
 NOTHING_FOUND = "Nothing in this paper answers this."
 
 
 @router.post("/papers/{paper_id}/cite", response_model=list[ChatMessageOut])
 async def cite(
+    request: Request,
     paper_id: str,
     payload: CiteIn,
     session: SessionDep,
@@ -527,6 +619,13 @@ async def cite(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "this PDF has no text layer (it may be a scan), so it can't be searched",
         )
+    key = _asked(request, explainer, payload.question)
+    earlier = None if payload.fresh else await saved_answer(session, paper_id, "cite", key)
+    if earlier is not None:
+        asked = ChatMessage(
+            paper_id=paper_id, role="user", kind="cite", content=payload.question, citations=[]
+        )
+        return await _save_turn(session, memory, paper_id, asked, _again(earlier))
     try:
         draft = await explainer.cite(context, CiteRequest(question=payload.question))
     except AIRefusedError as error:
@@ -534,7 +633,8 @@ async def cite(
     except AIProviderError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
     checked = validate_quotes(context.pages, draft.quotes)
-    return await save_find(session, memory, paper_id, payload.question, checked)
+    mark = {KEY: key} if key is not None else None
+    return await save_find(session, memory, paper_id, payload.question, checked, mark)
 
 
 async def save_find(

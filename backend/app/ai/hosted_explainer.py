@@ -6,11 +6,12 @@ prompt, a quote rule or a saving made here holds for both.
 
 import asyncio
 import json
+import re
 import time
 from abc import ABC, abstractmethod
 from collections import Counter
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from collections.abc import Awaitable, Callable, Container
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any
 
@@ -28,6 +29,7 @@ from app.ai.base import (
     CheckClaimsRequest,
     CiteDraft,
     CiteRequest,
+    ClaimCheck,
     ClaimChecksDraft,
     ClaimsDraft,
     CompareDraft,
@@ -77,21 +79,29 @@ from app.ai.base import (
     UseLimiter,
     UseRecorder,
 )
+from app.ai.paper_view import PaperView, view
 from app.ai.pricing import Tokens
 from app.ai.prompts import (
+    APPENDIX_APART,
     CHECK_CLAIMS_SYSTEM_PROMPT,
     CLAIMS_SYSTEM_PROMPT,
+    CLOSEST_ONLY,
     CONCEPT_SYSTEM_PROMPT,
     CONNECT_SYSTEM_PROMPT,
     FOLDER_SYSTEM_PROMPT,
     LIBRARY_SYSTEM_PROMPT,
     LIST_SYSTEM_PROMPT,
+    NUMBERED_SENTENCES,
+    ONLY_IF_SURE,
     ORGANIZE_SYSTEM_PROMPT,
+    PASSAGES_ONLY,
     READING_MAP_SYSTEM_PROMPT,
     REVIEW_PLAN_SYSTEM_PROMPT,
     SCREEN_SYSTEM_PROMPT,
+    SHORT_SYSTEM_PROMPT,
     SYSTEM_PROMPT,
     THEME_SYSTEM_PROMPT,
+    appendix_block,
     chat_instruction,
     check_claims_instruction,
     cite_instruction,
@@ -118,8 +128,11 @@ from app.ai.prompts import (
     review_plan_instruction,
     screen_instruction,
     summary_instruction,
+    texts_block,
     theme_instruction,
 )
+from app.ai.savings import Saving
+from app.services.passages import closest, question_passages
 
 LOW, MEDIUM, HIGH = "low", "medium", "high"
 # IntuitRead's own choice for each task (see ``_effort_for``), instead of one level for all.
@@ -220,6 +233,29 @@ FOLDER_SCHEMA: dict[str, Any] = {
         "answer": {"type": "string"},
     },
     "required": ["organize", "look_for", "answer"],
+    "additionalProperties": False,
+}
+
+
+def _asking_first(schema: dict[str, Any], name: str, kind: dict[str, Any]) -> dict[str, Any]:
+    """The format with one more field before the others: whether something is missing is decided
+    before a word of the answer is written."""
+    return schema | {
+        "properties": {name: kind, **schema["properties"]},
+        "required": [name, *schema["required"]],
+    }
+
+
+# Three formats that only savings use. The model asks for what it was not given.
+APPENDIX_SCHEMA = _asking_first(OUTPUT_SCHEMA, "need_appendix", {"type": "boolean"})
+CLOSEST_SCHEMA = _asking_first(LIST_SCHEMA, "read", {"type": "array", "items": {"type": "integer"}})
+PASSAGE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "need_paper": {"type": "boolean"},
+        **{name: OUTPUT_SCHEMA["properties"][name] for name in ("organize", "answer", "quotes")},
+    },
+    "required": ["need_paper", "organize", "answer", "quotes"],
     "additionalProperties": False,
 }
 
@@ -334,6 +370,23 @@ CHECKS_SCHEMA: dict[str, Any] = {
     "required": ["checks"],
     "additionalProperties": False,
 }
+_CHECK: dict[str, Any] = CHECKS_SCHEMA["properties"]["checks"]["items"]
+# The same for the small model that goes first (Saving.DRAFT_CHECK).
+FIRST_CHECKS_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "checks": {
+            "type": "array",
+            "items": _CHECK
+            | {
+                "properties": _CHECK["properties"] | {"sure": {"type": "boolean"}},
+                "required": [*_CHECK["required"], "sure"],
+            },
+        },
+    },
+    "required": ["checks"],
+    "additionalProperties": False,
+}
 CONCEPT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -408,6 +461,7 @@ THEME_SCHEMA: dict[str, Any] = {
 
 
 class Output(BaseModel):
+    need_appendix: bool = False
     organize: bool = False
     answer: str
     key_terms: list[KeyTerm] = []
@@ -415,6 +469,33 @@ class Output(BaseModel):
     papers: list[PaperSuggestion] = []
     points: list[SummaryPoint] = []
     comparison: list[TakePoint] = []
+
+
+class PassageDraft(ChatDraft):
+    need_paper: bool = False
+
+
+class ClosestDraft(ListChatDraft):
+    read: list[int] = []
+
+
+class FirstCheck(ClaimCheck):
+    sure: bool = False
+
+
+class FirstChecks(BaseModel):
+    checks: list[FirstCheck] = []
+
+
+# Saving.AFTER_BREAK: how much of the paper goes along instead of all of it, and for how long after
+# such an answer the next question gets the whole paper.
+PASSAGE_CHARS = 14_000
+OPENING_CHARS = 2_500
+SECOND_QUESTION = 600.0
+# Saving.LIST_CHAT: papers whose text goes along with a question, and the most asked for by number.
+CLOSEST_PAPERS = 12
+READ_MORE = 30
+_NAMED = re.compile(r"\[?\bP(\d+)")
 
 
 class Keep(StrEnum):
@@ -449,6 +530,8 @@ class Call:
     # What a listener hears of a reply that is still being written: its answer, or something else
     # read from the JSON so far.
     read: Callable[[str], str]
+    # For this answer only, more or less thinking than ``effort``, which the cached prompt has.
+    turn_effort: str | None = None
 
 
 class Stop(StrEnum):
@@ -465,6 +548,8 @@ class Reply:
     stop: Stop
     # The billed tokens, by model.
     uses: list[tuple[str, Tokens]] = field(default_factory=list)
+    # Done overnight, at half the price.
+    batch: bool = False
 
 
 @dataclass(frozen=True)
@@ -492,6 +577,10 @@ class HostedExplainer(ABC):
     _least_tokens = 1
     # Whether the reader's subscription pays, and not an API key.
     on_plan = False
+    # Whether the effort can change for one answer without losing the cached paper.
+    _turn_effort = False
+    # Whether work can be left for the night, at half the price (app.ai.overnight).
+    can_wait = False
 
     def __init__(
         self,
@@ -503,6 +592,7 @@ class HostedExplainer(ABC):
         short_term: float,
         record: UseRecorder | None = None,
         allow: UseLimiter | None = None,
+        savings: Container[Saving] = (),
     ) -> None:
         self.models = models
         self._model = models.strong
@@ -518,26 +608,90 @@ class HostedExplainer(ABC):
         self.usage: Counter[str] = Counter()
         self._record = record
         self._allow = allow
+        # Those that are switched on now; may change between calls (see app.ai.savings).
+        self.savings = savings
         # By model, effort and paper: when the cached paper was last used, and the call loading it
         # now.
         self._used_at: dict[tuple[str, str, str], float] = {}
         self._loading: dict[tuple[str, str, str], asyncio.Event] = {}
+        # When a question about a paper was last answered from passages of it.
+        self._from_passages: dict[str, float] = {}
 
     async def explain(self, paper: PaperContext, request: ExplainRequest) -> ExplainDraft:
         question = Question(explain_instruction(request), request.image_png)
         out = await self._call(
-            paper, question, Task.EXPLAIN, hard=request.hard, on_text=request.on_text
+            paper,
+            question,
+            Task.EXPLAIN,
+            hard=request.hard,
+            page=request.page_number,
+            on_text=request.on_text,
         )
         return ExplainDraft(explanation=out.answer, key_terms=out.key_terms, quotes=out.quotes)
 
     async def chat(self, paper: PaperContext, request: ChatRequest) -> ChatDraft:
         # Earlier turns come from the memory file inside the instruction, so explanations and
         # chat answers share one history.
-        question = Question(chat_instruction(request))
+        short = Saving.SHORT_ANSWERS in self.savings
+        # An answer about attached documents can't be asked for again at length: they are not kept.
+        short = short and not request.hard and not request.attachments
+        question = Question(chat_instruction(request, short=short))
+        if Saving.AFTER_BREAK in self.savings:
+            quick = await self._chat_from_passages(paper, request, question)
+            if quick is not None:
+                return quick
         out = await self._call(
             paper, question, Task.QUESTION, hard=request.hard, on_text=request.on_text
         )
         return ChatDraft(organize=out.organize, answer=out.answer, quotes=out.quotes)
+
+    async def _chat_from_passages(
+        self, paper: PaperContext, request: ChatRequest, question: Question
+    ) -> ChatDraft | None:
+        """The answer from the passages that match the question, when the paper would have to be
+        loaded again for it. None: the whole paper is needed, or is at hand."""
+        key = (self._reader_model, self.usual_effort, paper.paper_id)
+        now = time.monotonic()
+        at_hand = key in self._loading or now - self._used_at.get(key, float("-inf")) < (
+            self._everyday_term
+        )
+        going_on = now - self._from_passages.get(paper.paper_id, float("-inf")) < SECOND_QUESTION
+        first = not (request.memory or "").strip()
+        special = request.hard or request.outside or request.detail or bool(request.attachments)
+        if at_hand or going_on or first or special:
+            return None
+        if sum(len(text) for _, text in paper.pages) < 3 * PASSAGE_CHARS:
+            return None
+        asked = f"{request.question} {(request.focus_text or '')[:1000]}"
+        found = question_passages(paper.pages, asked, max_chars=PASSAGE_CHARS)
+        if not found:
+            return None  # "why?" shares no words with anything
+        shown: dict[int, list[str]] = {}
+        for page, text in found:
+            shown.setdefault(page, []).append(text)
+        start, opening = paper.pages[0]
+        pages = [(start, f"{opening[:OPENING_CHARS]} [...]")]
+        pages += [(page, " [...] ".join(texts)) for page, texts in sorted(shown.items())]
+        part = replace(paper, pages=pages)
+        self._from_passages[paper.paper_id] = now
+        draft = await self._send_as(
+            PassageDraft,
+            PASSAGE_SCHEMA,
+            [
+                Block(self._rules),
+                Block(PASSAGES_ONLY),
+                Block(paper_block(part)),
+                Block(record_block(paper)),
+            ],
+            question,
+            Task.QUESTION,
+            model=self._reader_model,
+            paper_id=paper.paper_id,
+            on_text=request.on_text,
+        )
+        if draft.need_paper or not (draft.organize or draft.answer.strip()):
+            return None
+        return ChatDraft(organize=draft.organize, answer=draft.answer, quotes=draft.quotes)
 
     async def digest(self, paper: PaperContext, request: DigestRequest) -> str:
         question = Question(digest_instruction(request))
@@ -558,7 +712,7 @@ class HostedExplainer(ABC):
         """Use the cached paper once more when it is about to be forgotten. Each use, at a small
         fraction of the price of loading it, keeps it for another full term."""
         key = (self._reader_model, self._effort_for(self._reader_model), paper_id)
-        term = self._long_term
+        term = self._everyday_term
         idle = time.monotonic() - self._used_at.get(key, float("-inf"))
         if not term * 0.7 <= idle < term * 0.97:
             return  # used not long ago, or already forgotten: loading it again is not worth it
@@ -567,11 +721,13 @@ class HostedExplainer(ABC):
         try:
             # The request must match the others up to the cached part, output format included;
             # that rules out asking for no output at all, so it asks for as little as it may.
+            paper = await load()
+            seen = self._view(paper)
             await self._ask(
                 self._reader_model,
-                self._paper_system(await load(), Keep.LONG),
+                self._paper_system(paper, seen, self._everyday_keep),
                 Question("Reply with an empty answer."),
-                OUTPUT_SCHEMA,
+                APPENDIX_SCHEMA if seen.appendix else OUTPUT_SCHEMA,
                 Task.KEEP_READY,
                 paper_id=paper_id,
                 max_tokens=self._least_tokens,
@@ -581,7 +737,9 @@ class HostedExplainer(ABC):
             raise
 
     async def cite(self, paper: PaperContext, request: CiteRequest) -> CiteDraft:
-        out = await self._call(paper, Question(cite_instruction(request)), Task.FIND)
+        # A search has to look everywhere.
+        question = Question(cite_instruction(request))
+        out = await self._call(paper, question, Task.FIND, with_appendix=True)
         return CiteDraft(quotes=out.quotes)
 
     async def structured_summary(
@@ -599,11 +757,17 @@ class HostedExplainer(ABC):
     async def compare_take(self, paper: PaperContext, request: CompareRequest) -> CompareDraft:
         question = Question(compare_instruction(request))
         on_points = request.on_points
+        seen = self._view(paper)
+
+        def finished(points: list[TakePoint]) -> None:
+            if on_points is not None:
+                on_points([_with_quotes(point, seen) for point in points])
+
         out = await self._call(
             paper,
             question,
             Task.COMPARE,
-            on_text=point_watcher(on_points, _partial) if on_points else None,
+            on_text=point_watcher(finished, _partial) if on_points else None,
             read=str,  # the whole reply: the points are picked out of it
         )
         return CompareDraft(points=out.comparison)
@@ -661,7 +825,10 @@ class HostedExplainer(ABC):
                 return out, True
             except AIRefusedError:
                 pass  # as with the notes: the small model turns some biology papers away
-        return await self._call(paper, Question(usual), task, on_start=request.on_start), False
+        # "Go deeper" asks for more than the first try had, never for less.
+        light = Saving.LOW_EFFORT in self.savings and not request.deeper
+        out = await self._call(paper, Question(usual), task, light=light, on_start=request.on_start)
+        return out, False
 
     async def library_chat(
         self, library: LibraryContext, request: LibraryChatRequest
@@ -678,12 +845,53 @@ class HostedExplainer(ABC):
         system = [Block(LIST_SYSTEM_PROMPT), Block(list_block(listed), Keep.LONG)]
         question = Question(list_chat_instruction(request))
         task = Task.REVIEW if listed.kind == "review" else Task.MAP
+        if Saving.LIST_CHAT in self.savings:
+            return await self._list_chat_closest(listed, request, task)
         return await self._send_as(
             ListChatDraft,
             answer_only(LIST_SCHEMA) if request.must_answer else LIST_SCHEMA,
             system,
             question,
             task,
+            on_text=request.on_text,
+        )
+
+    async def _list_chat_closest(
+        self, listed: ListContext, request: ListChatRequest, task: Task
+    ) -> ListChatDraft:
+        """As ``list_chat``, by the reader model, with the text of the papers that fit."""
+        instruction = list_chat_instruction(request)
+        if len(listed.papers) > CLOSEST_PAPERS and not request.must_answer:
+            titles = replace(listed, papers=[replace(p, brief=True) for p in listed.papers])
+            system = [
+                Block(LIST_SYSTEM_PROMPT),
+                Block(CLOSEST_ONLY),
+                Block(list_block(titles), Keep.LONG),
+            ]
+            shown = closest_papers(listed, request)
+            for again in (False, True):
+                draft = await self._send_as(
+                    ClosestDraft,
+                    CLOSEST_SCHEMA,
+                    system,
+                    Question(texts_block(listed, shown) + instruction),
+                    task,
+                    model=self._reader_model,
+                    on_text=request.on_text,
+                )
+                more = [n for n in draft.read if 1 <= n <= len(listed.papers) and n not in shown]
+                if draft.answer.strip() or draft.organize or draft.searches:
+                    return ListChatDraft(**draft.model_dump(exclude={"read"}))
+                if again or not more:
+                    break
+                shown = [*shown, *more[:READ_MORE]]
+        return await self._send_as(
+            ListChatDraft,
+            answer_only(LIST_SCHEMA) if request.must_answer else LIST_SCHEMA,
+            [Block(LIST_SYSTEM_PROMPT), Block(list_block(listed), Keep.LONG)],
+            Question(instruction),
+            task,
+            model=self._reader_model,
             on_text=request.on_text,
         )
 
@@ -739,6 +947,49 @@ class HostedExplainer(ABC):
         )
 
     async def check_claims(self, request: CheckClaimsRequest) -> ClaimChecksDraft:
+        if Saving.DRAFT_CHECK not in self.savings or self._screen_model == self._reader_model:
+            return await self._check_claims(request)
+        sure = await self._sure_claims(request)
+        left = [n for n in range(1, len(request.claims) + 1) if n not in sure]
+        if not left:
+            return ClaimChecksDraft(checks=list(sure.values()))
+        rest = await self._check_claims(
+            replace(request, claims=[request.claims[n - 1] for n in left])
+        )
+        # The claims left over were numbered anew.
+        checked = [
+            check.model_copy(update={"claim": left[check.claim - 1]})
+            for check in rest.checks
+            if 1 <= check.claim <= len(left)
+        ]
+        return ClaimChecksDraft(checks=[*sure.values(), *checked])
+
+    async def _sure_claims(self, request: CheckClaimsRequest) -> dict[int, ClaimCheck]:
+        """The claims that the small model is sure are simply supported. It has the last word on
+        nothing else: not on a claim that differs, and not on one it found nothing for."""
+        try:
+            first = await self._send_as(
+                FirstChecks,
+                FIRST_CHECKS_SCHEMA,
+                [Block(CHECK_CLAIMS_SYSTEM_PROMPT + ONLY_IF_SURE)],
+                Question(check_claims_instruction(request)),
+                Task.DRAFT_CHECK,
+                effort=MEDIUM,
+                model=self._screen_model,
+            )
+        except AIProviderError:
+            return {}  # the usual check goes over them all
+        return {
+            check.claim: ClaimCheck(claim=check.claim, evidence=check.evidence)
+            for check in first.checks
+            if check.sure
+            and 1 <= check.claim <= len(request.claims)
+            and not check.note.strip()
+            and check.evidence
+            and all(found.stance is Stance.SUPPORTS for found in check.evidence)
+        }
+
+    async def _check_claims(self, request: CheckClaimsRequest) -> ClaimChecksDraft:
         # Telling "says more than the source" from a fair paraphrase does.
         return await self._send_as(
             ClaimChecksDraft,
@@ -752,7 +1003,14 @@ class HostedExplainer(ABC):
 
     async def reading_map(self, request: ReadingMapRequest) -> ReadingMapDraft:
         system = [Block(READING_MAP_SYSTEM_PROMPT)]
-        out = await self._send(system, Question(reading_map_instruction(request)), Task.MAP)
+        out = await self._send_as(
+            Output,
+            OUTPUT_SCHEMA,
+            system,
+            Question(reading_map_instruction(request)),
+            Task.MAP,
+            model=self._sorting_model,
+        )
         return ReadingMapDraft(picks=picks_from_titles(out.papers, request))
 
     async def plan_review(self, request: ReviewPlanRequest) -> ReviewPlanDraft:
@@ -790,16 +1048,50 @@ class HostedExplainer(ABC):
     async def map_themes(self, request: ThemeRequest) -> ThemeDraft:
         system = [Block(THEME_SYSTEM_PROMPT)]
         question = Question(theme_instruction(request))
-        return await self._send_as(ThemeDraft, THEME_SCHEMA, system, question, Task.REVIEW)
+        return await self._send_as(
+            ThemeDraft, THEME_SCHEMA, system, question, Task.REVIEW, model=self._sorting_model
+        )
 
-    def _paper_system(self, paper: PaperContext, keep: Keep) -> list[Block]:
+    @property
+    def _sorting_model(self) -> str:
+        """Picks the papers of a map and groups those of a review."""
+        return self._reader_model if Saving.MAP_PICKS in self.savings else self._model
+
+    @property
+    def _rules(self) -> str:
+        return SHORT_SYSTEM_PROMPT if Saving.SHORT_RULES in self.savings else SYSTEM_PROMPT
+
+    @property
+    def _everyday_keep(self) -> Keep:
+        """For the copy of a paper that everyday questions read."""
+        return Keep.SHORT if Saving.FIVE_MINUTES in self.savings else Keep.LONG
+
+    @property
+    def _everyday_term(self) -> float:
+        return self._short_term if self._everyday_keep is Keep.SHORT else self._long_term
+
+    def _view(self, paper: PaperContext) -> PaperView:
+        return view(
+            paper.pages,
+            appendix_apart=Saving.APPENDIX in self.savings,
+            numbered=Saving.SENTENCE_NUMBERS in self.savings,
+        )
+
+    def _paper_system(self, paper: PaperContext, seen: PaperView, keep: Keep) -> list[Block]:
         # The instructions and the paper text form a stable prefix shared by every call on the
         # same paper, so the first cache breakpoint sits right after the paper. The Guide and
         # summary written on upload fill it, so the reader's first question reads the paper from
         # cache. The reading notes get a second breakpoint: they change once or twice per paper.
+        rules = [self._rules]
+        text = paper_block(replace(paper, pages=seen.pages))
+        if seen.appendix:
+            rules.append(APPENDIX_APART)
+            text += f"\n<appendix_contents>\n{seen.contents}\n</appendix_contents>"
+        if seen.sentences:
+            rules.append(NUMBERED_SENTENCES)
         return [
-            Block(SYSTEM_PROMPT),
-            Block(paper_block(paper), keep),
+            Block("\n\n".join(rules)),
+            Block(text, keep),
             Block(record_block(paper), keep if paper.digest.strip() else None),
         ]
 
@@ -811,7 +1103,12 @@ class HostedExplainer(ABC):
     @property
     def hard_effort(self) -> str:
         """For "Think harder"."""
-        return self._effort_for(self._model, hard=True)
+        return self._effort_for(self.hard_model, hard=True)
+
+    @property
+    def hard_model(self) -> str:
+        """For "Think harder"."""
+        return self._reader_model if Saving.THINK_HARDER in self.savings else self._model
 
     def _effort_for(self, model: str, *, hard: bool = False) -> str:
         if self.effort == RECOMMENDED:
@@ -833,15 +1130,74 @@ class HostedExplainer(ABC):
         *,
         model: str | None = None,
         hard: bool = False,
+        light: bool = False,
+        page: int | None = None,
+        with_appendix: bool = False,
         on_start: Callable[[], None] | None = None,
         on_text: AnswerWatcher | None = None,
         read: Callable[[str], str] | None = None,
     ) -> Output:
-        model = model or (self._model if hard else self._reader_model)
-        effort = self._effort_for(model, hard=hard)
+        """One answer on a paper. ``light``: with little thought. ``page``: the one it is about.
+        ``with_appendix``: it can't do without, should the appendix be kept apart."""
+        # The small models' copies are cheap, and used once or twice.
+        reads_all = model is not None and model != self._reader_model
+        seen = PaperView(list(paper.pages)) if reads_all else self._view(paper)
+        watcher = on_text
+        if on_text is not None and seen.sentences and read is None:
+            heard = on_text
+
+            def watcher(text: str) -> None:
+                heard(seen.answer(text))
+
+        async def ask(asked: Question) -> Output:
+            return await self._ask_paper(
+                paper,
+                seen,
+                asked,
+                task,
+                model=model,
+                hard=hard,
+                light=light,
+                on_start=on_start,
+                on_text=watcher,
+                read=read,
+            )
+
+        added = Question(f"{appendix_block(seen.appendix)}\n\n{question.text}", question.image_png)
+        if seen.appendix and (with_appendix or (page or 0) >= seen.appendix[0][0]):
+            out = await ask(added)
+        else:
+            out = await ask(question)
+            if seen.appendix and out.need_appendix:
+                out = await ask(added)
+        return _with_words(out, seen)
+
+    async def _ask_paper(
+        self,
+        paper: PaperContext,
+        seen: PaperView,
+        question: Question,
+        task: Task,
+        *,
+        model: str | None,
+        hard: bool,
+        light: bool,
+        on_start: Callable[[], None] | None,
+        on_text: AnswerWatcher | None,
+        read: Callable[[str], str] | None,
+    ) -> Output:
+        model = model or (self.hard_model if hard else self._reader_model)
+        effort, turn_effort = self._effort_for(model, hard=hard), None
+        if model == self._reader_model and self._turn_effort:
+            # Reading the copy everyone reads, with more or less thought for this answer alone.
+            if light and self.effort == RECOMMENDED:
+                turn_effort = LOW
+            elif hard and Saving.THINK_HARDER in self.savings and effort != self.usual_effort:
+                effort, turn_effort = self.usual_effort, effort
         # Only the copy that everyday questions read is used all through a visit; the calls on the
         # others come close together, so they take the cheaper short term.
         everyday = (model, effort) == (self._reader_model, self.usual_effort)
+        keep = self._everyday_keep if everyday else Keep.SHORT
         # A model caches the paper once for each effort: the level is written into the prompt.
         key = (model, effort, paper.paper_id)
         while (loading := self._loading.get(key)) is not None:
@@ -850,7 +1206,7 @@ class HostedExplainer(ABC):
             # next in line loads it.)
             await loading.wait()
         started = time.monotonic()
-        term = self._long_term if everyday else self._short_term
+        term = self._everyday_term if everyday else self._short_term
         loaded: asyncio.Event | None = None
         if started - self._used_at.get(key, float("-inf")) >= term:
             loaded = self._loading[key] = asyncio.Event()
@@ -869,12 +1225,13 @@ class HostedExplainer(ABC):
         try:
             return await self._send_as(
                 Output,
-                OUTPUT_SCHEMA,
-                self._paper_system(paper, Keep.LONG if everyday else Keep.SHORT),
+                APPENDIX_SCHEMA if seen.appendix else OUTPUT_SCHEMA,
+                self._paper_system(paper, seen, keep),
                 question,
                 task,
                 model=model,
                 effort=effort,
+                turn_effort=turn_effort,
                 paper_id=paper.paper_id,
                 on_start=begun,
                 on_text=on_text,
@@ -895,6 +1252,7 @@ class HostedExplainer(ABC):
         task: Task,
         *,
         effort: str | None = None,
+        turn_effort: str | None = None,
         model: str | None = None,
         paper_id: str | None = None,
         on_start: Callable[[], None] | None = None,
@@ -909,6 +1267,7 @@ class HostedExplainer(ABC):
                 schema,
                 task,
                 effort=effort,
+                turn_effort=turn_effort,
                 paper_id=paper_id,
                 on_start=on_start,
                 on_text=on_text,
@@ -941,6 +1300,7 @@ class HostedExplainer(ABC):
         task: Task,
         *,
         effort: str | None = None,
+        turn_effort: str | None = None,
         paper_id: str | None = None,
         max_tokens: int | None = None,
         on_start: Callable[[], None] | None = None,
@@ -952,7 +1312,11 @@ class HostedExplainer(ABC):
             await self._allow(paper_id)
         effort = effort or self._effort_for(model)
         # Thinking counts as output, and the highest efforts think at length.
-        room = max(self._max_tokens, 64_000) if effort in DEEP_EFFORTS else self._max_tokens
+        room = (
+            max(self._max_tokens, 64_000)
+            if (turn_effort or effort) in DEEP_EFFORTS
+            else self._max_tokens
+        )
         reply = await self._request(
             Call(
                 model,
@@ -962,6 +1326,7 @@ class HostedExplainer(ABC):
                 effort,
                 max_tokens or room,
                 read or answer_so_far,
+                turn_effort,
             ),
             on_start,
             on_text,
@@ -973,7 +1338,9 @@ class HostedExplainer(ABC):
             self.usage["cache read"] += tokens.cache_read
             self.usage["output"] += tokens.output
             if self._record is not None:
-                await self._record(AIUse(task, used_model, tokens, paper_id, self.on_plan))
+                await self._record(
+                    AIUse(task, used_model, tokens, paper_id, self.on_plan, reply.batch)
+                )
         return reply
 
     @abstractmethod
@@ -983,6 +1350,48 @@ class HostedExplainer(ABC):
         on_start: Callable[[], None] | None,
         on_text: AnswerWatcher | None,
     ) -> Reply: ...
+
+
+def _with_quotes[Point: (SummaryPoint, TakePoint)](point: Point, seen: PaperView) -> Point:
+    return point.model_copy(
+        update={"quotes": seen.quotes(point.quotes), "text": seen.answer(point.text)}
+    )
+
+
+def _with_words(out: Output, seen: PaperView) -> Output:
+    """What the model wrote, with the paper's sentences in place of their numbers."""
+    if not seen.sentences:
+        return out
+    return out.model_copy(
+        update={
+            "answer": seen.answer(out.answer),
+            "quotes": seen.quotes(out.quotes),
+            "points": [_with_quotes(point, seen) for point in out.points],
+            "comparison": [_with_quotes(point, seen) for point in out.comparison],
+            "key_terms": [
+                term.model_copy(
+                    update={
+                        name: seen.answer(getattr(term, name))
+                        for name in ("meaning", "example", "in_paper")
+                    }
+                )
+                for term in out.key_terms
+            ],
+        }
+    )
+
+
+def closest_papers(listed: ListContext, request: ListChatRequest) -> list[int]:
+    """The numbers of the papers whose text goes along with a question: those it names, those that
+    share the most words with it, and then the first of the list, which has the best first."""
+    named = [int(n) for n in _NAMED.findall(f"{request.question} {request.conversation[-1500:]}")]
+    texts = [
+        " ".join([p.title, *p.authors, p.text, p.summary, p.notes[:2000]]) for p in listed.papers
+    ]
+    matching = [n + 1 for n in closest(texts, request.question, CLOSEST_PAPERS - 4)]
+    everyone = range(1, len(listed.papers) + 1)
+    wanted = [n for n in named if n in everyone][:CLOSEST_PAPERS] + matching
+    return list(dict.fromkeys([*wanted, *everyone]))[: max(CLOSEST_PAPERS, len(set(wanted)))]
 
 
 def _partial(text: str) -> dict[str, Any] | None:

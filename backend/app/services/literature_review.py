@@ -22,8 +22,11 @@ import asyncio
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any
 
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.base import (
@@ -36,6 +39,8 @@ from app.ai.base import (
     Theme,
     ThemeRequest,
 )
+from app.ai.overnight import Overnight, overnight, tonight
+from app.core.viewer import acting_as
 from app.db.models import LiteratureReview, ReviewPaper
 from app.domain.paper import PaperMetadata
 from app.providers.base import PaperNotFoundError, ProviderResponseError
@@ -197,12 +202,16 @@ class ReviewRunner:
         *,
         crossref: CrossrefProvider | None = None,
         concurrency: int = 6,
+        overnight_dir: Path | None = None,
     ) -> None:
         self._search = search
         self._explainer = explainer
         self._crossref = crossref
         self._sessions = session_factory
         self._slots = asyncio.Semaphore(concurrency)
+        # Requests left for the night wait for hours, so they are all sent at once.
+        self._night_slots = asyncio.Semaphore(100)
+        self._overnight_dir = overnight_dir
         self._tasks: dict[str, asyncio.Task[None]] = {}
         # What each running review is doing within its stage. Only worth knowing while it runs,
         # so it is not saved.
@@ -217,6 +226,31 @@ class ReviewRunner:
             self._live.pop(review_id, None)
 
         task.add_done_callback(finished)
+
+    async def carry_on(self) -> None:
+        """Take up the overnight reviews that were running when the app was closed. The answers
+        that were already asked for are waiting at Claude, and are not paid for again."""
+        reviews = LiteratureReview.__table__
+        try:
+            async with self._sessions() as session:
+                # Everyone's, so not through the ORM, which shows only the viewer's own.
+                rows = await session.execute(
+                    select(reviews.c.id, reviews.c.user_id).where(
+                        reviews.c.status == "running", reviews.c.overnight.is_(True)
+                    )
+                )
+                waiting = [(row.id, row.user_id) for row in rows]
+        except (SQLAlchemyError, OSError):
+            logger.warning("review.not_carried_on", exc_info=True)
+            return
+        for review_id, user_id in waiting:
+            with acting_as(user_id):
+                self.start(review_id)
+
+    def _night_work(self, review_id: str) -> Overnight | None:
+        if self._overnight_dir is None:
+            return None
+        return Overnight(self._overnight_dir / f"{review_id}.json")
 
     def live(self, review_id: str) -> dict[str, Any]:
         """Progress within the current stage: ``services`` (each search service's state, current
@@ -236,6 +270,8 @@ class ReviewRunner:
         task = self._tasks.pop(review_id, None)
         if task is not None:
             task.cancel()
+        if work := self._night_work(review_id):
+            work.finish()
 
     async def aclose(self) -> None:
         tasks = list(self._tasks.values())
@@ -244,8 +280,13 @@ class ReviewRunner:
         await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _run(self, review_id: str) -> None:
+        work: Overnight | None = None
         try:
-            await self._review(review_id)
+            async with self._sessions() as session:
+                review = await session.get(LiteratureReview, review_id)
+            work = self._night_work(review_id) if review and review.overnight else None
+            with overnight(work):
+                await self._review(review_id)
         except asyncio.CancelledError:
             raise
         except (SearchUnavailableError, NoPapersError, AIProviderError) as error:
@@ -253,6 +294,9 @@ class ReviewRunner:
         except Exception:  # noqa: BLE001 - a failed review must not take the app down
             logger.warning("review.failed", extra={"review_id": review_id}, exc_info=True)
             await self._fail(review_id, "Something went wrong while searching. Try again.")
+        # Not reached when the app is closed: the review is then taken up again later.
+        if work is not None:
+            work.finish()
 
     async def _review(self, review_id: str) -> None:
         async with self._sessions() as session:
@@ -363,7 +407,7 @@ class ReviewRunner:
             request = ScreenRequest(
                 question, criteria, [_as_candidate(c) for c in batch], closely=closely
             )
-            async with self._slots:
+            async with self._slots if tonight() is None else self._night_slots:
                 draft = await self._explainer.screen_papers(request)
             on_read(len(batch))
             ratings: dict[int, PaperRating] = {}

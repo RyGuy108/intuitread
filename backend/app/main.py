@@ -96,6 +96,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        await application.state.reviews.carry_on()
         yield
         await application.state.answers.aclose()
         await application.state.prep.aclose()
@@ -180,6 +181,7 @@ def create_app(
         application.state.explainer,
         application.state.session_factory,
         crossref=crossref,
+        overnight_dir=resolved.storage_dir / "overnight",
     )
     application.state.manuscripts = ManuscriptChecker(
         application.state.explainer, application.state.session_factory

@@ -78,6 +78,7 @@ export function ReviewsHome({
   const [criteria, setCriteria] = useState(prefill?.criteria.join("\n") ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [overnight, setOvernight] = useState(false);
   const [ai, setAi] = useState<AIStatus | null>(null);
 
   useEffect(() => {
@@ -89,6 +90,7 @@ export function ReviewsHome({
 
   const badYear = (from.trim() !== "" && parseYear(from) === null) || (to.trim() !== "" && parseYear(to) === null);
   const backwards = !badYear && !!parseYear(from) && !!parseYear(to) && parseYear(from)! > parseYear(to)!;
+  const canWait = !!ai?.can_wait && !!ai.savings?.includes("overnight");
   const ready = question.trim().length >= 8 && !badYear && !backwards;
 
   async function start() {
@@ -103,6 +105,7 @@ export function ReviewsHome({
         depth,
         queries: own ? lines(queries).slice(0, 8) : [],
         criteria: own ? lines(criteria).slice(0, 6) : [],
+        overnight: canWait && overnight,
       });
       onOpen(review.id);
     } catch (caught) {
@@ -204,6 +207,15 @@ export function ReviewsHome({
               </label>
             </div>
           )}
+          {canWait && (
+            <label className="checkLine reviewOwn">
+              <input type="checkbox" checked={overnight} onChange={(event) => setOvernight(event.target.checked)} />
+              <span>
+                Run overnight at half the AI price
+                <small className="hint">Same models, same steps. It finishes when Claude has room, within a day or so.</small>
+              </span>
+            </label>
+          )}
           <div className="reviewSubmit">
             <button className="button primary" type="submit" disabled={busy || !ready}>
               <Search /> {busy ? "Starting…" : "Search the literature"}
@@ -269,7 +281,7 @@ export function ReviewsHome({
                       </>
                     ) : (
                       <td className="num" colSpan={3}>
-                        {review.status === "running" ? "Searching…" : "Did not finish"}
+                        {review.status === "running" ? (review.overnight ? "Running overnight" : "Searching…") : "Did not finish"}
                       </td>
                     )}
                     <td className="date">{DATE_FORMAT.format(new Date(review.created_at))}</td>
@@ -914,6 +926,8 @@ function Progress({ review }: { review: Review }) {
       <p className="hint">
         {stats.by_assistant
           ? "Your own assistant is rating these papers, outside IntuitRead. The results appear here when it finishes."
+          : review.overnight
+            ? "This one runs overnight, at half the AI price, so a step can take hours. You can close IntuitRead: it goes on when you open it again."
           : "You can leave this page. The search keeps running and is saved when it finishes."}
       </p>
     </SearchSteps>

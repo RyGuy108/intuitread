@@ -306,6 +306,7 @@ async def _review_out(session: AsyncSession, found: FoundReview) -> TeamReviewOu
         status="done",
         error=None,
         stage="done",
+        overnight=False,
         relevant=sum(score >= RELEVANT for score in scores),
         related=sum(RELATED <= score < RELEVANT for score in scores),
         kept=sum(p.verdict == "keep" for p in out),

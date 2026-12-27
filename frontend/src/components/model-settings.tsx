@@ -17,6 +17,7 @@ import { CONTEXT_CHOICES, dearer, EFFORTS, MODEL_PRESETS, modelLabel, parseConte
 import { modelName } from "@/lib/paper-cost";
 
 import { Check, Close } from "./icons";
+import { SavingsToCheck } from "./savings-to-check";
 
 const PICKS: Record<HostedProvider, { name: string; about: string; keys?: string; where?: string }> = {
   anthropic: {
@@ -448,6 +449,7 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
             </div>
           </form>
         )}
+        {settings?.enabled && settings.savings.length > 0 && <SavingsToCheck savings={settings.savings} onChanged={setSettings} />}
         {!settings && error && (
           <p className="error" role="alert">
             {error}

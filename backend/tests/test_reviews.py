@@ -7,6 +7,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.ai.base import (
     AIProviderError,
@@ -21,6 +22,7 @@ from app.ai.base import (
 )
 from app.ai.demo_explainer import DemoExplainer
 from app.core.config import Settings
+from app.db.models import LiteratureReview
 from app.domain.paper import PaperMetadata
 from app.main import create_app
 from app.providers.arxiv import ArxivProvider
@@ -808,3 +810,48 @@ def test_openalex_works_without_a_key_and_reads_old_arxiv_ids() -> None:
     assert seen[0].params["sort"] == "cited_by_count:desc"
     # Operators in the reader's words are searched as words.
     assert "search:and graphs or trees," in seen[0].params["filter"]
+
+
+def test_only_claude_with_a_key_works_overnight(api: TestClient) -> None:
+    body = {"question": "Does sparse attention scale?", "overnight": True}
+    assert api.post("/api/v1/reviews", json=body).status_code == 422
+    assert api.get("/api/v1/ai/status").json()["can_wait"] is False
+
+
+def test_an_overnight_review_goes_on_after_the_app_was_closed(
+    settings: Settings, services: FakeServices, scripted: ScriptedExplainer
+) -> None:
+    async def prepare() -> None:
+        await _create_schema(settings.database_url)
+        engine = create_async_engine(settings.database_url)
+        async with async_sessionmaker(engine)() as session:
+            for review_id, overnight in (("night", True), ("day", False)):
+                session.add(
+                    LiteratureReview(
+                        id=review_id,
+                        question="Does sparse attention scale to long documents?",
+                        depth="quick",
+                        status="running",
+                        overnight=overnight,
+                    )
+                )
+            await session.commit()
+        await engine.dispose()
+
+    asyncio.run(prepare())
+    app = create_app(
+        settings,
+        explainer=scripted,
+        literature_search=make_search(services),
+        crossref=make_crossref(services),
+    )
+    with TestClient(app) as client:
+        for _ in range(200):
+            night = client.get("/api/v1/reviews/night").json()
+            if night["status"] != "running":
+                break
+            time.sleep(0.02)
+        day = client.get("/api/v1/reviews/day").json()
+    assert (night["status"], night["overnight"]) == ("done", True)
+    assert night["papers"]
+    assert day["status"] == "failed"

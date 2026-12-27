@@ -60,7 +60,11 @@ class Tokens:
         return self.input + self.cache_write_5m + self.cache_write_1h + self.cache_read
 
 
-def cost_usd(model: str, tokens: Tokens) -> float | None:
+# What Claude takes for work that can wait (app.ai.overnight), as a share of its usual price.
+BATCH_SHARE = 0.5
+
+
+def cost_usd(model: str, tokens: Tokens, *, batch: bool = False) -> float | None:
     """The cost of a call in US dollars, or None for a model whose price is not listed here."""
     price = PRICES.get(model)
     if model in LONG_PROMPT_PRICES:
@@ -69,10 +73,11 @@ def cost_usd(model: str, tokens: Tokens) -> float | None:
             price = dearer
     if price is None:
         return None
-    return (
+    whole = (
         tokens.input * price.input
         + tokens.cache_write_5m * price.cache_write_5m
         + tokens.cache_write_1h * price.cache_write_1h
         + tokens.cache_read * price.cache_read
         + tokens.output * price.output
     ) / 1_000_000
+    return whole * BATCH_SHARE if batch else whole

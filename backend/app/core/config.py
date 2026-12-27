@@ -93,6 +93,9 @@ class Settings(BaseSettings):
     # How long Claude keeps a paper in its prompt cache after each use: "5m" or "1h". The hour
     # costs more to write but keeps answers fast between a reader's questions.
     anthropic_cache_ttl: Literal["5m", "1h"] = "1h"
+    # Ways to spend less that are switched on (names in app.ai.savings, with commas between them, or
+    # "all"), until something else is chosen in the app. All are off until they have been checked.
+    ai_savings: str = ""
     # Lets the reader choose the AI in the app: the model, the effort, a key, or a model of their
     # own (experimental). The server then uses whatever key and address they enter, for everyone,
     # so turn it off before hosting IntuitRead for others.

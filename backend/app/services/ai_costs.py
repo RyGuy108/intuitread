@@ -41,7 +41,7 @@ class CostLog:
                     cache_write_1h_tokens=tokens.cache_write_1h,
                     cache_read_tokens=tokens.cache_read,
                     output_tokens=tokens.output,
-                    cost_usd=0.0 if use.on_plan else cost_usd(use.model, tokens),
+                    cost_usd=0.0 if use.on_plan else cost_usd(use.model, tokens, batch=use.batch),
                     on_plan=use.on_plan,
                 )
             )

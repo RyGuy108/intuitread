@@ -25,6 +25,7 @@ from app.ai.demo_explainer import DemoExplainer
 from app.ai.hosted_explainer import MEDIUM, RECOMMENDED, Models
 from app.ai.openai_explainer import ChatGPTPlanExplainer, OpenAIExplainer
 from app.ai.private_file import write_private
+from app.ai.savings import Savings, parse_savings
 from app.core.config import AIProviderName, Settings
 
 logger = logging.getLogger(__name__)
@@ -107,6 +108,11 @@ class HostedModels:
         self._http = http
         self._path = settings.storage_dir / "settings" / "assistant.json"
         self.plan = ChatGPTPlan(settings.storage_dir / "settings" / "chatgpt.json", http)
+        chosen_path = settings.storage_dir / "settings" / "savings.json"
+        self.savings = Savings(
+            parse_savings(settings.ai_savings.split(",")),
+            chosen_path if settings.own_model_enabled else None,
+        )
         # With choosing in the app turned off, what was chosen before no longer counts either.
         self.saved = self._load(self._path) if settings.own_model_enabled else SavedAssistant()
 
@@ -229,6 +235,7 @@ class HostedModels:
                 cache_ttl=s.anthropic_cache_ttl,
                 record=self._record,
                 allow=self._allow,
+                savings=self.savings,
             )
         return OpenAIExplainer(
             self._chatgpt(key),
@@ -242,6 +249,7 @@ class HostedModels:
             max_tokens=s.ai_max_output_tokens,
             record=self._record,
             allow=self._allow,
+            savings=self.savings,
         )
 
     def _plan_explainer(self) -> Explainer:
@@ -257,6 +265,7 @@ class HostedModels:
             max_tokens=self._settings.ai_max_output_tokens,
             record=self._record,
             allow=self._allow,
+            savings=self.savings,
         )
 
     def _claude(self, key: str) -> anthropic.AsyncAnthropic:
