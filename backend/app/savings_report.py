@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from app.ai.base import Level
 from app.ai.hosted_models import name_of
-from app.ai.savings import SAVINGS, Saving
+from app.ai.savings import ACCEPTED, SAVINGS, Saving
 from app.compare_savings import (
     AGAIN,
     AGAIN_LATER,
@@ -599,9 +599,9 @@ def _checklist() -> str:
         for saving, info in SAVINGS.items()
     )
     return (
-        '<section class="saving" id="try"><h2>Try them in the app</h2><p>All of them are off, but '
-        "for less thinking for the summary, which you accepted. "
-        "Open AI model in the library, then Cost savings to check, and switch on one at a time."
+        '<section class="saving" id="try"><h2>Try them in the app</h2><p>On already, as you '
+        f"accepted them: {', '.join(str(SAVINGS[s].number) for s in ACCEPTED)}. The rest are off. "
+        "Open AI model in the library, then Cost savings to check, and switch one at a time."
         f'</p><ol class="try">{items}</ol></section>'
     )
 

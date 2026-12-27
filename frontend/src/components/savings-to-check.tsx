@@ -5,7 +5,7 @@ import { useState } from "react";
 import { client, type ModelSettings, type Saving } from "@/lib/api";
 
 /**
- * The ways to spend less on AI that are ready but off, each with a switch, what to try in the app,
+ * The ways to spend less on AI that are ready, each with a switch, what to try in the app,
  * and what would show that it makes answers worse. A switch works from the next request on.
  */
 export function SavingsToCheck({ savings, onChanged }: { savings: Saving[]; onChanged: (settings: ModelSettings) => void }) {
@@ -31,8 +31,8 @@ export function SavingsToCheck({ savings, onChanged }: { savings: Saving[]; onCh
         Cost savings to check <span className="hint">{on.length ? `${on.length} of ${savings.length} on` : "all off"}</span>
       </summary>
       <p className="hint">
-        Each one might change the AI&apos;s answers. All but the last make it cheaper; the last makes answers clearer. Turn one on, try what it says, and compare. Switches work right
-        away, for every paper. Turn it off to go back.
+        Each one might change the AI&apos;s answers. All but the last make it cheaper; the last makes answers clearer. Those
+        that held up in testing are on already. Switch one, try what it says, and compare. Switches work right away, for every paper.
       </p>
       <ul>
         {savings.map((saving) => (

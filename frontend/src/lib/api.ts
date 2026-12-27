@@ -64,7 +64,7 @@ export type Effort = "recommended" | EffortLevel;
 export interface HostedTuning {
   /** Everything about one paper: the Guide, summary, explanations and answers. */
   reader_model: string;
-  /** "Think harder" questions, reading maps and literature reviews. */
+  /** The hardest work: which tasks depends on the savings that are on. */
   strong_model: string;
   effort: Effort;
 }

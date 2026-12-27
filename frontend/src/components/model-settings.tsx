@@ -13,7 +13,7 @@ import {
   type ModelSettings,
   type Plan,
 } from "@/lib/api";
-import { CONTEXT_CHOICES, dearer, EFFORTS, MODEL_PRESETS, modelLabel, parseContext, PLAN_USAGE_URL, whereTextGoes } from "@/lib/model-choice";
+import { CONTEXT_CHOICES, dearer, EFFORTS, MODEL_PRESETS, modelLabel, parseContext, PLAN_USAGE_URL, strongFor, whereTextGoes } from "@/lib/model-choice";
 import { modelName } from "@/lib/paper-cost";
 
 import { Check, Close } from "./icons";
@@ -292,7 +292,7 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
               />
             )}
             {hosted && edit && (choice !== "chatgpt" || settings.plan.signed_in) && (
-              <HostedFields hosted={hosted} edit={edit} disabled={!settings.enabled} onChange={(next) => changeHosted(hosted.provider, next)} />
+              <HostedFields hosted={hosted} edit={edit} disabled={!settings.enabled} onChange={(next) => changeHosted(hosted.provider, next)} strongFor={strongFor(settings.savings)} />
             )}
 
             {own && (
@@ -535,11 +535,14 @@ function HostedFields({
   edit,
   disabled,
   onChange,
+  strongFor,
 }: {
   hosted: Hosted;
   edit: HostedEdit;
   disabled: boolean;
   onChange: (edit: HostedEdit) => void;
+  /** What the model for harder work does. */
+  strongFor: string;
 }) {
   const { tuning, key } = edit;
   const { recommended } = hosted;
@@ -575,7 +578,7 @@ function HostedFields({
             </option>
           ))}
         </select>
-        <small>For Think harder, reading maps and literature reviews.</small>
+        <small>{strongFor}</small>
       </label>
       <label className="wide">
         <span>Effort</span>

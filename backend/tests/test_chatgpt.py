@@ -297,7 +297,10 @@ def test_chatgpt_can_be_chosen_with_a_key_and_stays_chosen(tmp_path: Path) -> No
     assert found["anthropic"]["key_from"] is None
     status = client.get("/api/v1/ai/status").json()
     assert (status["provider"], status["model"], status["effort"]) == ("openai", SOL, "high")
-    assert status["strong_model"] == ASTRA
+    # Think harder is on the reading model, unless that saving is switched off.
+    assert status["strong_model"] == SOL
+    assert client.put(f"{URL}/savings", json={"on": []}).status_code == 200
+    assert client.get("/api/v1/ai/status").json()["strong_model"] == ASTRA
 
     saved = tmp_path / "storage" / "settings" / "assistant.json"
     assert stat.S_IMODE(saved.stat().st_mode) == 0o600

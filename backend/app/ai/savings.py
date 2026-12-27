@@ -181,7 +181,15 @@ SAVINGS: dict[Saving, SavingInfo] = {
 
 
 # Checked and accepted by Ryan: on unless AI_SAVINGS or a choice in the app says otherwise.
-ACCEPTED = (Saving.LOW_EFFORT,)
+ACCEPTED = (
+    Saving.FIVE_MINUTES,
+    Saving.THINK_HARDER,
+    Saving.LOW_EFFORT,
+    Saving.DRAFT_CHECK,
+    Saving.MAP_PICKS,
+    Saving.OVERNIGHT,
+    Saving.PLAIN_TERMS,
+)
 
 
 class SavedSavings(BaseModel):

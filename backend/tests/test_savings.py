@@ -171,7 +171,7 @@ APPENDIX_PAPER = PaperContext(
 
 
 def test_only_what_was_accepted_is_on_until_more_is_chosen(client: TestClient) -> None:
-    assert client.get("/api/v1/ai/status").json()["savings"] == ["low-effort"]
+    assert client.get("/api/v1/ai/status").json()["savings"] == list(ACCEPTED)
     settings = client.get("/api/v1/ai/model").json()
     assert [s["number"] for s in settings["savings"]] == [
         1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28,

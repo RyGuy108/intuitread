@@ -60,7 +60,8 @@ Open **AI model** at the bottom of the library's sidebar, or click the model's n
 - **ChatGPT, with an API key** needs a key from [platform.openai.com](https://platform.openai.com/api-keys)
   and is billed by use. A ChatGPT subscription does not pay for this one.
 - **Model for reading papers** writes the Guide, summary, explanations and answers. **Model for harder
-  work** does Think harder, reading maps and literature reviews. Each is listed with its price.
+  work** plans and rates literature reviews and answers in the library, review and map chats. Each is
+  listed with its price.
 - **Effort** is how long they think before they answer. Leave it on **Recommended** unless you have a
   reason not to:
 
@@ -71,8 +72,9 @@ Open **AI model** at the bottom of the library's sidebar, or click the model's n
   | Connect | For reading papers | Low |
   | Check a draft | For reading papers | Low to pick out the claims, medium to check them |
   | Rating papers in a literature review | The cheapest, then the one for harder work | Low |
-  | Planning a review, its themes, reading maps | For harder work | Medium |
-  | **Think harder** | For harder work | High |
+  | Planning a review | For harder work | Medium |
+  | Reading maps, the themes of a review | For reading papers | Medium |
+  | **Think harder** | For reading papers | High |
 
   You can pick one level for everything you see instead. Low is quickest and checks its work less.
   High can help throughout with hard papers. Extra high and max take much longer and cost more,
@@ -303,7 +305,7 @@ Nearly all the cost of a paper is loading it into Claude and what Claude writes.
   (`ANTHROPIC_NOTES_MODEL`). Everything you read about a paper goes to Sonnet
   (`ANTHROPIC_READER_MODEL`): one model, because Claude's prompt cache is kept per model (and
   effort) and a second one would pay to load the paper again.
-  **Think harder**, reading maps and literature reviews use `ANTHROPIC_MODEL` (Opus).
+  Literature reviews and the chats about your library, reviews and maps use `ANTHROPIC_MODEL` (Opus).
 - **Quick first drafts (off for now).** With `ANTHROPIC_DRAFT_MODEL=claude-haiku-5-5`, Haiku writes the
   first Guide and summary and **Go deeper** has Sonnet write them again, so Sonnet loads a paper only
   when you ask about it or go deeper. What Haiku declines, Sonnet writes. See how Haiku does first:
@@ -316,7 +318,7 @@ Nearly all the cost of a paper is loading it into Claude and what Claude writes.
   Both models write the summary and Guide of six real papers, a third checks them against each paper
   without knowing who wrote which, and the report says whether Haiku held up.
 - **The paper is loaded once.** Calls made at the same moment wait for the first to load it. While you
-  are reading, it is used once more shortly before Claude would forget it (an hour), which costs
+  are reading, it is used once more shortly before Claude would forget it (five minutes), which costs
   about a fortieth of loading it again. This stops ten minutes after you leave the page alone.
 - **Reviews rate twice, on two models.** Haiku (`ANTHROPIC_SCREEN_MODEL`) rates every abstract, then
   Opus rates the strongest again: 30 of about 90 in a quick review, 60 of 180 in a thorough one. The
@@ -327,10 +329,13 @@ Nearly all the cost of a paper is loading it into Claude and what Claude writes.
   exchanges are sent in full. The paper is never shortened, as quotes must match it word for word.
 
 **Savings to check.** Fourteen more ways to spend less are built, each behind a switch, because each
-could change an answer; so is one change that makes answers clearer. Only one is on so far: less
-thinking for the summary. **AI model**, then **Cost savings to check**, turns each one on or off and
-says what to try and what to watch for. `AI_SAVINGS` in `.env` sets which are on until someone
-changes them there. To see what they do to real answers, compare them with today's:
+could change an answer; so is one change that makes answers clearer. Seven are on, after a test on
+real answers: clearer answers, less thinking for the summary, the paper saved for five minutes at a
+time, Think harder on the reading model, a cheaper first pass in the draft check, map papers and
+themes picked by the reading model, and overnight reviews. **AI model**, then **Cost savings to
+check**, turns each one on or off and says what to try and what to watch for. `AI_SAVINGS` in `.env`
+sets which are on until someone changes them there. To see what they do to real answers, compare
+each with the answers without it:
 
 ```bash
 docker compose exec backend python -m app.compare_savings --estimate   # free: says what it costs
@@ -350,7 +355,7 @@ change. The models that can be chosen are listed in `backend/app/ai/hosted_model
 
 ChatGPT has the same four jobs: `OPENAI_NOTES_MODEL` and `OPENAI_SCREEN_MODEL` (GPT-6 Luna),
 `OPENAI_READER_MODEL` (GPT-6.2 Sol) and `OPENAI_MODEL` (GPT-6.3 Astra, at twice the price of Opus).
-OpenAI forgets a paper 30 minutes after its last use instead of an hour.
+OpenAI forgets a paper 30 minutes after its last use.
 
 Out of scope for now: two-way Zotero sync, the mind-map view, accounts.
 
