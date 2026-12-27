@@ -5070,6 +5070,8 @@ code.citeValue {
   font-weight: 550;
 }
 .reviewOwn {
+  display: flex;
+  width: fit-content;
   margin-top: 14px;
   font-weight: 400;
 }
