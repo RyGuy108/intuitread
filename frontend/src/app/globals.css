@@ -5070,6 +5070,8 @@ code.citeValue {
   font-weight: 550;
 }
 .reviewOwn {
+  display: flex;
+  width: fit-content;
   margin-top: 14px;
   font-weight: 400;
 }
@@ -7269,4 +7271,103 @@ kbd {
     white-space: normal;
     overflow-wrap: anywhere;
   }
+}
+
+/* Ways to spend less on AI, each to be checked before it is kept */
+.savings {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.savings summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.savings summary .hint {
+  margin-left: 6px;
+  font-weight: 400;
+}
+.savings ul {
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+.savings li {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.savings label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  align-items: start;
+  cursor: pointer;
+}
+.savings input {
+  width: auto;
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+}
+.savings small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.savings dl {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 4px 10px;
+  margin: 8px 0 0 24px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--fg-muted);
+}
+.savings dt {
+  font-weight: 600;
+}
+.savings dd {
+  margin: 0;
+}
+.moreDetail,
+.savedAnswer {
+  margin-top: 8px;
+}
+.matchingPassages {
+  margin-bottom: 8px;
+}
+.matchingPassages .hint {
+  margin: 0 0 4px;
+}
+.matchingPassages ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.matchingPassages li + li {
+  border-top: 1px solid var(--line);
+}
+.matchingPassages button {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.matchingPassages button:hover {
+  background: var(--bg-sidebar);
+  color: var(--fg);
+}
+.matchingPassages button span {
+  margin-right: 4px;
+  font-weight: 600;
+  color: var(--accent);
 }

@@ -12,6 +12,7 @@ from app.ai.hosted_models import LABELS, HostedModels, Provider, Tuning
 from app.ai.model_choice import ModelChoice, SavedModel, try_out
 from app.ai.model_server import ModelClient, ModelServer, normalize_address, origin
 from app.ai.pricing import PRICES
+from app.ai.savings import SAVINGS, Savings
 from app.api.deps import ExplainerDep
 from app.api.schemas import (
     HostedIn,
@@ -28,6 +29,8 @@ from app.api.schemas import (
     PlanOut,
     PlanSignInIn,
     PlanSignInOut,
+    SavingOut,
+    SavingsIn,
 )
 from app.api.security import runs_this_app
 
@@ -88,6 +91,21 @@ def _plan_out(request: Request, hosted: HostedModels) -> PlanOut:
     )
 
 
+def _savings_out(savings: Savings) -> list[SavingOut]:
+    return [
+        SavingOut(
+            id=saving.value,
+            number=info.number,
+            title=info.title,
+            change=info.change,
+            try_it=info.try_it,
+            watch_for=info.watch_for,
+            on=saving in savings,
+        )
+        for saving, info in SAVINGS.items()
+    ]
+
+
 def _settings_out(request: Request, choice: ModelChoice) -> ModelSettingsOut:
     hosted: HostedModels = request.app.state.hosted
     if not runs_this_app():
@@ -100,6 +118,7 @@ def _settings_out(request: Request, choice: ModelChoice) -> ModelSettingsOut:
             hosted=[_hosted_out(hosted, provider) for provider in Provider],
             plan=nothing,
             own=None,
+            savings=[],
         )
     saved = choice.saved
     return ModelSettingsOut(
@@ -118,6 +137,7 @@ def _settings_out(request: Request, choice: ModelChoice) -> ModelSettingsOut:
             vision=saved.vision,
             location=saved.location,
         ),
+        savings=_savings_out(hosted.savings),
     )
 
 
@@ -179,6 +199,17 @@ def _found(server: ModelServer) -> dict[str, object]:
 
 @router.get("", response_model=ModelSettingsOut)
 async def model_settings(request: Request, choice: ExplainerDep) -> ModelSettingsOut:
+    return _settings_out(request, choice)
+
+
+@router.put("/savings", response_model=ModelSettingsOut)
+async def choose_savings(
+    request: Request, payload: SavingsIn, choice: ExplainerDep
+) -> ModelSettingsOut:
+    """Switch on these ways to spend less, and no others, from the next request on."""
+    _allowed(choice)
+    hosted: HostedModels = request.app.state.hosted
+    hosted.savings.choose(payload.on)
     return _settings_out(request, choice)
 
 

@@ -22,6 +22,10 @@ export interface AIStatus {
   effort?: EffortLevel | null;
   strong_model?: string | null;
   hard_effort?: EffortLevel | null;
+  /** The ways to spend less that are switched on. */
+  savings?: string[];
+  /** Whether a review can be left to run overnight. */
+  can_wait?: boolean;
   pages_read: number | null;
   pages_total: number | null;
 }
@@ -100,6 +104,22 @@ export interface Plan {
   notice: string | null;
 }
 
+/** A way to spend less on AI that can be switched on to see how it does. */
+export interface Saving {
+  id: string;
+  number: number;
+  title: string;
+  change: string;
+  try_it: string;
+  watch_for: string;
+  on: boolean;
+}
+
+export interface PaperPassage {
+  page_number: number;
+  text: string;
+}
+
 export interface ModelSettings {
   enabled: boolean;
   /** The reader's own model answers. */
@@ -117,6 +137,7 @@ export interface ModelSettings {
     vision: boolean | null;
     location: ModelLocation;
   } | null;
+  savings: Saving[];
 }
 
 export interface Person {
@@ -535,6 +556,11 @@ export interface ChatMessage {
     /** Questions: names of the documents attached to it. */
     attachments?: string[];
     changes?: ChangesMade;
+    /** Answers kept short, so the long version can be asked for; and questions that asked for it. */
+    short?: boolean;
+    detail?: boolean;
+    /** When this answer was first given, if it is a saved one shown again. */
+    reused_from?: string;
   };
   created_at: string;
 }
@@ -825,6 +851,8 @@ export interface ReviewSummary {
   depth: ReviewDepth;
   status: "running" | "done" | "failed";
   error: string | null;
+  /** Left to run when Claude has room, at half the price. */
+  overnight?: boolean;
   stage: "planning" | "searching" | "screening" | "citations" | "themes" | "done" | string;
   relevant: number;
   related: number;
@@ -916,6 +944,7 @@ export interface ReviewRequest {
   depth: ReviewDepth;
   queries: string[];
   criteria: string[];
+  overnight?: boolean;
 }
 
 /** What became of a claim in the reader's draft. */
@@ -1278,6 +1307,8 @@ export const client = {
   /** `api_key` left out keeps the saved key; "" removes it. */
   useHostedModel: (body: HostedTuning & { provider: HostedProvider; api_key?: string }) =>
     request<ModelSettings>("/ai/model/hosted", json("PUT", body)),
+  /** Switch on these ways to spend less, and no others. */
+  chooseSavings: (on: string[]) => request<ModelSettings>("/ai/model/savings", json("PUT", { on })),
   /** The address of OpenAI's sign-in page. */
   signInWithChatGPT: (newAccount: boolean) =>
     request<{ url: string }>("/ai/model/chatgpt/sign-in", json("POST", { new_account: newAccount })),
@@ -1390,7 +1421,7 @@ export const client = {
   chat: (paperId: string) => request<ChatMessage[]>(`/papers/${paperId}/chat`),
   ask: (
     paperId: string,
-    body: { question: string; level: Level; focus_text?: string; outside?: boolean; hard?: boolean; attachments?: Attachment[] },
+    body: { question: string; level: Level; focus_text?: string; outside?: boolean; hard?: boolean; detail?: boolean; fresh?: boolean; attachments?: Attachment[] },
     onText: (text: string) => void,
     onStep: (doing: string) => void,
   ) =>
@@ -1404,8 +1435,12 @@ export const client = {
   /** Clear the chat (questions and explanations) or the Cite searches. */
   clearChat: (paperId: string, scope: "chat" | "cite" = "chat") =>
     request<void>(`/papers/${paperId}/chat?scope=${scope}`, { method: "DELETE" }),
-  cite: (paperId: string, question: string) =>
-    request<ChatMessage[]>(`/papers/${paperId}/cite`, json("POST", { question })),
+  /** `fresh` asks the AI even if this very question was answered before. */
+  cite: (paperId: string, question: string, fresh = false) =>
+    request<ChatMessage[]>(`/papers/${paperId}/cite`, json("POST", { question, fresh })),
+  /** The paper's passages that share the most with a question. Uses no AI. */
+  passages: (paperId: string, question: string) =>
+    request<PaperPassage[]>(`/papers/${paperId}/passages?q=${encodeURIComponent(question)}`),
   structuredSummary: (paperId: string) =>
     request<StructuredSummary | null>(`/papers/${paperId}/structured-summary`),
   /** The summary once the write of it that is under way ends; null when none is. */

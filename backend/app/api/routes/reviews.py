@@ -7,7 +7,8 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 from sqlalchemy import case, delete, func, select
 
 from app.ai.base import AIProviderError
-from app.api.deps import ReviewRunnerDep, SessionDep
+from app.ai.hosted_explainer import HostedExplainer
+from app.api.deps import ExplainerDep, ReviewRunnerDep, SessionDep
 from app.api.schemas import (
     ReviewCheck,
     ReviewCreate,
@@ -90,6 +91,7 @@ def _summary(review: LiteratureReview, counts: tuple[int, int, int]) -> ReviewSu
         depth=review.depth,
         status=status,
         error=error,
+        overnight=review.overnight,
         stage=str(review.stats.get("stage", "planning")),
         relevant=counts[0],
         related=counts[1],
@@ -155,18 +157,29 @@ async def list_reviews(session: SessionDep, runner: ReviewRunnerDep) -> list[Rev
 
 @router.post("/reviews", response_model=ReviewOut, status_code=status.HTTP_201_CREATED)
 async def start_review(
-    payload: ReviewCreate, request: Request, session: SessionDep, runner: ReviewRunnerDep
+    payload: ReviewCreate,
+    request: Request,
+    session: SessionDep,
+    runner: ReviewRunnerDep,
+    explainer: ExplainerDep,
 ) -> ReviewOut:
     """Start a review. It runs in the background: read it again until its status is "done".
 
     A quick review makes about 14 AI calls, a thorough one about 26, most of them small. Give
     ``queries`` and ``criteria`` to repeat an earlier review's search exactly, or to run your own.
     """
+    hosted = explainer.default if explainer.own is None else None
+    can_wait = isinstance(hosted, HostedExplainer) and hosted.can_wait
+    if payload.overnight and not can_wait:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "only Claude, with an API key, works overnight"
+        )
     review = LiteratureReview(
         question=payload.question,
         year_from=payload.year_from,
         year_to=payload.year_to,
         depth=payload.depth,
+        overnight=payload.overnight,
         status="running",
         queries=payload.queries,
         criteria=payload.criteria,

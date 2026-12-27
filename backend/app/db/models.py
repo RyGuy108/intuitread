@@ -401,6 +401,8 @@ class LiteratureReview(SearchRecord, Owned, Base):
     # "running", "done" or "failed".
     status: Mapped[str] = mapped_column(String(20), default="running")
     error: Mapped[str | None] = mapped_column(Text)
+    # Left to run when Claude has room, at half the price (app.ai.overnight).
+    overnight: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

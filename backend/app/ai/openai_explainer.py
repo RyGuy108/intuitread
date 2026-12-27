@@ -1,7 +1,7 @@
 """Answers from ChatGPT: OpenAI's models, through its Responses API."""
 
 import base64
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Container
 from typing import Any
 
 import openai
@@ -24,6 +24,7 @@ from app.ai.hosted_explainer import (
     Stop,
 )
 from app.ai.pricing import Tokens
+from app.ai.savings import Saving
 
 # Each use of a cached paper keeps it for this long again.
 CACHE_SECONDS = 1800.0
@@ -46,6 +47,7 @@ class OpenAIExplainer(HostedExplainer):
         max_tokens: int,
         record: UseRecorder | None = None,
         allow: UseLimiter | None = None,
+        savings: Container[Saving] = (),
     ) -> None:
         super().__init__(
             models,
@@ -55,6 +57,7 @@ class OpenAIExplainer(HostedExplainer):
             short_term=CACHE_SECONDS,
             record=record,
             allow=allow,
+            savings=savings,
         )
         self._client = client
 

@@ -47,6 +47,7 @@ import { ConceptHelp, LookUpForm, TermList, TermMeaning, TermText, useConcept } 
 import { FeatureLink } from "./feature-link";
 import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
+import { MatchingPassages } from "./matching-passages";
 import { MathText } from "./math-text";
 import { NoteEditor } from "./note-editor";
 import { PaperResources } from "./paper-resources";
@@ -57,8 +58,20 @@ import { AddedAt, WhySavedForm } from "./why-saved";
 import { WorkProgress, WriteProgress } from "./work-progress";
 
 export type Tab = "overview" | "guide" | "ask" | "notes" | "team";
+const ANSWERED_AT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const TABS: Tab[] = ["overview", "guide", "ask", "notes"];
 export type AskMode = "ask" | "cite";
+export interface AskOptions {
+  outside?: boolean;
+  hard?: boolean;
+  attachments?: Attachment[];
+  /** The long version of a short answer. */
+  detail?: boolean;
+  /** A new answer in place of a saved one. */
+  fresh?: boolean;
+  /** With either of those: the passage the question was about. */
+  focus?: string;
+}
 export type Dock = "left" | "right";
 
 /** A request that has no answer yet: shown at the end of the chat until it arrives. */
@@ -115,11 +128,13 @@ interface SidePanelProps {
   /** A snipped region attached to the next question, shown as a thumbnail. */
   attachedImage: string | null;
   onClearAttached: () => void;
-  onAsk: (question: string, options?: { outside?: boolean; hard?: boolean; attachments?: Attachment[] }) => void;
+  onAsk: (question: string, options?: AskOptions) => void;
   /** Cite searches waiting for their sentences. */
   citing: string[];
   citeError: string | null;
-  onCite: (question: string) => void;
+  onCite: (question: string, fresh?: boolean) => void;
+  /** Show the paper's matching passages while a question is typed. */
+  passagesFirst: boolean;
   /** Take a Cite answer into a question, attached to the next question or Explain. */
   onFollowUp: (question: string, citations: Citation[]) => void;
   onCancelQueued: (id: string) => void;
@@ -804,6 +819,19 @@ function QuoteCards({
   );
 }
 
+/** Says that an answer is one the reader got before, and lets them have a new one. */
+function SavedAnswer({ message, onAgain }: { message: ChatMessage; onAgain: () => void }) {
+  if (!message.extra.reused_from) return null;
+  return (
+    <p className="hint savedAnswer">
+      You asked this before. This is the answer from {ANSWERED_AT.format(new Date(message.extra.reused_from))}.{" "}
+      <button type="button" className="textButton" onClick={onAgain}>
+        Ask again
+      </button>
+    </p>
+  );
+}
+
 function AttachmentChips({ names, onRemove }: { names: string[]; onRemove?: (index: number) => void }) {
   if (!names.length) return null;
   return (
@@ -951,6 +979,7 @@ function AskPanel({
   answeredBy,
   onPlan,
   hardHint,
+  passagesFirst,
   onModel,
   question,
   setQuestion,
@@ -1024,11 +1053,19 @@ function AskPanel({
 
   if (showMemory) return <MemoryView paper={paper} onBack={() => setShowMemory(false)} />;
 
-  // Each cite answer follows its question; pair them for "Ask about these sentences".
-  const citeQuestion = (index: number) => {
-    for (let i = index - 1; i >= 0; i -= 1) if (messages[i].kind === "cite" && messages[i].role === "user") return messages[i];
+  // Each answer follows its question; pair them for "Ask about these sentences" and for asking again.
+  const questionOf = (index: number, kind: ChatMessage["kind"]) => {
+    for (let i = index - 1; i >= 0; i -= 1) if (messages[i].kind === kind && messages[i].role === "user") return messages[i];
     return null;
   };
+  const askAgain = (asked: ChatMessage, how: { detail?: boolean; fresh?: boolean }) =>
+    onAsk(asked.content, {
+      outside: asked.extra.outside,
+      hard: asked.extra.hard,
+      focus: asked.extra.focus,
+      detail: asked.extra.detail || how.detail,
+      fresh: how.fresh,
+    });
 
   return (
     <div className="chatPanel">
@@ -1085,7 +1122,7 @@ function AskPanel({
                   <p>{message.content}</p>
                 </div>
               );
-            const asked = citeQuestion(index);
+            const asked = questionOf(index, "cite");
             return (
               <div key={message.id} className="message assistant cite">
                 <QuoteCards
@@ -1093,9 +1130,11 @@ function AskPanel({
                   onJump={onJump}
                   onFollowUp={asked && message.citations.length ? () => onFollowUp(asked.content, message.citations) : undefined}
                 />
+                {asked && <SavedAnswer message={message} onAgain={() => onCite(asked.content, true)} />}
               </div>
             );
           }
+          const asked = message.role === "assistant" && message.kind === "chat" ? questionOf(index, "chat") : null;
           return (
             <div key={message.id} className={`message ${message.role} ${message.kind}`}>
               {message.role === "user" && message.kind === "explain" ? (
@@ -1123,6 +1162,12 @@ function AskPanel({
                       not be found word for word in the paper and {message.extra.unverified_quotes > 1 ? "were" : "was"} removed.
                     </p>
                   )}
+                  {asked && <SavedAnswer message={message} onAgain={() => askAgain(asked, { fresh: true })} />}
+                  {asked && message.extra.short && (
+                    <button type="button" className="textButton moreDetail" onClick={() => askAgain(asked, { detail: true })}>
+                      More detail
+                    </button>
+                  )}
                   <ShareToggle kind="answer" noteId={message.id} />
                 </>
               ) : (
@@ -1131,7 +1176,8 @@ function AskPanel({
                   <p>{message.content}</p>
                   <AttachmentChips names={message.extra.attachments ?? []} />
                   {message.extra.outside && <p className="scopeTag">Outside papers allowed</p>}
-                  {message.extra.hard && <p className="hint">Answered by the strongest model</p>}
+                  {message.extra.hard && <p className="hint">Asked to think harder</p>}
+                  {message.extra.detail && <p className="hint">In more detail</p>}
                 </>
               )}
             </div>
@@ -1252,6 +1298,7 @@ function AskPanel({
             {fileError}
           </p>
         )}
+        {passagesFirst && !cite && !hasAttached && <MatchingPassages paperId={paper.id} question={question} onJump={onJump} />}
         <div className="composer">
           <textarea
             ref={box}

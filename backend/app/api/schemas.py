@@ -22,6 +22,7 @@ from app.ai.base import (
     Theme,
 )
 from app.ai.hosted_models import Effort, Provider
+from app.ai.savings import Saving
 from app.domain.venue import proceedings_volume, tidy_venue
 from app.services.concepts import Lesson
 from app.services.library_search import Meaning, PassageKind
@@ -549,6 +550,10 @@ class ChatIn(BaseModel):
     outside: bool = False
     # Answer with the strongest model.
     hard: bool = False
+    # The long version, where answers are kept short.
+    detail: bool = False
+    # A new answer, even if this very question was answered before.
+    fresh: bool = False
     # Documents attached to this question (their text, extracted in the browser).
     attachments: list[Attachment] = Field(default_factory=list, max_length=5)
 
@@ -557,6 +562,15 @@ class CiteIn(BaseModel):
     question: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1_000)
     ]
+    # As in ChatIn.
+    fresh: bool = False
+
+
+class PaperPassageOut(BaseModel):
+    """A passage of the open paper that shares words with a question. No AI chose it."""
+
+    page_number: int
+    text: str
 
 
 class TakeIn(BaseModel):
@@ -649,6 +663,10 @@ class AIStatusOut(BaseModel):
     effort: str | None = None
     strong_model: str | None = None
     hard_effort: str | None = None
+    # The savings that are switched on (app.ai.savings).
+    savings: list[str] = Field(default_factory=list)
+    # Whether a review can be left to run overnight at half the price.
+    can_wait: bool = False
     # With the reader's own model: how many of the open paper's pages it can read for one answer,
     # when that is not all of them.
     pages_read: int | None = None
@@ -743,6 +761,22 @@ class PlanOut(BaseModel):
     notice: str | None
 
 
+class SavingOut(BaseModel):
+    """A way to spend less that can be switched on to see how it does."""
+
+    id: str
+    number: int
+    title: str
+    change: str
+    try_it: str
+    watch_for: str
+    on: bool
+
+
+class SavingsIn(BaseModel):
+    on: list[Saving] = Field(max_length=100)
+
+
 class ModelSettingsOut(BaseModel):
     # False when the server's owner has turned choosing in the app off.
     enabled: bool
@@ -754,6 +788,7 @@ class ModelSettingsOut(BaseModel):
     hosted: list[HostedOut]
     plan: PlanOut
     own: OwnModelOut | None
+    savings: list[SavingOut]
 
 
 class ModelFoundOut(BaseModel):
@@ -876,6 +911,8 @@ class ReviewCreate(BaseModel):
     year_to: int | None = Field(default=None, ge=1800, le=2100)
     # quick screens about 60 papers, thorough about 160.
     depth: Literal["quick", "thorough"] = "quick"
+    # At half the price, some time within a day (Saving.OVERNIGHT).
+    overnight: bool = False
     # The searches to run and the rules for what belongs. Left empty, the AI writes them.
     queries: list[Line] = Field(default_factory=list, max_length=8)
     criteria: list[Line] = Field(default_factory=list, max_length=6)
@@ -1084,6 +1121,7 @@ class ReviewSummaryOut(BaseModel):
     error: str | None
     # While running: planning, searching, screening, citations or themes.
     stage: str
+    overnight: bool
     relevant: int
     related: int
     kept: int

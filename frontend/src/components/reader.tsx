@@ -13,7 +13,6 @@ import {
   exportUrl,
   pdfUrl,
   type AIStatus,
-  type Attachment,
   type ReadingStatus,
   type Backlink,
   type Highlight,
@@ -75,6 +74,7 @@ import {
   MIN_PANEL,
   SidePanel,
   type AskMode,
+  type AskOptions,
   type ChatState,
   type Dock,
   type PendingTurn,
@@ -561,9 +561,11 @@ export function Reader({ paperId }: { paperId: string }) {
     [paperId, level, enqueue, openAsk],
   );
 
-  function ask(question: string, options: { outside?: boolean; hard?: boolean; attachments?: Attachment[] } = {}) {
-    const focus = attached;
-    setAttached(null);
+  function ask(question: string, options: AskOptions = {}) {
+    // An earlier question asked again keeps its own passage, and leaves alone the one waiting to be asked about.
+    const again = options.detail || options.fresh;
+    const focus = again ? (options.focus ? { text: options.focus, image: undefined } : null) : attached;
+    if (!again) setAttached(null);
     if (focus?.image) {
       // A question about a snipped picture goes with the picture, so the model can see it.
       runExplain(
@@ -582,6 +584,8 @@ export function Reader({ paperId }: { paperId: string }) {
           focus_text: focus?.text,
           outside: options.outside || undefined,
           hard: options.hard || undefined,
+          detail: options.detail || undefined,
+          fresh: options.fresh || undefined,
           attachments: files.length ? files : undefined,
         },
         onText,
@@ -649,11 +653,11 @@ export function Reader({ paperId }: { paperId: string }) {
   useEffect(() => keepWhileReading(() => void client.keepReady(paperId).catch(() => undefined)), [paperId]);
 
   // Cite searches run side by side with the chat: they are quick and read nothing but the paper.
-  function cite(question: string) {
+  function cite(question: string, fresh = false) {
     setCiteError(null);
     setCiting((current) => [...current, question]);
     client
-      .cite(paperId, question)
+      .cite(paperId, question, fresh)
       .then(
         (added) => setChat((current) => ({ ...current, messages: [...current.messages, ...added] })),
         (caught: Error) => setCiteError(caught.message),
@@ -1396,6 +1400,7 @@ export function Reader({ paperId }: { paperId: string }) {
           answeredBy={answeredBy(aiStatus)}
           onPlan={aiStatus?.provider === "chatgpt"}
           hardHint={hardHint(aiStatus)}
+          passagesFirst={!!aiStatus?.savings?.includes("passages-first")}
           onModel={() => setModelOpen(true)}
           onExplainAttached={() => {
             if (!attached) return;

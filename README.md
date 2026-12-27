@@ -326,6 +326,23 @@ Nearly all the cost of a paper is loading it into Claude and what Claude writes.
 - **Less is written and resent.** The reading notes are short, and with each question only the last two
   exchanges are sent in full. The paper is never shortened, as quotes must match it word for word.
 
+**Savings still being checked (all off).** Fourteen more ways to spend less are built but switched off,
+because each could change an answer. **AI model**, then **Cost savings to check**, turns each one on
+and says what to try and what to watch for. `AI_SAVINGS` in `.env` sets which are on until someone
+changes them there. To see what they do to real answers, compare them with today's:
+
+```bash
+docker compose exec backend python -m app.compare_savings --estimate   # free: says what it costs
+docker compose exec backend python -m app.compare_savings --papers 1 > savings-check.html   # a trial
+docker compose exec backend python -m app.compare_savings > savings-check.html
+```
+
+It asks 37 questions about 11 papers and two reading lists, from mathematics, computer science and
+biology to history and literature, plus a draft with 20 claims, half of them changed on purpose. The
+page it writes shows today's answer beside each new one. Correctness is graded against the paper;
+whether a student could follow is graded separately. It stops at $30 in all (`--limit` changes that),
+keeps what it has paid for, and goes on from there when you run it again.
+
 The **AI cost** section of the Overview tab shows what each paper really cost, from the tokens every
 call used. Prices are in `backend/app/ai/pricing.py`; update them there when Anthropic's or OpenAI's
 change. The models that can be chosen are listed in `backend/app/ai/hosted_models.py`.

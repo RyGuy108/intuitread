@@ -333,6 +333,31 @@ def paper_passages(
     return [(f.page_number or 0, f.text) for f in _spread(close, max_chars)]
 
 
+def question_passages(
+    pages: Sequence[tuple[int, str]], question: str, *, max_chars: int, least: float = 0.0
+) -> list[tuple[int, str]]:
+    """The passages of one paper that are closest to a question, best first, as (page, text).
+
+    A question has words of its own that no paper answers it with ("work out", "convince"), so,
+    unlike for a term, only the words that the paper has count. ``least``: how much of the rarest
+    of those a passage must have."""
+    if not query_words(question):
+        return []
+    ranker = _Ranker(question, [("", number, search_text(text)) for number, text in pages])
+    found = _cut(ranker, ranker.best_pages(), {"": list(pages)})
+    enough = least * sum(sorted(ranker.rarity.values(), reverse=True)[:WHOLE_WORDS])
+    close = [f for f in found if f.score > 0 and f.score >= enough]
+    return [(f.page_number or 0, f.text) for f in _spread(close, max_chars)]
+
+
+def closest(texts: Sequence[str], query: str, limit: int) -> list[int]:
+    """Which of the texts share the most with ``query``, best first, by position."""
+    if not query_words(query):
+        return []
+    pages = [(str(n), 1, search_text(text)) for n, text in enumerate(texts)]
+    return [int(name) for name, _ in _Ranker(query, pages).best_pages()][:limit]
+
+
 def _cut(
     ranker: _Ranker, best: Iterable[tuple[str, int]], texts: dict[str, list[tuple[int, str]]]
 ) -> list[Found]:

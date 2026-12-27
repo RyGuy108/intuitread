@@ -42,6 +42,8 @@ class AIUse:
     paper_id: str | None = None
     # Paid for by the reader's ChatGPT plan rather than billed.
     on_plan: bool = False
+    # Done overnight, at half the price.
+    batch: bool = False
 
 
 UseRecorder = Callable[[AIUse], Awaitable[None]]
@@ -153,6 +155,8 @@ class ChatRequest:
     outside: bool = False
     # Use the strongest model: slower and dearer, for what the usual one gets wrong.
     hard: bool = False
+    # The reader wants the long version, where answers are kept short (Saving.SHORT_ANSWERS).
+    detail: bool = False
     on_text: AnswerWatcher | None = None
 
 
