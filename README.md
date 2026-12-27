@@ -333,8 +333,9 @@ could change an answer; so is one change that makes answers clearer. Seven are o
 real answers: clearer answers, less thinking for the summary, the paper saved for five minutes at a
 time, Think harder on the reading model, a cheaper first pass in the draft check, map papers and
 themes picked by the reading model, and overnight reviews. **AI model**, then **Cost savings to
-check**, turns each one on or off and says what to try and what to watch for. `AI_SAVINGS` in `.env` sets which are on until someone
-changes them there. To see what they do to real answers, compare them with today's:
+check**, turns each one on or off and says what to try and what to watch for. `AI_SAVINGS` in `.env`
+sets which are on until someone changes them there. To see what they do to real answers, compare
+each with the answers without it:
 
 ```bash
 docker compose exec backend python -m app.compare_savings --estimate   # free: says what it costs
