@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { fetchPdfAhead, loadViewerAhead, whenIdle } from "@/lib/ahead";
+import { fetchPdfAhead, loadViewerAhead, readyPaper, whenIdle } from "@/lib/ahead";
 import {
   client,
   folderExportUrl,
@@ -22,6 +22,7 @@ import {
 } from "@/lib/api";
 import { useAccount } from "@/lib/account";
 import { authorLine } from "@/lib/format";
+import { laterComponent, loadTheRest } from "@/lib/later";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 import { tourSeen } from "@/lib/tour";
 import { useOnReturn } from "@/lib/use-on-return";
@@ -55,20 +56,27 @@ import { ThemePicker } from "./theme-picker";
 import { InlineInput } from "./inline-controls";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
-import { ModelSettingsDialog } from "./model-settings";
 import { NewFolderDialog } from "./new-folder-dialog";
-import { TeamPopups, type TeamPopup } from "./team-dialogs";
+import type { TeamPopup } from "./team-dialogs";
 import { TeamFolderView, TeamList } from "./team-folder";
-import { TeamMapDetail, TeamReviewDetail } from "./team-lists";
 import { paperCount, SelectAll, SelectionBar, usePaperSelection } from "./paper-selection";
-import { DraftCheckDetail, DraftChecksHome } from "./draft-check";
-import { ReviewDetail, ReviewsHome } from "./literature-review";
 import { AskButton, ListChat, WithListChat } from "./list-chat";
 import { LIBRARY_TOUR, Tour } from "./tour";
-import { ReadingMapDetail, ReadingMapsHome } from "./reading-maps";
 import { AddedAt, WhySavedForm } from "./why-saved";
 import { WebLinkDialog, WebLinkList, type WebLinkDraft } from "./web-links";
-import { ZoteroImport } from "./zotero-import";
+
+// Not on screen when the page opens, so the page doesn't wait for their code.
+const TeamMapDetail = laterComponent(() => import("./team-lists").then((code) => code.TeamMapDetail));
+const TeamReviewDetail = laterComponent(() => import("./team-lists").then((code) => code.TeamReviewDetail));
+const TeamPopups = laterComponent(() => import("./team-dialogs").then((code) => code.TeamPopups));
+const DraftCheckDetail = laterComponent(() => import("./draft-check").then((code) => code.DraftCheckDetail));
+const DraftChecksHome = laterComponent(() => import("./draft-check").then((code) => code.DraftChecksHome));
+const ReviewDetail = laterComponent(() => import("./literature-review").then((code) => code.ReviewDetail));
+const ReviewsHome = laterComponent(() => import("./literature-review").then((code) => code.ReviewsHome));
+const ReadingMapDetail = laterComponent(() => import("./reading-maps").then((code) => code.ReadingMapDetail));
+const ReadingMapsHome = laterComponent(() => import("./reading-maps").then((code) => code.ReadingMapsHome));
+const ZoteroImport = laterComponent(() => import("./zotero-import").then((code) => code.ZoteroImport));
+const ModelSettingsDialog = laterComponent(() => import("./model-settings").then((code) => code.ModelSettingsDialog));
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
@@ -481,6 +489,7 @@ export function Library() {
     return whenIdle(() => {
       loadViewerAhead();
       if (resumeId) fetchPdfAhead(resumeId);
+      void import("./reader").then(loadTheRest, () => undefined);
     });
   }, [loaded, resumeId]);
 
@@ -1703,8 +1712,8 @@ function PaperRow({
         <Link
           className="paperTitle"
           href={`/papers/${paper.id}`}
-          onMouseEnter={() => fetchPdfAhead(paper.id)}
-          onFocus={() => fetchPdfAhead(paper.id)}
+          onMouseEnter={() => readyPaper(paper.id, paper.last_page ?? 1)}
+          onFocus={() => readyPaper(paper.id, paper.last_page ?? 1)}
         >
           <MathText text={paper.title} />
         </Link>

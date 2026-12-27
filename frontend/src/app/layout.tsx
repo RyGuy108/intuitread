@@ -6,6 +6,8 @@ import "@fontsource-variable/source-serif-4/wght-italic.css";
 import "katex/dist/katex.min.css";
 import "./globals.css";
 import { AccountGate } from "@/components/account-gate";
+import { api } from "@/lib/api";
+import { earlyScript } from "@/lib/early";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 
 export const metadata: Metadata = {
@@ -23,6 +25,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="en" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: earlyScript(api) }} />
       </head>
       <body>
         <a className="skipLink" href="#content">

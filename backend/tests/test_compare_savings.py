@@ -34,6 +34,7 @@ from app.compare_savings import (
     claims_request,
     costs,
     estimate,
+    picked_costs,
     shuffled,
 )
 from app.savings_questions import DRAFT, LISTS, PAPERS
@@ -273,19 +274,20 @@ def test_the_page_shows_every_pair_and_escapes_what_was_written(tmp_path: Path) 
 def test_the_page_says_how_quick_answers_are(tmp_path: Path) -> None:
     results, kept = compare(Claude(), tmp_path)
     for asked in results.asked[:2]:
-        for arm, seconds in zip(TIMED, (15.0, 19.0, 14.0), strict=True):
+        for arm, seconds in zip(TIMED, (15.0, 19.0, 14.0, 7.5, 9.0), strict=True):
             asked.answers[arm.name].seconds, asked.answers[arm.name].first_word = seconds, 5.0
     page = report(results, kept.spent, kept.limit, SONNET, OPUS)
     speed = page.split('id="speed"')[1].split("</section>")[0]
     assert "The same 2 questions" in speed
     for title, seconds in (("Without clearer", "15.0"), ("28, ", "19.0"), ("29, ", "14.0")):
-        assert re.search(rf"<td>{title}[^/]*</td><td>5.0 s</td><td>{seconds} s</td>", speed)
+        assert re.search(rf"<td>{title}[^/]*</td><td>5.0 s</td><td>{seconds} s[ <]", speed)
+    assert "<td>7.5 s (50% less)</td>" in speed
     assert "Draft check, all on the reading model" in speed
     assert f"{DRAFT_RUNS} times over" in page
 
 
 def test_the_timed_answers_find_the_paper_at_hand(tmp_path: Path) -> None:
-    """Whatever ran before them, none of the three is timed while it loads the paper."""
+    """Whatever ran before them, none of them is timed while it loads the paper."""
     compare(Claude(), tmp_path)
     for asked in PAPERS[0].asks:
         for arm in TIMED:
@@ -297,7 +299,7 @@ def test_the_timed_answers_find_the_paper_at_hand(tmp_path: Path) -> None:
     compare(claude, tmp_path)
     asked_first = str(claude.calls[0]["messages"])
     assert "What is this about, in one line?" in asked_first
-    assert len(claude.calls) == 2 * (1 + 3 + 2)  # ready, three answers and two gradings
+    assert len(claude.calls) == 2 * (2 + 5 + 2)  # two copies ready, five answers, two gradings
 
 
 def test_what_an_answer_costs_with_the_paper_loaded_and_at_hand() -> None:
@@ -308,6 +310,18 @@ def test_what_an_answer_costs_with_the_paper_loaded_and_at_hand() -> None:
     assert costs([use, use]) == pytest.approx((4.1, 0.2))
     passages = replace(use, tokens=Tokens(input=1_000_000))
     assert costs([passages]) == pytest.approx((2.0, 2.0))
+
+
+def test_what_an_answer_from_picked_passages_costs() -> None:
+    small = AIUse(Task.QUESTION, HAIKU, Tokens(cache_read=50_000, output=100))
+    rules = AIUse(Task.QUESTION, SONNET, Tokens(cache_read=3_000, input=5_000, output=500))
+    first, later = picked_costs([small, rules], SONNET)
+    # The first question of a visit loads both copies, whatever was at hand when it was timed.
+    assert first == pytest.approx(0.01 + 0.00005 + 0.0075 + 0.01 + 0.005)
+    assert later == pytest.approx(50_000 * 0.01e-6 + 0.00005 + 0.0003 + 0.01 + 0.005)
+    # A question the passages did not do for pays for the whole paper, first or not.
+    whole = replace(rules, tokens=Tokens(cache_write_5m=20_000))
+    assert picked_costs([small, rules, whole], SONNET)[1] == pytest.approx(later + 0.05)
 
 
 def test_a_saving_is_flagged_only_when_it_is_worse_than_todays_own_differences() -> None:

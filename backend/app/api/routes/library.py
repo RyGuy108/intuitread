@@ -254,7 +254,7 @@ async def upload_paper(
         )
     except InvalidPdfError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
-    details.start(paper.id)
+    details.start(paper.id, extracted)
     return AddedPaperOut.model_validate(paper).model_copy(update={"details_pending": True})
 
 

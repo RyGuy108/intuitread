@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.db.models import Paper
 from app.domain.paper import PaperMetadata
 from app.services import teams
+from app.services.pdf_text import ExtractedPdf
 from app.services.storage import PdfStorage
 
 logger = logging.getLogger(__name__)
@@ -21,7 +22,7 @@ logger = logging.getLogger(__name__)
 class DetailsLookup:
     def __init__(
         self,
-        identify: Callable[[bytes], Awaitable[PaperMetadata | None]],
+        identify: Callable[[ExtractedPdf | bytes], Awaitable[PaperMetadata | None]],
         storage: PdfStorage,
         sessions: async_sessionmaker[AsyncSession],
     ) -> None:
@@ -30,10 +31,11 @@ class DetailsLookup:
         self._sessions = sessions
         self._tasks: dict[str, asyncio.Task[None]] = {}
 
-    def start(self, paper_id: str) -> None:
+    def start(self, paper_id: str, extracted: ExtractedPdf | None = None) -> None:
+        """``extracted`` is the PDF's text when it has just been read, as reading it takes time."""
         if paper_id in self._tasks:
             return
-        task = asyncio.get_running_loop().create_task(self._run(paper_id))
+        task = asyncio.get_running_loop().create_task(self._run(paper_id, extracted))
         self._tasks[paper_id] = task
         task.add_done_callback(lambda _: self._tasks.pop(paper_id, None))
 
@@ -51,14 +53,14 @@ class DetailsLookup:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
-    async def _run(self, paper_id: str) -> None:
+    async def _run(self, paper_id: str, extracted: ExtractedPdf | None) -> None:
         try:
             async with self._sessions() as session:
                 paper = await session.get(Paper, paper_id)
                 if paper is None:
                     return
                 printed, key = paper.title, paper.pdf_key
-            found = await self._identify(self._storage.path(key).read_bytes())
+            found = await self._identify(extracted or self._storage.path(key).read_bytes())
             if found is None:
                 return
             async with self._sessions() as session:

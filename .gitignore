@@ -18,6 +18,7 @@ out/
 .coverage
 htmlcov/
 storage/
+frontend/public/pdf.min.mjs
 frontend/public/pdf.worker.min.mjs
 frontend/public/mathlive-fonts/
 ai-check.md

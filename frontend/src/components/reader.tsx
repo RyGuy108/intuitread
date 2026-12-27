@@ -5,13 +5,13 @@ import { useSearchParams } from "next/navigation";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { storedLevel, whenIdle } from "@/lib/ahead";
+import { openPaperPdf, storedLevel, whenIdle } from "@/lib/ahead";
 import { keepWhileReading } from "@/lib/keep-while-reading";
+import { laterComponent, loadTheRest } from "@/lib/later";
 import { LiveAnswerStore } from "@/lib/live-answer";
 import {
   client,
   exportUrl,
-  pdfUrl,
   type AIStatus,
   type ReadingStatus,
   type Backlink,
@@ -34,7 +34,7 @@ import { dropDraft, highlightDraft, marginDraft, readDraft } from "@/lib/drafts"
 import { answeredBy, hardHint, ownModelNotice } from "@/lib/model-choice";
 import { readPageSelection, snapToWords, type PageSegment } from "@/lib/page-selection";
 import { refreshPaperTitles } from "@/lib/paper-titles";
-import { openPdf, readOutline, readStructure, type PageSize } from "@/lib/pdf";
+import { readOutline, readStructure, type PageSize } from "@/lib/pdf";
 import { readPaperLinks, type PaperObject } from "@/lib/objects";
 import type { Anchor } from "@/lib/preview-place";
 import type { LinkReader, LinkTarget, PageLink } from "@/lib/references";
@@ -60,14 +60,11 @@ import {
   SidebarRight,
 } from "./icons";
 import { CiteTools, SelectionCite } from "./cite-tools";
-import { PaperDetailsDialog } from "./paper-details";
-import { FiguresView, prepareFigures } from "./gallery-panel";
 import { MathText } from "./math-text";
 import { KeptObject, ObjectPreview } from "./object-preview";
 import { Menu } from "./menu";
 import { ThemePicker } from "./theme-picker";
 import { ContentsPanel } from "./contents-panel";
-import { ModelSettingsDialog } from "./model-settings";
 import { PdfPage, type Mode } from "./pdf-page";
 import {
   MAX_PANEL,
@@ -82,6 +79,11 @@ import {
 } from "./side-panel";
 import { SharingProvider, type Sharing } from "./team-notes";
 import { READER_TOUR, Tour } from "./tour";
+
+// Not on screen when a paper opens, so the paper doesn't wait for their code.
+const PaperDetailsDialog = laterComponent(() => import("./paper-details").then((code) => code.PaperDetailsDialog));
+const ModelSettingsDialog = laterComponent(() => import("./model-settings").then((code) => code.ModelSettingsDialog));
+const FiguresView = laterComponent(() => import("./gallery-panel").then((code) => code.FiguresView));
 
 interface Layout {
   dock: Dock;
@@ -284,7 +286,7 @@ export function Reader({ paperId }: { paperId: string }) {
     let cancelled = false;
     // The PDF opens alongside the notes and chat rather than after them. A failure is reported
     // below, unless the paper itself could not be loaded, which says more.
-    const opening = openPdf(pdfUrl(paperId));
+    const opening = openPaperPdf(paperId);
     opening.catch(() => undefined);
     Promise.all([
       client.paper(paperId),
@@ -378,7 +380,10 @@ export function Reader({ paperId }: { paperId: string }) {
       setLinks(found);
       const mentioned = [...new Set(found?.index.pages.flat().flatMap((link) => link.object ?? []))];
       // Then cut the figures and tables out, so the Figures view opens with its pictures there.
-      stopFigures = whenIdle(() => void prepareFigures(doc.pdf, doc.sizes, pages, mentioned, () => cancelled));
+      stopFigures = whenIdle(() => {
+        void loadTheRest();
+        void import("./gallery-panel").then(({ prepareFigures }) => prepareFigures(doc.pdf, doc.sizes, pages, mentioned, () => cancelled));
+      });
     })();
     return () => {
       cancelled = true;

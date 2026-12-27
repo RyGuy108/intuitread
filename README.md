@@ -329,8 +329,8 @@ Nearly all the cost of a paper is loading it into Claude and what Claude writes.
   exchanges are sent in full. The paper is never shortened, as quotes must match it word for word.
 
 **Savings to check.** Fourteen more ways to spend less are built, each behind a switch, because each
-could change an answer; so are two versions of a change that makes answers clearer. Seven are on, after a test on
-real answers: clearer answers, less thinking for the summary, the paper saved for five minutes at a
+could change an answer; so are two versions of a change that makes answers clearer, and a way to
+answer from passages that the small model picks. Seven are on, after a test on real answers: clearer answers, less thinking for the summary, the paper saved for five minutes at a
 time, Think harder on the reading model, a cheaper first pass in the draft check, map papers and
 themes picked by the reading model, and overnight reviews. **AI model**, then **Cost savings to
 check**, turns each one on or off and says what to try and what to watch for. `AI_SAVINGS` in `.env`
