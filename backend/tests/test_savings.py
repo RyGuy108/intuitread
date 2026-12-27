@@ -174,7 +174,7 @@ def test_only_what_was_accepted_is_on_until_more_is_chosen(client: TestClient) -
     assert client.get("/api/v1/ai/status").json()["savings"] == list(ACCEPTED)
     settings = client.get("/api/v1/ai/model").json()
     assert [s["number"] for s in settings["savings"]] == [
-        1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28, 29,
+        1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28, 29, 30,
     ]  # fmt: skip
     assert [s["id"] for s in settings["savings"] if s["on"]] == list(ACCEPTED)
     assert set(SAVINGS) == set(Saving)
@@ -656,6 +656,14 @@ def ask(client: TestClient) -> Callable[..., dict[str, Any]]:
     return send
 
 
+def test_more_detail_is_offered_with_shorter_answers(
+    client: TestClient, ask: Callable[..., dict[str, Any]]
+) -> None:
+    for saving, shorter in (("page-picks", True), ("plain-terms", False)):
+        client.put("/api/v1/ai/model/savings", json={"on": [saving]})
+        assert bool((ask()["extra"] or {}).get("short")) is shorter
+
+
 def test_an_identical_question_shows_the_saved_answer(
     client: TestClient, ask: Callable[..., dict[str, Any]]
 ) -> None:
@@ -702,3 +710,76 @@ def test_passages_need_no_ai(
     assert "0.003" in found["text"]
     assert client.get(path, params={"q": "zebra"}).json() == []
     assert explainer.chats == 0
+
+
+# The small model picks, the reading model answers -------------------------------------------------
+
+LONG = replace(
+    PAPER,
+    pages=[
+        (n, " ".join(f"Page {n} says that value {n}{m} was seen in trial {m}." for m in range(80)))
+        for n in range(1, 21)
+    ],
+)
+PICKED = {"passages": [{"first": 400, "last": 402}]}
+GOOD = {"missing": "", "answer": "It was seen ¶401.", "organize": False, "quotes": [f"{MARK}401"]}
+ASKED = ChatRequest("Which value was seen?", Level.EXPERT)
+
+
+def test_an_answer_from_the_passages_that_the_small_model_picked() -> None:
+    claude = Claude(PICKED, GOOD)
+    draft = asyncio.run(make(claude, Saving.PAGE_PICKS).chat(LONG, ASKED))
+    pick, answer = claude.calls
+    assert (pick["model"], answer["model"]) == (HAIKU, SONNET)
+    assert "Page 20 says" in sent_text(pick) and "Page 20 says" not in sent_text(answer)
+    given = sent_text(answer)
+    # Its neighbours go along, and so does how the paper begins.
+    assert all(f"{MARK}{n} " in given for n in (1, 399, 401, 403))
+    assert f"{MARK}405 " not in given and f"{MARK}300 " not in given
+    assert "about 300 words" in given and "last year of high school" in given
+    assert pick["output_config"]["effort"] == answer["output_config"]["effort"] == LOW
+    assert MARK not in draft.answer
+    kept = validate_quotes(LONG.pages, draft.quotes).citations
+    assert [quote.page_number for quote in kept] == [6]
+
+
+def test_more_passages_are_picked_when_something_is_missing_and_then_the_whole_paper() -> None:
+    lacking = {"missing": "how trial 7 was run", "answer": "", "organize": False, "quotes": []}
+    claude = Claude(PICKED, lacking, {"passages": [{"first": 900, "last": 901}]}, GOOD)
+    asyncio.run(make(claude, Saving.PAGE_PICKS).chat(LONG, ASKED))
+    assert "how trial 7 was run" in sent_text(claude.calls[2])
+    assert all(f"{MARK}{n} " in sent_text(claude.calls[3]) for n in (401, 900))
+    claude = Claude(PICKED, lacking, PICKED, lacking, ANSWER)
+    explainer = make(claude, Saving.PAGE_PICKS)
+    assert asyncio.run(explainer.chat(LONG, ASKED)).answer == "A"
+    assert len(claude.calls) == 5 and "Page 20 says" in sent_text(claude.calls[4])
+    # The whole paper is at hand now, which costs less than picking.
+    asyncio.run(explainer.chat(LONG, ASKED))
+    assert len(claude.calls) == 6 and claude.calls[5]["model"] == SONNET
+
+
+def test_harder_questions_and_short_papers_get_the_whole_paper() -> None:
+    for paper, request in ((LONG, replace(ASKED, hard=True)), (PAPER, ASKED)):
+        claude = Claude()
+        asyncio.run(make(claude, Saving.PAGE_PICKS).chat(paper, request))
+        assert len(claude.calls) == 1 and claude.calls[0]["model"] != HAIKU
+
+
+def test_a_longer_answer_from_passages_gets_more_thought() -> None:
+    claude = Claude(PICKED, GOOD)
+    asyncio.run(make(claude, Saving.PAGE_PICKS).chat(LONG, replace(ASKED, detail=True)))
+    assert claude.calls[1]["output_config"]["effort"] == "medium"
+    assert "about 300 words" not in sent_text(claude.calls[1])
+
+
+def test_a_paper_the_small_model_refuses_is_read_whole() -> None:
+    class Refuses(Claude):
+        def _reply(self, model: str) -> SimpleNamespace:
+            reply = super()._reply(model)
+            if model == HAIKU:
+                reply.stop_reason = "refusal"
+            return reply
+
+    claude = Refuses()
+    assert asyncio.run(make(claude, Saving.PAGE_PICKS).chat(LONG, ASKED)).answer == "A"
+    assert claude.calls[-1]["model"] == SONNET and "Page 20 says" in sent_text(claude.calls[-1])

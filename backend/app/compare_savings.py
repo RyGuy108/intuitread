@@ -58,7 +58,7 @@ from app.ai.base import (
     Task,
     ThemeRequest,
 )
-from app.ai.hosted_explainer import Block, Keep, Question
+from app.ai.hosted_explainer import LOW, MEDIUM, Block, Keep, Question
 from app.ai.hosted_models import HostedModels, Provider
 from app.ai.overnight import Overnight, overnight
 from app.ai.paper_view import split_appendix
@@ -79,6 +79,8 @@ LIMIT = 40.0
 # A summary is long, so only the first papers get theirs written twice.
 DRAFTED = 8
 MAP_SIZE = 8
+# More than the rules for an answer from picked passages take, and less than any paper.
+RULES_TOKENS = 6_000
 # "After a break" needs a reader who asked something before; the others get the same.
 MEMORY = "The reader asked what the paper is about and got a short overview."
 
@@ -92,6 +94,8 @@ class Arm:
     hard: bool = False
     # Raised when the way itself changes, so that its old answers are not taken for new ones.
     version: int = 1
+    # Of the answer from picked passages (Saving.PAGE_PICKS).
+    thought: str = LOW
 
     @property
     def key(self) -> str:
@@ -117,13 +121,16 @@ AFTER_BREAK = replace(AFTER_BREAK_BEFORE, version=2)
 PLAIN = Arm(Saving.PLAIN_TERMS.value, frozenset({Saving.PLAIN_TERMS}))
 PLAIN_SHORT = Arm("plain-short", frozenset({Saving.PLAIN_TERMS, Saving.SHORT_ANSWERS}))
 LATER = (AFTER_BREAK, PLAIN, PLAIN_SHORT)
-# How quick clearer answers are, in full (on in the app since they were accepted) and in about 300
-# words, beside answers without them. All three are asked anew, at the same moment and with the
-# paper at hand, because the earlier answers were not timed to their first word.
+# How quick clearer answers are, in full (on in the app since they were accepted), in about 300
+# words, and from passages that the small model picks, beside answers without them. All are asked
+# anew, at the same moment and with the paper at hand, because the earlier answers were not timed
+# to their first word.
 BEFORE_TIMED = Arm("before, timed")
 PLAIN_TIMED = Arm("plain-terms, timed", frozenset({Saving.PLAIN_TERMS}))
 BRIEF = Arm(Saving.PLAIN_BRIEF.value, frozenset({Saving.PLAIN_BRIEF}))
-TIMED = (BEFORE_TIMED, PLAIN_TIMED, BRIEF)
+PICKS = Arm(Saving.PAGE_PICKS.value, frozenset({Saving.PAGE_PICKS}))
+PICKS_MORE = Arm("page-picks, usual thought", frozenset({Saving.PAGE_PICKS}), thought=MEDIUM)
+TIMED = (BEFORE_TIMED, PLAIN_TIMED, BRIEF, PICKS, PICKS_MORE)
 # The draft check is timed so many times each way: one run says little.
 DRAFT_RUNS = 3
 # Today's two answers as they were graded beside those.
@@ -456,6 +463,29 @@ def costs(uses: Sequence[AIUse], *, hour: bool = True) -> tuple[float, float]:
     return first, later
 
 
+def picked_costs(uses: Sequence[AIUse], reader: str) -> tuple[float, float]:
+    """The same for an answer from picked passages. The small model's copy of the paper stays for
+    an hour. The reading model's only holds the rules, unless the passages did not do and it had
+    to load the whole paper: that is then paid for, whichever question of a visit it is."""
+    first = later = 0.0
+    seen: set[str] = set()
+    for use in uses:
+        saved = use.tokens.cache_write_5m + use.tokens.cache_write_1h + use.tokens.cache_read
+        rest = Tokens(input=use.tokens.input, output=use.tokens.output)
+        at_hand = cost_usd(use.model, replace(rest, cache_read=saved)) or 0.0
+        rules = use.model == reader and saved < RULES_TOKENS
+        short = use.model == reader
+        loading = replace(
+            rest, cache_write_5m=saved if short else 0, cache_write_1h=0 if short else saved
+        )
+        loaded = cost_usd(use.model, loading) or 0.0
+        whole = short and not rules
+        first += loaded if whole or use.model not in seen else at_hand
+        later += loaded if whole else at_hand
+        seen.add(use.model)
+    return first, later
+
+
 def shuffled(answers: dict[str, Answer], seed: str) -> tuple[dict[str, str], str]:
     """Which arm got which letter, and the answers in that order."""
     names = [name for name, answer in answers.items() if answer.text]
@@ -562,6 +592,7 @@ class Comparison:
         async def write() -> Answer:
             uses: list[AIUse] = []
             explainer = self._build(AnthropicExplainer, arm.on, uses)
+            explainer.picked_effort = arm.thought
             started = time.monotonic()
             try:
                 text, quotes, note = await make(explainer)
@@ -569,7 +600,8 @@ class Comparison:
                 text, quotes, note = "", [], str(error)
             seconds = time.monotonic() - started
             found = validate_quotes(pages, quotes) if pages else None
-            first, later = costs(uses, hour=hour)
+            picks = Saving.PAGE_PICKS in arm.on
+            first, later = picked_costs(uses, self._models[0]) if picks else costs(uses, hour=hour)
             return Answer(
                 text=text,
                 quotes=[f"p. {c.page_number}: {c.quote}" for c in found.citations] if found else [],
@@ -644,9 +676,10 @@ class Comparison:
         ask = asked.ask
         about = [test.arxiv_id, ask.question, ask.level]
         if any(self._kept.written("answer", self._key(arm, about)) is None for arm in TIMED):
-            # The paper is at hand for all three, so that none of them is timed loading it.
-            ready = self._build(AnthropicExplainer, (), [])
-            await ready.chat(paper, ChatRequest("What is this about, in one line?", ask.level))
+            # The paper is at hand for all of them, so that none is timed loading it.
+            for arm in (BEFORE_TIMED, PICKS):
+                ready = self._build(AnthropicExplainer, arm.on, [])
+                await ready.chat(paper, ChatRequest("What is this about, in one line?", ask.level))
         beside = replace(asked, answers={}, checked={}, followed={})
 
         async def answer(arm: Arm) -> None:
@@ -659,7 +692,13 @@ class Comparison:
 
                 request = ChatRequest(ask.question, ask.level, memory=MEMORY, on_text=on_text)
                 draft = await explainer.chat(paper, request)
-                return draft.answer, draft.quotes, ""
+                calls = explainer.usage["calls"] if Saving.PAGE_PICKS in arm.on else 0
+                note = {
+                    1: "The whole paper was loaded.",
+                    4: "It asked for more passages.",
+                    5: "The whole paper was loaded.",
+                }
+                return draft.answer, draft.quotes, note.get(calls, "")
 
             beside.answers[arm.name] = await self._answer(
                 arm, about, make, paper.pages, heard=heard
@@ -982,8 +1021,10 @@ def estimate(
         total += price(reader, cache_write_5m=size)
         for _ in timed_asks(test):
             total += 4 * price(reader, cache_read=size, output=ANSWER_TOKENS)
-            total += price(strong, cache_read=size, input=2_000, output=CHECK_TOKENS // 2)
-            total += price(strong, input=2_000, output=FOLLOW_TOKENS // 2)
+            # From picked passages: the small model's part is a tenth of a cent.
+            total += 3 * price(reader, input=6_500, output=ANSWER_TOKENS)
+            total += price(strong, cache_read=size, input=3_200, output=CHECK_TOKENS)
+            total += price(strong, input=3_200, output=FOLLOW_TOKENS)
         if at < DRAFTED:
             total += price(reader, cache_write_5m=size, output=2 * 2_600)
             total += price(strong, input=size + 5_000, output=2_500)
@@ -1007,6 +1048,7 @@ def builder(settings: Settings, key: str, kept: Kept) -> Build:
             client,
             model=settings.anthropic_model,
             reader_model=settings.anthropic_reader_model,
+            notes_model=settings.anthropic_notes_model,
             screen_model=settings.anthropic_screen_model or None,
             effort="recommended",
             max_tokens=max(settings.ai_max_output_tokens, 32_000),

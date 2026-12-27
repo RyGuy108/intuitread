@@ -20,6 +20,8 @@ from app.compare_savings import (
     HARD_NEW,
     HARD_TODAY,
     LATER,
+    PICKS,
+    PICKS_MORE,
     PLAIN_SHORT,
     PLAIN_TIMED,
     TODAY,
@@ -272,20 +274,29 @@ def sides() -> list[Side]:
             _visit,
         )
     )
-    info = SAVINGS[Saving.PLAIN_BRIEF]
-    made.insert(
-        0,
-        Side(
+    brief, picks = SAVINGS[Saving.PLAIN_BRIEF], SAVINGS[Saving.PAGE_PICKS]
+    before = "Today is the answers before any saving or clearer answers were on."
+    timed = (
+        (picks, PICKS.name, "", f"{picks.change} {before}", BEFORE_TIMED.name),
+        (
+            picks,
+            PICKS_MORE.name,
+            ", with the usual thinking",
+            f"The same, but the reading model thinks as much as it does now. {before}",
+            BEFORE_TIMED.name,
+        ),
+        (
+            brief,
             BRIEF.name,
-            f"{info.number}. {info.title}",
-            f"{info.change} Today is 28, the clearer answers in full that are on now.",
+            "",
+            f"{brief.change} Today is 28, the clearer answers in full that are on now.",
             PLAIN_TIMED.name,
-            BRIEF.name,
-            None,
-            FIVE,
-            _visit,
         ),
     )
+    made[:0] = [
+        Side(new, f"{info.number}. {info.title}{more}", change, today, new, None, FIVE, _visit)
+        for info, new, more, change, today in timed
+    ]
     return made
 
 
@@ -365,18 +376,30 @@ def _speed_section(results: Results) -> str:
         (BEFORE_TIMED.name, "Without clearer answers"),
         (PLAIN_TIMED.name, "28, clearer answers in full (on now)"),
         (BRIEF.name, "29, clearer answers in about 300 words"),
+        (PICKS.name, "30, from passages the small model picks"),
+        (PICKS_MORE.name, "30, with the usual thinking"),
     )
     asked = [a for a in results.asked if all(name in a.answers for name, _ in arms)]
     rows = []
+    before: tuple[float, float, float] | None = None
     for name, title in arms if asked else ():
         answers = [a.answers[name] for a in asked]
         firsts = [a.first_word for a in answers if a.first_word is not None]
         total = tally(asked, name)
+        now = (_average(firsts), _average([a.seconds for a in answers]), total.visit())
+        before = before or now
+        first_word, whole, visit = (
+            f"{shown}{_beside(was, value)}"
+            for shown, was, value in zip(
+                (f"{now[0]:.1f} s", f"{now[1]:.1f} s", f"${now[2]:.3f}"), before, now, strict=True
+            )
+        )
         rows.append(
-            f"<tr><td>{title}</td><td>{_mean(firsts)}</td>"
-            f"<td>{_mean([a.seconds for a in answers])}</td>"
-            f"<td>{max(a.seconds for a in answers):.1f} s</td><td>{total.of(total.words):.0f}</td>"
-            f"<td>${total.of(total.later):.4f}</td></tr>"
+            f"<tr><td>{title}</td><td>{first_word}</td><td>{whole}</td>"
+            f"<td>{max(a.seconds for a in answers):.1f} s</td><td>{visit}</td>"
+            f"<td>{_percent(total.right, total.facts)}</td><td>{total.mistakes}</td>"
+            f"<td>{_percent(total.high_schooler, total.judged)}</td>"
+            f"<td>{total.of(total.words):.0f}</td></tr>"
         )
     drafts = [
         f"<tr><td>{title}</td><td>{_mean([run.seconds for run in runs])}</td>"
@@ -390,11 +413,12 @@ def _speed_section(results: Results) -> str:
     if not rows and not drafts:
         return ""
     answered = (
-        f"<p>The same {len(asked)} questions, asked all three ways at the same moment with the "
+        f"<p>The same {len(asked)} questions, asked in each way at the same moment with the "
         "paper already loaded. The app shows an answer while it is written, so the first word is "
         'how long a reader looks at nothing.</p><div class="wide"><table><tr><th>Answers</th>'
-        "<th>First word</th><th>Whole answer</th><th>Slowest</th><th>Words</th><th>Cost of one"
-        f"</th></tr>{''.join(rows)}</table></div>"
+        "<th>First word</th><th>Whole answer</th><th>Slowest</th><th>Five questions cost</th>"
+        "<th>Facts right</th><th>Mistakes</th><th>High schooler follows</th><th>Words</th></tr>"
+        f"{''.join(rows)}</table></div>"
     )
     checked = (
         f"<p>One draft with {len(results.draft_claims)} claims, half of them wrong, which is "
@@ -405,6 +429,18 @@ def _speed_section(results: Results) -> str:
         '<section class="saving" id="speed"><h2>How quick each one is</h2>'
         f"{answered if rows else ''}{checked if drafts else ''}</section>"
     )
+
+
+def _average(values: Sequence[float]) -> float:
+    return sum(values) / len(values) if values else 0.0
+
+
+def _beside(before: float, now: float) -> str:
+    """How much less that is than the first way, which stands for the app before the savings."""
+    if not before or now == before:
+        return ""
+    change = 1 - now / before
+    return f" ({abs(change):.0%} {'less' if change > 0 else 'more'})"
 
 
 def _pool(results: Results, side: Side) -> list[Asked]:

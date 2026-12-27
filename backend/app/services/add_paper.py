@@ -66,5 +66,5 @@ async def add_from_link(
         extracted=extracted,
     )
     if imported.metadata is None:
-        details.start(paper.id)
+        details.start(paper.id, extracted)
     return Added(paper, details_pending=imported.metadata is None)

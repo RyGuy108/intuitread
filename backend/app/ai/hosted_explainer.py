@@ -10,7 +10,7 @@ import re
 import time
 from abc import ABC, abstractmethod
 from collections import Counter
-from collections.abc import Awaitable, Callable, Container
+from collections.abc import Awaitable, Callable, Container, Iterable
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any
@@ -79,7 +79,7 @@ from app.ai.base import (
     UseLimiter,
     UseRecorder,
 )
-from app.ai.paper_view import PaperView, view
+from app.ai.paper_view import PaperView, excerpt, view
 from app.ai.pricing import Tokens
 from app.ai.prompts import (
     APPENDIX_APART,
@@ -95,6 +95,8 @@ from app.ai.prompts import (
     ONLY_IF_SURE,
     ORGANIZE_SYSTEM_PROMPT,
     PASSAGES_ONLY,
+    PICK_PASSAGES_PROMPT,
+    PICKED_PASSAGES,
     READING_MAP_SYSTEM_PROMPT,
     REVIEW_PLAN_SYSTEM_PROMPT,
     SCREEN_SYSTEM_PROMPT,
@@ -122,6 +124,7 @@ from app.ai.prompts import (
     organize_block,
     organize_instruction,
     paper_block,
+    pick_instruction,
     prerequisites_instruction,
     reading_map_instruction,
     record_block,
@@ -246,7 +249,7 @@ def _asking_first(schema: dict[str, Any], name: str, kind: dict[str, Any]) -> di
     }
 
 
-# Three formats that only savings use. The model asks for what it was not given.
+# Formats that only savings use. The model asks for what it was not given.
 APPENDIX_SCHEMA = _asking_first(OUTPUT_SCHEMA, "need_appendix", {"type": "boolean"})
 CLOSEST_SCHEMA = _asking_first(LIST_SCHEMA, "read", {"type": "array", "items": {"type": "integer"}})
 PASSAGE_SCHEMA: dict[str, Any] = {
@@ -256,6 +259,32 @@ PASSAGE_SCHEMA: dict[str, Any] = {
         **{name: OUTPUT_SCHEMA["properties"][name] for name in ("organize", "answer", "quotes")},
     },
     "required": ["need_paper", "organize", "answer", "quotes"],
+    "additionalProperties": False,
+}
+
+PICK_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "passages": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"first": {"type": "integer"}, "last": {"type": "integer"}},
+                "required": ["first", "last"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["passages"],
+    "additionalProperties": False,
+}
+PICKED_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "missing": {"type": "string"},
+        **{name: OUTPUT_SCHEMA["properties"][name] for name in ("organize", "answer", "quotes")},
+    },
+    "required": ["missing", "organize", "answer", "quotes"],
     "additionalProperties": False,
 }
 
@@ -475,6 +504,19 @@ class PassageDraft(ChatDraft):
     need_paper: bool = False
 
 
+class PickedDraft(ChatDraft):
+    missing: str = ""
+
+
+class Picked(BaseModel):
+    first: int
+    last: int
+
+
+class Picks(BaseModel):
+    passages: list[Picked] = []
+
+
 class ClosestDraft(ListChatDraft):
     read: list[int] = []
 
@@ -492,6 +534,10 @@ class FirstChecks(BaseModel):
 PASSAGE_CHARS = 14_000
 OPENING_CHARS = 2_500
 SECOND_QUESTION = 600.0
+# Saving.PAGE_PICKS: how much of the paper's beginning always goes along, and how much of what the
+# small model picked, the first time and when something was missing. A shorter paper goes whole.
+BEGINS_CHARS = 1_800
+PICKED_CHARS = (12_000, 26_000)
 # Saving.LIST_CHAT: papers whose text goes along with a question, and the most asked for by number.
 CLOSEST_PAPERS = 12
 READ_MORE = 30
@@ -579,6 +625,8 @@ class HostedExplainer(ABC):
     on_plan = False
     # Whether the effort can change for one answer without losing the cached paper.
     _turn_effort = False
+    # How much thought goes into an answer from picked passages (Saving.PAGE_PICKS).
+    picked_effort = LOW
     # Whether work can be left for the night, at half the price (app.ai.overnight).
     can_wait = False
 
@@ -638,27 +686,111 @@ class HostedExplainer(ABC):
         # An answer about attached documents can't be asked for again at length: they are not kept.
         may_shorten = not request.hard and not request.attachments
         short = may_shorten and Saving.SHORT_ANSWERS in self.savings
-        brief = may_shorten and Saving.PLAIN_BRIEF in self.savings
+        brief = may_shorten and (
+            Saving.PLAIN_BRIEF in self.savings or Saving.PAGE_PICKS in self.savings
+        )
         question = Question(chat_instruction(request, short=short, plain=self._plain, brief=brief))
-        if Saving.AFTER_BREAK in self.savings:
+        if may_shorten and Saving.PAGE_PICKS in self.savings:
+            picked = await self._chat_from_picks(paper, request, question)
+            if picked is not None:
+                return picked
+        elif Saving.AFTER_BREAK in self.savings:
             quick = await self._chat_from_passages(paper, request, question)
             if quick is not None:
                 return quick
         out = await self._call(
-            paper, question, Task.QUESTION, hard=request.hard, on_text=request.on_text
+            paper,
+            question,
+            Task.QUESTION,
+            hard=request.hard,
+            light=brief and Saving.PAGE_PICKS in self.savings and not request.detail,
+            on_text=request.on_text,
         )
         return ChatDraft(organize=out.organize, answer=out.answer, quotes=out.quotes)
+
+    def _at_hand(self, paper_id: str) -> bool:
+        """Whether the copy of the paper that everyday questions read is saved at the moment."""
+        key = (self._reader_model, self.usual_effort, paper_id)
+        used = self._used_at.get(key, float("-inf"))
+        return key in self._loading or time.monotonic() - used < self._everyday_term
+
+    async def _chat_from_picks(
+        self, paper: PaperContext, request: ChatRequest, question: Question
+    ) -> ChatDraft | None:
+        """The answer from the passages that the small model picks out of the whole paper. None:
+        the whole paper is needed, or reading it costs less because its copy is at hand."""
+        small = self._notes_model
+        if small == self._reader_model or self._at_hand(paper.paper_id):
+            return None
+        seen = view(paper.pages, appendix_apart=False, numbered=True)
+        if sum(len(text) for _, text in seen.pages) < 2 * PICKED_CHARS[0]:
+            return None
+        wanted: set[int] = set()
+        _take(range(1, len(seen.sentences) + 1), seen, wanted, BEGINS_CHARS)
+        effort = None
+        if self.effort == RECOMMENDED:
+            effort = MEDIUM if request.detail else self.picked_effort
+        heard = request.on_text
+        missing = ""
+        for most in PICKED_CHARS:
+            try:
+                picks = await self._send_as(
+                    Picks,
+                    PICK_SCHEMA,
+                    # Its copy is so cheap that keeping it for an hour costs less than loading it
+                    # again for a question ten minutes later.
+                    [
+                        Block(PICK_PASSAGES_PROMPT),
+                        Block(paper_block(replace(paper, pages=seen.pages)), Keep.LONG),
+                    ],
+                    Question(pick_instruction(request, missing)),
+                    Task.QUESTION,
+                    model=small,
+                    effort=LOW if self.effort == RECOMMENDED else None,
+                    paper_id=paper.paper_id,
+                )
+            except AIRefusedError:
+                return None  # the small model turns some biology papers away
+            left = most
+            for passage in picks.passages:
+                # With the sentence on either side, as a pick can end right before the exception.
+                numbers = range(passage.first - 1, passage.last + 2)
+                left -= _take(numbers, seen, wanted, left)
+            part = replace(paper, pages=excerpt(seen.pages, wanted))
+            draft = await self._send_as(
+                PickedDraft,
+                PICKED_SCHEMA,
+                [
+                    # The same for every paper and question.
+                    Block(
+                        f"{self._rules}\n\n{NUMBERED_SENTENCES}\n\n{PICKED_PASSAGES}", Keep.SHORT
+                    ),
+                    Block(paper_block(part)),
+                    Block(record_block(paper)),
+                ],
+                question,
+                Task.QUESTION,
+                model=self._reader_model,
+                effort=effort,
+                paper_id=paper.paper_id,
+                on_text=None if heard is None else lambda text: heard(seen.answer(text)),
+            )
+            missing = draft.missing.strip()
+            if draft.organize or (draft.answer.strip() and not missing):
+                return ChatDraft(
+                    organize=draft.organize,
+                    answer=seen.answer(draft.answer),
+                    quotes=seen.quotes(draft.quotes),
+                )
+        return None
 
     async def _chat_from_passages(
         self, paper: PaperContext, request: ChatRequest, question: Question
     ) -> ChatDraft | None:
         """The answer from the passages that match the question, when the paper would have to be
         loaded again for it. None: the whole paper is needed, or is at hand."""
-        key = (self._reader_model, self.usual_effort, paper.paper_id)
         now = time.monotonic()
-        at_hand = key in self._loading or now - self._used_at.get(key, float("-inf")) < (
-            self._everyday_term
-        )
+        at_hand = self._at_hand(paper.paper_id)
         going_on = now - self._from_passages.get(paper.paper_id, float("-inf")) < SECOND_QUESTION
         first = not (request.memory or "").strip()
         special = request.hard or request.outside or request.detail or bool(request.attachments)
@@ -1061,7 +1193,8 @@ class HostedExplainer(ABC):
     @property
     def _plain(self) -> bool:
         """Whether every term is explained, at every level."""
-        return Saving.PLAIN_TERMS in self.savings or Saving.PLAIN_BRIEF in self.savings
+        plain = (Saving.PLAIN_TERMS, Saving.PLAIN_BRIEF, Saving.PAGE_PICKS)
+        return any(saving in self.savings for saving in plain)
 
     @property
     def _rules(self) -> str:
@@ -1398,6 +1531,20 @@ def closest_papers(listed: ListContext, request: ListChatRequest) -> list[int]:
     everyone = range(1, len(listed.papers) + 1)
     wanted = [n for n in named if n in everyone][:CLOSEST_PAPERS] + matching
     return list(dict.fromkeys([*wanted, *everyone]))[: max(CLOSEST_PAPERS, len(set(wanted)))]
+
+
+def _take(numbers: Iterable[int], seen: PaperView, wanted: set[int], most: int) -> int:
+    """Add these sentences to ``wanted`` while they fit. Returns how many characters that took."""
+    taken = 0
+    for number in numbers:
+        words = seen.sentences.get(number)
+        if words is None or number in wanted:
+            continue
+        if taken + len(words) > most:
+            break
+        wanted.add(number)
+        taken += len(words)
+    return taken
 
 
 def _partial(text: str) -> dict[str, Any] | None:

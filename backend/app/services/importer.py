@@ -199,7 +199,7 @@ class LinkImporter:
             "from the publisher and upload the file."
         )
 
-    async def identify(self, data: bytes) -> PaperMetadata | None:
+    async def identify(self, data: ExtractedPdf | bytes) -> PaperMetadata | None:
         """The bibliographic record of a PDF, or None when no record can be tied to it.
 
         A PDF rarely names its authors, year or venue in a form a program can read, so without
@@ -208,7 +208,7 @@ class LinkImporter:
         only when its title is on page one, so a DOI or stamp that belongs to another paper
         (one it cites, say) is never taken for this one.
         """
-        extracted = extract_pdf(data)
+        extracted = data if isinstance(data, ExtractedPdf) else extract_pdf(data)
         try:
             async with asyncio.timeout(IDENTIFY_SECONDS):
                 found = await self._identify(extracted)

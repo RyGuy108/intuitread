@@ -2,11 +2,13 @@
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { laterComponent } from "@/lib/later";
 import { usePaperTitles } from "@/lib/paper-titles";
 import { openWikiQuery } from "@/lib/wikilinks";
 
-import { EquationBuilder } from "./equation-builder";
 import { ListIcon } from "./icons";
+
+const EquationBuilder = laterComponent(() => import("./equation-builder").then((code) => code.EquationBuilder));
 
 interface NoteEditorProps {
   value: string;

@@ -10,6 +10,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
+from functools import lru_cache
 
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -307,6 +308,8 @@ class PassageFinder:
         )
         self._defines = definition(phrase.regex)
         self._abbreviates = _abbreviation(phrase.regex)
+        # Slow to look for in every sentence, and only there when the term meets a bracket.
+        self._bracketed = re.compile(rf"\({phrase.regex}\)|{phrase.regex}\s+\(")
 
     def in_pages(self, pages: Sequence[Page]) -> list[Passage]:
         found: list[Passage] = []
@@ -315,13 +318,12 @@ class PassageFinder:
         if any(map(_UNMENDED.search, texts)):  # added before split words were mended on upload
             texts = clean_pages(texts)
         for page, text in zip(pages, texts, strict=True):
-            shown = shown_text(text)
-            starts, ends = reference_list(shown, in_references)
+            starts, ends = _references_on(text, in_references)
             in_references = starts is not None and ends is None
             if not page.hit:
                 continue
-            folded = fold(shown)
-            for start, end in sentence_spans(shown):
+            shown, folded, spans = _laid_out(text)
+            for start, end in spans:
                 if not self._any.search(folded, start, end):
                     continue
                 cited = starts is not None and start >= starts and (ends is None or start < ends)
@@ -344,7 +346,7 @@ class PassageFinder:
             return Meaning.DEFINITION
         # "attention (left)" is no abbreviation, and in "Vision Transformer (ViT)" the letters are
         # not those of "transformer"; "layer normalization (LN)" is one.
-        if any(
+        if self._bracketed.search(folded, start, end) and any(
             _capitals(shown, match)
             and (match.group(1) is None or match.group(1)[0] == match.group()[0])
             for match in self._abbreviates.finditer(folded, start, end)
@@ -398,6 +400,19 @@ class PassageFinder:
             cut_start=cut_from > start,
             cut_end=cut_to < end,
         )
+
+
+# A search is repeated with every letter typed, mostly over the same pages.
+@lru_cache(maxsize=1500)
+def _laid_out(text: str) -> tuple[str, str, tuple[tuple[int, int], ...]]:
+    """A page as it is shown, the same folded, and its sentences."""
+    shown = shown_text(text)
+    return shown, fold(shown), tuple(sentence_spans(shown))
+
+
+@lru_cache(maxsize=4000)
+def _references_on(text: str, continued: bool) -> tuple[int | None, int | None]:
+    return reference_list(shown_text(text), continued)
 
 
 def _capitals(shown: str, match: re.Match[str]) -> bool:

@@ -37,6 +37,7 @@ class Saving(StrEnum):
     # Not savings on today's first answers: they are here to be checked in the same way.
     PLAIN_TERMS = "plain-terms"
     PLAIN_BRIEF = "plain-brief"
+    PAGE_PICKS = "page-picks"
 
 
 @dataclass(frozen=True)
@@ -187,6 +188,18 @@ SAVINGS: dict[Saving, SavingInfo] = {
         "Ask what two sides of a debate disagree about, or for a derivation, once with this off "
         "and once with it on.",
         "A step of the reasoning, a condition or one side of an argument that went missing.",
+    ),
+    Saving.PAGE_PICKS: SavingInfo(
+        30,
+        "The small model finds the passages, the reading model answers from them",
+        "For each question the smallest model goes through the whole paper and picks the passages "
+        "that bear on it. The reading model then writes the answer from those, as in 29 and with "
+        "less thinking, and can ask for more passages or for the whole paper. Think harder still "
+        "reads the whole paper.",
+        "Ask about a detail in an appendix, for a derivation, and what the paper's weakest "
+        "assumption is.",
+        "It says the paper doesn't cover something it does, misses a condition stated elsewhere, "
+        "or gets a step of a calculation wrong.",
     ),
 }
 

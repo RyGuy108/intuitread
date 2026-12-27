@@ -2,7 +2,7 @@
 appendix, or with its sentences numbered so that they can be cited without being copied out."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Container, Sequence
 from dataclasses import dataclass, field
 
 from app.services.library_search import reference_list, sentence_spans
@@ -24,6 +24,7 @@ _OPENS = re.compile(
 MARK = "\u00b6"
 _CITED = re.compile(rf"{MARK}\s*(\d+)(?:\s*[-\u2013]\s*{MARK}?\s*(\d+))?")
 _IN_ANSWER = re.compile(rf"\s*[\[(]?{MARK}\s*\d+(?:\s*(?:[-\u2013,;]|and)\s*{MARK}?\s*\d+)*[\])]?")
+_PIECE = re.compile(rf"(?={MARK}\d+ )")
 # The most sentences in a row that one citation may stand for.
 LONGEST = 6
 
@@ -67,6 +68,26 @@ def view(pages: Sequence[tuple[int, str]], *, appendix_apart: bool, numbered: bo
         body = _number(body, sentences)
         appendix = _number(appendix, sentences)
     return PaperView(body, appendix, contents, sentences)
+
+
+def excerpt(marked: Pages, wanted: Container[int]) -> Pages:
+    """The numbered sentences in ``wanted``, on their pages and in the paper's order."""
+    found: Pages = []
+    for page, text in marked:
+        parts: list[str] = []
+        gap = False
+        for piece in _PIECE.split(text):
+            number = re.match(rf"{MARK}(\d+) ", piece)
+            if number is None or int(number[1]) not in wanted:
+                gap = gap or bool(piece.strip())
+                continue
+            if gap:
+                parts.append("[...] ")
+            gap = False
+            parts.append(piece)
+        if parts:
+            found.append((page, "".join(parts) + ("[...]" if gap else "")))
+    return found
 
 
 def split_appendix(pages: Sequence[tuple[int, str]]) -> tuple[Pages, Pages]:

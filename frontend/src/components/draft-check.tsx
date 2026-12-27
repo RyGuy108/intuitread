@@ -68,7 +68,11 @@ export function DraftChecksHome({
 
   useEffect(() => {
     client.aiStatus().then(setAi, () => undefined);
-    client.usage().then((usage) => setWithout(usage.draft_checks ? null : usage.plan), () => undefined);
+    // Plans belong to accounts. Asking without one would show the sign-in page.
+    client
+      .account()
+      .then((account) => (account.user ? client.usage() : null))
+      .then((usage) => setWithout(usage && !usage.draft_checks ? usage.plan : null), () => undefined);
     client.draftChecks().then(setChecks, (caught: Error) => setError(caught.message));
   }, []);
 

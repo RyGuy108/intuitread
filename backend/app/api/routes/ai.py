@@ -504,7 +504,8 @@ async def _chat(
             extra[KEY] = key
         shortens = isinstance(explainer, ModelChoice) and explainer.own is None
         savings = _hosted(request).savings if shortens else ()
-        shortens = Saving.SHORT_ANSWERS in savings or Saving.PLAIN_BRIEF in savings
+        shorter = (Saving.SHORT_ANSWERS, Saving.PLAIN_BRIEF, Saving.PAGE_PICKS)
+        shortens = any(saving in savings for saving in shorter)
         if shortens and not (payload.hard or payload.detail or payload.attachments):
             extra["short"] = True
     return await save_answer(session, memory, paper_id, payload, draft, checked, extra)

@@ -1,15 +1,21 @@
 "use client";
 
-import type { PDFDocumentProxy } from "pdfjs-dist";
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFWorker } from "pdfjs-dist";
 
 import { structurePage, toRawItems, type Block, type OutlineEntry } from "./structure";
 
 type PdfJs = typeof import("pdfjs-dist");
+
+/** Copied into /public by scripts/copy-pdf-worker.mjs. */
+const PDFJS_URL = "/pdf.min.mjs";
 let loader: Promise<PdfJs> | null = null;
+// Started once and shared by the papers opened after the first, as starting it takes longer than
+// reading a paper's first page.
+let worker: PDFWorker | null = null;
 
 /** Load pdf.js only in the browser, once, with its worker served from /public. */
 export function loadPdfJs(): Promise<PdfJs> {
-  loader ??= import("pdfjs-dist").then((pdfjs) => {
+  loader ??= (import(/* turbopackIgnore: true */ PDFJS_URL) as Promise<PdfJs>).then((pdfjs) => {
     pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
     return pdfjs;
   });
@@ -27,9 +33,20 @@ export interface OpenedPdf {
   destroy: () => Promise<void>;
 }
 
-export async function openPdf(url: string): Promise<OpenedPdf> {
+/** Have the viewer and its worker running before a paper is opened. */
+export async function startViewer(): Promise<PDFWorker> {
   const pdfjs = await loadPdfJs();
-  const task = pdfjs.getDocument({ url, withCredentials: true });
+  return (worker ??= new pdfjs.PDFWorker());
+}
+
+export async function startOpening(url: string): Promise<PDFDocumentLoadingTask> {
+  const running = await startViewer();
+  const task = (await loadPdfJs()).getDocument({ url, withCredentials: true, worker: running });
+  task.promise.catch(() => undefined); // said where the paper is shown
+  return task;
+}
+
+export async function opened(task: PDFDocumentLoadingTask): Promise<OpenedPdf> {
   const doc = await task.promise;
   // Ask for every page at once: one round trip to the worker per page, in parallel, instead of
   // waiting for each page before asking for the next.

@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { findQuote, findQuotePart } from "@/lib/anchors";
 import type { Highlight, MarginNote, Rect, SharedNote } from "@/lib/api";
+import { afterPagesInView, drawFirst } from "@/lib/draw-order";
 import { dropDraft, highlightDraft, keepDraft, keepNewNote, marginDraft, newMarginDraft, readDraft, readNewNote } from "@/lib/drafts";
 import { textInside, toPageRects, type Box, type TextBox } from "@/lib/geometry";
 import type { PaperObject } from "@/lib/objects";
@@ -68,6 +69,11 @@ const RENDER_MARGIN = 1200;
 /** Free a rendered page once it is this far away. Larger than RENDER_MARGIN, so a page at the
  * edge is not rendered and freed over and over as the reader scrolls back and forth. */
 const RELEASE_MARGIN = 3600;
+
+function isInView(page: HTMLElement | null): boolean {
+  const box = page?.getBoundingClientRect();
+  return !!box && box.bottom > 0 && box.top < window.innerHeight;
+}
 
 export function PdfPage(props: PdfPageProps) {
   const { doc, pageNumber, size, scale, mode, highlights, notes, pulse } = props;
@@ -163,7 +169,11 @@ export function PdfPage(props: PdfPageProps) {
     let renderTask: { cancel: () => void; promise: Promise<unknown> } | null = null;
     let textLayer: { cancel: () => void } | null = null;
     let releaseLayer: (() => void) | null = null;
+    const inView = isInView(wrapper.current);
+    const drawn = inView ? drawFirst() : () => {};
     void (async () => {
+      if (!inView) await afterPagesInView();
+      if (cancelled) return;
       const pdfjs = await loadPdfJs();
       const page = await doc.getPage(pageNumber);
       if (cancelled || !canvasRef.current || !textLayerRef.current) return;
@@ -199,9 +209,10 @@ export function PdfPage(props: PdfPageProps) {
       if (cancelled) return;
       releaseLayer = enhanceTextLayer(container);
       setTextVersion((version) => version + 1);
-    })();
+    })().finally(drawn);
     return () => {
       cancelled = true;
+      drawn();
       renderTask?.cancel();
       textLayer?.cancel();
       releaseLayer?.();

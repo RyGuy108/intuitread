@@ -1,7 +1,8 @@
+import { forgetEarly, takeEarly } from "./early";
 import { readLines } from "./ndjson";
 
 export const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
-const api = `${apiBaseUrl}/api/v1`;
+export const api = `${apiBaseUrl}/api/v1`;
 
 export type Level = "high_school" | "undergrad" | "grad" | "expert";
 export type ExplainTarget = "selection" | "paragraph" | "snip" | "paper";
@@ -1052,7 +1053,9 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
   if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
   let response: Response;
   try {
-    response = await fetch(`${api}${path}`, { ...init, headers, credentials: "include" });
+    if (init.method) forgetEarly();
+    const early = init.method || init.signal ? null : await takeEarly(path);
+    response = early ?? (await fetch(`${api}${path}`, { ...init, headers, credentials: "include" }));
   } catch (caught) {
     if (init.signal?.aborted) throw caught;
     throw new ApiError("Can't reach the IntuitRead server. Is the API running?", 0);
