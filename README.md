@@ -329,7 +329,7 @@ Nearly all the cost of a paper is loading it into Claude and what Claude writes.
   exchanges are sent in full. The paper is never shortened, as quotes must match it word for word.
 
 **Savings to check.** Fourteen more ways to spend less are built, each behind a switch, because each
-could change an answer; so is one change that makes answers clearer. Seven are on, after a test on
+could change an answer; so are two versions of a change that makes answers clearer. Seven are on, after a test on
 real answers: clearer answers, less thinking for the summary, the paper saved for five minutes at a
 time, Think harder on the reading model, a cheaper first pass in the draft check, map papers and
 themes picked by the reading model, and overnight reviews. **AI model**, then **Cost savings to
@@ -346,7 +346,8 @@ docker compose exec backend python -m app.compare_savings > savings-check.html
 It asks 37 questions about 11 papers and two reading lists, from mathematics, computer science and
 biology to history and literature, plus a draft with 20 claims, half of them changed on purpose. The
 page it writes shows today's answer beside each new one. Correctness is graded against the paper;
-whether a student could follow is graded separately. It stops at $40 in all (`--limit` changes that),
+whether a student could follow is graded separately. **How quick each one is** times the first word
+and the whole answer, on 22 of the questions, and the draft check. It stops at $40 in all (`--limit` changes that),
 keeps what it has paid for, and goes on from there when you run it again.
 
 The **AI cost** section of the Overview tab shows what each paper really cost, from the tokens every

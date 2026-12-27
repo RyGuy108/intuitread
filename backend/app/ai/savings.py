@@ -34,8 +34,9 @@ class Saving(StrEnum):
     SENTENCE_NUMBERS = "sentence-numbers"
     REUSE = "reuse"
     SHORT_RULES = "short-rules"
-    # Not a saving: it is here to be checked in the same way.
+    # Not savings on today's first answers: they are here to be checked in the same way.
     PLAIN_TERMS = "plain-terms"
+    PLAIN_BRIEF = "plain-brief"
 
 
 @dataclass(frozen=True)
@@ -176,6 +177,16 @@ SAVINGS: dict[Saving, SavingInfo] = {
         "outside the field.",
         "A step or condition that went missing, a wrong explanation of a term, or explanations "
         "that get in an expert's way.",
+    ),
+    Saving.PLAIN_BRIEF: SavingInfo(
+        29,
+        "Clearer answers in about 300 words",
+        "As 28, but answers in the chat aim for about 300 words, so that they arrive sooner and "
+        "cost less. Side points and repetition go; steps, conditions and explanations stay. More "
+        "detail asks for the long version.",
+        "Ask what two sides of a debate disagree about, or for a derivation, once with this off "
+        "and once with it on.",
+        "A step of the reasoning, a condition or one side of an argument that went missing.",
     ),
 }
 

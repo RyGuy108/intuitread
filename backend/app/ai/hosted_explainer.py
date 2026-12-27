@@ -619,7 +619,7 @@ class HostedExplainer(ABC):
 
     async def explain(self, paper: PaperContext, request: ExplainRequest) -> ExplainDraft:
         question = Question(
-            explain_instruction(request, plain=Saving.PLAIN_TERMS in self.savings),
+            explain_instruction(request, plain=self._plain),
             request.image_png,
         )
         out = await self._call(
@@ -635,12 +635,11 @@ class HostedExplainer(ABC):
     async def chat(self, paper: PaperContext, request: ChatRequest) -> ChatDraft:
         # Earlier turns come from the memory file inside the instruction, so explanations and
         # chat answers share one history.
-        short = Saving.SHORT_ANSWERS in self.savings
         # An answer about attached documents can't be asked for again at length: they are not kept.
-        short = short and not request.hard and not request.attachments
-        question = Question(
-            chat_instruction(request, short=short, plain=Saving.PLAIN_TERMS in self.savings)
-        )
+        may_shorten = not request.hard and not request.attachments
+        short = may_shorten and Saving.SHORT_ANSWERS in self.savings
+        brief = may_shorten and Saving.PLAIN_BRIEF in self.savings
+        question = Question(chat_instruction(request, short=short, plain=self._plain, brief=brief))
         if Saving.AFTER_BREAK in self.savings:
             quick = await self._chat_from_passages(paper, request, question)
             if quick is not None:
@@ -1058,6 +1057,11 @@ class HostedExplainer(ABC):
     def _sorting_model(self) -> str:
         """Picks the papers of a map and groups those of a review."""
         return self._reader_model if Saving.MAP_PICKS in self.savings else self._model
+
+    @property
+    def _plain(self) -> bool:
+        """Whether every term is explained, at every level."""
+        return Saving.PLAIN_TERMS in self.savings or Saving.PLAIN_BRIEF in self.savings
 
     @property
     def _rules(self) -> str:
