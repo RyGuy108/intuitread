@@ -15,15 +15,19 @@ from app.ai.savings import ACCEPTED, SAVINGS, Saving
 from app.compare_savings import (
     AGAIN,
     AGAIN_LATER,
+    BEFORE_TIMED,
+    BRIEF,
     HARD_NEW,
     HARD_TODAY,
     LATER,
     PLAIN_SHORT,
+    PLAIN_TIMED,
     TODAY,
     TODAY_LATER,
     TOGETHER,
     Answer,
     Asked,
+    DraftRun,
     Results,
     Versus,
 )
@@ -268,6 +272,20 @@ def sides() -> list[Side]:
             _visit,
         )
     )
+    info = SAVINGS[Saving.PLAIN_BRIEF]
+    made.insert(
+        0,
+        Side(
+            BRIEF.name,
+            f"{info.number}. {info.title}",
+            f"{info.change} Today is 28, the clearer answers in full that are on now.",
+            PLAIN_TIMED.name,
+            BRIEF.name,
+            None,
+            FIVE,
+            _visit,
+        ),
+    )
     return made
 
 
@@ -335,6 +353,58 @@ def _table(results: Results) -> str:
             )
         rows.append("</tbody>")
     return f'<div class="wide"><table class="sums">{head}{"".join(rows)}</table></div>'
+
+
+def _mean(numbers: Sequence[float]) -> str:
+    return f"{sum(numbers) / len(numbers):.1f} s" if numbers else "-"
+
+
+def _speed_section(results: Results) -> str:
+    """Clearer answers and the draft check, by the clock."""
+    arms = (
+        (BEFORE_TIMED.name, "Without clearer answers"),
+        (PLAIN_TIMED.name, "28, clearer answers in full (on now)"),
+        (BRIEF.name, "29, clearer answers in about 300 words"),
+    )
+    asked = [a for a in results.asked if all(name in a.answers for name, _ in arms)]
+    rows = []
+    for name, title in arms if asked else ():
+        answers = [a.answers[name] for a in asked]
+        firsts = [a.first_word for a in answers if a.first_word is not None]
+        total = tally(asked, name)
+        rows.append(
+            f"<tr><td>{title}</td><td>{_mean(firsts)}</td>"
+            f"<td>{_mean([a.seconds for a in answers])}</td>"
+            f"<td>{max(a.seconds for a in answers):.1f} s</td><td>{total.of(total.words):.0f}</td>"
+            f"<td>${total.of(total.later):.4f}</td></tr>"
+        )
+    drafts = [
+        f"<tr><td>{title}</td><td>{_mean([run.seconds for run in runs])}</td>"
+        f"<td>{', '.join(f'{run.seconds:.1f} s' for run in runs)}</td></tr>"
+        for title, runs in (
+            ("Draft check, all on the reading model", results.draft_today),
+            ("8, the small model first (on now)", results.draft_new),
+        )
+        if runs
+    ]
+    if not rows and not drafts:
+        return ""
+    answered = (
+        f"<p>The same {len(asked)} questions, asked all three ways at the same moment with the "
+        "paper already loaded. The app shows an answer while it is written, so the first word is "
+        'how long a reader looks at nothing.</p><div class="wide"><table><tr><th>Answers</th>'
+        "<th>First word</th><th>Whole answer</th><th>Slowest</th><th>Words</th><th>Cost of one"
+        f"</th></tr>{''.join(rows)}</table></div>"
+    )
+    checked = (
+        f"<p>One draft with {len(results.draft_claims)} claims, half of them wrong, which is "
+        'harder on 8 than most drafts.</p><div class="wide"><table><tr><th>Draft check</th>'
+        f"<th>Average</th><th>Each run</th></tr>{''.join(drafts)}</table></div>"
+    )
+    return (
+        '<section class="saving" id="speed"><h2>How quick each one is</h2>'
+        f"{answered if rows else ''}{checked if drafts else ''}</section>"
+    )
 
 
 def _pool(results: Results, side: Side) -> list[Asked]:
@@ -501,16 +571,23 @@ def _work(versus: Versus, *, new: bool) -> str:
 
 
 def _draft_section(results: Results) -> str:
-    today, new = results.draft_today, results.draft_new
-    if today is None or new is None:
+    pairs = list(zip(results.draft_today, results.draft_new, strict=False))
+    if not pairs:
         return ""
+    today, new = pairs[0]
     known = {line.text: line for line in DRAFT}
-    rows, missed = [], {"today": 0, "new": 0}
+    rows = []
     lines = results.draft_claims
+
+    def missed(runs: Iterable[DraftRun]) -> int:
+        return sum(
+            said == "supported" and bool(known[text].changed)
+            for run in runs
+            for text, said in zip(lines, run.verdicts, strict=True)
+        )
+
     for text, before, after in zip(lines, today.verdicts, new.verdicts, strict=True):
         changed = known[text].changed
-        for name, said in (("today", before), ("new", after)):
-            missed[name] += bool(changed) and said == "supported"
         truth = f"Changed on purpose. The paper: {changed}" if changed else "True to the paper"
         cells = "".join(
             f'<td class="{"wrong" if (said == "supported") == bool(changed) else ""}">{said}</td>'
@@ -522,9 +599,11 @@ def _draft_section(results: Results) -> str:
     planted = sum(bool(known[text].changed) for text in lines)
     return (
         f'<section class="saving" id="{Saving.DRAFT_CHECK.value}"><h2>{esc(title)}</h2>'
-        f"<p>{esc(info.change)}</p><p>Cost: {_less(today.cost, new.cost)}. Of {planted} claims "
-        f"changed on purpose, today's check let {missed['today']} pass as supported and the new "
-        f"one {missed['new']}. This is the number that matters most here.</p>"
+        f"<p>{esc(info.change)}</p><p>Cost: {_less(today.cost, new.cost)}. Each way checked "
+        f"{planted} claims changed on purpose, {len(pairs)} times over. Without the saving "
+        f"{missed(run for run, _ in pairs)} passed as supported, and with it "
+        f"{missed(run for _, run in pairs)}. This is the number that matters most here. The table "
+        "shows the first run.</p>"
         '<div class="wide"><table><tr><th>Claim</th><th>What is known</th><th>Today</th>'
         f"<th>With the saving</th></tr>{''.join(rows)}</table></div>"
         f"{_verdict(Saving.DRAFT_CHECK.value, title)}</section>"
@@ -614,6 +693,7 @@ def report(results: Results, spent: float, limit: float, reader: str, strong: st
             ids[id(asked), arm] = key = f"a{n}-{arm.replace(' ', '-')}"
             blocks[key] = _answer(asked, arm)
     sections = [
+        _speed_section(results),
         *(_side_section(side, results, ids) for side in sides()),
         *(_versus_section(s, results, blocks) for s in (Saving.LOW_EFFORT, Saving.MAP_PICKS)),
         _draft_section(results),

@@ -19,8 +19,10 @@ from app.compare_savings import (
     AFTER_BREAK_BEFORE,
     AGAIN,
     AGAIN_LATER,
+    DRAFT_RUNS,
     HARD_NEW,
     HARD_TODAY,
+    TIMED,
     TODAY,
     TODAY_LATER,
     TOGETHER,
@@ -102,6 +104,9 @@ class Claude:
 
             async def __aiter__(self) -> Any:
                 yield SimpleNamespace(type="start")
+                yield SimpleNamespace(type="text")
+
+            current_message_snapshot = message
 
             async def get_final_message(self) -> Any:
                 return message
@@ -181,14 +186,19 @@ def test_every_question_is_answered_every_way_and_graded_blind(tmp_path: Path) -
     alone = {"short-answers", "sentence-numbers", "short-rules", "appendix"}
     later = {"after-break", "plain-terms", "plain-short", TODAY_LATER, AGAIN_LATER}
     everyday = {TODAY.name, AGAIN.name, TOGETHER.name, *alone, *later}
-    assert set(hard.answers) == {*everyday, HARD_TODAY.name, HARD_NEW.name}
+    timed = {arm.name for arm in TIMED}
+    assert set(hard.answers) == {*everyday, *timed, HARD_TODAY.name, HARD_NEW.name}
     assert set(hard.checked) == set(hard.followed) == set(hard.answers)
-    assert set(results.asked[1].answers) == everyday
+    assert set(results.asked[1].answers) == everyday | timed
+    assert set(results.asked[2].answers) == everyday  # timing two questions a paper is enough
+    assert all(
+        (hard.answers[name].first_word is not None) == (name in timed) for name in hard.answers
+    )
     # The quote that is not in the paper is counted, not shown.
     assert (len(hard.answers["today"].quotes), hard.answers["today"].dropped) == (1, 1)
     assert set(results.lists[0].answers) == {"today", "again", "list-chat"}
     assert len(results.versus) == 3
-    assert results.draft_new and len(results.draft_new.verdicts) == 2
+    assert [len(run.verdicts) for run in results.draft_new] == [2] * DRAFT_RUNS
     assert results.night and results.night.cost == pytest.approx(results.night.day_cost / 2)
     assert kept.spent > 0
     # The judge is told letters, and never the names of the ways.
@@ -251,13 +261,43 @@ def test_the_page_shows_every_pair_and_escapes_what_was_written(tmp_path: Path) 
     page = report(results, kept.spent, kept.limit, SONNET, OPUS)
     assert "<script>decays" not in page
     assert "&lt;script&gt;decays" in page
-    for number in (1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28):
+    for number in (1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28, 29):
         assert f"<b>{number}. " in page
     for place in re.findall(r'data-from="([^"]+)"', page):
         assert f'<template id="{place}">' in page
     for place in re.findall(r'href="#([^"]+)"', page):
         assert f'id="{place}"' in page
     assert report(Results(), 0.0, 25.0, SONNET, OPUS)
+
+
+def test_the_page_says_how_quick_answers_are(tmp_path: Path) -> None:
+    results, kept = compare(Claude(), tmp_path)
+    for asked in results.asked[:2]:
+        for arm, seconds in zip(TIMED, (15.0, 19.0, 14.0), strict=True):
+            asked.answers[arm.name].seconds, asked.answers[arm.name].first_word = seconds, 5.0
+    page = report(results, kept.spent, kept.limit, SONNET, OPUS)
+    speed = page.split('id="speed"')[1].split("</section>")[0]
+    assert "The same 2 questions" in speed
+    for title, seconds in (("Without clearer", "15.0"), ("28, ", "19.0"), ("29, ", "14.0")):
+        assert re.search(rf"<td>{title}[^/]*</td><td>5.0 s</td><td>{seconds} s</td>", speed)
+    assert "Draft check, all on the reading model" in speed
+    assert f"{DRAFT_RUNS} times over" in page
+
+
+def test_the_timed_answers_find_the_paper_at_hand(tmp_path: Path) -> None:
+    """Whatever ran before them, none of the three is timed while it loads the paper."""
+    compare(Claude(), tmp_path)
+    for asked in PAPERS[0].asks:
+        for arm in TIMED:
+            Kept(tmp_path, 1.0)._path(
+                "answer",
+                [SONNET, OPUS, arm.key, PAPERS[0].arxiv_id, asked.question, asked.level],
+            ).unlink(missing_ok=True)
+    claude = Claude()  # its cache is empty
+    compare(claude, tmp_path)
+    asked_first = str(claude.calls[0]["messages"])
+    assert "What is this about, in one line?" in asked_first
+    assert len(claude.calls) == 2 * (1 + 3 + 2)  # ready, three answers and two gradings
 
 
 def test_what_an_answer_costs_with_the_paper_loaded_and_at_hand() -> None:

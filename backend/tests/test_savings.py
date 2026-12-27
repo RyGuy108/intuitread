@@ -174,7 +174,7 @@ def test_only_what_was_accepted_is_on_until_more_is_chosen(client: TestClient) -
     assert client.get("/api/v1/ai/status").json()["savings"] == list(ACCEPTED)
     settings = client.get("/api/v1/ai/model").json()
     assert [s["number"] for s in settings["savings"]] == [
-        1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28,
+        1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28, 29,
     ]  # fmt: skip
     assert [s["id"] for s in settings["savings"] if s["on"]] == list(ACCEPTED)
     assert set(SAVINGS) == set(Saving)
@@ -480,6 +480,18 @@ def test_clear_and_short_go_together() -> None:
     asyncio.run(explainer.chat(PAPER, ChatRequest("What was measured?", Level.EXPERT)))
     asked = sent_text(claude.calls[0])
     assert "about 120 words" in asked and "last year of high school" in asked
+
+
+def test_a_clear_answer_in_about_300_words_unless_more_is_asked_for() -> None:
+    claude = Claude()
+    explainer = make(claude, Saving.PLAIN_BRIEF)
+    ask = ChatRequest("What was measured?", Level.EXPERT)
+    for request in (ask, replace(ask, detail=True), replace(ask, hard=True)):
+        asyncio.run(explainer.chat(PAPER, request))
+    asyncio.run(explainer.explain(PAPER, ExplainRequest(Target.SELECTION, Level.GRAD, 1, "Seven.")))
+    sent = [sent_text(call) for call in claude.calls]
+    assert all("last year of high school" in text for text in sent)
+    assert ["about 300 words" in text for text in sent] == [True, False, False, False]
 
 
 # Chat in a review or map ------------------------------------------------------------------------

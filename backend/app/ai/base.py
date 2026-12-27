@@ -155,7 +155,8 @@ class ChatRequest:
     outside: bool = False
     # Use the strongest model: slower and dearer, for what the usual one gets wrong.
     hard: bool = False
-    # The reader wants the long version, where answers are kept short (Saving.SHORT_ANSWERS).
+    # The reader wants the long version, where answers are kept short (Saving.SHORT_ANSWERS and
+    # Saving.PLAIN_BRIEF).
     detail: bool = False
     on_text: AnswerWatcher | None = None
 

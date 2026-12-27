@@ -117,6 +117,15 @@ AFTER_BREAK = replace(AFTER_BREAK_BEFORE, version=2)
 PLAIN = Arm(Saving.PLAIN_TERMS.value, frozenset({Saving.PLAIN_TERMS}))
 PLAIN_SHORT = Arm("plain-short", frozenset({Saving.PLAIN_TERMS, Saving.SHORT_ANSWERS}))
 LATER = (AFTER_BREAK, PLAIN, PLAIN_SHORT)
+# How quick clearer answers are, in full (on in the app since they were accepted) and in about 300
+# words, beside answers without them. All three are asked anew, at the same moment and with the
+# paper at hand, because the earlier answers were not timed to their first word.
+BEFORE_TIMED = Arm("before, timed")
+PLAIN_TIMED = Arm("plain-terms, timed", frozenset({Saving.PLAIN_TERMS}))
+BRIEF = Arm(Saving.PLAIN_BRIEF.value, frozenset({Saving.PLAIN_BRIEF}))
+TIMED = (BEFORE_TIMED, PLAIN_TIMED, BRIEF)
+# The draft check is timed so many times each way: one run says little.
+DRAFT_RUNS = 3
 # Today's two answers as they were graded beside those.
 TODAY_LATER, AGAIN_LATER = "today, later", "again, later"
 
@@ -129,6 +138,12 @@ def arms_for(paper: PaperContext, ask: Ask) -> list[Arm]:
     return [*arms, HARD_TODAY, HARD_NEW] if ask.hard else arms
 
 
+def timed_asks(test: TestPaper) -> list[Ask]:
+    """The questions of a paper that are timed: its hardest, and one other."""
+    hard = [ask for ask in test.asks if ask.hard]
+    return [*hard[:1], *[ask for ask in test.asks if not ask.hard][:1]]
+
+
 class Answer(BaseModel):
     text: str
     quotes: list[str] = []
@@ -138,6 +153,8 @@ class Answer(BaseModel):
     first: float = 0.0
     later: float = 0.0
     seconds: float = 0.0
+    # Until its first word could be read, where that was timed.
+    first_word: float | None = None
     note: str = ""
 
 
@@ -379,6 +396,7 @@ class DraftRun(BaseModel):
     # By claim, in the order of ``DRAFT``: supported, differs or nothing found.
     verdicts: list[str]
     cost: float
+    seconds: float = 0.0
 
 
 class CacheRun(BaseModel):
@@ -405,8 +423,8 @@ class Results:
     versus: list[Versus] = field(default_factory=list)
     # The claims of the draft check, and what each way of checking said of them.
     draft_claims: list[str] = field(default_factory=list)
-    draft_today: DraftRun | None = None
-    draft_new: DraftRun | None = None
+    draft_today: list[DraftRun] = field(default_factory=list)
+    draft_new: list[DraftRun] = field(default_factory=list)
     cache: CacheRun | None = None
     night: NightRun | None = None
     # What could not be done, and why.
@@ -536,8 +554,10 @@ class Comparison:
         pages: Sequence[tuple[int, str]] = (),
         *,
         hour: bool = True,
+        heard: list[float] | None = None,
     ) -> Answer:
-        """One answer: its text, its quotes and a note come from ``make``."""
+        """One answer: its text, its quotes and a note come from ``make``, which adds to ``heard``
+        when there is something to read."""
 
         async def write() -> Answer:
             uses: list[AIUse] = []
@@ -557,6 +577,7 @@ class Comparison:
                 first=first,
                 later=later,
                 seconds=seconds,
+                first_word=heard[0] - started if heard else None,
                 note=note,
             )
 
@@ -614,6 +635,43 @@ class Comparison:
             asked.answers |= beside.answers
             asked.checked |= beside.checked
             asked.followed |= beside.followed
+        for ask in timed_asks(test):
+            asked = next(a for a in self.results.asked if a.ask is ask)
+            await self._timed(test, paper, asked)
+
+    async def _timed(self, test: TestPaper, paper: PaperContext, asked: Asked) -> None:
+        """How soon clearer answers come, and what they lose when they are shorter."""
+        ask = asked.ask
+        about = [test.arxiv_id, ask.question, ask.level]
+        if any(self._kept.written("answer", self._key(arm, about)) is None for arm in TIMED):
+            # The paper is at hand for all three, so that none of them is timed loading it.
+            ready = self._build(AnthropicExplainer, (), [])
+            await ready.chat(paper, ChatRequest("What is this about, in one line?", ask.level))
+        beside = replace(asked, answers={}, checked={}, followed={})
+
+        async def answer(arm: Arm) -> None:
+            heard: list[float] = []
+
+            async def make(explainer: AnthropicExplainer) -> tuple[str, list[str], str]:
+                def on_text(_: str) -> None:
+                    if not heard:
+                        heard.append(time.monotonic())
+
+                request = ChatRequest(ask.question, ask.level, memory=MEMORY, on_text=on_text)
+                draft = await explainer.chat(paper, request)
+                return draft.answer, draft.quotes, ""
+
+            beside.answers[arm.name] = await self._answer(
+                arm, about, make, paper.pages, heard=heard
+            )
+
+        await self._all(answer(arm) for arm in TIMED)
+        # In one order, whichever was finished first: a grading is found again by its text.
+        beside.answers = {arm.name: beside.answers[arm.name] for arm in TIMED}
+        await self._grade(beside, paper_block(paper), f"{test.arxiv_id} timed")
+        asked.answers |= beside.answers
+        asked.checked |= beside.checked
+        asked.followed |= beside.followed
 
     async def _all(self, jobs: Iterable[Awaitable[None]]) -> None:
         """All of them, whatever becomes of one, and then the first thing that went wrong."""
@@ -760,23 +818,26 @@ class Comparison:
             return
         request = claims_request(papers)
 
-        async def run(on: frozenset[Saving]) -> DraftRun:
+        async def run(on: frozenset[Saving], turn: int) -> DraftRun:
             async def make() -> DraftRun:
                 uses: list[AIUse] = []
+                started = time.monotonic()
                 draft = await self._build(AnthropicExplainer, on, uses).check_claims(request)
+                seconds = time.monotonic() - started
                 verdicts = ["nothing found"] * len(lines)
                 for check in draft.checks:
                     if check.evidence and 1 <= check.claim <= len(lines):
                         differs = any(e.stance is Stance.DIFFERS for e in check.evidence)
                         verdicts[check.claim - 1] = "differs" if differs else "supported"
-                return DraftRun(verdicts=verdicts, cost=costs(uses)[1])
+                return DraftRun(verdicts=verdicts, cost=costs(uses)[1], seconds=seconds)
 
-            key = [*self._models, *sorted(on), *(line.text for line in lines)]
+            key = [*self._models, f"timed {turn}", *sorted(on), *(line.text for line in lines)]
             return await self._kept.once(DraftRun, "draft", key, make)
 
         self.results.draft_claims = [line.text for line in lines]
-        self.results.draft_today = await run(frozenset())
-        self.results.draft_new = await run(frozenset({Saving.DRAFT_CHECK}))
+        for turn in range(DRAFT_RUNS):
+            self.results.draft_today.append(await run(frozenset(), turn))
+            self.results.draft_new.append(await run(frozenset({Saving.DRAFT_CHECK}), turn))
 
     async def _waiting(self, paper: PaperContext) -> None:
         async def one(about: str, work: Callable[[PaperContext], Awaitable[None]]) -> None:
@@ -898,7 +959,7 @@ def estimate(
     def price(model: str, **tokens: int) -> float:
         return cost_usd(model, Tokens(**tokens)) or 0.0
 
-    total = 0.35  # the draft check, the five-minute copy and the overnight job
+    total = 0.6  # the draft check, the five-minute copy and the overnight job
     for at, (test, paper) in enumerate(papers):
         size = round(sum(len(text) for _, text in paper.pages) / CHARS_PER_TOKEN)
         copies = 4 if split_appendix(paper.pages)[1] else 3
@@ -917,6 +978,12 @@ def estimate(
             total += 2 * price(reader, cache_read=size, output=ANSWER_TOKENS)
             total += price(strong, cache_read=size, input=3_500, output=CHECK_TOKENS // 2)
             total += price(strong, input=3_500, output=FOLLOW_TOKENS // 2)
+        # The timed ones, some of which find the paper gone from the reader's or the judge's copy.
+        total += price(reader, cache_write_5m=size)
+        for _ in timed_asks(test):
+            total += 4 * price(reader, cache_read=size, output=ANSWER_TOKENS)
+            total += price(strong, cache_read=size, input=2_000, output=CHECK_TOKENS // 2)
+            total += price(strong, input=2_000, output=FOLLOW_TOKENS // 2)
         if at < DRAFTED:
             total += price(reader, cache_write_5m=size, output=2 * 2_600)
             total += price(strong, input=size + 5_000, output=2_500)
@@ -1035,6 +1102,7 @@ def main() -> int:
     say(f"{len(papers)} papers: a whole run costs about ${dollars:.2f}, at most ${args.limit:.2f}.")
     if kept.spent:
         say(f"Earlier runs cost ${kept.spent:.2f}. What they finished is not paid for again.")
+        say(f"So this one costs about ${max(0.0, dollars - kept.spent):.2f}.")
     if args.estimate or key is None:
         return 0
     lists: list[tuple[TestList, list[MapCandidate]]] = []
