@@ -1,5 +1,6 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 
+import { drawOn } from "./draw-order";
 import { trimToInk, wipeNeighbours } from "./gallery";
 import type { Box } from "./geometry";
 import type { PaperObject } from "./objects";
@@ -28,7 +29,9 @@ async function renderPage(doc: PDFDocumentProxy, pageNumber: number): Promise<HT
   const canvas = document.createElement("canvas");
   canvas.width = Math.ceil(viewport.width);
   canvas.height = Math.ceil(viewport.height);
-  await page.render({ canvas, viewport }).promise;
+  const drawing = page.render({ canvas, viewport });
+  drawing.onContinue = drawOn;
+  await drawing.promise;
   return canvas;
 }
 

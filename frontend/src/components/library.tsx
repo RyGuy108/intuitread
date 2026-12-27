@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchPdfAhead, loadViewerAhead, readyPaper, whenIdle } from "@/lib/ahead";
 import {
   client,
+  type Account,
   folderExportUrl,
   READING_STATUS,
   type DraftCheckRequest,
@@ -169,15 +170,29 @@ function viewToQuery(view: View): string {
   return "";
 }
 
+interface Seen {
+  user: string | undefined;
+  folders: Folder[];
+  papers: PaperSummary[];
+  maps: ReadingMap[];
+  links: WebLink[];
+}
+let seen: Seen | null = null;
+
+/** The lists as this person last saw them on this page, or null. */
+const lastSeen = (account: Account | null) => (seen && account && seen.user === account.user?.id ? seen : null);
+
 export function Library() {
   const router = useRouter();
   const params = useSearchParams();
   const view = viewFromParams(params);
   const account = useAccount();
-  const [folders, setFolders] = useState<Folder[]>([]);
-  const [papers, setPapers] = useState<PaperSummary[]>([]);
-  const [maps, setMaps] = useState<ReadingMap[]>([]);
-  const [links, setLinks] = useState<WebLink[]>([]);
+  // Coming back from a paper, the lists are shown as they were while they are read again.
+  const [before] = useState(() => lastSeen(account));
+  const [folders, setFolders] = useState<Folder[]>(before?.folders ?? []);
+  const [papers, setPapers] = useState<PaperSummary[]>(before?.papers ?? []);
+  const [maps, setMaps] = useState<ReadingMap[]>(before?.maps ?? []);
+  const [links, setLinks] = useState<WebLink[]>(before?.links ?? []);
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamPopup, setTeamPopup] = useState<TeamPopup | null>(null);
   // The website popup: adding one, or changing the one with an id.
@@ -208,7 +223,7 @@ export function Library() {
     };
   }, [setQuery]);
   const [error, setError] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(before !== null);
   const [loadFailed, setLoadFailed] = useState(false);
   // Null until picked: a folder saved from a reading map lists its papers in reading order.
   const [pickedSort, setSort] = useState<SortKey | null>(null);
@@ -290,6 +305,10 @@ export function Library() {
     setMaps(mapList);
     setLinks(linkList);
   }, []);
+
+  useEffect(() => {
+    if (loaded && !loadFailed) seen = { user: account?.user?.id, folders, papers, maps, links };
+  }, [loaded, loadFailed, account, folders, papers, maps, links]);
 
   // Teams are apart from the library: it opens all the same when they can't be read.
   const loadTeams = useCallback(() => client.teams().then(setTeams, () => undefined), []);
