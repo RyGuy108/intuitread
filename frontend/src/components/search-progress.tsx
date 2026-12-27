@@ -121,10 +121,9 @@ export function MapSearchProgress({ progress, count }: { progress: MapProgress; 
           body: <ServiceList services={services} />,
         },
         { key: "citations", label: "Following citations from the closest matches" },
-        { key: "checking", label: "Checking paper details against arXiv" },
         {
           key: "choosing",
-          label: `Choosing up to ${count} papers and putting them in reading order`,
+          label: `Choosing up to ${count} papers and checking them against arXiv`,
           detail: shortlist !== null ? `from a shortlist of ${shortlist}` : null,
         },
       ]}

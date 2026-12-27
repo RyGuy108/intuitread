@@ -30,7 +30,13 @@ from app.providers.crossref import CrossrefProvider
 from app.providers.datacite import DataCiteProvider
 from app.providers.openalex import OpenAlexProvider
 from app.providers.semantic_scholar import SemanticScholarProvider
-from app.services.literature_review import CHECKED, checked_quote, clean_queries
+from app.services.literature_review import (
+    CHECKED,
+    FirstRatings,
+    Rated,
+    checked_quote,
+    clean_queries,
+)
 from app.services.literature_search import (
     Candidate,
     CandidatePool,
@@ -855,3 +861,70 @@ def test_an_overnight_review_goes_on_after_the_app_was_closed(
     assert (night["status"], night["overnight"]) == ("done", True)
     assert night["papers"]
     assert day["status"] == "failed"
+
+
+# What runs side by side ---------------------------------------------------------------------------
+
+
+def found(title: str, abstract: str = ABSTRACT) -> Candidate:
+    return Candidate(PaperMetadata(title=title, authors=("A",), year=2020, abstract=abstract))
+
+
+def test_an_abstract_is_rated_once_and_again_only_when_it_changes() -> None:
+    async def go() -> None:
+        sent: list[list[str]] = []
+
+        async def rate(batch: Any) -> list[Rated]:
+            sent.append([c.record.title for c in batch])
+            return [Rated(c, PaperRating(number=1, score=8, reason="")) for c in batch]
+
+        ratings, read = FirstRatings(rate), []
+        papers = [found(f"Paper {n}") for n in range(12)]
+        ratings.begin(papers[:10])
+        rated = await ratings.of(papers, read.append)
+        assert [r.candidate for r in rated] == papers
+        assert [len(batch) for batch in sent] == [10, 2]
+        assert read[-1] == 12
+        papers[3].record = papers[3].record.model_copy(update={"title": "Its real title"})
+        rated = await ratings.of(papers, read.append)
+        assert sent[2:] == [["Its real title"]] and rated[3].candidate is papers[3]
+
+    asyncio.run(go())
+
+
+def test_reading_starts_before_the_slowest_service_has_answered(
+    api: TestClient, scripted: ScriptedExplainer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """And a paper is not read twice because of it."""
+    scripted.two_passes = True
+    seen: list[int] = []
+
+    async def slow(*_: Any, **__: Any) -> list[PaperMetadata]:
+        for _ in range(200):
+            if scripted.screens:
+                break
+            await asyncio.sleep(0.01)
+        seen.append(len(scripted.screens))
+        return []
+
+    monkeypatch.setattr(ArxivProvider, "search_topic", slow)
+    review = run_review(api)
+    assert review["status"] == "done", review["error"]
+    assert seen[0] == 1
+    first = [c.title for s in scripted.screens if not s.closely for c in s.candidates]
+    assert len(first) == len(set(first)) == 5
+
+
+def test_a_paper_with_another_papers_title_is_rated_by_its_own(
+    api: TestClient, scripted: ScriptedExplainer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def corrected(_: Any, candidates: Any) -> None:
+        for candidate in candidates:
+            if "Sparse Attention for" in candidate.record.title:
+                new = {"title": "Mosses of the North", "abstract": "On mosses."}
+                candidate.record = candidate.record.model_copy(update=new)
+
+    monkeypatch.setattr(LiteratureSearch, "confirm_arxiv", corrected)
+    papers = {p["title"]: p["score"] for p in run_review(api)["papers"]}
+    assert papers["Mosses of the North"] == 0
+    assert "Sparse Attention for Long Documents" not in papers

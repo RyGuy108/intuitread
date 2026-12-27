@@ -78,7 +78,7 @@ def test_streamed_preview_says_what_it_is_doing_then_gives_the_papers(client: Te
     *lines, last = stream(client)
     progress = [line["progress"] for line in lines]
     steps = list(dict.fromkeys(p["step"] for p in progress))
-    assert steps == ["planning", "searching", "citations", "checking", "choosing"]
+    assert steps == ["planning", "searching", "citations", "choosing"]
     searching = [p["services"]["fake"] for p in progress if p["services"]]
     assert searching[0] == {"state": "searching", "query": "long documents", "found": 0}
     assert searching[-1] == {"state": "done", "query": "", "found": 4}
@@ -285,6 +285,21 @@ def test_searches_come_from_the_plan_and_the_topic() -> None:
     )
     assert search.queries[0][0] == "efficient attention for long sequences"
     assert len(search.queries[0]) > 2
+
+
+def test_it_chooses_again_when_a_title_was_another_papers() -> None:
+    class Corrects(FakeTopicSearch):
+        async def confirm_arxiv(self, candidates: Any) -> None:
+            await asyncio.sleep(0)  # the choosing has begun
+            record = candidates[0].record
+            candidates[0].record = record.model_copy(update={"title": "Its real title"})
+
+    explainer = PickingExplainer([MapPick(number=1, reason="first")])
+    finder = ReadingMapFinder(Corrects())  # type: ignore[arg-type]
+    preview = asyncio.run(finder.preview(explainer, "attention", 3, Level.EXPERT, []))
+    assert len(explainer.requests) == 2
+    assert explainer.requests[1].candidates[0].title == "Its real title"
+    assert [paper.title for paper in preview.papers] == ["Its real title"]
 
 
 def test_rename_and_reorder_a_map(client: TestClient, paper_id: str) -> None:

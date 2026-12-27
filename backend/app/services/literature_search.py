@@ -244,10 +244,17 @@ class LiteratureSearch:
         self._sleep = sleep
 
     async def search(
-        self, queries: Sequence[str], years: Years, watch: SearchWatcher | None = None
+        self,
+        queries: Sequence[str],
+        years: Years,
+        watch: SearchWatcher | None = None,
+        *,
+        into: CandidatePool | None = None,
     ) -> tuple[CandidatePool, SearchReport]:
-        """Run every query in every service and fuse the rankings, duplicates merged."""
-        pool, report = CandidatePool(), SearchReport(per_query=[0] * len(queries))
+        """Run every query in every service and fuse the rankings, duplicates merged. ``into`` is
+        the pool to fill, for a caller that wants to look at it before every service is done."""
+        pool = CandidatePool() if into is None else into
+        report = SearchReport(per_query=[0] * len(queries))
         answered: set[str] = set()
         progress: dict[str, ServiceProgress] = {}
         # OpenAlex runs two lists of searches at once; it is done when both are.

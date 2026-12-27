@@ -20,8 +20,9 @@ their counts and the rules are saved with the review, so it can be checked and r
 
 import asyncio
 import logging
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from collections.abc import Callable, Coroutine, Mapping, Sequence
+from dataclasses import asdict, dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -137,6 +138,10 @@ def checked_quote(abstract: str | None, quote: str) -> str:
     return found[0].quote if found else ""
 
 
+def _saved(record: PaperMetadata) -> dict[str, Any]:
+    return record.model_dump(mode="json", exclude={"references"})
+
+
 def _best_first(rated: Rated) -> int:
     return -rated.score
 
@@ -191,6 +196,64 @@ def final_counts(papers: Sequence[ReviewPaper], unique: int) -> dict[str, Any]:
         "unrated": sum(s is None for s in scores),
         "not_screened": unique - from_search,
     }
+
+
+def _shown(candidate: Candidate) -> tuple[str, str]:
+    """What a rating is based on."""
+    return candidate.record.title, candidate.record.abstract or ""
+
+
+class FirstRatings:
+    """The first ratings of a review. An abstract is sent to be rated once, however often its
+    paper is asked about, so reading can start before the last search has answered. A paper whose
+    title or abstract has changed since is rated again."""
+
+    def __init__(
+        self, rate: Callable[[Sequence[Candidate]], Coroutine[Any, Any, list[Rated]]]
+    ) -> None:
+        self._rate = rate
+        self._asked: dict[tuple[str, str], tuple[asyncio.Task[list[Rated]], int]] = {}
+
+    def begin(self, candidates: Sequence[Candidate]) -> list[asyncio.Task[list[Rated]]]:
+        """Send those that were not sent yet. Returns what is being waited for."""
+        fresh = [c for c in candidates if _shown(c) not in self._asked]
+        for start in range(0, len(fresh), SCREEN_BATCH):
+            batch = fresh[start : start + SCREEN_BATCH]
+            task = asyncio.get_running_loop().create_task(self._rate(batch))
+            # A failure is dealt with in ``of``, if the paper is asked about at all.
+            task.add_done_callback(lambda done: done.cancelled() or done.exception())
+            self._asked |= {_shown(c): (task, n) for n, c in enumerate(batch)}
+        return list(dict.fromkeys(self._asked[_shown(c)][0] for c in candidates))
+
+    async def of(
+        self, candidates: Sequence[Candidate], on_read: Callable[[int], None]
+    ) -> list[Rated]:
+        """A rating for each. ``on_read`` is told how many have been read so far. Raises
+        AIProviderError when none could be."""
+        tasks = self.begin(candidates)
+        places = [self._asked[_shown(c)] for c in candidates]
+
+        def tell(_: object = None) -> None:
+            on_read(sum(task.done() for task, _ in places))
+
+        for task in tasks:
+            task.add_done_callback(tell)
+        tell()
+        outcomes = await asyncio.gather(*tasks, return_exceptions=True)
+        errors = [o for o in outcomes if isinstance(o, BaseException)]
+        for error in errors:
+            if not isinstance(error, AIProviderError):
+                raise error
+        if tasks and len(errors) == len(tasks):
+            raise errors[0]  # nothing could be rated: say why rather than show an empty review
+        return [
+            Rated(c, None) if task.exception() else replace(task.result()[n], candidate=c)
+            for c, (task, n) in zip(candidates, places, strict=True)
+        ]
+
+    def stop(self) -> None:
+        for task, _ in self._asked.values():
+            task.cancel()
 
 
 class ReviewRunner:
@@ -317,68 +380,104 @@ class ReviewRunner:
 
         live = self._live.setdefault(review_id, {})
 
-        def searching(services: dict[str, ServiceProgress]) -> None:
-            live["services"] = {name: asdict(service) for name, service in services.items()}
-
-        def read(count: int, *, again: bool = False) -> None:
-            live["rechecked" if again else "read"] += count
-
-        pool, report = await self._search.search(queries, years, searching)
-        if not len(pool):
-            if report.failed:
-                raise search_unavailable(
-                    "Some paper search services didn't answer and the others found nothing.", report
-                )
-            raise NoPapersError(
-                "The searches found no papers. Try a broader question or a wider range of years."
-            )
         first_limit, cited_limit = DEPTHS.get(depth, DEPTHS["quick"])
         first_checks, cited_checks = CHECKED.get(depth, CHECKED["quick"])
-        ranked = pool.ranked()
-        first = ranked[:first_limit]
-        await self._search.confirm_arxiv(first)
-        stats = search_counts(report, pool, len(first))
-        live.update(read=0, to_read=len(first), rechecked=0, to_recheck=0)
-        await self._update(review_id, stats)
+        ratings = FirstRatings(partial(self._rate, question, criteria))
+        pool = CandidatePool()
+        ahead: asyncio.Task[None] | None = None
+        searched = False
 
-        async def rate(candidates: Sequence[Candidate], checks: int) -> list[Rated]:
-            rated = await self._screen(question, criteria, candidates, read)
+        async def read_ahead() -> None:
+            """Start on the papers OpenAlex found while the slower services are still searching.
+            The best ones seldom change after it, and only a small model's ratings are cheap
+            enough to have a few of them go unused."""
+            best = pool.ranked()[:first_limit]
+            trial = await ratings.of(best[:SCREEN_BATCH], lambda _: None)
+            if not searched and not all(r.checked for r in trial):
+                ratings.begin(best)
+
+        def searching(services: dict[str, ServiceProgress]) -> None:
+            nonlocal ahead
+            live["services"] = {name: asdict(service) for name, service in services.items()}
+            found = services.get("openalex")
+            # What is left for the night is asked for once everything is known.
+            if ahead is None and found and found.state == "done" and tonight() is None:
+                ahead = asyncio.get_running_loop().create_task(read_ahead())
+                ahead.add_done_callback(lambda done: done.cancelled() or done.exception())
+
+        def read(count: int) -> None:
+            live["read"] = count
+
+        def read_again(count: int) -> None:
+            live["rechecked"] += count
+
+        async def rate(candidates: list[Candidate], checks: int) -> list[Rated]:
+            rated = await self._rate_and_confirm(ratings, candidates, read)
             # Best first; papers rated the same stay in the order the searches ranked them.
             unsure = sorted((r for r in rated if not r.checked and r.score > 0), key=_best_first)
             live.update(rechecked=0, to_recheck=len(unsure[:checks]))
-            return await self._check(question, criteria, rated, unsure[:checks], read)
+            return await self._check(question, criteria, rated, unsure[:checks], read_again)
 
-        rated = await rate(first, first_checks)
-        # The strongest model's ratings go first: every citation followed starts from these.
-        seeds = [
-            r.candidate.record
-            for r in sorted(rated, key=lambda r: (not r.checked, -r.score))
-            if r.score >= RELEVANT and not r.candidate.record.retracted
-        ]
-        extra: list[Candidate] = []
-        if seeds and cited_limit:
-            live.update(read=0, to_read=0, rechecked=0, to_recheck=0)
-            await self._update(review_id, {**stats, "stage": "citations"})
-            topic = " ".join([question, *queries])
-            screened = CandidatePool()
-            for candidate in first:
-                screened.add(candidate.record, "search")
-            extra = await self._search.follow_citations(
-                seeds, screened, years, topic, cited_limit, report
-            )
-            await self._search.confirm_arxiv(extra)
-            for candidate in extra:
-                # A search may have found it too, further down than the screening reached.
-                earlier = pool.find(candidate.record)
-                if earlier is not None:
-                    candidate.sources |= earlier.sources
-            live.update(read=0, to_read=len(extra))
-            rated += await rate(extra, cited_checks)
+        details: asyncio.Task[None] | None = None
+        try:
+            _, report = await self._search.search(queries, years, searching, into=pool)
+            searched = True
+            if not len(pool):
+                if report.failed:
+                    raise search_unavailable(
+                        "Some paper search services didn't answer and the others found nothing.",
+                        report,
+                    )
+                raise NoPapersError(
+                    "The searches found no papers. Try a broader question or a wider range of "
+                    "years."
+                )
+            first = pool.ranked()[:first_limit]
+            stats = search_counts(report, pool, len(first))
+            live.update(read=0, to_read=len(first), rechecked=0, to_recheck=0)
+            await self._update(review_id, stats)
+            rated = await rate(first, first_checks)
+            # The strongest model's ratings go first: every citation followed starts from these.
+            seeds = [
+                r.candidate.record
+                for r in sorted(rated, key=lambda r: (not r.checked, -r.score))
+                if r.score >= RELEVANT and not r.candidate.record.retracted
+            ]
+            # The publishers' details change nothing that comes next, so nothing waits for them
+            # until the end.
+            worth = [r.candidate for r in rated if r.score >= RELATED]
+            details = asyncio.get_running_loop().create_task(self.use_publisher_details(worth))
+            if seeds and cited_limit:
+                live.update(read=0, to_read=0, rechecked=0, to_recheck=0)
+                await self._update(review_id, {**stats, "stage": "citations"})
+                topic = " ".join([question, *queries])
+                screened = CandidatePool()
+                for candidate in first:
+                    screened.add(candidate.record, "search")
+                extra = await self._search.follow_citations(
+                    seeds, screened, years, topic, cited_limit, report
+                )
+                for candidate in extra:
+                    # A search may have found it too, further down than the screening reached.
+                    earlier = pool.find(candidate.record)
+                    if earlier is not None:
+                        candidate.sources |= earlier.sources
+                live.update(read=0, to_read=len(extra))
+                more = await rate(extra, cited_checks)
+                rated += more
+                worth = [r.candidate for r in more if r.score >= RELATED]
+                details = asyncio.get_running_loop().create_task(self._then_details(details, worth))
 
-        await self.use_publisher_details([r.candidate for r in rated if r.score >= RELATED])
-        papers = [self._paper(review_id, r) for r in rated]
-        await self._update(review_id, {**stats, "stage": "themes"})
-        themes = await self._themes(question, papers)
+            papers = [self._paper(review_id, r) for r in rated]
+            await self._update(review_id, {**stats, "stage": "themes"})
+            themes, _ = await asyncio.gather(self._themes(question, papers), details)
+        finally:
+            searched = True
+            ratings.stop()
+            if details is not None:
+                details.cancel()
+        for paper, result in zip(papers, rated, strict=True):
+            paper.record = _saved(result.candidate.record)
 
         stats |= final_counts(papers, len(pool))
         async with self._sessions() as session:
@@ -389,38 +488,75 @@ class ReviewRunner:
             session.add_all(papers)
             await session.commit()
 
-    async def _screen(
+    async def _rate_and_confirm(
+        self,
+        ratings: FirstRatings,
+        candidates: Sequence[Candidate],
+        on_read: Callable[[int], None],
+    ) -> list[Rated]:
+        """The first ratings, and arXiv's word on the titles. The few papers whose title turns out
+        to be another's are rated again, which is quicker than having all of them wait for arXiv.
+        """
+        if tonight() is not None:
+            await self._search.confirm_arxiv(candidates)
+            return await ratings.of(candidates, on_read)
+        reading = asyncio.get_running_loop().create_task(ratings.of(candidates, on_read))
+        try:
+            await self._search.confirm_arxiv(candidates)
+            await reading
+        finally:
+            reading.cancel()
+        return await ratings.of(candidates, on_read)
+
+    async def _then_details(
+        self, earlier: asyncio.Task[None], candidates: Sequence[Candidate]
+    ) -> None:
+        """One after the other, as Crossref limits how often it is asked."""
+        await earlier
+        await self.use_publisher_details(candidates)
+
+    async def _rate(
+        self,
+        question: str,
+        criteria: Sequence[str],
+        batch: Sequence[Candidate],
+        *,
+        closely: bool = False,
+    ) -> list[Rated]:
+        request = ScreenRequest(
+            question, criteria, [_as_candidate(c) for c in batch], closely=closely
+        )
+        async with self._slots if tonight() is None else self._night_slots:
+            draft = await self._explainer.screen_papers(request)
+        ratings: dict[int, PaperRating] = {}
+        for rating in draft.ratings:
+            if 1 <= rating.number <= len(batch):
+                # Before anything uses it, so no citations are followed from a title alone.
+                score = within_evidence(rating.score, batch[rating.number - 1].record.abstract)
+                held = rating.model_copy(update={"score": score})
+                ratings.setdefault(rating.number, held)
+        return [
+            Rated(c, ratings.get(n), checked=not draft.first_pass or n not in ratings)
+            for n, c in enumerate(batch, 1)
+        ]
+
+    async def _rate_closely(
         self,
         question: str,
         criteria: Sequence[str],
         candidates: Sequence[Candidate],
         on_read: Callable[[int], None],
-        *,
-        closely: bool = False,
     ) -> list[Rated]:
+        """The strongest model's ratings."""
         batches = [
             candidates[start : start + SCREEN_BATCH]
             for start in range(0, len(candidates), SCREEN_BATCH)
         ]
 
         async def one(batch: Sequence[Candidate]) -> list[Rated]:
-            request = ScreenRequest(
-                question, criteria, [_as_candidate(c) for c in batch], closely=closely
-            )
-            async with self._slots if tonight() is None else self._night_slots:
-                draft = await self._explainer.screen_papers(request)
+            rated = await self._rate(question, criteria, batch, closely=True)
             on_read(len(batch))
-            ratings: dict[int, PaperRating] = {}
-            for rating in draft.ratings:
-                if 1 <= rating.number <= len(batch):
-                    # Before anything uses it, so no citations are followed from a title alone.
-                    score = within_evidence(rating.score, batch[rating.number - 1].record.abstract)
-                    held = rating.model_copy(update={"score": score})
-                    ratings.setdefault(rating.number, held)
-            return [
-                Rated(c, ratings.get(n), checked=not draft.first_pass or n not in ratings)
-                for n, c in enumerate(batch, 1)
-            ]
+            return rated
 
         outcomes = await asyncio.gather(*(one(b) for b in batches), return_exceptions=True)
         errors = [o for o in outcomes if isinstance(o, BaseException)]
@@ -440,17 +576,13 @@ class ReviewRunner:
         criteria: Sequence[str],
         rated: list[Rated],
         chosen: Sequence[Rated],
-        on_read: Callable[..., None],
+        on_read: Callable[[int], None],
     ) -> list[Rated]:
         """``rated``, with the strongest model's rating of the ``chosen`` in place of the first
         one. Where it gives none, the first rating stands and stays marked as such."""
         try:
-            again = await self._screen(
-                question,
-                criteria,
-                [r.candidate for r in chosen],
-                lambda count: on_read(count, again=True),
-                closely=True,
+            again = await self._rate_closely(
+                question, criteria, [r.candidate for r in chosen], on_read
             )
         except AIProviderError:
             logger.info("review.check_failed")
@@ -465,9 +597,7 @@ class ReviewRunner:
             Candidate(PaperMetadata.model_validate(p.record), set(p.sources), found_by=p.found_by)
             for p in papers
         ]
-        rated = await self._screen(
-            review.question, review.criteria, chosen, lambda _: None, closely=True
-        )
+        rated = await self._rate_closely(review.question, review.criteria, chosen, lambda _: None)
         for paper, result in zip(papers, rated, strict=True):
             if result.rating is not None:
                 set_rating(paper, result.rating)
@@ -514,7 +644,7 @@ class ReviewRunner:
         candidate, record = rated.candidate, rated.candidate.record
         paper = ReviewPaper(
             review_id=review_id,
-            record=record.model_dump(mode="json", exclude={"references"}),
+            record=_saved(record),
             sources=sorted(candidate.sources),
             found_by=candidate.found_by,
             score=None,

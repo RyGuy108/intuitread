@@ -9,6 +9,7 @@ papers it passed over are listed under the map, so the reader can add them. With
 (demo mode) the most cited of the closest matches are taken, oldest first.
 """
 
+import asyncio
 import math
 from collections import Counter
 from collections.abc import Callable, Sequence
@@ -75,7 +76,7 @@ class MapPreview:
 class MapProgress:
     """What the finder is doing now, for the reader waiting on it."""
 
-    # "planning", "searching", "citations", "checking" or "choosing", in that order.
+    # "planning", "searching", "citations" or "choosing", in that order.
     step: str = "planning"
     queries: list[str] = field(default_factory=list)
     services: dict[str, ServiceProgress] = field(default_factory=dict)
@@ -92,10 +93,16 @@ class ReadingMapFinder:
         self._search = search
 
     async def candidates(
-        self, topic: str, queries: Sequence[str], watch: MapWatcher | None = None
+        self,
+        topic: str,
+        queries: Sequence[str],
+        watch: MapWatcher | None = None,
+        *,
+        confirmed: bool = True,
     ) -> tuple[list[Candidate], SearchReport, int]:
         """Papers to choose from, closest matches first, with what each service did and how many
-        papers the searches turned up in all."""
+        papers the searches turned up in all. Unless they are to be ``confirmed``, their titles
+        are still to be checked with arXiv."""
         years = (None, None)
         now = MapProgress("searching", queries=list(queries))
 
@@ -132,8 +139,8 @@ class ReadingMapFinder:
         chosen = [*ranked[:CLOSEST], *landmarks][:CANDIDATE_LIMIT]
         for candidate in chosen:
             candidate.cited_here = counts[candidate.record.openalex_id or ""]
-        tell(step="checking")
-        await self._search.confirm_arxiv(chosen)
+        if confirmed:
+            await self._search.confirm_arxiv(chosen)
         tell(step="choosing", shortlist=len(chosen))
         return chosen, report, len(pool)
 
@@ -151,14 +158,25 @@ class ReadingMapFinder:
         plan = await explainer.plan_review(ReviewPlanRequest(topic))
         # The reader's own words are always one of the searches.
         queries = clean_queries([topic, *plan.queries], topic)
-        found, report, total = await self.candidates(topic, queries, watch)
+        found, report, total = await self.candidates(topic, queries, watch, confirmed=False)
         request = ReadingMapRequest(
             topic=topic,
             candidates=[as_map_candidate(c) for c in found],
             count=count,
             level=level,
         )
-        draft = await explainer.reading_map(request)
+        # The AI chooses while arXiv is asked about the titles, which can take 20 seconds. In the
+        # rare case that a title was another paper's, it chooses again.
+        choosing = asyncio.get_running_loop().create_task(explainer.reading_map(request))
+        try:
+            await self._search.confirm_arxiv(found)
+            shown = [as_map_candidate(c) for c in found]
+            if shown == request.candidates:
+                draft = await choosing
+            else:
+                draft = await explainer.reading_map(replace(request, candidates=shown))
+        finally:
+            choosing.cancel()
         papers: list[CheckedPaper] = []
         seen: set[int] = set()
         for pick in draft.picks:
