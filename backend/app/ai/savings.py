@@ -1,8 +1,9 @@
-"""Ways to spend less on AI, each behind a switch of its own, and all of them off to begin with.
+"""Ways to spend less on AI, each behind a switch of its own.
 
-None changes anything until it is switched on, under AI model in the app or with ``AI_SAVINGS`` in
-.env, so that each can be compared with today's answers first (``python -m app.compare_savings``).
-What is chosen in the app is kept in ``<storage>/settings/savings.json`` and holds from then on.
+Those in ``ACCEPTED`` are on to begin with. None of the others changes anything until it is switched
+on, under AI model in the app or with ``AI_SAVINGS`` in .env, so that each can be compared with
+today's answers first (``python -m app.compare_savings``). What is chosen in the app is kept in
+``<storage>/settings/savings.json`` and holds from then on.
 """
 
 import logging
@@ -33,6 +34,8 @@ class Saving(StrEnum):
     SENTENCE_NUMBERS = "sentence-numbers"
     REUSE = "reuse"
     SHORT_RULES = "short-rules"
+    # Not a saving: it is here to be checked in the same way.
+    PLAIN_TERMS = "plain-terms"
 
 
 @dataclass(frozen=True)
@@ -95,8 +98,8 @@ SAVINGS: dict[Saving, SavingInfo] = {
     ),
     Saving.LOW_EFFORT: SavingInfo(
         6,
-        "Less thinking for the Guide and summary",
-        "The Guide and the summary are written with low effort instead of medium.",
+        "Less thinking for the summary",
+        "The summary is written with low effort instead of medium. The Guide stays as it is.",
         "Write the summary of a hard paper with this off, then press Refresh with it on.",
         "Wrong numbers, a result told without its condition, or terms left unexplained.",
     ),
@@ -163,7 +166,22 @@ SAVINGS: dict[Saving, SavingInfo] = {
         "Ask for a derivation and for something the paper does not cover.",
         "Outside knowledge told as the paper's, missing quotes, or unexplained terms.",
     ),
+    Saving.PLAIN_TERMS: SavingInfo(
+        28,
+        "Clearer answers: explain every term, at every level",
+        "Not a saving. Answers and explanations start in everyday words and say what each term, "
+        "symbol and named result means where it first appears, at Expert too. They get a little "
+        "longer, so they cost slightly more.",
+        "Set the level to Expert and ask for a derivation, then give the answer to someone "
+        "outside the field.",
+        "A step or condition that went missing, a wrong explanation of a term, or explanations "
+        "that get in an expert's way.",
+    ),
 }
+
+
+# Checked and accepted by Ryan: on unless AI_SAVINGS or a choice in the app says otherwise.
+ACCEPTED = (Saving.LOW_EFFORT,)
 
 
 class SavedSavings(BaseModel):

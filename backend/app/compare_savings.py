@@ -50,7 +50,6 @@ from app.ai.base import (
     ListedPaper,
     MapCandidate,
     PaperContext,
-    PrereqRequest,
     ReadingMapRequest,
     ReviewPlanRequest,
     SourcePaper,
@@ -66,7 +65,7 @@ from app.ai.paper_view import split_appendix
 from app.ai.pricing import Tokens, cost_usd
 from app.ai.prompts import list_block, paper_block
 from app.ai.savings import Saving
-from app.compare_drafts import CHARS_PER_TOKEN, Source, _object, guide_text, load, summary_text
+from app.compare_drafts import CHARS_PER_TOKEN, Source, _object, load, summary_text
 from app.core.config import Settings, get_settings
 from app.providers.base import ProviderResponseError
 from app.providers.openalex import OpenAlexProvider
@@ -76,9 +75,9 @@ from app.services.library_search import sentence_spans
 from app.services.passages import question_passages
 from app.services.structured_summary import cite_points
 
-LIMIT = 30.0
-# The Guide and summary are long, so only the first few papers get theirs written twice.
-DRAFTED = 4
+LIMIT = 40.0
+# A summary is long, so only the first papers get theirs written twice.
+DRAFTED = 8
 MAP_SIZE = 8
 # "After a break" needs a reader who asked something before; the others get the same.
 MEMORY = "The reader asked what the paper is about and got a short overview."
@@ -91,19 +90,35 @@ class Arm:
     name: str
     on: frozenset[Saving] = frozenset()
     hard: bool = False
+    # Raised when the way itself changes, so that its old answers are not taken for new ones.
+    version: int = 1
+
+    @property
+    def key(self) -> str:
+        return self.name if self.version == 1 else f"{self.name} {self.version}"
 
 
 TODAY, AGAIN = Arm("today"), Arm("again")
 HARD_TODAY = Arm("hard today", hard=True)
 HARD_NEW = Arm(Saving.THINK_HARDER.value, frozenset({Saving.THINK_HARDER}), hard=True)
 APPENDIX = Arm(Saving.APPENDIX.value, frozenset({Saving.APPENDIX}))
-_ALONE = (Saving.AFTER_BREAK, Saving.SHORT_ANSWERS, Saving.SENTENCE_NUMBERS, Saving.SHORT_RULES)
+_ALONE = (Saving.SHORT_ANSWERS, Saving.SENTENCE_NUMBERS, Saving.SHORT_RULES)
 ALONE = tuple(Arm(saving.value, frozenset({saving})) for saving in _ALONE)
 # Those that change an everyday answer, all at once: each may be fine and the sum too much.
 TOGETHER = Arm(
     "together",
     frozenset({Saving.APPENDIX, Saving.SHORT_ANSWERS, Saving.SENTENCE_NUMBERS, Saving.SHORT_RULES}),
 )
+
+# These came later and are graded apart, beside the same two answers of today, so that what was
+# graded before is not paid for again. The first took the place of an earlier way.
+AFTER_BREAK_BEFORE = Arm(Saving.AFTER_BREAK.value, frozenset({Saving.AFTER_BREAK}))
+AFTER_BREAK = replace(AFTER_BREAK_BEFORE, version=2)
+PLAIN = Arm(Saving.PLAIN_TERMS.value, frozenset({Saving.PLAIN_TERMS}))
+PLAIN_SHORT = Arm("plain-short", frozenset({Saving.PLAIN_TERMS, Saving.SHORT_ANSWERS}))
+LATER = (AFTER_BREAK, PLAIN, PLAIN_SHORT)
+# Today's two answers as they were graded beside those.
+TODAY_LATER, AGAIN_LATER = "today, later", "again, later"
 
 
 def arms_for(paper: PaperContext, ask: Ask) -> list[Arm]:
@@ -305,6 +320,11 @@ class Kept:
 
         return record
 
+    def written(self, kind: str, about: Iterable[str]) -> int | None:
+        """When something was finished, on a clock that only serves to put things in order."""
+        path = self._path(kind, about)
+        return path.stat().st_mtime_ns if path.exists() else None
+
     def _path(self, kind: str, about: Iterable[str]) -> Path:
         # Another question or model is another item.
         mark = hashlib.sha256("\n".join(about).encode()).hexdigest()[:20]
@@ -478,7 +498,7 @@ class Comparison:
             test, context = papers[at]
             await one(test.title, lambda: self._paper(test, context))
             if at < DRAFTED:
-                about = f"Guide and summary, {test.title}"
+                about = f"Summary, {test.title}"
                 await one(about, lambda: self._drafts(test, context))
 
         async def sort_out(asked: TestList, records: list[MapCandidate]) -> None:
@@ -504,6 +524,9 @@ class Comparison:
             self.results.problems.append(note)
             if not isinstance(error, SpentUpError):
                 self._say(f"Not done: {note}")
+
+    def _key(self, arm: Arm, about: Sequence[str]) -> list[str]:
+        return [*self._models, arm.key, *about]
 
     async def _answer(
         self,
@@ -537,7 +560,7 @@ class Comparison:
                 note=note,
             )
 
-        return await self._kept.once(Answer, "answer", [*self._models, arm.name, *about], write)
+        return await self._kept.once(Answer, "answer", self._key(arm, about), write)
 
     async def _paper(self, test: TestPaper, paper: PaperContext) -> None:
         for ask in test.asks:
@@ -547,7 +570,11 @@ class Comparison:
             )[:3]
             self.results.asked.append(asked)
 
-            async def answer(arm: Arm, ask: Ask = ask, asked: Asked = asked) -> None:
+            about = [test.arxiv_id, ask.question, ask.level]
+
+            async def answer(
+                arm: Arm, ask: Ask = ask, asked: Asked = asked, about: list[str] = about
+            ) -> None:
                 async def make(explainer: AnthropicExplainer) -> tuple[str, list[str], str]:
                     request = ChatRequest(ask.question, ask.level, memory=MEMORY, hard=arm.hard)
                     draft = await explainer.chat(paper, request)
@@ -556,7 +583,7 @@ class Comparison:
 
                 asked.answers[arm.name] = await self._answer(
                     arm,
-                    [test.arxiv_id, ask.question, ask.level],
+                    about,
                     make,
                     paper.pages,
                     # Today "Think harder" loads the paper into a model of its own.
@@ -565,8 +592,28 @@ class Comparison:
 
             # The first loads the paper, and the others that share its copy then read it.
             await answer(TODAY)
-            await self._all(answer(arm) for arm in arms_for(paper, ask) if arm is not TODAY)
-            await self._grade(asked, paper_block(paper), test.arxiv_id)
+            arms = arms_for(paper, ask)
+            await self._all(answer(arm) for arm in (*arms[1:], *LATER))
+            source = paper_block(paper)
+            if self._kept.written("answer", self._key(AFTER_BREAK_BEFORE, about)) is not None:
+                arms.append(AFTER_BREAK_BEFORE)
+            later = {arm.name: asked.answers.pop(arm.name) for arm in LATER}
+            if AFTER_BREAK_BEFORE in arms:
+                await answer(AFTER_BREAK_BEFORE)  # reads the file
+            # The judge gets the answers in the order in which they were finished. A grading is
+            # found again by its text, so that order must be the same in every run.
+            arms.sort(key=lambda arm: self._kept.written("answer", self._key(arm, about)) or 0)
+            asked.answers = {arm.name: asked.answers[arm.name] for arm in arms}
+            await self._grade(asked, source, test.arxiv_id)
+            for graded in (asked.answers, asked.checked, asked.followed):
+                graded.pop(AFTER_BREAK_BEFORE.name, None)
+            beside = replace(asked, checked={}, followed={})
+            today = {TODAY_LATER: asked.answers[TODAY.name], AGAIN_LATER: asked.answers[AGAIN.name]}
+            beside.answers = today | later
+            await self._grade(beside, source, f"{test.arxiv_id} later")
+            asked.answers |= beside.answers
+            asked.checked |= beside.checked
+            asked.followed |= beside.followed
 
     async def _all(self, jobs: Iterable[Awaitable[None]]) -> None:
         """All of them, whatever becomes of one, and then the first thing that went wrong."""
@@ -616,7 +663,7 @@ class Comparison:
         )
 
     async def _drafts(self, test: TestPaper, paper: PaperContext) -> None:
-        """The summary and the Guide with less thinking (Saving.LOW_EFFORT)."""
+        """The summary with less thinking (Saving.LOW_EFFORT)."""
         level = Level.UNDERGRAD
         pages = list(paper.pages)
 
@@ -627,25 +674,14 @@ class Comparison:
             note = f"{cited.dropped} points had no quote in the paper." if cited.dropped else ""
             return summary_text(cited), [], note
 
-        async def guide(explainer: AnthropicExplainer) -> tuple[str, list[str], str]:
-            return guide_text(await explainer.prerequisites(paper, PrereqRequest(level))), [], ""
-
         light = Arm(Saving.LOW_EFFORT.value, frozenset({Saving.LOW_EFFORT}))
-        reader = LEVEL_GUIDE[level]
-        for name, make, task in (
-            ("Summary", summary, f"A structured summary of the paper for {reader}."),
-            (
-                "Guide",
-                guide,
-                "A guide to read before the paper: the concepts to know, and earlier papers to "
-                f"read, for {reader}.",
-            ),
-        ):
-            about = [test.arxiv_id, name]
-            today = await self._answer(TODAY, about, make)
-            new = await self._answer(light, about, make)
-            versus = Versus(Saving.LOW_EFFORT, f"{name}: {test.title}", task, today, new)
-            await self._versus(versus, paper_block(paper))
+        task = f"A structured summary of the paper for {LEVEL_GUIDE[level]}."
+        about = [test.arxiv_id, "Summary"]
+        # The way without the saving: since it was accepted, the app itself writes the other.
+        today = await self._answer(TODAY, about, summary)
+        new = await self._answer(light, about, summary)
+        versus = Versus(Saving.LOW_EFFORT, f"Summary: {test.title}", task, today, new)
+        await self._versus(versus, paper_block(paper))
 
     async def _list(self, test: TestList, records: list[MapCandidate]) -> None:
         papers = [
@@ -876,9 +912,14 @@ def estimate(
                 total += price(reader, cache_read=size, output=HARD_TOKENS)
             total += price(strong, cache_read=size, input=700 * arms, output=CHECK_TOKENS)
             total += price(strong, input=700 * arms, output=FOLLOW_TOKENS)
+            # Those that came later, and their own grading beside today's.
+            total += price(reader, input=5_000, output=ANSWER_TOKENS)
+            total += 2 * price(reader, cache_read=size, output=ANSWER_TOKENS)
+            total += price(strong, cache_read=size, input=3_500, output=CHECK_TOKENS // 2)
+            total += price(strong, input=3_500, output=FOLLOW_TOKENS // 2)
         if at < DRAFTED:
-            total += price(reader, cache_write_5m=size, output=4 * 2_600)
-            total += 2 * price(strong, input=size + 5_000, output=2_500)
+            total += price(reader, cache_write_5m=size, output=2 * 2_600)
+            total += price(strong, input=size + 5_000, output=2_500)
     size = 18_000  # a list of forty abstracts
     total += lists * (
         price(strong, cache_write_5m=2 * size, output=6 * 1_500)

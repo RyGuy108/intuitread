@@ -132,7 +132,7 @@ from app.ai.prompts import (
     theme_instruction,
 )
 from app.ai.savings import Saving
-from app.services.passages import closest, question_passages
+from app.services.passages import closest, question_pages
 
 LOW, MEDIUM, HIGH = "low", "medium", "high"
 # IntuitRead's own choice for each task (see ``_effort_for``), instead of one level for all.
@@ -618,7 +618,10 @@ class HostedExplainer(ABC):
         self._from_passages: dict[str, float] = {}
 
     async def explain(self, paper: PaperContext, request: ExplainRequest) -> ExplainDraft:
-        question = Question(explain_instruction(request), request.image_png)
+        question = Question(
+            explain_instruction(request, plain=Saving.PLAIN_TERMS in self.savings),
+            request.image_png,
+        )
         out = await self._call(
             paper,
             question,
@@ -635,7 +638,9 @@ class HostedExplainer(ABC):
         short = Saving.SHORT_ANSWERS in self.savings
         # An answer about attached documents can't be asked for again at length: they are not kept.
         short = short and not request.hard and not request.attachments
-        question = Question(chat_instruction(request, short=short))
+        question = Question(
+            chat_instruction(request, short=short, plain=Saving.PLAIN_TERMS in self.savings)
+        )
         if Saving.AFTER_BREAK in self.savings:
             quick = await self._chat_from_passages(paper, request, question)
             if quick is not None:
@@ -663,16 +668,11 @@ class HostedExplainer(ABC):
         if sum(len(text) for _, text in paper.pages) < 3 * PASSAGE_CHARS:
             return None
         asked = f"{request.question} {(request.focus_text or '')[:1000]}"
-        found = question_passages(paper.pages, asked, max_chars=PASSAGE_CHARS)
+        found = question_pages(paper.pages, asked, max_chars=PASSAGE_CHARS)
         if not found:
             return None  # "why?" shares no words with anything
-        shown: dict[int, list[str]] = {}
-        for page, text in found:
-            shown.setdefault(page, []).append(text)
         start, opening = paper.pages[0]
-        pages = [(start, f"{opening[:OPENING_CHARS]} [...]")]
-        pages += [(page, " [...] ".join(texts)) for page, texts in sorted(shown.items())]
-        part = replace(paper, pages=pages)
+        part = replace(paper, pages=[(start, f"{opening[:OPENING_CHARS]} [...]"), *found])
         self._from_passages[paper.paper_id] = now
         draft = await self._send_as(
             PassageDraft,
@@ -825,8 +825,10 @@ class HostedExplainer(ABC):
                 return out, True
             except AIRefusedError:
                 pass  # as with the notes: the small model turns some biology papers away
-        # "Go deeper" asks for more than the first try had, never for less.
-        light = Saving.LOW_EFFORT in self.savings and not request.deeper
+        # "Go deeper" asks for more than the first try had, never for less. The Guide always gets
+        # the usual thought: with less it left out terms and a key paper.
+        summary = isinstance(request, SummaryRequest)
+        light = summary and Saving.LOW_EFFORT in self.savings and not request.deeper
         out = await self._call(paper, Question(usual), task, light=light, on_start=request.on_start)
         return out, False
 

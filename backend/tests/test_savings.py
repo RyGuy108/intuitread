@@ -23,6 +23,7 @@ from app.ai.base import (
     DraftClaim,
     Excerpt,
     Explainer,
+    ExplainRequest,
     Level,
     ListChatRequest,
     ListContext,
@@ -35,6 +36,7 @@ from app.ai.base import (
     Stance,
     SummaryRequest,
     TakePoint,
+    Target,
     ThemeRequest,
 )
 from app.ai.demo_explainer import DemoExplainer
@@ -43,8 +45,9 @@ from app.ai.overnight import Overnight, overnight
 from app.ai.paper_view import MARK, split_appendix, view
 from app.ai.pricing import Tokens, cost_usd
 from app.ai.prompts import SHORT_ANSWER, SHORT_SYSTEM_PROMPT, SYSTEM_PROMPT
-from app.ai.savings import SAVINGS, Saving, Savings, parse_savings
+from app.ai.savings import ACCEPTED, SAVINGS, Saving, Savings, parse_savings
 from app.services.evidence_validator import validate_quotes
+from app.services.passages import question_pages
 from app.services.reused_answers import request_key
 from tests.pdf_factory import make_pdf
 from tests.test_ai_costs import HAIKU, OPUS, SONNET, _usage
@@ -167,13 +170,13 @@ APPENDIX_PAPER = PaperContext(
 # The switches -----------------------------------------------------------------------------------
 
 
-def test_every_saving_is_off_until_it_is_chosen(client: TestClient) -> None:
-    assert client.get("/api/v1/ai/status").json()["savings"] == []
+def test_only_what_was_accepted_is_on_until_more_is_chosen(client: TestClient) -> None:
+    assert client.get("/api/v1/ai/status").json()["savings"] == ["low-effort"]
     settings = client.get("/api/v1/ai/model").json()
     assert [s["number"] for s in settings["savings"]] == [
-        1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22,
+        1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28,
     ]  # fmt: skip
-    assert not any(s["on"] for s in settings["savings"])
+    assert [s["id"] for s in settings["savings"] if s["on"]] == list(ACCEPTED)
     assert set(SAVINGS) == set(Saving)
 
 
@@ -252,7 +255,7 @@ def test_think_harder_reads_the_copy_that_is_there() -> None:
 
 
 @pytest.mark.parametrize("effort", ["recommended", "xhigh"])
-def test_the_guide_and_summary_take_less_thought(effort: str) -> None:
+def test_the_summary_takes_less_thought_and_the_guide_does_not(effort: str) -> None:
     claude = Claude()
     explainer = make(claude, Saving.LOW_EFFORT, effort=effort)
 
@@ -265,7 +268,7 @@ def test_the_guide_and_summary_take_less_thought(effort: str) -> None:
     turns = [c["messages"][1]["output_config"]["effort"] if c["messages"][1:] else None
              for c in claude.calls]  # fmt: skip
     # A level the reader chose stands, and "Go deeper" is never given less.
-    assert turns == ([LOW, LOW, None] if effort == "recommended" else [None] * 3)
+    assert turns == ([LOW, None, None] if effort == "recommended" else [None] * 3)
 
 
 def test_maps_and_themes_go_to_the_reading_model() -> None:
@@ -441,6 +444,42 @@ def test_the_model_can_ask_for_the_whole_paper() -> None:
     claude = Claude({"need_paper": True, "organize": False, "answer": "", "quotes": []}, ANSWER)
     draft = asyncio.run(make(claude, Saving.AFTER_BREAK).chat(LONG_PAPER, BACK))
     assert (draft.answer, len(claude.calls)) == ("A", 2)
+
+
+def test_a_passage_goes_along_with_what_stands_around_it() -> None:
+    settings = (
+        "Unless noted otherwise, we use a batch size of 64 and a learning rate of 1e-6.\n"
+        "For the short posts we use 0.5 there."
+    )
+    pages = [*((n, FILLER) for n in range(1, 9)), (9, settings)]
+    question = "Which batch size and learning rate did they use, and did any task differ?"
+    assert (9, settings) in question_pages(pages, question, max_chars=5_000)
+    # A page that is too long gives its passages alone.
+    long = [(1, FILLER), (2, f"{settings} {FILLER * 4}")]
+    [(page, text)] = question_pages(long, question, max_chars=2_000)
+    assert (page, "batch size of 64" in text, len(text) < 2_000) == (2, True, True)
+
+
+# Clearer answers --------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("level", list(Level))
+def test_terms_are_explained_at_every_level(level: Level) -> None:
+    explained = ExplainRequest(Target.SELECTION, level, 1, "It was seven.")
+    for on in (False, True):
+        claude = Claude()
+        explainer = make(claude, *([Saving.PLAIN_TERMS] if on else []))
+        asyncio.run(explainer.chat(PAPER, ChatRequest("What was measured?", level)))
+        asyncio.run(explainer.explain(PAPER, explained))
+        assert ["last year of high school" in sent_text(call) for call in claude.calls] == [on] * 2
+
+
+def test_clear_and_short_go_together() -> None:
+    claude = Claude()
+    explainer = make(claude, Saving.PLAIN_TERMS, Saving.SHORT_ANSWERS)
+    asyncio.run(explainer.chat(PAPER, ChatRequest("What was measured?", Level.EXPERT)))
+    asked = sent_text(claude.calls[0])
+    assert "about 120 words" in asked and "last year of high school" in asked
 
 
 # Chat in a review or map ------------------------------------------------------------------------

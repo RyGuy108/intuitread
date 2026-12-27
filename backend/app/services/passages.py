@@ -350,6 +350,27 @@ def question_passages(
     return [(f.page_number or 0, f.text) for f in _spread(close, max_chars)]
 
 
+def question_pages(
+    pages: Sequence[tuple[int, str]], question: str, *, max_chars: int
+) -> list[tuple[int, str]]:
+    """What the paper says around the passages closest to a question, in the paper's order: their
+    whole pages while those fit, and then the passages alone. A passage by itself can end right
+    before the sentence that adds the exception."""
+    found: dict[int, list[str]] = defaultdict(list)
+    for number, text in question_passages(pages, question, max_chars=max_chars):
+        found[number].append(text)
+    whole = dict(pages)
+    left = max_chars
+    shown: dict[int, str] = {}
+    for number, texts in found.items():  # best first
+        for text in (whole[number], " [...] ".join(texts)):
+            if len(text) <= left:
+                shown[number] = text
+                left -= len(text)
+                break
+    return sorted(shown.items())
+
+
 def closest(texts: Sequence[str], query: str, limit: int) -> list[int]:
     """Which of the texts share the most with ``query``, best first, by position."""
     if not query_words(query):

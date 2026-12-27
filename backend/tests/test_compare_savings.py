@@ -16,11 +16,15 @@ from app.ai.base import AIUse, MapCandidate, PaperContext, Task
 from app.ai.pricing import Tokens
 from app.ai.savings import Saving
 from app.compare_savings import (
+    AFTER_BREAK_BEFORE,
     AGAIN,
+    AGAIN_LATER,
     HARD_NEW,
     HARD_TODAY,
     TODAY,
+    TODAY_LATER,
     TOGETHER,
+    Answer,
     Checked,
     Comparison,
     Kept,
@@ -174,15 +178,16 @@ def test_every_question_is_answered_every_way_and_graded_blind(tmp_path: Path) -
     assert results.problems == []
     hard, *_ = results.asked
     assert hard.ask.hard
-    alone = {"after-break", "short-answers", "sentence-numbers", "short-rules", "appendix"}
-    everyday = {TODAY.name, AGAIN.name, TOGETHER.name, *alone}
+    alone = {"short-answers", "sentence-numbers", "short-rules", "appendix"}
+    later = {"after-break", "plain-terms", "plain-short", TODAY_LATER, AGAIN_LATER}
+    everyday = {TODAY.name, AGAIN.name, TOGETHER.name, *alone, *later}
     assert set(hard.answers) == {*everyday, HARD_TODAY.name, HARD_NEW.name}
     assert set(hard.checked) == set(hard.followed) == set(hard.answers)
     assert set(results.asked[1].answers) == everyday
     # The quote that is not in the paper is counted, not shown.
     assert (len(hard.answers["today"].quotes), hard.answers["today"].dropped) == (1, 1)
     assert set(results.lists[0].answers) == {"today", "again", "list-chat"}
-    assert len(results.versus) == 4
+    assert len(results.versus) == 3
     assert results.draft_new and len(results.draft_new.verdicts) == 2
     assert results.night and results.night.cost == pytest.approx(results.night.day_cost / 2)
     assert kept.spent > 0
@@ -206,6 +211,26 @@ def test_a_second_run_pays_for_nothing(tmp_path: Path) -> None:
     assert second.asked[0].checked == first.asked[0].checked
 
 
+def test_what_an_earlier_version_paid_for_is_used_again(tmp_path: Path) -> None:
+    """Runs before the later ways had the first "after a break", and graded it with the rest."""
+    first, _ = compare(Claude(), tmp_path)
+    kept = Kept(tmp_path, 1000.0)
+    old = Answer(text="The answer of before.")
+    for asked in first.asked:
+        about = [SONNET, OPUS, AFTER_BREAK_BEFORE.key, CHOSEN[0][0].arxiv_id]
+        about += [asked.ask.question, asked.ask.level]
+        kept._path("answer", about).write_text(old.model_dump_json(), encoding="utf-8")
+    claude = Claude()
+    once, _ = compare(claude, tmp_path)
+    # The judge sees it once, with the answers it was graded with.
+    assert len(claude.calls) == 2 * len(first.asked)
+    assert all("The answer of before." in str(call["messages"]) for call in claude.calls)
+    assert all(a.answers["after-break"].text != old.text for a in once.asked)
+    again = Claude()
+    compare(again, tmp_path)
+    assert again.calls == []
+
+
 def test_it_stops_at_the_limit_and_goes_on_later(tmp_path: Path) -> None:
     claude = Claude()
     results, kept = compare(claude, tmp_path, limit=0.05)
@@ -226,7 +251,7 @@ def test_the_page_shows_every_pair_and_escapes_what_was_written(tmp_path: Path) 
     page = report(results, kept.spent, kept.limit, SONNET, OPUS)
     assert "<script>decays" not in page
     assert "&lt;script&gt;decays" in page
-    for number in (1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22):
+    for number in (1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28):
         assert f"<b>{number}. " in page
     for place in re.findall(r'data-from="([^"]+)"', page):
         assert f'<template id="{place}">' in page

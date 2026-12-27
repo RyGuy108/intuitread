@@ -94,8 +94,9 @@ class Settings(BaseSettings):
     # costs more to write but keeps answers fast between a reader's questions.
     anthropic_cache_ttl: Literal["5m", "1h"] = "1h"
     # Ways to spend less that are switched on (names in app.ai.savings, with commas between them, or
-    # "all"), until something else is chosen in the app. All are off until they have been checked.
-    ai_savings: str = ""
+    # "all"), until something else is chosen in the app. Only those that have been checked and
+    # accepted (app.ai.savings.ACCEPTED) are on by default.
+    ai_savings: str = "low-effort"
     # Lets the reader choose the AI in the app: the model, the effort, a key, or a model of their
     # own (experimental). The server then uses whatever key and address they enter, for everyone,
     # so turn it off before hosting IntuitRead for others.
