@@ -169,6 +169,8 @@ FROM_PICKS = {Saving.PAGE_PICKS, Saving.QUICK}
 FRESH = (NOW, AT_ONCE)
 # 33 once it was told to keep to the reasons that the paper gives.
 REASONED = Arm("at-once, reasons", AT_ONCE.on, sums=True)
+# Whole visits: every question about a paper, one after the other, from the passages picked so far.
+VISIT = Arm(Saving.VISIT.value, NOW.on | {Saving.VISIT}, sums=True)
 # The draft check is timed so many times each way: one run says little.
 DRAFT_RUNS = 3
 # Today's two answers as they were graded beside those.
@@ -216,6 +218,12 @@ class Answer(BaseModel):
     # Until its first word could be read, where that was timed.
     first_word: float | None = None
     note: str = ""
+
+
+class VisitRun(BaseModel):
+    """The questions about one paper in a row (Saving.VISIT), with what each really cost there."""
+
+    answers: list[Answer]
 
 
 class Fact(BaseModel):
@@ -553,6 +561,8 @@ class Results:
     fresh: list[Asked] = field(default_factory=list)
     # All those that 33 answers in another way than now, in NOW and REASONED.
     again: list[Asked] = field(default_factory=list)
+    # Every question once more, in a visit (VISIT) beside what is there in NOW and in 33.
+    visits: list[Asked] = field(default_factory=list)
     lists: list[Asked] = field(default_factory=list)
     versus: list[Versus] = field(default_factory=list)
     # The claims of the draft check, and what each way of checking said of them.
@@ -618,6 +628,18 @@ def picked_costs(uses: Sequence[AIUse], reader: str) -> tuple[float, float]:
         later += loaded if whole else at_hand
         seen.add(use.model)
     return first, later
+
+
+def visit_cost(uses: Sequence[AIUse]) -> float:
+    """What a question in a visit cost, from what was really loaded and read for it. The app keeps
+    the small model's copy for an hour, which the test does not."""
+    total = 0.0
+    for use in uses:
+        tokens = use.tokens
+        if "haiku" in use.model:
+            tokens = replace(tokens, cache_write_5m=0, cache_write_1h=tokens.cache_write_5m)
+        total += cost_usd(use.model, tokens) or 0.0
+    return total
 
 
 def shuffled(answers: dict[str, Answer], seed: str) -> tuple[dict[str, str], str]:
@@ -705,6 +727,7 @@ class Comparison:
         self.results.asked.sort(key=lambda a: order[a.title])
         self.results.fresh.sort(key=lambda a: order[a.title])
         self.results.again.sort(key=lambda a: order[a.title])
+        self.results.visits.sort(key=lambda a: order[a.title])
         return self.results
 
     def _problem(self, about: str, error: AIProviderError) -> None:
@@ -825,6 +848,66 @@ class Comparison:
             asked = await self._beside(test, paper, ask, (NOW, REASONED), "reasons")
             self.results.again.append(asked)
             await self._prove(test, paper, asked, (REASONED,))
+        await self._visit(test, paper)
+
+    async def _visit(self, test: TestPaper, paper: PaperContext) -> None:
+        """All questions about a paper as one visit, graded beside the answers that are there."""
+        asks = [*timed_asks(test), *fresh_asks(test)]
+
+        async def make() -> VisitRun:
+            uses: list[AIUse] = []
+            explainer = self._build(AnthropicExplainer, VISIT.on, uses)
+            explainer.checks_sums = VISIT.sums
+            answers: list[Answer] = []
+            for ask in asks:
+                before, started = len(uses), time.monotonic()
+                heard: list[float] = []
+
+                def on_text(_: str, heard: list[float] = heard) -> None:
+                    if not heard:
+                        heard.append(time.monotonic())
+
+                request = ChatRequest(ask.question, ask.level, memory=MEMORY, on_text=on_text)
+                text, quotes, note = "", [], ""
+                try:
+                    draft = await explainer.chat(paper, request)
+                    text, quotes = draft.answer, draft.quotes
+                except AIRefusedError as error:
+                    note = str(error)
+                seconds = time.monotonic() - started
+                found = validate_quotes(paper.pages, quotes)
+                cost = visit_cost(uses[before:])
+                answers.append(
+                    Answer(
+                        text=text,
+                        quotes=[f"p. {c.page_number}: {c.quote}" for c in found.citations],
+                        dropped=len(found.rejected),
+                        first=cost,
+                        later=cost,
+                        seconds=seconds,
+                        first_word=heard[0] - started if heard else None,
+                        note=note,
+                    )
+                )
+            return VisitRun(answers=answers)
+
+        about = [f"{test.arxiv_id}", *(f"{ask.question} {ask.level}" for ask in asks)]
+        run = await self._kept.once(VisitRun, "visit", self._key(VISIT, about), make)
+        there = {a.ask.question: a for a in (*self.results.asked, *self.results.fresh)}
+        reasoned = {a.ask.question: a for a in self.results.again}
+        for ask, answer in zip(asks, run.answers, strict=True):
+            asked = Asked(ask, test.title, test.subject)
+            earlier = there[ask.question]
+            # 33 answers a calculation as it is answered now.
+            quicker = reasoned.get(ask.question)
+            asked.answers = {
+                NOW.name: (quicker or earlier).answers[NOW.name],
+                VISIT.name: answer,
+            }
+            if quicker:
+                asked.answers[REASONED.name] = quicker.answers[REASONED.name]
+            await self._grade(asked, paper_block(paper), f"{test.arxiv_id} visit")
+            self.results.visits.append(asked)
 
     async def _timed(self, test: TestPaper, paper: PaperContext, asked: Asked) -> None:
         """How soon clearer answers come, and what they lose when they are shorter."""
@@ -1362,6 +1445,12 @@ def estimate(
             total += 2 * price(reader, cache_read=size, output=ANSWER_TOKENS) + 0.004
             total += price(strong, cache_write_5m=size // 2, input=2_000, output=CHECK_TOKENS // 2)
             total += price(strong, input=2_000, output=FOLLOW_TOKENS // 2)
+        # The visit, and the judge on it beside two answers that are there.
+        for _ in (*timed_asks(test), *fresh_asks(test)):
+            total += price(reader, cache_write_5m=6_000, cache_read=10_000, output=ANSWER_TOKENS)
+            total += 0.003 + price(strong, input=2_800, output=FOLLOW_TOKENS)
+            total += price(strong, cache_read=size, input=2_800, output=CHECK_TOKENS * 2 // 3)
+        total += price(strong, cache_write_5m=size)
         if at < DRAFTED:
             total += price(reader, cache_write_5m=size, output=2 * 2_600)
             total += price(strong, input=size + 5_000, output=2_500)
