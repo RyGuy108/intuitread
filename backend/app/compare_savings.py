@@ -154,6 +154,12 @@ QUICK_SMALL = replace(
 )
 TIMED_LATER = (BEFORE_LATER, BRIEF_LATER, QUICK, QUICK_OTHER, QUICK_SMALL)
 PLAIN_AGAIN = "plain-terms, beside 31"
+# After the run in which answers from passages got more wrong: the whole paper again, without
+# thinking first. What is on now is asked once more at the same moment.
+NOW = Arm("now, timed", PLAIN.on | BEFORE_LATER.on, sums=True)
+AT_ONCE = Arm(Saving.AT_ONCE.value, NOW.on | {Saving.AT_ONCE}, sums=True)
+AT_ONCE_BRIEF = Arm("at-once, brief", BRIEF.on | AT_ONCE.on, sums=True)
+TIMED_LAST = (NOW, AT_ONCE, AT_ONCE_BRIEF)
 FROM_PICKS = {Saving.PAGE_PICKS, Saving.QUICK}
 # The draft check is timed so many times each way: one run says little.
 DRAFT_RUNS = 3
@@ -773,6 +779,16 @@ class Comparison:
         asked.checked |= later.checked
         asked.followed |= later.followed
 
+        last = replace(asked, answers={}, checked={}, followed={})
+        if any(self._kept.written("answer", self._key(arm, about)) is None for arm in TIMED_LAST):
+            await self._warm(paper, ask, NOW)
+        await self._all(answer(arm) for arm in TIMED_LAST)
+        last.answers = {arm.name: beside.answers[arm.name] for arm in TIMED_LAST}
+        await self._grade(last, paper_block(paper), f"{test.arxiv_id} at once")
+        asked.answers |= last.answers
+        asked.checked |= last.checked
+        asked.followed |= last.followed
+
     async def _warm(self, paper: PaperContext, ask: Ask, *arms: Arm) -> None:
         for arm in arms:
             ready = self._build(AnthropicExplainer, arm.on, [])
@@ -1131,6 +1147,11 @@ def estimate(
             total += 3 * price(reader, input=10_000, output=ANSWER_TOKENS)
             total += price(strong, cache_write_5m=size, input=4_000, output=CHECK_TOKENS)
             total += price(strong, input=4_000, output=FOLLOW_TOKENS)
+            # What is on now, and 33 in two lengths.
+            total += price(reader, cache_write_5m=size // 2, output=400)
+            total += 3 * price(reader, cache_read=size, output=ANSWER_TOKENS)
+            total += price(strong, cache_write_5m=size, input=2_500, output=CHECK_TOKENS)
+            total += price(strong, input=2_500, output=FOLLOW_TOKENS)
         if at < DRAFTED:
             total += price(reader, cache_write_5m=size, output=2 * 2_600)
             total += price(strong, input=size + 5_000, output=2_500)

@@ -40,6 +40,7 @@ class Saving(StrEnum):
     PAGE_PICKS = "page-picks"
     QUICK = "quick-answers"
     CLOSE_RATINGS = "close-ratings"
+    AT_ONCE = "at-once"
 
 
 @dataclass(frozen=True)
@@ -222,6 +223,16 @@ SAVINGS: dict[Saving, SavingInfo] = {
         "Run a quick review on a topic you know well, once with this off and once with it on.",
         "A paper that belongs among the relevant ones and is listed as only related, or the "
         "other way round.",
+    ),
+    Saving.AT_ONCE: SavingInfo(
+        33,
+        "Answer at once from the whole paper, except for calculations",
+        "The reading model has the whole paper, as it does now, but starts writing at once. A "
+        "question that asks for a calculation, a derivation or a proof, or that holds two or more "
+        "numbers, gets as much thinking as now.",
+        "Ask what the authors argue, how far to trust it, and what the paper says against it.",
+        "A claim that the paper doesn't make, a condition left out, or an answer that contradicts "
+        "itself.",
     ),
 }
 

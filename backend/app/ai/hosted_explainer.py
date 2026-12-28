@@ -569,6 +569,23 @@ SECOND_QUESTION = 600.0
 # small model picked, the first time and when something was missing. A shorter paper goes whole.
 BEGINS_CHARS = 1_800
 PICKED_CHARS = (12_000, 26_000)
+# Saving.AT_ONCE: what makes a question one to work out before answering. When in doubt it is, as a
+# rushed calculation can be wrong and one more moment of thought never is.
+_WORK_OUT = re.compile(
+    r"\b(calculat|comput|deriv|pro(?:ve|of)\b|solve|factori[sz]?|work(?:ed|ing)? (?:it |this )?out|"
+    r"step[- ]by[- ]step|(?<!paper )(?<!they )(?<!authors )show (?:that|how|why|me)\b|"
+    r"verif|double[- ]check|"
+    r"check (?:the|that|whether|if)\b|what (?:would|will) happen)",
+    re.IGNORECASE,
+)
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+
+
+def needs_working_out(request: ChatRequest) -> bool:
+    asked = request.question
+    return bool(_WORK_OUT.search(asked)) or len(_NUMBER.findall(asked)) > 1
+
+
 # Saving.QUICK: more the first time, as asking again costs more time than reading a little more.
 QUICK_CHARS = (18_000, 36_000)
 # Saving.LIST_CHAT: papers whose text goes along with a question, and the most asked for by number.
@@ -760,8 +777,9 @@ class HostedExplainer(ABC):
             quick = await self._chat_from_passages(paper, request, question)
             if quick is not None:
                 return quick
-        light = brief and self._from_picks and not request.detail
-        if light and Saving.QUICK in self.savings:
+        at_once = may_shorten and Saving.AT_ONCE in self.savings and not needs_working_out(request)
+        light = not request.detail and (at_once or (brief and self._from_picks))
+        if light and (at_once or Saving.QUICK in self.savings):
             # After the question, so that the saved copy of the paper stays as it is.
             question = Question(f"{question.text}\n\n{NO_THINKING}")
         out = await self._call(

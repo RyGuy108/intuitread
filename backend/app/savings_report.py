@@ -15,6 +15,8 @@ from app.ai.savings import ACCEPTED, SAVINGS, Saving
 from app.compare_savings import (
     AGAIN,
     AGAIN_LATER,
+    AT_ONCE,
+    AT_ONCE_BRIEF,
     BEFORE_LATER,
     BEFORE_TIMED,
     BRIEF,
@@ -22,6 +24,7 @@ from app.compare_savings import (
     HARD_NEW,
     HARD_TODAY,
     LATER,
+    NOW,
     PICKS,
     PICKS_MORE,
     PLAIN_AGAIN,
@@ -286,7 +289,16 @@ def sides() -> list[Side]:
     quick = SAVINGS[Saving.QUICK]
     before = "Today is the answers before any saving or clearer answers were on."
     now = "Today is 28, the clearer answers in full that are on now."
+    at_once = SAVINGS[Saving.AT_ONCE]
     timed = (
+        (at_once, AT_ONCE.name, "", f"{at_once.change} {now}", NOW.name),
+        (
+            at_once,
+            AT_ONCE_BRIEF.name,
+            ", in about 300 words",
+            f"The same together with 29, which is told to leave no main finding out. {now}",
+            NOW.name,
+        ),
         (quick, QUICK.name, "", f"{quick.change} {now}", PLAIN_AGAIN),
         (
             quick,
@@ -457,6 +469,11 @@ def _speed_section(results: Results) -> str:
         (QUICK_OTHER.name, "31, on Sonnet 5.5"),
         (QUICK_SMALL.name, "31, on Haiku 5.5"),
     )
+    last = (
+        (NOW.name, "28, clearer answers in full (on now)"),
+        (AT_ONCE.name, "33, at once from the whole paper"),
+        (AT_ONCE_BRIEF.name, "33 with 29, in about 300 words"),
+    )
     drafts = [
         f"<tr><td>{title}</td><td>{_mean([run.seconds for run in runs])}</td>"
         f"<td>{', '.join(f'{run.seconds:.1f} s' for run in runs)}</td></tr>"
@@ -466,7 +483,7 @@ def _speed_section(results: Results) -> str:
         )
         if runs
     ]
-    answered = _speed_table(results, later) + _speed_table(results, arms)
+    answered = "".join(_speed_table(results, table) for table in (last, later, arms))
     if not answered and not drafts:
         return ""
     checked = (
