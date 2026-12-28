@@ -515,13 +515,15 @@ class ChangesUndoneOut(BaseModel):
 
 
 class AnswerEvent(BaseModel):
-    """One line of a streamed answer: exactly one of searching, doing, text, points,
-    result and error."""
+    """One line of a streamed answer: exactly one of searching, doing, checking, text,
+    points, result and error."""
 
     # The searches being run before the answer is written.
     searching: list[str] | None = None
     # What is being done in the library, when the reader asked for changes.
     doing: str | None = None
+    # The answer is written, and is being compared with the paper.
+    checking: bool = False
     text: str | None = None
     # The text replaces what was sent before: another model took over and began again.
     restart: bool = False

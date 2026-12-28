@@ -806,8 +806,11 @@ def test_an_answer_is_checked_against_the_paper() -> None:
     doubts = {"doubts": [{"words": "It works.", "doubt": "Page 2 says otherwise."}]}
     fix = GOOD | {"answer": "<fix><was>It works.</was><now>It fails.</now></fix>"}
     claude = Claude(GOOD | {"answer": "Look: It works. Fine."}, doubts, fix)
-    draft = asyncio.run(make(claude, Saving.ANSWER_CHECK).chat(LONG, ASKED))
+    calls_before: list[int] = []
+    asked = replace(ASKED, on_check=lambda: calls_before.append(len(claude.calls)))
+    draft = asyncio.run(make(claude, Saving.ANSWER_CHECK).chat(LONG, asked))
     assert draft.answer == "Look: It fails. Fine."
+    assert calls_before == [1]  # the reader hears of it once the answer is written
     answer, check, settle = claude.calls
     assert check["model"] == HAIKU
     assert settle["system"] == answer["system"]  # the copy of the paper that is at hand

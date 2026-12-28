@@ -21,6 +21,7 @@ from app.compare_savings import (
     BEFORE_TIMED,
     BRIEF,
     BRIEF_LATER,
+    CHECKED,
     HARD_NEW,
     HARD_TODAY,
     LATER,
@@ -340,7 +341,19 @@ def sides() -> list[Side]:
             PLAIN_TIMED.name,
         ),
     )
+    check = SAVINGS[Saving.ANSWER_CHECK]
     made[:0] = [
+        Side(
+            CHECKED,
+            f"{at_once.number} and {check.number} together, on new questions",
+            f"{at_once.change} {check.change} {now}",
+            NOW.name,
+            CHECKED,
+            None,
+            FIVE,
+            _visit,
+        )
+    ] + [
         Side(new, f"{info.number}. {info.title}{more}", change, today, new, None, FIVE, _visit)
         for info, new, more, change, today in timed
     ]
@@ -417,9 +430,9 @@ def _mean(numbers: Sequence[float]) -> str:
     return f"{sum(numbers) / len(numbers):.1f} s" if numbers else "-"
 
 
-def _speed_table(results: Results, arms: Sequence[tuple[str, str]]) -> str:
+def _speed_table(pool: Sequence[Asked], arms: Sequence[tuple[str, str]]) -> str:
     """One row for each way, beside the first."""
-    asked = [a for a in results.asked if all(name in a.answers for name, _ in arms)]
+    asked = [a for a in pool if all(name in a.answers for name, _ in arms)]
     if not asked:
         return ""
     rows = []
@@ -483,7 +496,7 @@ def _speed_section(results: Results) -> str:
         )
         if runs
     ]
-    answered = "".join(_speed_table(results, table) for table in (last, later, arms))
+    answered = "".join(_speed_table(results.asked, table) for table in (last, later, arms))
     if not answered and not drafts:
         return ""
     checked = (
@@ -494,6 +507,57 @@ def _speed_section(results: Results) -> str:
     return (
         '<section class="saving" id="speed"><h2>How quick each one is</h2>'
         f"{answered}{checked if drafts else ''}</section>"
+    )
+
+
+def _left(results: Results, asked: Asked, arm: str) -> int:
+    """How many mistakes are still in an answer after the check, by the judge's word."""
+    mistakes = asked.checked[arm].mistakes if arm in asked.checked else []
+    if not (settled := results.settled.get((asked.ask.question, arm))):
+        return len(mistakes)
+    fixed = {n for n in settled.fixed if 1 <= n <= len(mistakes)}
+    return len(mistakes) - len(fixed) + len(settled.spoiled)
+
+
+def _fresh_section(results: Results) -> str:
+    """33 with the check, on questions that played no part in choosing it."""
+    arms = (
+        (NOW.name, "28, clearer answers in full (on now)"),
+        (AT_ONCE.name, "33, at once from the whole paper"),
+        (CHECKED, "33 with 34, after the check"),
+    )
+    if not results.fresh:
+        return ""
+    proofs = [
+        proof
+        for asked in results.fresh
+        if (proof := results.proofs.get((asked.ask.question, CHECKED)))
+    ]
+    earlier = [a for a in results.asked if {NOW.name, AT_ONCE.name} <= a.checked.keys()]
+    count = len(results.fresh) + len(earlier)
+    changed = sum(a.answers[CHECKED].text != a.answers[AT_ONCE.name].text for a in results.fresh)
+    today = tally(results.fresh, NOW.name).mistakes + tally(earlier, NOW.name).mistakes
+    new = tally(results.fresh, CHECKED).mistakes + sum(
+        _left(results, asked, AT_ONCE.name) for asked in earlier
+    )
+    listed = "".join(
+        f"<li>{esc(title)}: {esc(asked.ask.question)}<br>{esc(m.claim)} <i>In truth:</i> "
+        f"{esc(m.truth)}</li>"
+        for asked in results.fresh
+        for arm, title in arms
+        if arm in asked.checked
+        for m in asked.checked[arm].mistakes
+    )
+    return (
+        '<section class="saving" id="fresh"><h2>New questions: 28 beside 33 with the check</h2>'
+        "<p>None of these questions was used when 33 and 34 were chosen.</p>"
+        f"{_speed_table(results.fresh, arms)}"
+        f"<p>The check took {_mean([p.seconds for p in proofs])} more, behind an answer that could "
+        f"already be read, and changed {changed} of "
+        f"{len(results.fresh)}.</p>"
+        f"<p><b>With the {len(earlier)} questions of before, {count} in all:</b> mistakes in the "
+        f"answers of today {today}, in those of 33 after the check {new}.</p>"
+        f"{f'<ul>{listed}</ul>' if listed else ''}</section>"
     )
 
 
@@ -510,6 +574,8 @@ def _beside(before: float, now: float) -> str:
 
 
 def _pool(results: Results, side: Side) -> list[Asked]:
+    if side.key == CHECKED:
+        return results.fresh
     return results.lists if side.key == Saving.LIST_CHAT.value else results.asked
 
 
@@ -891,11 +957,12 @@ def _checklist() -> str:
 def report(results: Results, spent: float, limit: float, reader: str, strong: str) -> str:
     blocks: dict[str, str] = {}
     ids: dict[tuple[int, str], str] = {}
-    for n, asked in enumerate([*results.asked, *results.lists]):
+    for n, asked in enumerate([*results.asked, *results.fresh, *results.lists]):
         for arm in asked.answers:
             ids[id(asked), arm] = key = f"a{n}-{arm.replace(' ', '-')}"
             blocks[key] = _answer(asked, arm)
     sections = [
+        _fresh_section(results),
         _speed_section(results),
         *(_side_section(side, results, ids) for side in sides()),
         *(_versus_section(s, results, blocks) for s in (Saving.LOW_EFFORT, Saving.MAP_PICKS)),
@@ -911,6 +978,8 @@ def report(results: Results, spent: float, limit: float, reader: str, strong: st
         for section in sections
         if (found := re.search(r'id="([^"]+)"><h2>(.*?)</h2>', section))
     )
+    known = {asked.ask.question for asked in results.asked}
+    new_ones = sum(asked.ask.question not in known for asked in results.fresh)
     problems = "".join(f"<li>{esc(problem)}</li>" for problem in results.problems)
     unfinished = (
         f'<div class="notice"><b>Not finished.</b> Run the same command again to go on; what is '
@@ -936,9 +1005,10 @@ def report(results: Results, spent: float, limit: float, reader: str, strong: st
 <button type="button" id="copy">Copy my verdicts</button>
 <span id="copied" role="status"></span></nav>
 <main><h1>Cost savings beside today's answers</h1>{unfinished}
-<section id="sums"><p>{len(results.asked)} questions about papers and {len(results.lists)} about
-lists of papers, answered by {esc(name_of(reader))}, or by {esc(name_of(strong))} where the app uses
-it today. All runs together cost ${spent:.2f} (limit ${limit:.2f}).</p>
+<section id="sums"><p>{len(results.asked) + new_ones} questions about papers and
+{len(results.lists)} about lists of papers, answered by {esc(name_of(reader))}, or by
+{esc(name_of(strong))} where the app uses it today. All runs together
+cost ${spent:.2f} (limit ${limit:.2f}).</p>
 <p>Two answers to one question always differ a little, so today's was asked twice. A saving is
 marked for a closer look when it does worse than both of those. {esc(name_of(strong))} graded
 the answers without knowing which was which: against the paper and facts written down beforehand,

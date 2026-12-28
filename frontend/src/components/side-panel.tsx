@@ -876,6 +876,7 @@ function AnswerInProgress({ turn, answer, onGrow }: { turn: QueuedTurn; answer: 
   const { text: written, longer } = shortVersionSoFar(live?.id === turn.id ? live.text : "");
   const text = showable(written);
   const doing = live?.id === turn.id ? live.doing : undefined;
+  const checking = live?.id === turn.id && live.checking;
 
   useEffect(() => {
     if (text) onGrow();
@@ -892,7 +893,7 @@ function AnswerInProgress({ turn, answer, onGrow }: { turn: QueuedTurn; answer: 
       {written ? (
         <p className="turnStatus live" role="status">
           <span className="spinner" aria-hidden />
-          {longer ? "That is the short version. Writing the longer one…" : "Writing. Quotes from the paper come last."}
+          {checking ? "You can read on. Checking the answer against the paper…" : longer ? "That is the short version. Writing the longer one…" : "Writing. Quotes from the paper come last."}
         </p>
       ) : doing ? (
         <p className="turnStatus live" role="status">

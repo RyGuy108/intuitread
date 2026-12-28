@@ -524,9 +524,20 @@ export function Reader({ paperId }: { paperId: string }) {
   }, []);
 
   const enqueue = useCallback(
-    (turn: PendingTurn, run: (onText: (text: string) => void, onStep: (doing: string) => void) => Promise<void>) => {
+    (
+      turn: PendingTurn,
+      run: (onText: (text: string) => void, onStep: (doing: string) => void, onCheck: (text: string) => void) => Promise<void>,
+    ) => {
       const id = `q${++nextId.current}`;
-      jobs.current.push({ id, run: () => run((text) => liveAnswer.set({ id, text }), (doing) => liveAnswer.set({ id, text: "", doing })) });
+      jobs.current.push({
+        id,
+        run: () =>
+          run(
+            (text) => liveAnswer.set({ id, text }),
+            (doing) => liveAnswer.set({ id, text: "", doing }),
+            (text) => liveAnswer.set({ id, text, checking: true }),
+          ),
+      });
       setChat((current) => ({ ...current, queue: [...current.queue, { ...turn, id }], error: null }));
       void drain();
     },
@@ -581,7 +592,7 @@ export function Reader({ paperId }: { paperId: string }) {
       return;
     }
     const files = options.attachments ?? [];
-    enqueue({ kind: "chat", text: question, focus: focus?.text, attachments: files.map((f) => f.name) }, async (onText, onStep) => {
+    enqueue({ kind: "chat", text: question, focus: focus?.text, attachments: files.map((f) => f.name) }, async (onText, onStep, onCheck) => {
       const added: ChatMessage[] = await client.ask(
         paperId,
         {
@@ -596,6 +607,7 @@ export function Reader({ paperId }: { paperId: string }) {
         },
         onText,
         onStep,
+        onCheck,
       );
       setChat((current) => ({ ...current, messages: [...current.messages, ...added] }));
       if (added.some((message) => message.extra.changes?.done.length)) libraryChanged();

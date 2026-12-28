@@ -29,7 +29,7 @@ from app.ai.hosted_explainer import HostedExplainer
 from app.ai.hosted_models import HostedModels
 from app.ai.model_choice import ModelChoice
 from app.ai.savings import Saving
-from app.api.answer_stream import SearchWatcher, StepWatcher
+from app.api.answer_stream import CheckWatcher, SearchWatcher, StepWatcher
 from app.api.deps import (
     AnswersDep,
     DetailsDep,
@@ -404,7 +404,10 @@ async def stream_chat(
     checked against the paper, come with the saved messages at the end."""
 
     async def work(
-        on_text: AnswerWatcher, on_search: SearchWatcher, on_step: StepWatcher
+        on_text: AnswerWatcher,
+        on_search: SearchWatcher,
+        on_step: StepWatcher,
+        on_check: CheckWatcher,
     ) -> list[ChatMessageOut]:
         async with request.app.state.session_factory() as session:
             saved = await _chat(
@@ -420,10 +423,11 @@ async def stream_chat(
                 on_text,
                 on_search,
                 on_step,
+                on_check,
             )
             return [ChatMessageOut.model_validate(m) for m in saved]
 
-    return answers.respond(work)
+    return answers.respond_checked(work)
 
 
 async def _chat(
@@ -439,6 +443,7 @@ async def _chat(
     on_text: AnswerWatcher | None = None,
     on_search: SearchWatcher = lambda _: None,
     on_step: StepWatcher = lambda _: None,
+    on_check: CheckWatcher | None = None,
 ) -> list[ChatMessage]:
     settings: Settings = request.app.state.settings
     context = await _context(session, prep, paper_id)
@@ -474,6 +479,7 @@ async def _chat(
                 detail=payload.detail,
                 attachments=[(a.name, a.text) for a in payload.attachments],
                 on_text=on_text,
+                on_check=on_check,
             ),
         )
         organized = None

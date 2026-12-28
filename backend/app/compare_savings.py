@@ -78,7 +78,7 @@ from app.services.literature_review import SCREEN_BATCH
 from app.services.passages import question_passages
 from app.services.structured_summary import cite_points
 
-LIMIT = 60.0
+LIMIT = 65.0
 # A summary is long, so only the first papers get theirs written twice.
 DRAFTED = 8
 MAP_SIZE = 8
@@ -164,6 +164,9 @@ TIMED_LAST = (NOW, AT_ONCE, AT_ONCE_BRIEF)
 # listed. Those of the quickest ways hold the most, which makes them the better test.
 PROVED = (NOW, AT_ONCE, AT_ONCE_BRIEF, QUICK, QUICK_OTHER, QUICK_SMALL)
 FROM_PICKS = {Saving.PAGE_PICKS, Saving.QUICK}
+# The questions that none of these ways had seen: what is on now, 33, and 33 after the check.
+CHECKED = "at-once, checked"
+FRESH = (NOW, AT_ONCE)
 # The draft check is timed so many times each way: one run says little.
 DRAFT_RUNS = 3
 # Today's two answers as they were graded beside those.
@@ -182,6 +185,12 @@ def timed_asks(test: TestPaper) -> list[Ask]:
     """The questions of a paper that are timed: its hardest, and one other."""
     hard = [ask for ask in test.asks if ask.hard]
     return [*hard[:1], *[ask for ask in test.asks if not ask.hard][:1]]
+
+
+def fresh_asks(test: TestPaper) -> list[Ask]:
+    """The questions of a paper on which no quicker way was tried before 33 did well."""
+    timed = timed_asks(test)
+    return [*[ask for ask in test.asks if ask not in timed], *test.more]
 
 
 class Answer(BaseModel):
@@ -503,6 +512,8 @@ class Proof(BaseModel):
     doubts: list[str]
     cost: float
     seconds: float
+    # When the small model has to load the paper for it.
+    first: float = 0.0
 
 
 class Settled(BaseModel):
@@ -527,6 +538,8 @@ class RatingRun(BaseModel):
 @dataclass
 class Results:
     asked: list[Asked] = field(default_factory=list)
+    # Questions of their own, or asked anew, in FRESH and CHECKED.
+    fresh: list[Asked] = field(default_factory=list)
     lists: list[Asked] = field(default_factory=list)
     versus: list[Versus] = field(default_factory=list)
     # The claims of the draft check, and what each way of checking said of them.
@@ -677,6 +690,7 @@ class Comparison:
             await waiting
         order = {paper.title: n for n, (paper, _) in enumerate(papers)}
         self.results.asked.sort(key=lambda a: order[a.title])
+        self.results.fresh.sort(key=lambda a: order[a.title])
         return self.results
 
     def _problem(self, about: str, error: AIProviderError) -> None:
@@ -789,6 +803,8 @@ class Comparison:
         for ask in timed_asks(test):
             asked = next(a for a in self.results.asked if a.ask is ask)
             await self._prove(test, paper, asked)
+        for ask in fresh_asks(test):
+            await self._fresh(test, paper, ask)
 
     async def _timed(self, test: TestPaper, paper: PaperContext, asked: Asked) -> None:
         """How soon clearer answers come, and what they lose when they are shorter."""
@@ -800,33 +816,7 @@ class Comparison:
         beside = replace(asked, answers={}, checked={}, followed={})
 
         async def answer(arm: Arm) -> None:
-            heard: list[float] = []
-
-            async def make(explainer: AnthropicExplainer) -> tuple[str, list[str], str]:
-                def on_text(_: str) -> None:
-                    if not heard:
-                        heard.append(time.monotonic())
-
-                request = ChatRequest(ask.question, ask.level, memory=MEMORY, on_text=on_text)
-                draft = await explainer.chat(paper, request)
-                calls = explainer.usage["calls"] if FROM_PICKS & arm.on else 0
-                note = {
-                    1: "The whole paper was loaded.",
-                    3: "The app found a wrong sum, and it was put right.",
-                    4: "It asked for more passages.",
-                    5: "The whole paper was loaded.",
-                }
-                return draft.answer, draft.quotes, note.get(calls, "")
-
-            beside.answers[arm.name] = await self._answer(
-                arm,
-                about,
-                make,
-                paper.pages,
-                # What it cost before the savings: the paper was kept for an hour then.
-                hour=arm == BEFORE_LATER or Saving.FIVE_MINUTES not in arm.on,
-                heard=heard,
-            )
+            beside.answers[arm.name] = await self._by_the_clock(test, paper, ask, arm)
 
         await self._all(answer(arm) for arm in TIMED)
         # In one order, whichever was finished first: a grading is found again by its text.
@@ -859,33 +849,110 @@ class Comparison:
         asked.checked |= last.checked
         asked.followed |= last.followed
 
+    async def _by_the_clock(
+        self, test: TestPaper, paper: PaperContext, ask: Ask, arm: Arm
+    ) -> Answer:
+        """An answer that is also timed to its first word."""
+        heard: list[float] = []
+
+        async def make(explainer: AnthropicExplainer) -> tuple[str, list[str], str]:
+            def on_text(_: str) -> None:
+                if not heard:
+                    heard.append(time.monotonic())
+
+            request = ChatRequest(ask.question, ask.level, memory=MEMORY, on_text=on_text)
+            draft = await explainer.chat(paper, request)
+            calls = explainer.usage["calls"] if FROM_PICKS & arm.on else 0
+            note = {
+                1: "The whole paper was loaded.",
+                3: "The app found a wrong sum, and it was put right.",
+                4: "It asked for more passages.",
+                5: "The whole paper was loaded.",
+            }
+            return draft.answer, draft.quotes, note.get(calls, "")
+
+        return await self._answer(
+            arm,
+            [test.arxiv_id, ask.question, ask.level],
+            make,
+            paper.pages,
+            # What it cost before the savings: the paper was kept for an hour then.
+            hour=arm == BEFORE_LATER or Saving.FIVE_MINUTES not in arm.on,
+            heard=heard,
+        )
+
+    async def _check(self, test: TestPaper, paper: PaperContext, question: str, text: str) -> Proof:
+        """An answer after the check against its paper (Saving.ANSWER_CHECK)."""
+
+        async def make() -> Proof:
+            uses: list[AIUse] = []
+            on = NOW.on | {Saving.ANSWER_CHECK}
+            explainer = self._build(AnthropicExplainer, on, uses)
+            started = time.monotonic()
+            try:
+                after, doubts = await explainer.check_answer(paper, question, text)
+            except AIRefusedError:
+                after, doubts = text, []
+            first, later = costs(uses, hour=False)
+            return Proof(
+                text=after,
+                doubts=[f"{doubt.words}: {doubt.doubt}" for doubt in doubts],
+                cost=later,
+                seconds=time.monotonic() - started,
+                first=first,
+            )
+
+        key = [*self._models, test.arxiv_id, question, text]
+        return await self._kept.once(Proof, "proof", key, make)
+
+    async def _fresh(self, test: TestPaper, paper: PaperContext, ask: Ask) -> None:
+        """What is on now beside 33 with the check, on a question neither was chosen by."""
+        asked = Asked(ask, test.title, test.subject)
+        about = [test.arxiv_id, ask.question, ask.level]
+        if any(self._kept.written("answer", self._key(arm, about)) is None for arm in FRESH):
+            await self._warm(paper, ask, NOW)
+
+        found: dict[str, Answer] = {}
+
+        async def answer(arm: Arm) -> None:
+            found[arm.name] = await self._by_the_clock(test, paper, ask, arm)
+
+        await self._all(answer(arm) for arm in FRESH)
+        asked.answers = {arm.name: found[arm.name] for arm in FRESH}
+        quick = asked.answers[AT_ONCE.name]
+        same = True
+        checked = quick
+        if quick.text:
+            proof = await self._check(test, paper, ask.question, quick.text)
+            self.results.proofs[ask.question, CHECKED] = proof
+            same = proof.text == quick.text
+            # The answer is there to read as soon as without the check, which goes on behind it.
+            checked = quick.model_copy(
+                update={
+                    "text": proof.text,
+                    "first": quick.first + proof.first,
+                    "later": quick.later + proof.cost,
+                    "note": "" if same else "Put right after the check.",
+                }
+            )
+        if not same:
+            asked.answers[CHECKED] = checked
+        await self._grade(asked, paper_block(paper), f"{test.arxiv_id} fresh")
+        if same:  # no second grading for the same words
+            asked.answers[CHECKED] = checked
+            if quick.text:
+                asked.checked[CHECKED] = asked.checked[AT_ONCE.name]
+                asked.followed[CHECKED] = asked.followed[AT_ONCE.name]
+        self.results.fresh.append(asked)
+
     async def _prove(self, test: TestPaper, paper: PaperContext, asked: Asked) -> None:
         """Whether the check of an answer finds the mistakes in it, and what else it changes."""
         question = asked.ask.question
-        on = NOW.on | {Saving.ANSWER_CHECK}
 
         async def prove(arm: Arm) -> None:
-            text = asked.answers[arm.name].text
-
-            async def make() -> Proof:
-                uses: list[AIUse] = []
-                explainer = self._build(AnthropicExplainer, on, uses)
-                started = time.monotonic()
-                try:
-                    after, doubts = await explainer.check_answer(paper, question, text)
-                except AIRefusedError:
-                    after, doubts = text, []
-                return Proof(
-                    text=after,
-                    doubts=[f"{doubt.words}: {doubt.doubt}" for doubt in doubts],
-                    cost=costs(uses, hour=False)[1],
-                    seconds=time.monotonic() - started,
-                )
-
-            if text:
-                key = [*self._models, test.arxiv_id, question, text]
-                self.results.proofs[question, arm.name] = await self._kept.once(
-                    Proof, "proof", key, make
+            if text := asked.answers[arm.name].text:
+                self.results.proofs[question, arm.name] = await self._check(
+                    test, paper, question, text
                 )
 
         # The first loads the small model's copy of the paper, and the others read it.
@@ -1288,6 +1355,12 @@ def estimate(
             # The check of six answers: a third of them get a second look and a judge.
             total += 0.01 + 2 * price(reader, cache_read=size, input=1_500, output=1_500)
             total += price(strong, cache_read=size, input=4_000, output=3_000)
+        for _ in fresh_asks(test):
+            # As it is now and at once, then the check, and the judge on up to three answers.
+            total += price(reader, cache_write_5m=size // 2, output=400)
+            total += 2 * price(reader, cache_read=size, output=ANSWER_TOKENS) + 0.004
+            total += price(strong, cache_write_5m=size // 2, input=2_000, output=CHECK_TOKENS // 2)
+            total += price(strong, input=2_000, output=FOLLOW_TOKENS // 2)
         if at < DRAFTED:
             total += price(reader, cache_write_5m=size, output=2 * 2_600)
             total += price(strong, input=size + 5_000, output=2_500)
@@ -1410,7 +1483,8 @@ def main() -> int:
     say(f"{len(papers)} papers: a whole run costs about ${dollars:.2f}, at most ${args.limit:.2f}.")
     if kept.spent:
         say(f"Earlier runs cost ${kept.spent:.2f}. What they finished is not paid for again.")
-        say(f"So this one costs about ${max(0.0, dollars - kept.spent):.2f}.")
+        left = max(0.0, min(dollars, args.limit) - kept.spent)
+        say(f"So this one costs ${left:.2f} or less.")
     if args.estimate or key is None:
         return 0
     lists: list[tuple[TestList, list[MapCandidate]]] = []

@@ -782,6 +782,8 @@ class HostedExplainer(ABC):
     async def chat(self, paper: PaperContext, request: ChatRequest) -> ChatDraft:
         draft = await self._chat(paper, request)
         if Saving.ANSWER_CHECK in self.savings and draft.answer.strip():
+            if request.on_check is not None:
+                request.on_check()
             try:
                 answer, _ = await self.check_answer(paper, request.question, draft.answer)
                 draft = draft.model_copy(update={"answer": answer})
