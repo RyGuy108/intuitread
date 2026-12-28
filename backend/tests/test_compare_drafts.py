@@ -59,6 +59,7 @@ class Claude:
         )
         reply = SimpleNamespace(
             stop_reason=self._stop if model == HAIKU else "end_turn",
+            stop_details=None,
             model=model,
             content=[SimpleNamespace(type="text", text=text)],
             usage=usage,

@@ -32,6 +32,7 @@ from app.ai.base import (
     PaperContext,
     PrereqRequest,
     ReadingMapRequest,
+    ScreenRequest,
     SourcePaper,
     Stance,
     SummaryRequest,
@@ -72,6 +73,7 @@ class Claude:
         reply = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
         return SimpleNamespace(
             stop_reason="end_turn",
+            stop_details=None,
             model=model,
             content=[SimpleNamespace(type="text", text=json.dumps(reply))],
             usage=_usage(input_tokens=1000, output_tokens=100),
@@ -174,7 +176,7 @@ def test_only_what_was_accepted_is_on_until_more_is_chosen(client: TestClient) -
     assert client.get("/api/v1/ai/status").json()["savings"] == list(ACCEPTED)
     settings = client.get("/api/v1/ai/model").json()
     assert [s["number"] for s in settings["savings"]] == [
-        1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28, 29, 30,
+        1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28, 29, 30, 31, 32,
     ]  # fmt: skip
     assert [s["id"] for s in settings["savings"] if s["on"]] == list(ACCEPTED)
     assert set(SAVINGS) == set(Saving)
@@ -770,6 +772,85 @@ def test_a_longer_answer_from_passages_gets_more_thought() -> None:
     asyncio.run(make(claude, Saving.PAGE_PICKS).chat(LONG, replace(ASKED, detail=True)))
     assert claude.calls[1]["output_config"]["effort"] == "medium"
     assert "about 300 words" not in sent_text(claude.calls[1])
+
+
+def test_an_answer_that_is_written_at_once() -> None:
+    claude = Claude(PICKED | {"key": [700], "work_out": False}, GOOD)
+    asyncio.run(make(claude, Saving.QUICK).chat(LONG, ASKED))
+    pick, answer = claude.calls
+    assert pick["thinking"] == {"type": "disabled"} and "`work_out`" in sent_text(pick)
+    assert answer["model"] == SONNET and "thinking" not in answer
+    assert answer["output_config"]["effort"] == LOW
+    assert "minimal thinking" in answer["system"][-1]["text"]
+    # What the answer can't leave out goes along, even from outside the passages.
+    assert f"{MARK}700 " in sent_text(answer) and f"on the question: {MARK}700." in sent_text(
+        answer
+    )
+    assert "about 300 words" in sent_text(answer)
+
+
+def test_a_model_without_any_thinking_can_write_the_quick_answers() -> None:
+    claude = Claude(PICKED | {"key": [700], "work_out": False}, GOOD)
+    explainer = make(claude, Saving.QUICK)
+    explainer.quick_model = "claude-sonnet-5-5"
+    asyncio.run(explainer.chat(LONG, ASKED))
+    answer = claude.calls[1]
+    assert (answer["model"], answer["thinking"]) == (
+        explainer.quick_model,
+        {"type": "between_tools"},
+    )
+    assert "minimal thinking" not in sent_text(answer)
+
+
+def test_a_calculation_gets_its_usual_thought() -> None:
+    claude = Claude(PICKED | {"key": [700], "work_out": True}, GOOD)
+    explainer = make(claude, Saving.QUICK)
+    explainer.quick_model = "claude-sonnet-5-5"
+    asyncio.run(explainer.chat(LONG, ASKED))
+    answer = claude.calls[1]
+    assert answer["model"] == SONNET and answer["output_config"]["effort"] == "medium"
+    assert "minimal thinking" not in sent_text(answer) and "thinking" not in answer
+
+
+def test_the_small_model_can_think_and_write_the_quick_answers() -> None:
+    claude = Claude(PICKED | {"key": [], "work_out": False}, GOOD)
+    explainer = make(claude, Saving.QUICK)
+    explainer.quick_model, explainer.quick_thinks = HAIKU, True
+    asyncio.run(explainer.chat(LONG, ASKED))
+    pick, answer = claude.calls
+    assert pick["thinking"] == {"type": "disabled"}
+    assert answer["model"] == HAIKU and "thinking" not in answer
+
+
+def test_a_wrong_sum_is_put_right_before_the_answer_is_kept() -> None:
+    wrong, right = ANSWER | {"answer": "So $5^2 = 26$."}, {"answer": "So $5^2 = 25$."}
+    claude = Claude(wrong, right)
+    draft = asyncio.run(make(claude).chat(PAPER, ASKED))
+    assert draft.answer == right["answer"]
+    asked = sent_text(claude.calls[1])
+    assert "the first side is 25 and the other 26" in asked and "We measured it" not in asked
+    # No better the second time: the first answer stays.
+    claude = Claude(wrong, wrong)
+    assert asyncio.run(make(claude).chat(PAPER, ASKED)).answer == wrong["answer"]
+    assert len(claude.calls) == 2
+
+
+def test_the_reading_model_can_rate_a_reviews_best_abstracts() -> None:
+    request = ScreenRequest("q", [], [MapCandidate("T", ["Ada"], 2020, "A.")], closely=True)
+    for on, model in (([], OPUS), ([Saving.CLOSE_RATINGS], SONNET)):
+        claude = Claude({"ratings": []})
+        draft = asyncio.run(make(claude, *on).screen_papers(request))
+        assert claude.calls[0]["model"] == model and not draft.first_pass
+
+
+def test_a_saved_copy_of_the_paper_serves_quick_answers_as_it_is() -> None:
+    claude = Claude(ANSWER)
+    explainer = make(claude, Saving.QUICK)
+    asyncio.run(explainer.structured_summary(LONG, SummaryRequest(Level.GRAD)))
+    asyncio.run(explainer.chat(LONG, ASKED))
+    before, chat = claude.calls
+    assert chat["system"] == before["system"]
+    assert chat["messages"][0]["content"].endswith("Your reply should still be complete.")
 
 
 def test_a_paper_the_small_model_refuses_is_read_whole() -> None:

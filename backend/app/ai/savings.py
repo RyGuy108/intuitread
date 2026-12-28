@@ -38,6 +38,8 @@ class Saving(StrEnum):
     PLAIN_TERMS = "plain-terms"
     PLAIN_BRIEF = "plain-brief"
     PAGE_PICKS = "page-picks"
+    QUICK = "quick-answers"
+    CLOSE_RATINGS = "close-ratings"
 
 
 @dataclass(frozen=True)
@@ -200,6 +202,26 @@ SAVINGS: dict[Saving, SavingInfo] = {
         "assumption is.",
         "It says the paper doesn't cover something it does, misses a condition stated elsewhere, "
         "or gets a step of a calculation wrong.",
+    ),
+    Saving.QUICK: SavingInfo(
+        31,
+        "Answer without thinking first, except for calculations",
+        "As 30, with more passages the first time and quotes by sentence number, but the reading "
+        "model starts writing at once. When the small model sees that a question needs a "
+        "calculation, a derivation or a proof, the reading model thinks as much as it does now.",
+        "Ask what a term means, what the authors argue and how far to trust it, and then for a "
+        "worked number.",
+        "A wrong number or step, an answer that contradicts itself, or one that is shallower "
+        "than before.",
+    ),
+    Saving.CLOSE_RATINGS: SavingInfo(
+        32,
+        "Rate a review's best abstracts on the reading model",
+        "The abstracts that the small model rates highest are rated again by the reading model "
+        "instead of the strongest one.",
+        "Run a quick review on a topic you know well, once with this off and once with it on.",
+        "A paper that belongs among the relevant ones and is listed as only related, or the "
+        "other way round.",
     ),
 }
 

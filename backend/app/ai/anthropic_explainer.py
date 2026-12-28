@@ -4,8 +4,10 @@ import asyncio
 import base64
 import hashlib
 import json
+import logging
 import time
 from collections.abc import Callable, Container
+from dataclasses import replace
 from typing import Any
 
 import anthropic
@@ -26,8 +28,29 @@ from app.ai.overnight import GIVE_UP_AFTER, Overnight, tonight
 from app.ai.pricing import Tokens
 from app.ai.savings import Saving
 
+logger = logging.getLogger(__name__)
+
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 TURN_EFFORT_BETA = "mid-conversation-output-config-2026-07-01"
+# Who is asked next, in this order, when a model's safety check declines. Papers on security,
+# biology, codes, number theory and training language models set it off now and then, harmless as
+# they are. The last in each row is not among the models that Anthropic lists as having such checks.
+# https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/reference/categories
+NEXT_TRIES = {
+    "claude-fable-5-2": ("claude-opus-5", "claude-opus-4-8"),
+    "claude-opus-5-6": ("claude-opus-5-5", "claude-opus-5", "claude-opus-4-8"),
+    "claude-opus-5-5": ("claude-opus-5", "claude-opus-4-8"),
+    "claude-opus-5": ("claude-opus-4-8",),
+    "claude-sonnet-5-6": ("claude-sonnet-5-5", "claude-sonnet-5"),
+    "claude-sonnet-5-5": ("claude-sonnet-5",),
+    "claude-haiku-5-5": ("claude-sonnet-5-5", "claude-sonnet-5"),
+}
+# Only cryptanalysis is not among the reasons for which Sonnet 5.5 declines too.
+SAME_CHECKS = {"claude-sonnet-5-5"}
+# For these Anthropic advises no other model: the request itself is the matter.
+NOT_FOR_ANOTHER = {"general_harms", "reasoning_extraction"}
+# How to ask a model for an answer without thinking first; the others always think.
+THOUGHTLESS = {"claude-haiku-5-5": "disabled", "claude-sonnet-5-5": "between_tools"}
 CACHE_SECONDS = {"5m": 300.0, "1h": 3600.0}
 STOPS = {
     "refusal": Stop.REFUSED,
@@ -90,9 +113,42 @@ class AnthropicExplainer(HostedExplainer):
             # A batch has no other model to fall back on when one declines.
             if reply.stop is not Stop.REFUSED or "haiku" in call.model:
                 return reply
+        response = await self._stream(call, on_start, on_text, first=True)
+        reply = _read(response)
+        # The small model's work goes to a stronger one in the features themselves.
+        if "haiku" in call.model and call.model not in (self._reader_model, self._model):
+            return reply
+        uses, asked = reply.uses, {call.model, *(model for model, _ in _attempts(response))}
+        for other in NEXT_TRIES.get(call.model, ()):
+            if reply.stop is not Stop.REFUSED:
+                break
+            why = _reason(response)
+            if why in NOT_FOR_ANOTHER:
+                break
+            if other in asked or (other in SAME_CHECKS and why not in (None, "cryptanalysis")):
+                continue
+            logger.info("claude.next_try", extra={"declined": call.model, "why": why, "to": other})
+            # The older models know no effort for one message, and have nothing saved to keep.
+            again = replace(
+                call, model=other, effort=call.turn_effort or call.effort, turn_effort=None
+            )
+            response = await self._stream(again, on_start, on_text, first=False)
+            reply = _read(response)
+            uses = [*uses, *reply.uses]
+        return replace(reply, uses=uses)
+
+    async def _stream(
+        self,
+        call: Call,
+        on_start: Callable[[], None] | None,
+        on_text: AnswerWatcher | None,
+        *,
+        first: bool,
+    ) -> BetaMessage:
         params = self._params(call)
-        # Haiku has no model to fall back on when it declines.
-        if "haiku" not in call.model:
+        # The API passes a declined request on by itself, as a rule: not from Haiku, and not once a
+        # reply in a given format has begun.
+        if first and "haiku" not in call.model:
             params["betas"] = [FALLBACK_BETA, *params.get("betas", [])]
             params["fallbacks"] = "default"
         try:
@@ -107,10 +163,9 @@ class AnthropicExplainer(HostedExplainer):
                             if answer and answer != shown:
                                 shown = answer
                                 on_text(answer)
-                response = await stream.get_final_message()
+                return await stream.get_final_message()
         except anthropic.APIError as error:
             raise _explained(error) from error
-        return _read(response)
 
     def _params(self, call: Call) -> dict[str, Any]:
         messages: list[dict[str, Any]] = [{"role": "user", "content": _content(call.question)}]
@@ -124,6 +179,10 @@ class AnthropicExplainer(HostedExplainer):
                 "format": {"type": "json_schema", "schema": call.schema},
             },
         }
+        if not call.think and call.model in THOUGHTLESS:
+            params["thinking"] = {"type": THOUGHTLESS[call.model]}
+        elif call.model == "claude-opus-4-8":
+            params["thinking"] = {"type": "adaptive"}  # the only one that must be told to think
         if call.turn_effort is not None:
             # Given after the cached part, so that it stays as it is.
             messages.append(
@@ -197,6 +256,17 @@ def _explained(error: anthropic.APIError) -> AIProviderError:
     if isinstance(error, anthropic.APIConnectionError):
         return AIProviderError("could not reach Claude")
     return AIProviderError("Claude request failed")
+
+
+def _reason(declined: BetaMessage) -> str | None:
+    details = declined.stop_details
+    return details.category if details is not None and details.type == "refusal" else None
+
+
+def _attempts(response: BetaMessage) -> list[tuple[str, Any]]:
+    """The models the API itself asked for this reply, when it was more than one."""
+    tried = [(getattr(a, "model", None), a) for a in response.usage.iterations or []]
+    return [(model, attempt) for model, attempt in tried if model is not None]
 
 
 def _read(response: BetaMessage, *, batch: bool = False) -> Reply:

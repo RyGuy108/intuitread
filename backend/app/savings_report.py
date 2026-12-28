@@ -15,25 +15,33 @@ from app.ai.savings import ACCEPTED, SAVINGS, Saving
 from app.compare_savings import (
     AGAIN,
     AGAIN_LATER,
+    BEFORE_LATER,
     BEFORE_TIMED,
     BRIEF,
+    BRIEF_LATER,
     HARD_NEW,
     HARD_TODAY,
     LATER,
     PICKS,
     PICKS_MORE,
+    PLAIN_AGAIN,
     PLAIN_SHORT,
     PLAIN_TIMED,
+    QUICK,
+    QUICK_OTHER,
+    QUICK_SMALL,
     TODAY,
     TODAY_LATER,
     TOGETHER,
     Answer,
     Asked,
     DraftRun,
+    RatingRun,
     Results,
     Versus,
 )
 from app.savings_questions import DRAFT
+from app.services.literature_review import RELATED, RELEVANT
 
 LEVELS = {
     Level.HIGH_SCHOOL: "Novice",
@@ -275,8 +283,35 @@ def sides() -> list[Side]:
         )
     )
     brief, picks = SAVINGS[Saving.PLAIN_BRIEF], SAVINGS[Saving.PAGE_PICKS]
+    quick = SAVINGS[Saving.QUICK]
     before = "Today is the answers before any saving or clearer answers were on."
+    now = "Today is 28, the clearer answers in full that are on now."
     timed = (
+        (quick, QUICK.name, "", f"{quick.change} {now}", PLAIN_AGAIN),
+        (
+            quick,
+            QUICK_OTHER.name,
+            ", on Sonnet 5.5",
+            "The same, but Sonnet 5.5 writes the answers that need no calculation. Its thinking "
+            f"can be turned off altogether, which Sonnet 5.6 does not allow. {now}",
+            PLAIN_AGAIN,
+        ),
+        (
+            quick,
+            QUICK_SMALL.name,
+            ", on Haiku 5.5",
+            "The same, but the smallest model writes the answers that need no calculation, from "
+            f"the passages it picked. {now}",
+            PLAIN_AGAIN,
+        ),
+        (
+            brief,
+            BRIEF_LATER.name,
+            ", told to leave no main finding out",
+            f"{brief.change} It is also told to give the paper's main finding on each part of the "
+            f"question, and the app checks its sums. {now}",
+            PLAIN_AGAIN,
+        ),
         (picks, PICKS.name, "", f"{picks.change} {before}", BEFORE_TIMED.name),
         (
             picks,
@@ -370,19 +405,14 @@ def _mean(numbers: Sequence[float]) -> str:
     return f"{sum(numbers) / len(numbers):.1f} s" if numbers else "-"
 
 
-def _speed_section(results: Results) -> str:
-    """Clearer answers and the draft check, by the clock."""
-    arms = (
-        (BEFORE_TIMED.name, "Without clearer answers"),
-        (PLAIN_TIMED.name, "28, clearer answers in full (on now)"),
-        (BRIEF.name, "29, clearer answers in about 300 words"),
-        (PICKS.name, "30, from passages the small model picks"),
-        (PICKS_MORE.name, "30, with the usual thinking"),
-    )
+def _speed_table(results: Results, arms: Sequence[tuple[str, str]]) -> str:
+    """One row for each way, beside the first."""
     asked = [a for a in results.asked if all(name in a.answers for name, _ in arms)]
+    if not asked:
+        return ""
     rows = []
     before: tuple[float, float, float] | None = None
-    for name, title in arms if asked else ():
+    for name, title in arms:
         answers = [a.answers[name] for a in asked]
         firsts = [a.first_word for a in answers if a.first_word is not None]
         total = tally(asked, name)
@@ -401,6 +431,32 @@ def _speed_section(results: Results) -> str:
             f"<td>{_percent(total.high_schooler, total.judged)}</td>"
             f"<td>{total.of(total.words):.0f}</td></tr>"
         )
+    return (
+        f"<p>The same {len(asked)} questions, asked in each way at the same moment with the paper "
+        "already loaded. The app shows an answer while it is written, so the first word is how "
+        'long a reader looks at nothing.</p><div class="wide"><table><tr><th>Answers</th>'
+        "<th>First word</th><th>Whole answer</th><th>Slowest</th><th>Five questions cost</th>"
+        "<th>Facts right</th><th>Mistakes</th><th>High schooler follows</th><th>Words</th></tr>"
+        f"{''.join(rows)}</table></div>"
+    )
+
+
+def _speed_section(results: Results) -> str:
+    """Clearer answers and the draft check, by the clock."""
+    arms = (
+        (BEFORE_TIMED.name, "Without clearer answers"),
+        (PLAIN_TIMED.name, "28, clearer answers in full (on now)"),
+        (BRIEF.name, "29, clearer answers in about 300 words"),
+        (PICKS.name, "30, from passages the small model picks"),
+        (PICKS_MORE.name, "30, with the usual thinking"),
+    )
+    later = (
+        (BEFORE_LATER.name, "Without clearer answers"),
+        (BRIEF_LATER.name, "29, told to leave no main finding out"),
+        (QUICK.name, "31, without thinking first"),
+        (QUICK_OTHER.name, "31, on Sonnet 5.5"),
+        (QUICK_SMALL.name, "31, on Haiku 5.5"),
+    )
     drafts = [
         f"<tr><td>{title}</td><td>{_mean([run.seconds for run in runs])}</td>"
         f"<td>{', '.join(f'{run.seconds:.1f} s' for run in runs)}</td></tr>"
@@ -410,16 +466,9 @@ def _speed_section(results: Results) -> str:
         )
         if runs
     ]
-    if not rows and not drafts:
+    answered = _speed_table(results, later) + _speed_table(results, arms)
+    if not answered and not drafts:
         return ""
-    answered = (
-        f"<p>The same {len(asked)} questions, asked in each way at the same moment with the "
-        "paper already loaded. The app shows an answer while it is written, so the first word is "
-        'how long a reader looks at nothing.</p><div class="wide"><table><tr><th>Answers</th>'
-        "<th>First word</th><th>Whole answer</th><th>Slowest</th><th>Five questions cost</th>"
-        "<th>Facts right</th><th>Mistakes</th><th>High schooler follows</th><th>Words</th></tr>"
-        f"{''.join(rows)}</table></div>"
-    )
     checked = (
         f"<p>One draft with {len(results.draft_claims)} claims, half of them wrong, which is "
         'harder on 8 than most drafts.</p><div class="wide"><table><tr><th>Draft check</th>'
@@ -427,7 +476,7 @@ def _speed_section(results: Results) -> str:
     )
     return (
         '<section class="saving" id="speed"><h2>How quick each one is</h2>'
-        f"{answered if rows else ''}{checked if drafts else ''}</section>"
+        f"{answered}{checked if drafts else ''}</section>"
     )
 
 
@@ -544,6 +593,49 @@ def _side_section(side: Side, results: Results, ids: dict[tuple[int, str], str])
         f'<section class="saving" id="{side.key}"><h2>{esc(side.title)}</h2>'
         f"<p>{esc(side.change)}</p>{''.join(pairs)}{_verdict(side.key, side.title)}</section>"
     )
+
+
+def _ratings_section(results: Results) -> str:
+    if not results.ratings:
+        return ""
+
+    def apart(one: RatingRun, other: RatingRun) -> tuple[int, int, int, float]:
+        """How many papers were scored, how many got the same place in the review (relevant,
+        related or left out), how many of the best ten are the same, and the mean difference."""
+        both = [
+            (a, b)
+            for a, b in zip(one.scores, other.scores, strict=True)
+            if a is not None and b is not None
+        ]
+        same = sum(_place(a) == _place(b) for a, b in both)
+        tops = [set(sorted(range(len(both)), key=lambda n: -both[n][side])[:10]) for side in (0, 1)]
+        away = _average([abs(a - b) for a, b in both])
+        return len(both), same, len(tops[0] & tops[1]), away
+
+    rows = []
+    for topic, (today, again, new) in results.ratings.items():
+        for title, other in (("The strongest model, asked again", again), ("32", new)):
+            count, same, top, away = apart(today, other)
+            rows.append(
+                f"<tr><td>{esc(topic)}</td><td>{title}</td><td>{same} of {count}</td>"
+                f"<td>{top} of {min(10, count)}</td><td>{away:.1f}</td><td>${other.cost:.3f}</td>"
+                f"<td>{other.seconds:.0f} s</td></tr>"
+            )
+    info = SAVINGS[Saving.CLOSE_RATINGS]
+    title = f"{info.number}. {info.title}"
+    return (
+        f'<section class="saving" id="{Saving.CLOSE_RATINGS.value}"><h2>{esc(title)}</h2>'
+        f"<p>{esc(info.change)} Each row is compared with the strongest model's first ratings of "
+        "the same abstracts. 32 does well where it is about as close to them as the strongest "
+        'model is to itself.</p><div class="wide"><table><tr><th>Question</th><th>Rated by</th>'
+        "<th>Same place in the review</th><th>Same among the best ten</th><th>Points apart</th>"
+        f"<th>Cost</th><th>Time</th></tr>{''.join(rows)}</table></div>"
+        f"{_verdict(Saving.CLOSE_RATINGS.value, title)}</section>"
+    )
+
+
+def _place(score: int) -> str:
+    return "relevant" if score >= RELEVANT else "related" if score >= RELATED else "left out"
 
 
 def _versus_section(saving: Saving, results: Results, blocks: dict[str, str]) -> str:
@@ -732,6 +824,7 @@ def report(results: Results, spent: float, limit: float, reader: str, strong: st
         _speed_section(results),
         *(_side_section(side, results, ids) for side in sides()),
         *(_versus_section(s, results, blocks) for s in (Saving.LOW_EFFORT, Saving.MAP_PICKS)),
+        _ratings_section(results),
         _draft_section(results),
         _cache_section(results),
         _night_section(results),

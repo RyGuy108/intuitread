@@ -6,6 +6,7 @@ prompt, a quote rule or a saving made here holds for both.
 
 import asyncio
 import json
+import logging
 import re
 import time
 from abc import ABC, abstractmethod
@@ -79,7 +80,7 @@ from app.ai.base import (
     UseLimiter,
     UseRecorder,
 )
-from app.ai.paper_view import PaperView, excerpt, view
+from app.ai.paper_view import MARK, PaperView, excerpt, view
 from app.ai.pricing import Tokens
 from app.ai.prompts import (
     APPENDIX_APART,
@@ -89,16 +90,20 @@ from app.ai.prompts import (
     CONCEPT_SYSTEM_PROMPT,
     CONNECT_SYSTEM_PROMPT,
     FOLDER_SYSTEM_PROMPT,
+    KEY_SENTENCES,
     LIBRARY_SYSTEM_PROMPT,
     LIST_SYSTEM_PROMPT,
+    NO_THINKING,
     NUMBERED_SENTENCES,
     ONLY_IF_SURE,
     ORGANIZE_SYSTEM_PROMPT,
     PASSAGES_ONLY,
     PICK_PASSAGES_PROMPT,
+    PICK_WORK_OUT,
     PICKED_PASSAGES,
     READING_MAP_SYSTEM_PROMPT,
     REVIEW_PLAN_SYSTEM_PROMPT,
+    RIGHTED_SYSTEM_PROMPT,
     SCREEN_SYSTEM_PROMPT,
     SHORT_SYSTEM_PROMPT,
     SYSTEM_PROMPT,
@@ -129,13 +134,17 @@ from app.ai.prompts import (
     reading_map_instruction,
     record_block,
     review_plan_instruction,
+    right_the_sums,
     screen_instruction,
     summary_instruction,
     texts_block,
     theme_instruction,
 )
 from app.ai.savings import Saving
+from app.ai.sums import slips
 from app.services.passages import closest, question_pages
+
+logger = logging.getLogger(__name__)
 
 LOW, MEDIUM, HIGH = "low", "medium", "high"
 # IntuitRead's own choice for each task (see ``_effort_for``), instead of one level for all.
@@ -277,6 +286,20 @@ PICK_SCHEMA: dict[str, Any] = {
     },
     "required": ["passages"],
     "additionalProperties": False,
+}
+RIGHTED_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {"answer": {"type": "string"}},
+    "required": ["answer"],
+    "additionalProperties": False,
+}
+PICK_WORK_SCHEMA: dict[str, Any] = PICK_SCHEMA | {
+    "properties": {
+        **PICK_SCHEMA["properties"],
+        "key": {"type": "array", "items": {"type": "integer"}},
+        "work_out": {"type": "boolean"},
+    },
+    "required": ["passages", "key", "work_out"],
 }
 PICKED_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -508,6 +531,10 @@ class PickedDraft(ChatDraft):
     missing: str = ""
 
 
+class RightedAnswer(BaseModel):
+    answer: str = ""
+
+
 class Picked(BaseModel):
     first: int
     last: int
@@ -515,6 +542,10 @@ class Picked(BaseModel):
 
 class Picks(BaseModel):
     passages: list[Picked] = []
+    # The sentences that a complete answer can't leave out (Saving.QUICK).
+    key: list[int] = []
+    # The answer takes a calculation, a derivation or a proof (Saving.QUICK).
+    work_out: bool = False
 
 
 class ClosestDraft(ListChatDraft):
@@ -538,6 +569,8 @@ SECOND_QUESTION = 600.0
 # small model picked, the first time and when something was missing. A shorter paper goes whole.
 BEGINS_CHARS = 1_800
 PICKED_CHARS = (12_000, 26_000)
+# Saving.QUICK: more the first time, as asking again costs more time than reading a little more.
+QUICK_CHARS = (18_000, 36_000)
 # Saving.LIST_CHAT: papers whose text goes along with a question, and the most asked for by number.
 CLOSEST_PAPERS = 12
 READ_MORE = 30
@@ -578,6 +611,8 @@ class Call:
     read: Callable[[str], str]
     # For this answer only, more or less thinking than ``effort``, which the cached prompt has.
     turn_effort: str | None = None
+    # False: without thinking first, for the models that allow it.
+    think: bool = True
 
 
 class Stop(StrEnum):
@@ -627,6 +662,13 @@ class HostedExplainer(ABC):
     _turn_effort = False
     # How much thought goes into an answer from picked passages (Saving.PAGE_PICKS).
     picked_effort = LOW
+    # With Saving.QUICK, a model that can answer without any thinking, to be asked in place of the
+    # reading model, whose thinking can only be kept short.
+    quick_model: str | None = None
+    # Whether that model leaves thinking out altogether.
+    quick_thinks = False
+    # Whether the sums in an answer are checked (app.ai.sums). Off only to see what that changes.
+    checks_sums = True
     # Whether work can be left for the night, at half the price (app.ai.overnight).
     can_wait = False
 
@@ -681,16 +723,36 @@ class HostedExplainer(ABC):
         return ExplainDraft(explanation=out.answer, key_terms=out.key_terms, quotes=out.quotes)
 
     async def chat(self, paper: PaperContext, request: ChatRequest) -> ChatDraft:
+        draft = await self._chat(paper, request)
+        wrong = slips(draft.answer) if self.checks_sums else []
+        if not wrong:
+            return draft
+        try:
+            righted = await self._send_as(
+                RightedAnswer,
+                RIGHTED_SCHEMA,
+                [Block(RIGHTED_SYSTEM_PROMPT)],
+                Question(right_the_sums(request.question, draft.answer, wrong)),
+                Task.QUESTION,
+                model=self._reader_model,
+                paper_id=paper.paper_id,
+            )
+        except AIProviderError:
+            logger.info("answer.sums_not_righted")
+            return draft
+        if not righted.answer.strip() or len(slips(righted.answer)) >= len(wrong):
+            return draft
+        return draft.model_copy(update={"answer": righted.answer})
+
+    async def _chat(self, paper: PaperContext, request: ChatRequest) -> ChatDraft:
         # Earlier turns come from the memory file inside the instruction, so explanations and
         # chat answers share one history.
         # An answer about attached documents can't be asked for again at length: they are not kept.
         may_shorten = not request.hard and not request.attachments
         short = may_shorten and Saving.SHORT_ANSWERS in self.savings
-        brief = may_shorten and (
-            Saving.PLAIN_BRIEF in self.savings or Saving.PAGE_PICKS in self.savings
-        )
+        brief = may_shorten and (Saving.PLAIN_BRIEF in self.savings or self._from_picks)
         question = Question(chat_instruction(request, short=short, plain=self._plain, brief=brief))
-        if may_shorten and Saving.PAGE_PICKS in self.savings:
+        if may_shorten and self._from_picks:
             picked = await self._chat_from_picks(paper, request, question)
             if picked is not None:
                 return picked
@@ -698,12 +760,16 @@ class HostedExplainer(ABC):
             quick = await self._chat_from_passages(paper, request, question)
             if quick is not None:
                 return quick
+        light = brief and self._from_picks and not request.detail
+        if light and Saving.QUICK in self.savings:
+            # After the question, so that the saved copy of the paper stays as it is.
+            question = Question(f"{question.text}\n\n{NO_THINKING}")
         out = await self._call(
             paper,
             question,
             Task.QUESTION,
             hard=request.hard,
-            light=brief and Saving.PAGE_PICKS in self.savings and not request.detail,
+            light=light,
             on_text=request.on_text,
         )
         return ChatDraft(organize=out.organize, answer=out.answer, quotes=out.quotes)
@@ -723,58 +789,79 @@ class HostedExplainer(ABC):
         if small == self._reader_model or self._at_hand(paper.paper_id):
             return None
         seen = view(paper.pages, appendix_apart=False, numbered=True)
-        if sum(len(text) for _, text in seen.pages) < 2 * PICKED_CHARS[0]:
+        quick = Saving.QUICK in self.savings and not request.detail
+        amounts = QUICK_CHARS if Saving.QUICK in self.savings else PICKED_CHARS
+        if sum(len(text) for _, text in seen.pages) < 2 * amounts[0]:
             return None
         wanted: set[int] = set()
         _take(range(1, len(seen.sentences) + 1), seen, wanted, BEGINS_CHARS)
-        effort = None
-        if self.effort == RECOMMENDED:
-            effort = MEDIUM if request.detail else self.picked_effort
+        picker = f"{PICK_PASSAGES_PROMPT}\n\n{PICK_WORK_OUT}" if quick else PICK_PASSAGES_PROMPT
+        rules = f"{self._rules}\n\n{NUMBERED_SENTENCES}\n\n{PICKED_PASSAGES}"
+        work_out = False
         heard = request.on_text
         missing = ""
-        for most in PICKED_CHARS:
+        for most in amounts:
             try:
                 picks = await self._send_as(
                     Picks,
-                    PICK_SCHEMA,
+                    PICK_WORK_SCHEMA if quick else PICK_SCHEMA,
                     # Its copy is so cheap that keeping it for an hour costs less than loading it
                     # again for a question ten minutes later.
                     [
-                        Block(PICK_PASSAGES_PROMPT),
+                        Block(picker),
                         Block(paper_block(replace(paper, pages=seen.pages)), Keep.LONG),
                     ],
                     Question(pick_instruction(request, missing)),
                     Task.QUESTION,
                     model=small,
                     effort=LOW if self.effort == RECOMMENDED else None,
+                    think=not quick,
                     paper_id=paper.paper_id,
                 )
             except AIRefusedError:
                 return None  # the small model turns some biology papers away
-            left = most
+            key = [number for number in picks.key[:8] if number in seen.sentences]
+            left = most - _take(key, seen, wanted, most)
             for passage in picks.passages:
                 # With the sentence on either side, as a pick can end right before the exception.
                 numbers = range(passage.first - 1, passage.last + 2)
                 left -= _take(numbers, seen, wanted, left)
             part = replace(paper, pages=excerpt(seen.pages, wanted))
-            draft = await self._send_as(
-                PickedDraft,
-                PICKED_SCHEMA,
-                [
-                    # The same for every paper and question.
-                    Block(
-                        f"{self._rules}\n\n{NUMBERED_SENTENCES}\n\n{PICKED_PASSAGES}", Keep.SHORT
-                    ),
-                    Block(paper_block(part)),
-                    Block(record_block(paper)),
-                ],
-                question,
-                Task.QUESTION,
-                model=self._reader_model,
-                effort=effort,
-                paper_id=paper.paper_id,
-                on_text=None if heard is None else lambda text: heard(seen.answer(text)),
-            )
+            work_out = work_out or picks.work_out
+            at_once = quick and not work_out
+            # A model that doesn't think at all is not told so.
+            other = self.quick_model if at_once else None
+            effort = None
+            if self.effort == RECOMMENDED:
+                more = request.detail or work_out or other is not None
+                effort = MEDIUM if more else LOW if at_once else self.picked_effort
+            asked = question
+            if key:
+                listed = ", ".join(f"{MARK}{number}" for number in key)
+                asked = Question(f"{question.text}\n\n{KEY_SENTENCES.format(numbers=listed)}")
+            try:
+                draft = await self._send_as(
+                    PickedDraft,
+                    PICKED_SCHEMA,
+                    [
+                        # The same for every paper and question.
+                        Block(rules, Keep.SHORT),
+                        Block(paper_block(part)),
+                        Block(record_block(paper)),
+                        *([Block(NO_THINKING)] if at_once and other is None else []),
+                    ],
+                    asked,
+                    Task.QUESTION,
+                    model=other or self._reader_model,
+                    effort=effort,
+                    think=other is None or self.quick_thinks,
+                    paper_id=paper.paper_id,
+                    on_text=None if heard is None else lambda text: heard(seen.answer(text)),
+                )
+            except AIRefusedError:
+                if other is None:
+                    raise
+                return None  # the reading model may still answer
             missing = draft.missing.strip()
             if draft.organize or (draft.answer.strip() and not missing):
                 return ChatDraft(
@@ -1166,10 +1253,11 @@ class HostedExplainer(ABC):
                 effort=LOW,
                 model=model,
             )
-            return draft.model_copy(update={"first_pass": model != self._model})
+            return draft.model_copy(update={"first_pass": model not in (self._model, close)})
 
+        close = self._reader_model if Saving.CLOSE_RATINGS in self.savings else self._model
         if request.closely:
-            return await rate(self._model)
+            return await rate(close)
         try:
             return await rate(self._screen_model)
         except AIRefusedError:
@@ -1193,8 +1281,13 @@ class HostedExplainer(ABC):
     @property
     def _plain(self) -> bool:
         """Whether every term is explained, at every level."""
-        plain = (Saving.PLAIN_TERMS, Saving.PLAIN_BRIEF, Saving.PAGE_PICKS)
-        return any(saving in self.savings for saving in plain)
+        plain = (Saving.PLAIN_TERMS, Saving.PLAIN_BRIEF)
+        return self._from_picks or any(saving in self.savings for saving in plain)
+
+    @property
+    def _from_picks(self) -> bool:
+        """Whether the small model picks the passages that a question is answered from."""
+        return Saving.PAGE_PICKS in self.savings or Saving.QUICK in self.savings
 
     @property
     def _rules(self) -> str:
@@ -1392,6 +1485,7 @@ class HostedExplainer(ABC):
         *,
         effort: str | None = None,
         turn_effort: str | None = None,
+        think: bool = True,
         model: str | None = None,
         paper_id: str | None = None,
         on_start: Callable[[], None] | None = None,
@@ -1407,6 +1501,7 @@ class HostedExplainer(ABC):
                 task,
                 effort=effort,
                 turn_effort=turn_effort,
+                think=think,
                 paper_id=paper_id,
                 on_start=on_start,
                 on_text=on_text,
@@ -1416,7 +1511,11 @@ class HostedExplainer(ABC):
             if reply.stop is not Stop.WRONG_SHAPE or not retry:
                 break
         if reply.stop is Stop.REFUSED:
-            raise AIRefusedError(f"{self.label} declined to answer this request")
+            raise AIRefusedError(
+                f"{self.label} declined to answer this. Its safety check sometimes stops harmless "
+                "questions, mostly about code-breaking, security or biology. You can ask again, or "
+                "choose another model under AI model in the library."
+            )
         if reply.stop is Stop.CUT_OFF:
             raise AIProviderError(
                 "the answer was cut off; try a smaller selection, or a lower effort under AI model"
@@ -1440,6 +1539,7 @@ class HostedExplainer(ABC):
         *,
         effort: str | None = None,
         turn_effort: str | None = None,
+        think: bool = True,
         paper_id: str | None = None,
         max_tokens: int | None = None,
         on_start: Callable[[], None] | None = None,
@@ -1466,6 +1566,7 @@ class HostedExplainer(ABC):
                 max_tokens or room,
                 read or answer_so_far,
                 turn_effort,
+                think,
             ),
             on_start,
             on_text,
