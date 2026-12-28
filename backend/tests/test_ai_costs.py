@@ -68,6 +68,7 @@ class FakeClaude:
         self.calls.append(request)
         reply = SimpleNamespace(
             stop_reason=self.stops.pop(0) if self.stops else "end_turn",
+            stop_details=None,
             model=request["model"],
             content=[SimpleNamespace(type="text", text=self.answer)],
             usage=self.usage,

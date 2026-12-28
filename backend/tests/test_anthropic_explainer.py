@@ -6,10 +6,12 @@ from typing import Any
 import anthropic
 import httpx2
 import pytest
+from anthropic.types.beta import BetaRefusalStopDetails
 
 from app.ai.anthropic_explainer import FALLBACK_BETA, AnthropicExplainer
 from app.ai.base import (
     AIProviderError,
+    AIRefusedError,
     ChatRequest,
     DigestRequest,
     DigestStage,
@@ -26,6 +28,7 @@ class FakeStream:
     def __init__(self, text: str, stop_reason: str = "end_turn") -> None:
         self._message = SimpleNamespace(
             stop_reason=stop_reason,
+            stop_details=None,
             model="claude-served",
             content=[SimpleNamespace(type="text", text=text)],
             usage=SimpleNamespace(
@@ -107,14 +110,71 @@ def test_chat_sends_memory_file_then_question() -> None:
 
 
 def test_refusal_and_bad_json_raise() -> None:
-    import pytest
-
-    from app.ai.base import AIProviderError, AIRefusedError
-
     with pytest.raises(AIRefusedError):
         asyncio.run(_explainer(FakeClient("", "refusal")).chat(PAPER, ChatRequest("q", Level.GRAD)))
     with pytest.raises(AIProviderError):
         asyncio.run(_explainer(FakeClient("not json")).chat(PAPER, ChatRequest("q", Level.GRAD)))
+
+
+OPUS, OPUS_5, OPUS_4 = "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8"
+SONNET, SONNET_55, SONNET_5 = "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5"
+
+
+@pytest.mark.parametrize(
+    ("hard", "category", "by_the_api", "answers", "asked"),
+    [
+        (False, "cryptanalysis", [], SONNET_55, [SONNET, SONNET_55]),
+        (False, None, [], SONNET_5, [SONNET, SONNET_55, SONNET_5]),
+        # Sonnet 5.5 declines work on training models too, so it isn't asked.
+        (False, "frontier_llm", [], SONNET_5, [SONNET, SONNET_5]),
+        (True, "frontier_llm", [], OPUS_4, [OPUS, OPUS_5, OPUS_4]),
+        # The API has already asked one of them.
+        (True, "bio", [OPUS_5], OPUS_4, [OPUS, OPUS_4]),
+        (True, "bio", [], None, [OPUS, OPUS_5, OPUS_4]),
+        (False, "general_harms", [], SONNET_5, [SONNET]),
+    ],
+)
+def test_other_models_are_asked_when_one_declines(
+    hard: bool, category: str | None, by_the_api: list[str], answers: str | None, asked: list[str]
+) -> None:
+    client = FakeClient("")
+
+    def stream(**request: Any) -> FakeStream:
+        client.calls.append(request)
+        if request["model"] == answers:
+            return FakeStream(json.dumps({"answer": "A", "key_terms": [], "quotes": []}))
+        declined = FakeStream("", "refusal")
+        declined._message.stop_details = BetaRefusalStopDetails(
+            type="refusal",
+            category=category,  # type: ignore[arg-type]
+        )
+        if len(client.calls) == 1 and by_the_api:
+            tried = [request["model"], *by_the_api]
+            declined._message.usage.iterations = [
+                SimpleNamespace(**{**vars(declined._message.usage), "model": model})
+                for model in tried
+            ]
+        return declined
+
+    client.beta.messages.stream = stream
+    explainer = AnthropicExplainer(
+        client,  # type: ignore[arg-type]
+        model=OPUS,
+        reader_model=SONNET,
+        effort="medium",
+        max_tokens=16000,
+    )
+    chat = explainer.chat(PAPER, ChatRequest("q", Level.GRAD, hard=hard))
+    if answers == asked[-1]:
+        assert asyncio.run(chat).answer == "A"
+        # What the declined attempts cost is counted too.
+        assert explainer.usage["output"] == 5 * (len(asked) + (2 if by_the_api else 1) - 1)
+    else:
+        with pytest.raises(AIRefusedError, match="choose another model"):
+            asyncio.run(chat)
+    assert [call["model"] for call in client.calls] == asked
+    assert ["fallbacks" in call for call in client.calls] == [True, *(False for _ in asked[1:])]
+    assert all(call["output_config"]["effort"] == "medium" for call in client.calls)
 
 
 def test_every_call_shares_one_output_format_so_the_cache_survives() -> None:

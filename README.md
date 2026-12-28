@@ -328,9 +328,18 @@ Nearly all the cost of a paper is loading it into Claude and what Claude writes.
 - **Less is written and resent.** The reading notes are short, and with each question only the last two
   exchanges are sent in full. The paper is never shortened, as quotes must match it word for word.
 
-**Savings to check.** Fourteen more ways to spend less are built, each behind a switch, because each
-could change an answer; so are two versions of a change that makes answers clearer, and a way to
-answer from passages that the small model picks. Seven are on, after a test on real answers: clearer answers, less thinking for the summary, the paper saved for five minutes at a
+**When Claude declines.** Claude's safety checks sometimes stop harmless questions, mostly on papers
+about security, biology, code-breaking or training language models. Every AI feature then asks another
+Claude model by itself, down to one that does not have those checks. That answer can cost more, as the
+paper has to be loaded again.
+
+**Sums are checked.** The app works out the arithmetic in every chat answer itself, without AI. When a
+step is wrong, Claude is asked to put it right before the answer is kept.
+
+**Savings to check.** Fifteen more ways to spend less are built, each behind a switch, because each
+could change an answer; so are two versions of a change that makes answers clearer, and two ways to
+answer from passages that the small model picks. Seven are on, after a test on real answers: clearer
+answers, less thinking for the summary, the paper saved for five minutes at a
 time, Think harder on the reading model, a cheaper first pass in the draft check, map papers and
 themes picked by the reading model, and overnight reviews. **AI model**, then **Cost savings to
 check**, turns each one on or off and says what to try and what to watch for. `AI_SAVINGS` in `.env`
@@ -347,7 +356,7 @@ It asks 37 questions about 11 papers and two reading lists, from mathematics, co
 biology to history and literature, plus a draft with 20 claims, half of them changed on purpose. The
 page it writes shows today's answer beside each new one. Correctness is graded against the paper;
 whether a student could follow is graded separately. **How quick each one is** times the first word
-and the whole answer, on 22 of the questions, and the draft check. It stops at $40 in all (`--limit` changes that),
+and the whole answer, on 22 of the questions, and the draft check. It stops at $60 in all (`--limit` changes that),
 keeps what it has paid for, and goes on from there when you run it again.
 
 The **AI cost** section of the Overview tab shows what each paper really cost, from the tokens every

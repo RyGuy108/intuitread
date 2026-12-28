@@ -25,6 +25,7 @@ import random
 import sys
 import time
 from collections.abc import Awaitable, Callable, Iterable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -52,6 +53,7 @@ from app.ai.base import (
     PaperContext,
     ReadingMapRequest,
     ReviewPlanRequest,
+    ScreenRequest,
     SourcePaper,
     Stance,
     SummaryRequest,
@@ -72,13 +74,16 @@ from app.providers.openalex import OpenAlexProvider
 from app.savings_questions import DRAFT, LISTS, PAPERS, Ask, TestList, TestPaper
 from app.services.evidence_validator import validate_quotes
 from app.services.library_search import sentence_spans
+from app.services.literature_review import SCREEN_BATCH
 from app.services.passages import question_passages
 from app.services.structured_summary import cite_points
 
-LIMIT = 40.0
+LIMIT = 60.0
 # A summary is long, so only the first papers get theirs written twice.
 DRAFTED = 8
 MAP_SIZE = 8
+# As many abstracts of a list as a quick review rates a second time.
+RATED = 30
 # More than the rules for an answer from picked passages take, and less than any paper.
 RULES_TOKENS = 6_000
 # "After a break" needs a reader who asked something before; the others get the same.
@@ -96,6 +101,12 @@ class Arm:
     version: int = 1
     # Of the answer from picked passages (Saving.PAGE_PICKS).
     thought: str = LOW
+    # The model that answers without thinking, if not the reading one (Saving.QUICK).
+    quick: str | None = None
+    # Whether that model may think first all the same.
+    quick_thinks: bool = False
+    # Whether its sums are checked by the app, as they are for a reader.
+    sums: bool = False
 
     @property
     def key(self) -> str:
@@ -131,6 +142,19 @@ BRIEF = Arm(Saving.PLAIN_BRIEF.value, frozenset({Saving.PLAIN_BRIEF}))
 PICKS = Arm(Saving.PAGE_PICKS.value, frozenset({Saving.PAGE_PICKS}))
 PICKS_MORE = Arm("page-picks, usual thought", frozenset({Saving.PAGE_PICKS}), thought=MEDIUM)
 TIMED = (BEFORE_TIMED, PLAIN_TIMED, BRIEF, PICKS, PICKS_MORE)
+# These came after those were timed and graded. The clearer answers in full, which are on now, are
+# graded again beside them, under a name of their own.
+# All are asked at one moment again, as Claude is quicker at some hours than at others.
+BEFORE_LATER = Arm("before, timed later", frozenset({Saving.FIVE_MINUTES}))
+BRIEF_LATER = Arm("plain-brief, complete", BRIEF.on | BEFORE_LATER.on, sums=True)
+QUICK = Arm(Saving.QUICK.value, frozenset({Saving.QUICK}), sums=True)
+QUICK_OTHER = replace(QUICK, name="quick-answers, sonnet 5.5", quick="claude-sonnet-5-5")
+QUICK_SMALL = replace(
+    QUICK, name="quick-answers, haiku 5.5", quick="claude-haiku-5-5", quick_thinks=True
+)
+TIMED_LATER = (BEFORE_LATER, BRIEF_LATER, QUICK, QUICK_OTHER, QUICK_SMALL)
+PLAIN_AGAIN = "plain-terms, beside 31"
+FROM_PICKS = {Saving.PAGE_PICKS, Saving.QUICK}
 # The draft check is timed so many times each way: one run says little.
 DRAFT_RUNS = 3
 # Today's two answers as they were graded beside those.
@@ -423,6 +447,14 @@ class NightRun(BaseModel):
     day_cost: float
 
 
+class RatingRun(BaseModel):
+    """How a review's best abstracts were scored, 0 to 10 (Saving.CLOSE_RATINGS)."""
+
+    scores: list[int | None]
+    cost: float
+    seconds: float
+
+
 @dataclass
 class Results:
     asked: list[Asked] = field(default_factory=list)
@@ -434,6 +466,8 @@ class Results:
     draft_new: list[DraftRun] = field(default_factory=list)
     cache: CacheRun | None = None
     night: NightRun | None = None
+    # By list: the strongest model's ratings, its ratings when asked again, the reading model's.
+    ratings: dict[str, tuple[RatingRun, RatingRun, RatingRun]] = field(default_factory=dict)
     # What could not be done, and why.
     problems: list[str] = field(default_factory=list)
 
@@ -473,8 +507,9 @@ def picked_costs(uses: Sequence[AIUse], reader: str) -> tuple[float, float]:
         saved = use.tokens.cache_write_5m + use.tokens.cache_write_1h + use.tokens.cache_read
         rest = Tokens(input=use.tokens.input, output=use.tokens.output)
         at_hand = cost_usd(use.model, replace(rest, cache_read=saved)) or 0.0
-        rules = use.model == reader and saved < RULES_TOKENS
-        short = use.model == reader
+        # Another model may stand in for the reading one; the small one is cheaper than either.
+        short = use.model == reader or "sonnet" in use.model
+        rules = short and saved < RULES_TOKENS
         loading = replace(
             rest, cache_write_5m=saved if short else 0, cache_write_1h=0 if short else saved
         )
@@ -554,6 +589,11 @@ class Comparison:
 
         jobs = [whole(at) for at in range(len(papers))]
         jobs += [sort_out(asked, records) for asked, records in lists]
+
+        async def rate(asked: TestList, records: list[MapCandidate]) -> None:
+            await one(f"Ratings: {asked.topic}", lambda: self._ratings(asked, records))
+
+        jobs += [rate(asked, records) for asked, records in lists]
         jobs.append(one("Draft check", lambda: self._draft_check(dict(papers_by_id(papers)))))
         if papers:
             # These two mostly wait, so they take nobody's place.
@@ -593,6 +633,9 @@ class Comparison:
             uses: list[AIUse] = []
             explainer = self._build(AnthropicExplainer, arm.on, uses)
             explainer.picked_effort = arm.thought
+            explainer.quick_model = arm.quick
+            explainer.quick_thinks = arm.quick_thinks
+            explainer.checks_sums = arm.sums
             started = time.monotonic()
             try:
                 text, quotes, note = await make(explainer)
@@ -600,7 +643,7 @@ class Comparison:
                 text, quotes, note = "", [], str(error)
             seconds = time.monotonic() - started
             found = validate_quotes(pages, quotes) if pages else None
-            picks = Saving.PAGE_PICKS in arm.on
+            picks = bool(FROM_PICKS & arm.on)
             first, later = picked_costs(uses, self._models[0]) if picks else costs(uses, hour=hour)
             return Answer(
                 text=text,
@@ -677,9 +720,7 @@ class Comparison:
         about = [test.arxiv_id, ask.question, ask.level]
         if any(self._kept.written("answer", self._key(arm, about)) is None for arm in TIMED):
             # The paper is at hand for all of them, so that none is timed loading it.
-            for arm in (BEFORE_TIMED, PICKS):
-                ready = self._build(AnthropicExplainer, arm.on, [])
-                await ready.chat(paper, ChatRequest("What is this about, in one line?", ask.level))
+            await self._warm(paper, ask, BEFORE_TIMED, PICKS)
         beside = replace(asked, answers={}, checked={}, followed={})
 
         async def answer(arm: Arm) -> None:
@@ -692,16 +733,23 @@ class Comparison:
 
                 request = ChatRequest(ask.question, ask.level, memory=MEMORY, on_text=on_text)
                 draft = await explainer.chat(paper, request)
-                calls = explainer.usage["calls"] if Saving.PAGE_PICKS in arm.on else 0
+                calls = explainer.usage["calls"] if FROM_PICKS & arm.on else 0
                 note = {
                     1: "The whole paper was loaded.",
+                    3: "The app found a wrong sum, and it was put right.",
                     4: "It asked for more passages.",
                     5: "The whole paper was loaded.",
                 }
                 return draft.answer, draft.quotes, note.get(calls, "")
 
             beside.answers[arm.name] = await self._answer(
-                arm, about, make, paper.pages, heard=heard
+                arm,
+                about,
+                make,
+                paper.pages,
+                # What it cost before the savings: the paper was kept for an hour then.
+                hour=arm == BEFORE_LATER or Saving.FIVE_MINUTES not in arm.on,
+                heard=heard,
             )
 
         await self._all(answer(arm) for arm in TIMED)
@@ -711,6 +759,26 @@ class Comparison:
         asked.answers |= beside.answers
         asked.checked |= beside.checked
         asked.followed |= beside.followed
+
+        later = replace(asked, answers={}, checked={}, followed={})
+        beside = replace(asked, answers={}, checked={}, followed={})
+        if any(self._kept.written("answer", self._key(arm, about)) is None for arm in TIMED_LATER):
+            await self._warm(paper, ask, BEFORE_LATER, QUICK, QUICK_OTHER)
+        await self._all(answer(arm) for arm in TIMED_LATER)
+        later.answers = {PLAIN_AGAIN: asked.answers[PLAIN_TIMED.name]} | {
+            arm.name: beside.answers[arm.name] for arm in TIMED_LATER
+        }
+        await self._grade(later, paper_block(paper), f"{test.arxiv_id} quick")
+        asked.answers |= later.answers
+        asked.checked |= later.checked
+        asked.followed |= later.followed
+
+    async def _warm(self, paper: PaperContext, ask: Ask, *arms: Arm) -> None:
+        for arm in arms:
+            ready = self._build(AnthropicExplainer, arm.on, [])
+            ready.quick_model = arm.quick
+            with suppress(AIRefusedError):  # then the answer is timed as it comes
+                await ready.chat(paper, ChatRequest("What is this about, in one line?", ask.level))
 
     async def _all(self, jobs: Iterable[Awaitable[None]]) -> None:
         """All of them, whatever becomes of one, and then the first thing that went wrong."""
@@ -849,6 +917,38 @@ class Comparison:
             new = await self._answer(new_way, [test.name, kind], make)
             versus = Versus(Saving.MAP_PICKS, f"{kind}: {test.topic}", task, today, new)
             await self._versus(versus, source)
+
+    async def _ratings(self, test: TestList, records: list[MapCandidate]) -> None:
+        chosen = [record for record in records if (record.abstract or "").strip()][:RATED]
+        batches = [chosen[at : at + SCREEN_BATCH] for at in range(0, len(chosen), SCREEN_BATCH)]
+
+        async def run(on: frozenset[Saving], turn: int) -> RatingRun:
+            async def make() -> RatingRun:
+                uses: list[AIUse] = []
+                explainer = self._build(AnthropicExplainer, on, uses)
+                started = time.monotonic()
+                drafts = await asyncio.gather(
+                    *(
+                        explainer.screen_papers(ScreenRequest(test.topic, [], batch, closely=True))
+                        for batch in batches
+                    )
+                )
+                seconds = time.monotonic() - started
+                scores: list[int | None] = []
+                for batch, draft in zip(batches, drafts, strict=True):
+                    found = {rating.number: rating.score for rating in draft.ratings}
+                    scores += [found.get(n) for n in range(1, len(batch) + 1)]
+                return RatingRun(scores=scores, cost=costs(uses)[1], seconds=seconds)
+
+            key = [*self._models, f"turn {turn}", *sorted(on), test.topic]
+            key += [record.title for record in chosen]
+            return await self._kept.once(RatingRun, "ratings", key, make)
+
+        self.results.ratings[test.topic] = (
+            await run(frozenset(), 0),
+            await run(frozenset(), 1),
+            await run(frozenset({Saving.CLOSE_RATINGS}), 0),
+        )
 
     async def _draft_check(self, papers: dict[str, PaperContext]) -> None:
         """Claims of which it is known whether they are right (Saving.DRAFT_CHECK)."""
@@ -1025,6 +1125,12 @@ def estimate(
             total += 3 * price(reader, input=6_500, output=ANSWER_TOKENS)
             total += price(strong, cache_read=size, input=3_200, output=CHECK_TOKENS)
             total += price(strong, input=3_200, output=FOLLOW_TOKENS)
+            # Those timed later: before, 29, and 31 in three ways, with the calls before the clock.
+            total += price(reader, cache_write_5m=size // 2, output=400)
+            total += 2 * price(reader, cache_read=size, output=ANSWER_TOKENS)
+            total += 3 * price(reader, input=10_000, output=ANSWER_TOKENS)
+            total += price(strong, cache_write_5m=size, input=4_000, output=CHECK_TOKENS)
+            total += price(strong, input=4_000, output=FOLLOW_TOKENS)
         if at < DRAFTED:
             total += price(reader, cache_write_5m=size, output=2 * 2_600)
             total += price(strong, input=size + 5_000, output=2_500)
@@ -1033,6 +1139,9 @@ def estimate(
         price(strong, cache_write_5m=2 * size, output=6 * 1_500)
         + price(strong, input=4 * size, output=2 * (CHECK_TOKENS + FOLLOW_TOKENS) // 2 + 9_000)
         + price(reader, input=4 * size, output=8_000)
+        # The ratings of thirty of them: twice by the strongest model and once by the reading one.
+        + 2 * price(strong, input=size, output=4_000)
+        + price(reader, input=size, output=4_000)
     )
     return total
 
