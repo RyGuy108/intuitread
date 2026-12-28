@@ -359,7 +359,7 @@ page it writes shows today's answer beside each new one. Correctness is graded a
 whether a student could follow is graded separately. **How quick each one is** times the first word
 and the whole answer, on 22 of the questions, and the draft check. **New questions** holds the answers
 as they are now against the quicker ones with the check, on 28 questions that were not used to choose
-them. It stops at $65 in all (`--limit` changes that), keeps what it has paid for, and goes on from
+them. It stops at $100 in all (`--limit` changes that), keeps what it has paid for, and goes on from
 there when you run it again.
 
 The **AI cost** section of the Overview tab shows what each paper really cost, from the tokens every
