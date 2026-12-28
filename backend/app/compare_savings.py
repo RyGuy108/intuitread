@@ -60,7 +60,7 @@ from app.ai.base import (
     Task,
     ThemeRequest,
 )
-from app.ai.hosted_explainer import LOW, MEDIUM, Block, Keep, Question
+from app.ai.hosted_explainer import LOW, MEDIUM, Block, Keep, Question, needs_working_out
 from app.ai.hosted_models import HostedModels, Provider
 from app.ai.overnight import Overnight, overnight
 from app.ai.paper_view import split_appendix
@@ -165,9 +165,10 @@ TIMED_LAST = (NOW, AT_ONCE, AT_ONCE_BRIEF)
 # listed. Those of the quickest ways hold the most, which makes them the better test.
 PROVED = (NOW, AT_ONCE, AT_ONCE_BRIEF, QUICK, QUICK_OTHER, QUICK_SMALL)
 FROM_PICKS = {Saving.PAGE_PICKS, Saving.QUICK}
-# The questions that none of these ways had seen: what is on now, 33, and 33 after the check.
-CHECKED = "at-once, checked"
+# The questions that none of these ways had seen: what is on now, and 33.
 FRESH = (NOW, AT_ONCE)
+# 33 once it was told to keep to the reasons that the paper gives.
+REASONED = Arm("at-once, reasons", AT_ONCE.on, sums=True)
 # The draft check is timed so many times each way: one run says little.
 DRAFT_RUNS = 3
 # Today's two answers as they were graded beside those.
@@ -192,6 +193,15 @@ def fresh_asks(test: TestPaper) -> list[Ask]:
     """The questions of a paper on which no quicker way was tried before 33 did well."""
     timed = timed_asks(test)
     return [*[ask for ask in test.asks if ask not in timed], *test.more]
+
+
+def quicker_asks(test: TestPaper) -> list[Ask]:
+    """Those that 33 answers at once. A calculation is answered as it is now."""
+    return [
+        ask
+        for ask in (*timed_asks(test), *fresh_asks(test))
+        if not needs_working_out(ChatRequest(ask.question, ask.level))
+    ]
 
 
 class Answer(BaseModel):
@@ -539,8 +549,10 @@ class RatingRun(BaseModel):
 @dataclass
 class Results:
     asked: list[Asked] = field(default_factory=list)
-    # Questions of their own, or asked anew, in FRESH and CHECKED.
+    # Questions of their own, or asked anew, in FRESH.
     fresh: list[Asked] = field(default_factory=list)
+    # All those that 33 answers in another way than now, in NOW and REASONED.
+    again: list[Asked] = field(default_factory=list)
     lists: list[Asked] = field(default_factory=list)
     versus: list[Versus] = field(default_factory=list)
     # The claims of the draft check, and what each way of checking said of them.
@@ -692,6 +704,7 @@ class Comparison:
         order = {paper.title: n for n, (paper, _) in enumerate(papers)}
         self.results.asked.sort(key=lambda a: order[a.title])
         self.results.fresh.sort(key=lambda a: order[a.title])
+        self.results.again.sort(key=lambda a: order[a.title])
         return self.results
 
     def _problem(self, about: str, error: AIProviderError) -> None:
@@ -803,9 +816,15 @@ class Comparison:
             await self._timed(test, paper, asked)
         for ask in timed_asks(test):
             asked = next(a for a in self.results.asked if a.ask is ask)
-            await self._prove(test, paper, asked)
+            await self._prove(test, paper, asked, PROVED)
         for ask in fresh_asks(test):
-            await self._fresh(test, paper, ask)
+            asked = await self._beside(test, paper, ask, FRESH, "fresh")
+            self.results.fresh.append(asked)
+            await self._prove(test, paper, asked, FRESH)
+        for ask in quicker_asks(test):
+            asked = await self._beside(test, paper, ask, (NOW, REASONED), "reasons")
+            self.results.again.append(asked)
+            await self._prove(test, paper, asked, (REASONED,))
 
     async def _timed(self, test: TestPaper, paper: PaperContext, asked: Asked) -> None:
         """How soon clearer answers come, and what they lose when they are shorter."""
@@ -903,50 +922,31 @@ class Comparison:
                 first=first,
             )
 
-        key = [*self._models, test.arxiv_id, question, text]
+        # The second way to check: every claim is looked up, and not only listed when in doubt.
+        key = [*self._models, "2", test.arxiv_id, question, text]
         return await self._kept.once(Proof, "proof", key, make)
 
-    async def _fresh(self, test: TestPaper, paper: PaperContext, ask: Ask) -> None:
-        """What is on now beside 33 with the check, on a question neither was chosen by."""
+    async def _beside(
+        self, test: TestPaper, paper: PaperContext, ask: Ask, arms: Sequence[Arm], about: str
+    ) -> Asked:
+        """A question answered in these ways at one moment, timed and graded together."""
         asked = Asked(ask, test.title, test.subject)
-        about = [test.arxiv_id, ask.question, ask.level]
-        if any(self._kept.written("answer", self._key(arm, about)) is None for arm in FRESH):
+        key = [test.arxiv_id, ask.question, ask.level]
+        if any(self._kept.written("answer", self._key(arm, key)) is None for arm in arms):
             await self._warm(paper, ask, NOW)
-
         found: dict[str, Answer] = {}
 
         async def answer(arm: Arm) -> None:
             found[arm.name] = await self._by_the_clock(test, paper, ask, arm)
 
-        await self._all(answer(arm) for arm in FRESH)
-        asked.answers = {arm.name: found[arm.name] for arm in FRESH}
-        quick = asked.answers[AT_ONCE.name]
-        same = True
-        checked = quick
-        if quick.text:
-            proof = await self._check(test, paper, ask.question, quick.text)
-            self.results.proofs[ask.question, CHECKED] = proof
-            same = proof.text == quick.text
-            # The answer is there to read as soon as without the check, which goes on behind it.
-            checked = quick.model_copy(
-                update={
-                    "text": proof.text,
-                    "first": quick.first + proof.first,
-                    "later": quick.later + proof.cost,
-                    "note": "" if same else "Put right after the check.",
-                }
-            )
-        if not same:
-            asked.answers[CHECKED] = checked
-        await self._grade(asked, paper_block(paper), f"{test.arxiv_id} fresh")
-        if same:  # no second grading for the same words
-            asked.answers[CHECKED] = checked
-            if quick.text:
-                asked.checked[CHECKED] = asked.checked[AT_ONCE.name]
-                asked.followed[CHECKED] = asked.followed[AT_ONCE.name]
-        self.results.fresh.append(asked)
+        await self._all(answer(arm) for arm in arms)
+        asked.answers = {arm.name: found[arm.name] for arm in arms}
+        await self._grade(asked, paper_block(paper), f"{test.arxiv_id} {about}")
+        return asked
 
-    async def _prove(self, test: TestPaper, paper: PaperContext, asked: Asked) -> None:
+    async def _prove(
+        self, test: TestPaper, paper: PaperContext, asked: Asked, arms: Sequence[Arm]
+    ) -> None:
         """Whether the check of an answer finds the mistakes in it, and what else it changes."""
         question = asked.ask.question
 
@@ -957,11 +957,11 @@ class Comparison:
                 )
 
         # The first loads the small model's copy of the paper, and the others read it.
-        await prove(PROVED[0])
-        await self._all(prove(arm) for arm in PROVED[1:])
+        await prove(arms[0])
+        await self._all(prove(arm) for arm in arms[1:])
         letters: dict[str, str] = {}
         parts: list[str] = []
-        for arm in PROVED:
+        for arm in arms:
             proof = self.results.proofs.get((question, arm.name))
             before = asked.answers[arm.name].text
             if proof is None or proof.text == before:
@@ -1356,8 +1356,8 @@ def estimate(
             # The check of six answers: a third of them get a second look and a judge.
             total += 0.01 + 2 * price(reader, cache_read=size, input=1_500, output=1_500)
             total += price(strong, cache_read=size, input=4_000, output=3_000)
-        for _ in fresh_asks(test):
-            # As it is now and at once, then the check, and the judge on up to three answers.
+        for _ in (*fresh_asks(test), *quicker_asks(test)):
+            # As it is now and at once, then the check, and the judge on both.
             total += price(reader, cache_write_5m=size // 2, output=400)
             total += 2 * price(reader, cache_read=size, output=ANSWER_TOKENS) + 0.004
             total += price(strong, cache_write_5m=size // 2, input=2_000, output=CHECK_TOKENS // 2)

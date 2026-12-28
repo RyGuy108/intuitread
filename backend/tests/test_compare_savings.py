@@ -19,14 +19,13 @@ from app.compare_savings import (
     AFTER_BREAK_BEFORE,
     AGAIN,
     AGAIN_LATER,
-    AT_ONCE,
-    CHECKED,
     DRAFT_RUNS,
     HARD_NEW,
     HARD_TODAY,
     NOW,
     PLAIN_AGAIN,
     PROVED,
+    REASONED,
     TIMED,
     TIMED_LAST,
     TIMED_LATER,
@@ -44,6 +43,7 @@ from app.compare_savings import (
     estimate,
     fresh_asks,
     picked_costs,
+    quicker_asks,
     shuffled,
 )
 from app.savings_questions import DRAFT, LISTS, PAPERS
@@ -74,8 +74,8 @@ class Claude:
                 was, now = "<script>decays</script>", "falls"
                 reply["answer"] = f"<fix><was>{was}</was><now>{now}</now></fix>"
             reply["quotes"] = ["The decay constant was 0.049 per year.", "This is not in there."]
-        if "doubts" in fields:
-            reply["doubts"] = [{"words": "decays", "doubt": "It falls."}]
+        if "claims" in fields and "doubt" in str(schema):
+            reply["claims"] = [{"words": "decays", "paper": "", "doubt": "It falls."}]
         if "answers" in fields:
             facts = len(re.findall(r"(?m)^\d+\. ", content))
             reply["answers"] = [
@@ -308,8 +308,9 @@ def test_the_check_of_an_answer_is_tried_on_answers_that_are_there(tmp_path: Pat
     proof = results.proofs[ask.question, NOW.name]
     assert proof.doubts == ["decays: It falls."]
     assert proof.text == before.replace("<script>decays</script>", "falls") != before
-    assert set(results.settled) == {
-        (asked.ask.question, arm.name) for asked in results.asked[:2] for arm in PROVED
+    timed = {asked.ask.question for asked in results.asked[:2]}
+    assert {key for key in results.settled if key[0] in timed} == {
+        (question, arm.name) for question in timed for arm in PROVED
     }
     results.settled[ask.question, NOW.name].spoiled = ["Now <b>wrong</b>."]
     page = report(results, kept.spent, kept.limit, SONNET, OPUS)
@@ -321,46 +322,25 @@ def test_the_check_of_an_answer_is_tried_on_answers_that_are_there(tmp_path: Pat
     assert again.calls == []
 
 
-def test_33_with_the_check_is_tried_on_questions_of_its_own(tmp_path: Path) -> None:
+def test_33_with_the_papers_reasons_is_held_against_today(tmp_path: Path) -> None:
     results, kept = compare(Claude(), tmp_path)
     test = PAPERS[0]
-    asks = fresh_asks(test)
-    assert [asked.ask for asked in results.fresh] == asks == [test.asks[2], *test.more]
-    for asked in results.fresh:
-        assert set(asked.answers) == set(asked.checked) == {NOW.name, AT_ONCE.name, CHECKED}
-        quick, checked = asked.answers[AT_ONCE.name], asked.answers[CHECKED]
-        assert "falls" in checked.text and "falls" not in quick.text
-        assert checked.later > quick.later and checked.first_word == quick.first_word
-    results.fresh[0].checked[CHECKED].mistakes = [
-        Mistake(claim="<b>Wrong</b>.", truth="Right.", kind="other")
-    ]
-    for asked in results.asked[:2]:  # one mistake each before the check, which puts it right
-        asked.checked[AT_ONCE.name].mistakes = [Mistake(claim="A", truth="B", kind="other")]
-        results.settled[asked.ask.question, AT_ONCE.name].fixed = [1]
+    fresh = fresh_asks(test)
+    assert [asked.ask for asked in results.fresh] == fresh == [test.asks[2], *test.more]
+    # The derivation and the worked example are answered as before.
+    assert [asked.ask for asked in results.again] == quicker_asks(test) == fresh
+    for asked in results.again:
+        assert set(asked.answers) == set(asked.checked) == {NOW.name, REASONED.name}
+        assert "falls" in results.proofs[asked.ask.question, REASONED.name].text
+    first, second, _ = results.again
+    for asked in (first, second):
+        asked.checked[REASONED.name].mistakes = [Mistake(claim="<b>A</b>", truth="B", kind="other")]
+    results.settled[first.ask.question, REASONED.name].fixed = [1]
     page = report(results, kept.spent, kept.limit, SONNET, OPUS)
-    section = page.split('id="fresh"')[1].split("</section>")[0]
+    section = page.split('id="reasons"')[1].split("</section>")[0]
     assert "The same 3 questions" in section
-    assert "&lt;b&gt;Wrong" in section
-    assert (
-        "5 in all:</b> mistakes in the answers of today 0, in those of 33 after the check 1."
-        in (section)
-    )
-
-
-def test_an_answer_the_check_leaves_alone_is_not_graded_twice(tmp_path: Path) -> None:
-    class Content(Claude):
-        def _message(self, request: dict[str, Any]) -> Any:
-            message = super()._message(request)
-            reply = json.loads(message.content[0].text)
-            if "doubts" in reply:
-                message.content[0].text = json.dumps(reply | {"doubts": []})
-            return message
-
-    claude = Content()
-    results, _ = compare(claude, tmp_path)
-    for asked in results.fresh:
-        assert asked.answers[CHECKED].text == asked.answers[AT_ONCE.name].text
-        assert asked.checked[CHECKED] == asked.checked[AT_ONCE.name]
+    assert "Mistakes: 0 now, 2 with 33, 1 with 33 after the check (34)." in section
+    assert "&lt;b&gt;A" in section
 
 
 def test_the_timed_answers_find_the_paper_at_hand(tmp_path: Path) -> None:
@@ -378,8 +358,9 @@ def test_the_timed_answers_find_the_paper_at_hand(tmp_path: Path) -> None:
     assert "What is this about, in one line?" in asked_first
     # Copies, answers and gradings; then each of six answers checked and settled, and judged.
     answered = 2 * (2 + 5 + 2) + 2 * (3 + 5 + 2) + 2 * (1 + 3 + 2)
-    # The third question lost its two answers as well: a copy, both again, a check and gradings.
-    third = 1 + 2 + 2 + 2
+    # The third question lost its two answers as well: a copy, both again, gradings, their checks,
+    # and the grading beside the later way.
+    third = 1 + 2 + 2 + (2 * 2 + 1) + 2
     assert len(claude.calls) == answered + 2 * (6 + 6 + 1) + third
 
 
@@ -444,6 +425,7 @@ def test_the_questions_are_varied_and_have_facts() -> None:
     assert all(len(paper.asks) == 3 for paper in PAPERS)
     # With the 22 that were timed before, fifty.
     assert sum(len(fresh_asks(paper)) for paper in PAPERS) == 28
+    assert sum(len(quicker_asks(paper)) for paper in PAPERS) == 39
     assert all(sum(ask.hard for ask in paper.asks) == 1 for paper in PAPERS)
     assert {ask.level for ask in asks} == set(type(asks[0].level))
     assert all(len(ask.facts) >= 3 for ask in asks)

@@ -239,9 +239,9 @@ SAVINGS: dict[Saving, SavingInfo] = {
     Saving.ANSWER_CHECK: SavingInfo(
         34,
         "Check each answer against the paper",
-        "While you read an answer, the smallest model compares every statement in it with the "
-        "whole paper. What it doubts goes to the reading model, which looks it up and puts right "
-        "only what is wrong. Meant for use with 33.",
+        "While you read an answer, the smallest model looks up every number, comparison and "
+        "reason in it in the whole paper, one by one. What it doubts goes to the reading model, "
+        "which looks it up and puts right only what is wrong. Meant for use with 33.",
         "Ask about the numbers in a table, and what causes what.",
         "A sentence that was right and changed to a wrong one, or a long wait at the end.",
     ),
