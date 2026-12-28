@@ -24,6 +24,7 @@ from app.compare_savings import (
     HARD_TODAY,
     PLAIN_AGAIN,
     TIMED,
+    TIMED_LAST,
     TIMED_LATER,
     TODAY,
     TODAY_LATER,
@@ -189,7 +190,7 @@ def test_every_question_is_answered_every_way_and_graded_blind(tmp_path: Path) -
     alone = {"short-answers", "sentence-numbers", "short-rules", "appendix"}
     later = {"after-break", "plain-terms", "plain-short", TODAY_LATER, AGAIN_LATER}
     everyday = {TODAY.name, AGAIN.name, TOGETHER.name, *alone, *later}
-    timed = {arm.name for arm in (*TIMED, *TIMED_LATER)} | {PLAIN_AGAIN}
+    timed = {arm.name for arm in (*TIMED, *TIMED_LATER, *TIMED_LAST)} | {PLAIN_AGAIN}
     assert set(hard.answers) == {*everyday, *timed, HARD_TODAY.name, HARD_NEW.name}
     assert set(hard.checked) == set(hard.followed) == set(hard.answers)
     assert set(results.asked[1].answers) == everyday | timed
@@ -264,7 +265,7 @@ def test_the_page_shows_every_pair_and_escapes_what_was_written(tmp_path: Path) 
     page = report(results, kept.spent, kept.limit, SONNET, OPUS)
     assert "<script>decays" not in page
     assert "&lt;script&gt;decays" in page
-    for number in (1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28, 29, 30, 31, 32):
+    for number in (1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28, 29, 30, 31, 32, 33):
         assert f"<b>{number}. " in page
     for place in re.findall(r'data-from="([^"]+)"', page):
         assert f'<template id="{place}">' in page
@@ -276,8 +277,8 @@ def test_the_page_shows_every_pair_and_escapes_what_was_written(tmp_path: Path) 
 def test_the_page_says_how_quick_answers_are(tmp_path: Path) -> None:
     results, kept = compare(Claude(), tmp_path)
     for asked in results.asked[:2]:
-        times = (15.0, 19.0, 14.0, 8.0, 9.0, 15.0, 13.0, 7.5, 6.0, 5.0)
-        for arm, seconds in zip((*TIMED, *TIMED_LATER), times, strict=True):
+        times = (15.0, 19.0, 14.0, 8.0, 9.0, 15.0, 13.0, 7.5, 6.0, 5.0, 20.0, 9.0, 8.0)
+        for arm, seconds in zip((*TIMED, *TIMED_LATER, *TIMED_LAST), times, strict=True):
             asked.answers[arm.name].seconds, asked.answers[arm.name].first_word = seconds, 5.0
     page = report(results, kept.spent, kept.limit, SONNET, OPUS)
     speed = page.split('id="speed"')[1].split("</section>")[0]
@@ -293,7 +294,7 @@ def test_the_timed_answers_find_the_paper_at_hand(tmp_path: Path) -> None:
     """Whatever ran before them, none of them is timed while it loads the paper."""
     compare(Claude(), tmp_path)
     for asked in PAPERS[0].asks:
-        for arm in (*TIMED, *TIMED_LATER):
+        for arm in (*TIMED, *TIMED_LATER, *TIMED_LAST):
             Kept(tmp_path, 1.0)._path(
                 "answer",
                 [SONNET, OPUS, arm.key, PAPERS[0].arxiv_id, asked.question, asked.level],
@@ -302,7 +303,9 @@ def test_the_timed_answers_find_the_paper_at_hand(tmp_path: Path) -> None:
     compare(claude, tmp_path)
     asked_first = str(claude.calls[0]["messages"])
     assert "What is this about, in one line?" in asked_first
-    assert len(claude.calls) == 2 * (2 + 5 + 2) + 2 * (3 + 5 + 2)  # copies, answers, gradings
+    assert len(claude.calls) == 2 * (2 + 5 + 2) + 2 * (3 + 5 + 2) + 2 * (
+        1 + 3 + 2
+    )  # copies, answers, gradings
 
 
 def test_what_an_answer_costs_with_the_paper_loaded_and_at_hand() -> None:

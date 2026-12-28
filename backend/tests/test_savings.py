@@ -41,7 +41,7 @@ from app.ai.base import (
     ThemeRequest,
 )
 from app.ai.demo_explainer import DemoExplainer
-from app.ai.hosted_explainer import LOW, OUTPUT_SCHEMA
+from app.ai.hosted_explainer import LOW, OUTPUT_SCHEMA, needs_working_out
 from app.ai.overnight import Overnight, overnight
 from app.ai.paper_view import MARK, split_appendix, view
 from app.ai.pricing import Tokens, cost_usd
@@ -176,7 +176,7 @@ def test_only_what_was_accepted_is_on_until_more_is_chosen(client: TestClient) -
     assert client.get("/api/v1/ai/status").json()["savings"] == list(ACCEPTED)
     settings = client.get("/api/v1/ai/model").json()
     assert [s["number"] for s in settings["savings"]] == [
-        1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28, 29, 30, 31, 32,
+        1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28, 29, 30, 31, 32, 33,
     ]  # fmt: skip
     assert [s["id"] for s in settings["savings"] if s["on"]] == list(ACCEPTED)
     assert set(SAVINGS) == set(Saving)
@@ -787,6 +787,30 @@ def test_an_answer_that_is_written_at_once() -> None:
         answer
     )
     assert "about 300 words" in sent_text(answer)
+
+
+def test_an_answer_at_once_reads_the_saved_copy_of_the_whole_paper() -> None:
+    claude = Claude(GOOD, GOOD, GOOD)
+    explainer = make(claude, Saving.AT_ONCE)
+    asyncio.run(explainer.chat(LONG, replace(ASKED, question="What do the authors argue?")))
+    asyncio.run(explainer.chat(LONG, replace(ASKED, question="Derive the loss.")))
+    quick, thought = claude.calls
+    assert quick["system"] == thought["system"]  # one saved copy serves both
+    assert "minimal thinking" in str(quick["messages"])
+    assert "minimal thinking" not in str(thought["messages"])
+    assert '"effort": "low"' in json.dumps(quick["messages"])
+    assert '"effort": "low"' not in json.dumps(thought["messages"])
+
+
+def test_which_questions_are_worked_out_first() -> None:
+    def works(question: str) -> bool:
+        return needs_working_out(replace(ASKED, question=question))
+
+    assert works("Work out the effective population size.") and works("Prove Lemma 2.")
+    assert works("Suppose the ratio is +2 for one and -1 for the other. What is the loss?")
+    assert not works("What do they mean by a 'distributed heroine'?")
+    assert not works("Does the paper show that bots make articles go viral?")
+    assert not works("How far should I trust the arc they draw in Figure 3?")
 
 
 def test_a_model_without_any_thinking_can_write_the_quick_answers() -> None:

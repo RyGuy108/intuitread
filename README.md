@@ -336,7 +336,7 @@ paper has to be loaded again.
 **Sums are checked.** The app works out the arithmetic in every chat answer itself, without AI. When a
 step is wrong, Claude is asked to put it right before the answer is kept.
 
-**Savings to check.** Fifteen more ways to spend less are built, each behind a switch, because each
+**Savings to check.** Sixteen more ways to spend less are built, each behind a switch, because each
 could change an answer; so are two versions of a change that makes answers clearer, and two ways to
 answer from passages that the small model picks. Seven are on, after a test on real answers: clearer
 answers, less thinking for the summary, the paper saved for five minutes at a
