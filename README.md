@@ -337,7 +337,7 @@ paper has to be loaded again.
 step is wrong, Claude is asked to put it right before the answer is kept.
 
 **Savings to check.** Sixteen more ways to spend less are built, each behind a switch, because each
-could change an answer; so are two versions of a change that makes answers clearer, and two ways to
+could change an answer; so is a check of every answer against its paper by the smallest model, and so are two versions of a change that makes answers clearer, and two ways to
 answer from passages that the small model picks. Seven are on, after a test on real answers: clearer
 answers, less thinking for the summary, the paper saved for five minutes at a
 time, Think harder on the reading model, a cheaper first pass in the draft check, map papers and
