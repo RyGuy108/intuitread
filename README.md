@@ -357,10 +357,10 @@ It asks 54 questions about 11 papers and two reading lists, from mathematics, co
 biology to history and literature, plus a draft with 20 claims, half of them changed on purpose. The
 page it writes shows today's answer beside each new one. Correctness is graded against the paper;
 whether a student could follow is graded separately. **How quick each one is** times the first word
-and the whole answer, on 22 of the questions, and the draft check. **New questions** holds the answers
-as they are now against the quicker ones with the check, on 28 questions that were not used to choose
-them. It stops at $100 in all (`--limit` changes that), keeps what it has paid for, and goes on from
-there when you run it again.
+and the whole answer, on 22 of the questions, and the draft check. **33 with the paper's own
+reasons** holds the answers as they are now against the quicker ones, before and after the check, on
+the 39 questions that the quicker way answers differently. It stops at $100 in all (`--limit`
+changes that), keeps what it has paid for, and goes on from there when you run it again.
 
 The **AI cost** section of the Overview tab shows what each paper really cost, from the tokens every
 call used. Prices are in `backend/app/ai/pricing.py`; update them there when Anthropic's or OpenAI's

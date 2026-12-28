@@ -103,6 +103,7 @@ from app.ai.prompts import (
     PICK_WORK_OUT,
     PICKED_PASSAGES,
     READING_MAP_SYSTEM_PROMPT,
+    REASONS_GIVEN,
     REVIEW_PLAN_SYSTEM_PROMPT,
     RIGHTED_SYSTEM_PROMPT,
     SCREEN_SYSTEM_PROMPT,
@@ -312,7 +313,7 @@ def _rows_of(name: str, *texts: str) -> dict[str, Any]:
     }
 
 
-DOUBTS_SCHEMA = _rows_of("doubts", "words", "doubt")
+DOUBTS_SCHEMA = _rows_of("claims", "words", "paper", "doubt")
 _FIX = re.compile(r"<was>(.*?)</was>\s*<now>(.*?)</now>", re.DOTALL)
 PICK_WORK_SCHEMA: dict[str, Any] = PICK_SCHEMA | {
     "properties": {
@@ -556,13 +557,23 @@ class RightedAnswer(BaseModel):
     answer: str = ""
 
 
+# What a model writes where it was told to write nothing.
+NO_DOUBT = ("", "none", "no", "n/a", "holds", "empty")
+
+
 class Doubt(BaseModel):
     words: str
-    doubt: str
+    # What the paper has on it. Written down first, so that each claim is really looked up.
+    paper: str = ""
+    doubt: str = ""
 
 
-class Doubts(BaseModel):
-    doubts: list[Doubt] = []
+class LookedUp(BaseModel):
+    claims: list[Doubt] = []
+
+    @property
+    def doubts(self) -> list[Doubt]:
+        return [claim for claim in self.claims if claim.doubt.strip(" .-").lower() not in NO_DOUBT]
 
 
 class Picked(BaseModel):
@@ -815,7 +826,7 @@ class HostedExplainer(ABC):
         """The answer with what the paper contradicts put right, and what the small model doubted
         (Saving.ANSWER_CHECK)."""
         found = await self._send_as(
-            Doubts,
+            LookedUp,
             DOUBTS_SCHEMA,
             [Block(CHECK_ANSWER_PROMPT), Block(paper_block(paper), Keep.LONG)],
             Question(
@@ -828,7 +839,9 @@ class HostedExplainer(ABC):
         )
         if not found.doubts:
             return answer, []
-        doubts = "\n".join(f"- {d.words}\n  Doubt: {d.doubt}" for d in found.doubts)
+        doubts = "\n".join(
+            f"- {d.words}\n  Doubt: {d.doubt}\n  Paper: {d.paper}" for d in found.doubts
+        )
         asked = SETTLE_DOUBTS.format(question=question, answer=answer, doubts=doubts)
         # In the shape of any answer, so that it reads the saved copy of the paper.
         out = await self._call(paper, Question(asked), Task.QUESTION)
@@ -854,7 +867,8 @@ class HostedExplainer(ABC):
         light = not request.detail and (at_once or (brief and self._from_picks))
         if light and (at_once or Saving.QUICK in self.savings):
             # After the question, so that the saved copy of the paper stays as it is.
-            question = Question(f"{question.text}\n\n{NO_THINKING}")
+            told = f"{REASONS_GIVEN}\n\n{NO_THINKING}" if at_once else NO_THINKING
+            question = Question(f"{question.text}\n\n{told}")
         out = await self._call(
             paper,
             question,

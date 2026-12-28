@@ -803,7 +803,9 @@ def test_an_answer_at_once_reads_the_saved_copy_of_the_whole_paper() -> None:
 
 
 def test_an_answer_is_checked_against_the_paper() -> None:
-    doubts = {"doubts": [{"words": "It works.", "doubt": "Page 2 says otherwise."}]}
+    row = {"words": "It works.", "paper": "It failed (p. 2).", "doubt": "Page 2 says otherwise."}
+    held = {"words": "Fine.", "paper": "Fine (p. 1).", "doubt": "None."}
+    doubts = {"claims": [row, held]}
     fix = GOOD | {"answer": "<fix><was>It works.</was><now>It fails.</now></fix>"}
     claude = Claude(GOOD | {"answer": "Look: It works. Fine."}, doubts, fix)
     calls_before: list[int] = []
@@ -816,7 +818,8 @@ def test_an_answer_is_checked_against_the_paper() -> None:
     assert settle["system"] == answer["system"]  # the copy of the paper that is at hand
     assert settle["output_config"]["format"] == answer["output_config"]["format"]
 
-    claude = Claude(GOOD, {"doubts": []})
+    assert "Fine (p. 1)" not in sent_text(settle)  # only what is in doubt is looked at again
+    claude = Claude(GOOD, {"claims": [held]})
     draft = asyncio.run(make(claude, Saving.ANSWER_CHECK).chat(LONG, ASKED))
     assert draft.answer == GOOD["answer"] and len(claude.calls) == 2
 

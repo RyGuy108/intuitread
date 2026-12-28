@@ -21,7 +21,6 @@ from app.compare_savings import (
     BEFORE_TIMED,
     BRIEF,
     BRIEF_LATER,
-    CHECKED,
     HARD_NEW,
     HARD_TODAY,
     LATER,
@@ -34,6 +33,7 @@ from app.compare_savings import (
     QUICK,
     QUICK_OTHER,
     QUICK_SMALL,
+    REASONED,
     TODAY,
     TODAY_LATER,
     TOGETHER,
@@ -341,14 +341,13 @@ def sides() -> list[Side]:
             PLAIN_TIMED.name,
         ),
     )
-    check = SAVINGS[Saving.ANSWER_CHECK]
     made[:0] = [
         Side(
-            CHECKED,
-            f"{at_once.number} and {check.number} together, on new questions",
-            f"{at_once.change} {check.change} {now}",
+            REASONED.name,
+            f"{at_once.number}, with the paper's own reasons",
+            f"{at_once.change} It is told to give only the reasons that the paper gives. {now}",
             NOW.name,
-            CHECKED,
+            REASONED.name,
             None,
             FIVE,
             _visit,
@@ -519,45 +518,56 @@ def _left(results: Results, asked: Asked, arm: str) -> int:
     return len(mistakes) - len(fixed) + len(settled.spoiled)
 
 
-def _fresh_section(results: Results) -> str:
-    """33 with the check, on questions that played no part in choosing it."""
+def _again_section(results: Results) -> str:
+    """33 as it is now, and what the check leaves of its mistakes."""
+    if not results.again:
+        return ""
     arms = (
         (NOW.name, "28, clearer answers in full (on now)"),
-        (AT_ONCE.name, "33, at once from the whole paper"),
-        (CHECKED, "33 with 34, after the check"),
+        (REASONED.name, "33, with the paper's own reasons"),
     )
-    if not results.fresh:
-        return ""
+    name = REASONED.name
     proofs = [
         proof
-        for asked in results.fresh
-        if (proof := results.proofs.get((asked.ask.question, CHECKED)))
+        for asked in results.again
+        if (proof := results.proofs.get((asked.ask.question, name)))
     ]
-    earlier = [a for a in results.asked if {NOW.name, AT_ONCE.name} <= a.checked.keys()]
-    count = len(results.fresh) + len(earlier)
-    changed = sum(a.answers[CHECKED].text != a.answers[AT_ONCE.name].text for a in results.fresh)
-    today = tally(results.fresh, NOW.name).mistakes + tally(earlier, NOW.name).mistakes
-    new = tally(results.fresh, CHECKED).mistakes + sum(
-        _left(results, asked, AT_ONCE.name) for asked in earlier
-    )
+    today, new = tally(results.again, NOW.name), tally(results.again, name)
+    left = sum(_left(results, asked, name) for asked in results.again)
+    cost = _average([proof.cost for proof in proofs])
     listed = "".join(
         f"<li>{esc(title)}: {esc(asked.ask.question)}<br>{esc(m.claim)} <i>In truth:</i> "
         f"{esc(m.truth)}</li>"
-        for asked in results.fresh
+        for asked in results.again
         for arm, title in arms
         if arm in asked.checked
         for m in asked.checked[arm].mistakes
     )
     return (
-        '<section class="saving" id="fresh"><h2>New questions: 28 beside 33 with the check</h2>'
-        "<p>None of these questions was used when 33 and 34 were chosen.</p>"
-        f"{_speed_table(results.fresh, arms)}"
-        f"<p>The check took {_mean([p.seconds for p in proofs])} more, behind an answer that could "
-        f"already be read, and changed {changed} of "
-        f"{len(results.fresh)}.</p>"
-        f"<p><b>With the {len(earlier)} questions of before, {count} in all:</b> mistakes in the "
-        f"answers of today {today}, in those of 33 after the check {new}.</p>"
-        f"{f'<ul>{listed}</ul>' if listed else ''}</section>"
+        '<section class="saving" id="reasons"><h2>33 with the paper\'s own reasons, and the check'
+        "</h2><p>Every question that 33 answers in another way than now. Calculations are left "
+        "out: they are answered as before.</p>"
+        f"{_speed_table(results.again, arms)}"
+        f"<p><b>Mistakes: {today.mistakes} now, {new.mistakes} with 33, {left} with 33 after the "
+        f"check (34).</b> One check costs ${cost:.4f} and takes "
+        f"{_mean([p.seconds for p in proofs])}, behind an answer that can already be read. With "
+        f"it, five questions cost ${new.visit() + 5 * cost:.3f}, against ${today.visit():.3f} "
+        f"now.</p>{f'<ul>{listed}</ul>' if listed else ''}</section>"
+    )
+
+
+def _fresh_section(results: Results) -> str:
+    """33 as it was first, on questions that played no part in choosing it."""
+    if not results.fresh:
+        return ""
+    arms = (
+        (NOW.name, "28, clearer answers in full (on now)"),
+        (AT_ONCE.name, "33, at once from the whole paper"),
+    )
+    return (
+        '<section class="saving" id="fresh"><h2>New questions: 28 beside 33 as it was first</h2>'
+        "<p>None of these questions was used when 33 was chosen.</p>"
+        f"{_speed_table(results.fresh, arms)}</section>"
     )
 
 
@@ -574,8 +584,8 @@ def _beside(before: float, now: float) -> str:
 
 
 def _pool(results: Results, side: Side) -> list[Asked]:
-    if side.key == CHECKED:
-        return results.fresh
+    if side.key == REASONED.name:
+        return results.again
     return results.lists if side.key == Saving.LIST_CHAT.value else results.asked
 
 
@@ -721,7 +731,8 @@ def _proof_section(results: Results) -> str:
     """Saving.ANSWER_CHECK, on answers whose mistakes the judge had listed before."""
     names = {
         NOW.name: "28 (on now)",
-        AT_ONCE.name: "33",
+        AT_ONCE.name: "33 as it was first",
+        REASONED.name: "33 with the paper's own reasons",
         AT_ONCE_BRIEF.name: "33 with 29",
         QUICK.name: "31",
         QUICK_OTHER.name: "31, on Sonnet 5.5",
@@ -729,7 +740,8 @@ def _proof_section(results: Results) -> str:
     }
     rows, details = [], []
     for arm, title in names.items():
-        found = [a for a in results.asked if (a.ask.question, arm) in results.proofs]
+        pool = results.again if arm == REASONED.name else [*results.asked, *results.fresh]
+        found = [a for a in pool if arm in a.checked and (a.ask.question, arm) in results.proofs]
         if not found:
             continue
         known = fixed = more = spoiled = changed = 0
@@ -957,11 +969,12 @@ def _checklist() -> str:
 def report(results: Results, spent: float, limit: float, reader: str, strong: str) -> str:
     blocks: dict[str, str] = {}
     ids: dict[tuple[int, str], str] = {}
-    for n, asked in enumerate([*results.asked, *results.fresh, *results.lists]):
+    for n, asked in enumerate([*results.asked, *results.fresh, *results.again, *results.lists]):
         for arm in asked.answers:
             ids[id(asked), arm] = key = f"a{n}-{arm.replace(' ', '-')}"
             blocks[key] = _answer(asked, arm)
     sections = [
+        _again_section(results),
         _fresh_section(results),
         _speed_section(results),
         *(_side_section(side, results, ids) for side in sides()),
