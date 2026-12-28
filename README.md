@@ -336,11 +336,11 @@ paper has to be loaded again.
 **Sums are checked.** The app works out the arithmetic in every chat answer itself, without AI. When a
 step is wrong, Claude is asked to put it right before the answer is kept.
 
-**Savings to check.** Sixteen more ways to spend less are built, each behind a switch, because each
+**Savings to check.** Seventeen more ways to spend less are built, each behind a switch, because each
 could change an answer. So are a check of every answer against its paper by the smallest model, two
 versions of a change that makes answers clearer, and two ways to answer from passages that the small
-model picks. Seven are on, after a test on real answers: clearer
-answers, less thinking for the summary, the paper saved for five minutes at a
+model picks (a third keeps them saved from one question of a visit to the next). Seven are on, after
+a test on real answers: clearer answers, less thinking for the summary, the paper saved for five minutes at a
 time, Think harder on the reading model, a cheaper first pass in the draft check, map papers and
 themes picked by the reading model, and overnight reviews. **AI model**, then **Cost savings to
 check**, turns each one on or off and says what to try and what to watch for. `AI_SAVINGS` in `.env`
@@ -357,7 +357,8 @@ It asks 54 questions about 11 papers and two reading lists, from mathematics, co
 biology to history and literature, plus a draft with 20 claims, half of them changed on purpose. The
 page it writes shows today's answer beside each new one. Correctness is graded against the paper;
 whether a student could follow is graded separately. **How quick each one is** times the first word
-and the whole answer, on 22 of the questions, and the draft check. **33 with the paper's own
+and the whole answer, on 22 of the questions, and the draft check. **35, passages kept through a
+visit** asks all questions about a paper in a row and shows what that really cost. **33 with the paper's own
 reasons** holds the answers as they are now against the quicker ones, before and after the check, on
 the 39 questions that the quicker way answers differently. It stops at $100 in all (`--limit`
 changes that), keeps what it has paid for, and goes on from there when you run it again.
