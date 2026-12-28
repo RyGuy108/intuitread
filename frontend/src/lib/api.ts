@@ -1143,6 +1143,8 @@ interface AnswerEvent<T> {
   searching: string[] | null;
   /** What it is doing in the library, such as "Making the changes". */
   doing?: string | null;
+  /** The answer is written, and is being compared with the paper. */
+  checking?: boolean;
   text: string | null;
   restart: boolean;
   points?: TakePoint[] | null;
@@ -1161,6 +1163,7 @@ async function streamAnswer<T>(
   onText: (text: string) => void,
   onSearch?: (queries: string[]) => void,
   onStep?: (doing: string) => void,
+  onCheck?: (text: string) => void,
 ): Promise<T> {
   const response = await send(path, json("POST", body));
   let text = "";
@@ -1179,6 +1182,10 @@ async function streamAnswer<T>(
           text = "";
           onText(text);
           onStep?.(event.doing);
+          continue;
+        }
+        if (event.checking) {
+          onCheck?.(text);
           continue;
         }
         text = event.restart ? (event.text ?? "") : text + (event.text ?? "");
@@ -1427,6 +1434,7 @@ export const client = {
     body: { question: string; level: Level; focus_text?: string; outside?: boolean; hard?: boolean; detail?: boolean; fresh?: boolean; attachments?: Attachment[] },
     onText: (text: string) => void,
     onStep: (doing: string) => void,
+    onCheck: (text: string) => void,
   ) =>
     streamAnswer<ChatMessage[]>(
       `/papers/${paperId}/chat/stream`,
@@ -1434,6 +1442,7 @@ export const client = {
       onText,
       (queries) => onStep(`Searching for ${queries.join("; ")}`),
       onStep,
+      onCheck,
     ),
   /** Clear the chat (questions and explanations) or the Cite searches. */
   clearChat: (paperId: string, scope: "chat" | "cite" = "chat") =>

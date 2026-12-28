@@ -28,6 +28,9 @@ class TestPaper:
     title: str
     subject: str
     asks: tuple[Ask, ...]
+    # Written later, for the ways that did well on the first ones: asked only in those and as it
+    # is now. Many are about what the thinking helps with: tables, causes and conditions.
+    more: tuple[Ask, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -105,6 +108,35 @@ PAPERS = (
                 appendix=True,
             ),
         ),
+        (
+            Ask(
+                "On the out-of-distribution news articles, how do DPO and PPO compare, and how "
+                "does that differ from their results on the Reddit summaries? Is the drop the "
+                "same for both?",
+                A,
+                (
+                    "On CNN/DailyMail articles DPO wins 36% at temperature 0 and 31% at 0.25.",
+                    "PPO wins 26% at temperature 0 and 23% at 0.25.",
+                    "On Reddit TL;DR, DPO won about 61% and PPO about 57%, both at temperature 0.",
+                    "So both fall a lot, and PPO falls further (about 31 points against 25).",
+                    "The win rates are GPT-4's judgements against the reference summaries.",
+                ),
+            ),
+            Ask(
+                "Should I believe win rates that GPT-4 hands out? What did their check with "
+                "people show, including where the two disagreed?",
+                M,
+                (
+                    "People agreed with GPT-4 about as often as with each other: for DPO 67% to "
+                    "70% against 65%.",
+                    "People preferred DPO's summaries over PPO's 58% of the time.",
+                    "With the simple prompt GPT-4 gave DPO only 47%; with the concise prompt 54%, "
+                    "closer to people.",
+                    "GPT-4 likes longer, more repetitive summaries than people do under the "
+                    "simple prompt.",
+                ),
+            ),
+        ),
     ),
     TestPaper(
         "1910.01441",
@@ -148,6 +180,21 @@ PAPERS = (
                     "They compare lexicon methods statistically and find the simple ones "
                     "surprisingly effective.",
                     "Heavily ironic texts would be a poor choice for the method.",
+                ),
+            ),
+        ),
+        (
+            Ask(
+                "What did they do to rule out that the arc is just noise, and why did they stay "
+                "with the 10% window instead of 5%?",
+                M,
+                (
+                    "They compared the novel with ten versions whose words were shuffled at "
+                    "random ('word salads').",
+                    "The novel's own plot stands out clearly from the band of shuffled ones.",
+                    "A 10% window is about 350 sentences.",
+                    "With 5% the turning points were much harder to square with a human reading: "
+                    "a high falls on Mr. Bankes's gloomy thoughts at the dinner.",
                 ),
             ),
         ),
@@ -200,6 +247,35 @@ PAPERS = (
                 ),
             ),
         ),
+        (
+            Ask(
+                "What do the authors say causes the distorted patterns of diversity under weak "
+                "selection, and how does that differ from what earlier studies blamed?",
+                A,
+                (
+                    "Earlier work blamed Muller's ratchet and weak Hill-Robertson interference.",
+                    "The coarse-grained theory leaves both out (apart from the corrections to the "
+                    "fitness variance) and still matches the simulations.",
+                    "The authors conclude that the variance in ancestral fitness is the main "
+                    "driver.",
+                    "They allow that the other effects may matter for a full account from first "
+                    "principles or in more extreme parameter ranges.",
+                ),
+            ),
+            Ask(
+                "Why does purifying selection leave too many rare variants, and why is the site "
+                "frequency spectrum handy for real data?",
+                N,
+                (
+                    "Harmful mutations are usually removed before they can drift to noticeable "
+                    "frequencies.",
+                    "So there are more rare variants than expected without selection.",
+                    "It can show a departure from neutrality without knowing the population size "
+                    "or the mutation rate beforehand.",
+                    "The excess grows with the fitness variance (N sigma).",
+                ),
+            ),
+        ),
     ),
     TestPaper(
         "1707.07592",
@@ -241,6 +317,35 @@ PAPERS = (
                     "People retweet bots' low-credibility posts about as much as other humans' "
                     "posts.",
                     "Most of the retweeting is done by humans.",
+                ),
+            ),
+        ),
+        (
+            Ask(
+                "They took accounts out of the retweet network to see what happens. Which "
+                "accounts mattered most, and what does that say about bots?",
+                A,
+                (
+                    "Removing the most influential accounts did the most damage to the spread.",
+                    "Those most influential accounts are unlikely to be bots.",
+                    "Removing accounts with high bot scores was the second-best way to reduce "
+                    "low-credibility articles.",
+                    "For the total volume of retweets, the bot-score strategy works well only "
+                    "once more than 10% of the accounts are removed.",
+                    "Removing the most active accounts was less efficient at reducing "
+                    "low-credibility articles.",
+                ),
+            ),
+            Ask(
+                "Another study (Vosoughi and others) played down the part of bots. How can both "
+                "be right, according to this paper?",
+                M,
+                (
+                    "The authors say that the two do not contradict each other.",
+                    "The other study looked at a small set of fact-checked articles; this one at "
+                    "a much broader set, most of them not fact-checked.",
+                    "The other study did not consider that bots reshare links first posted by "
+                    "humans.",
                 ),
             ),
         ),
@@ -290,6 +395,36 @@ PAPERS = (
                 ),
             ),
         ),
+        (
+            Ask(
+                "How likely is a random x to give a factor once its order is known? Give the "
+                "bound for n = 105, and say for which n the method doesn't work and what is done "
+                "then.",
+                A,
+                (
+                    "The chance is at least 1 - 1/2^(k-1), where k is the number of distinct odd "
+                    "prime factors of n.",
+                    "105 = 3 x 5 x 7, so k = 3 and the bound is 3/4.",
+                    "It fails only if the largest powers of 2 dividing the orders modulo each "
+                    "prime power all agree.",
+                    "It needs n to be odd and not a prime power; factors of prime powers are "
+                    "found efficiently with classical methods.",
+                ),
+            ),
+            Ask(
+                "What did Shor himself see as the obstacles to building such a machine, and does "
+                "the work matter if nobody ever builds one?",
+                N,
+                (
+                    "Decoherence: the superposition is disturbed by the computer's surroundings.",
+                    "Operations have to be precise enough to stay accurate over many steps.",
+                    "Both get harder as the machine grows, so small ones may be possible while "
+                    "large ones are not.",
+                    "Even so, the result bears on how hard it is to simulate quantum mechanics on "
+                    "a classical computer.",
+                ),
+            ),
+        ),
     ),
     TestPaper(
         "2110.12712",
@@ -332,6 +467,23 @@ PAPERS = (
                     "The exponent beta is about 0.33 for fluids and for uniaxial magnets.",
                     "Which class a system is in depends on the dimension of space and of the order "
                     "parameter, not on its microscopic make-up.",
+                ),
+            ),
+        ),
+        (
+            Ask(
+                "The author separates two questions about critical exponents that are easy to mix "
+                "up. What are they, and how are they connected?",
+                A,
+                (
+                    "The first is why certain real systems show a given set of critical exponents.",
+                    "The second is why the class of systems that share those exponents is defined "
+                    "only by the dimension of space d and the number of components n of the order "
+                    "parameter.",
+                    "Answering the first by pointing to the Ising model relies on the answer to "
+                    "the second.",
+                    "The renormalization group methods start from one idealized model and answer "
+                    "the second along the way, which justifies using that model.",
                 ),
             ),
         ),
@@ -383,6 +535,34 @@ PAPERS = (
                 ),
             ),
         ),
+        (
+            Ask(
+                "How much energy did the merger give off, in joules, and by how much did it "
+                "change the length of a 4 km arm at the peak? Show the numbers.",
+                A,
+                (
+                    "About 3 solar masses were radiated, which is roughly 36 + 29 - 62.",
+                    "E = mc^2 gives about 5.4 x 10^47 joules.",
+                    "The peak strain is about 1.0 x 10^-21.",
+                    "The change in length is strain times arm length: about 4 x 10^-18 metres.",
+                ),
+            ),
+            Ask(
+                "Did the signal test Einstein's theory? What was checked, and what limit did they "
+                "get on the mass of the graviton?",
+                M,
+                (
+                    "The mass and spin of the final black hole worked out from the early part "
+                    "agree with those from the late part.",
+                    "Letting the coefficients of the waveform's phase differ from the predicted "
+                    "values gave no evidence of a violation.",
+                    "The graviton's mass is below 1.2 x 10^-22 eV/c^2 (a Compton wavelength above "
+                    "10^13 km).",
+                    "That is better than the Solar System and binary pulsar bounds, but not than "
+                    "model-dependent ones from galaxy clusters and weak lensing.",
+                ),
+            ),
+        ),
     ),
     TestPaper(
         "2007.13549",
@@ -424,6 +604,21 @@ PAPERS = (
                     "Members are compared with non-members who had a similar chance.",
                     "The average difference in pay between them is read as the effect.",
                     "Here each member is matched to two non-members, who can be used again.",
+                ),
+            ),
+        ),
+        (
+            Ask(
+                "Through what does membership raise pay, according to the paper, and how firm is "
+                "the evidence for those channels?",
+                M,
+                (
+                    "They point to access to government jobs.",
+                    "They point to job qualifications or a higher professional title.",
+                    "They point to a higher social rank.",
+                    "Happiness, or life satisfaction, is not significant in the final regression.",
+                    "The authors call the evidence only suggestive: limits of data and method "
+                    "kept them from a formal mediation analysis.",
                 ),
             ),
         ),
@@ -469,6 +664,23 @@ PAPERS = (
                 ),
             ),
         ),
+        (
+            Ask(
+                "Rank the effects of size, binding affinity and cooperativity in this "
+                "competition. What does it mean for the SSB protein's binding modes, and on what "
+                "condition?",
+                A,
+                (
+                    "Size matters most, then affinity, then cooperativity.",
+                    "Halving the ligand's size does more than doubling its binding affinity.",
+                    "The lower (smaller) modes are more effective at covering the single-stranded "
+                    "DNA.",
+                    "That holds if the modes have similar binding energies.",
+                    "A full description of SSB would also need the rates at which it converts "
+                    "between modes.",
+                ),
+            ),
+        ),
     ),
     TestPaper(
         "1808.00382",
@@ -511,6 +723,20 @@ PAPERS = (
                     "on the correlated series.",
                     "The intervals show uncertainty inside the model, not the chance that the "
                     "model is wrong.",
+                ),
+            ),
+        ),
+        (
+            Ask(
+                "When did novel publishing grow fastest, and does the paper's yearly rate fit its "
+                "claim that output doubled? How many of these novels can still be bought?",
+                M,
+                (
+                    "Growth was fastest between 1840 and 1855, about 5% a year.",
+                    "1.05^15 is about 2.08, so a doubling in 15 years fits.",
+                    "Between 1855 and 1900 growth was slower, about 2% a year.",
+                    "Less than 1% of the novels are still in print, possibly as little as half a "
+                    "percent.",
                 ),
             ),
         ),
@@ -560,6 +786,33 @@ PAPERS = (
                     "linear in M.",
                     "The transformation need not be built to be invertible: it is if the equation "
                     "has a unique solution.",
+                ),
+            ),
+        ),
+        (
+            Ask(
+                "How many evaluations does the backward pass need compared with the forward pass? "
+                "Is there anything about that number I should know before I quote it?",
+                A,
+                (
+                    "In this version the backward pass needs somewhat fewer: a median ratio of "
+                    "about 0.8.",
+                    "That is for tolerances between 1e-5 and 1e-1.",
+                    "Earlier versions of the paper said roughly half as many.",
+                    "That was wrong because of a bug in the logging of the experiment, and the "
+                    "figure was corrected.",
+                ),
+            ),
+            Ask(
+                "On the spirals, how much better is the latent ODE than the RNN, and how does the "
+                "gap change with the number of observations?",
+                M,
+                (
+                    "With 30 of 100 points the error (RMSE) is 0.1642 against 0.3937 for the RNN.",
+                    "With 50 points it is 0.1502 against 0.3202.",
+                    "With 100 points it is 0.1346 against 0.1813.",
+                    "So the advantage is largest when observations are few: the RNN's error is "
+                    "about 2.4 times as large at 30 points and about 1.35 times at 100.",
                 ),
             ),
         ),

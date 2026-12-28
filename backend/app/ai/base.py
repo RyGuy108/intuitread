@@ -159,6 +159,8 @@ class ChatRequest:
     # Saving.PLAIN_BRIEF).
     detail: bool = False
     on_text: AnswerWatcher | None = None
+    # Hears when the answer is written and being compared with the paper (Saving.ANSWER_CHECK).
+    on_check: Callable[[], None] | None = None
 
 
 @dataclass(frozen=True)
