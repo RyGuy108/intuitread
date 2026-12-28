@@ -22,7 +22,9 @@ from app.compare_savings import (
     DRAFT_RUNS,
     HARD_NEW,
     HARD_TODAY,
+    NOW,
     PLAIN_AGAIN,
+    PROVED,
     TIMED,
     TIMED_LAST,
     TIMED_LATER,
@@ -64,7 +66,12 @@ class Claude:
         reply: dict[str, Any] = {name: _empty(kind) for name, kind in fields.items()}
         if "answer" in fields:
             reply["answer"] = f"**It** <script>decays</script> at $a_1 * b$ ({len(self.calls)})."
+            if "<doubts>" in str(request["messages"]):
+                was, now = "<script>decays</script>", "falls"
+                reply["answer"] = f"<fix><was>{was}</was><now>{now}</now></fix>"
             reply["quotes"] = ["The decay constant was 0.049 per year.", "This is not in there."]
+        if "doubts" in fields:
+            reply["doubts"] = [{"words": "decays", "doubt": "It falls."}]
         if "answers" in fields:
             facts = len(re.findall(r"(?m)^\d+\. ", content))
             reply["answers"] = [
@@ -265,7 +272,7 @@ def test_the_page_shows_every_pair_and_escapes_what_was_written(tmp_path: Path) 
     page = report(results, kept.spent, kept.limit, SONNET, OPUS)
     assert "<script>decays" not in page
     assert "&lt;script&gt;decays" in page
-    for number in (1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28, 29, 30, 31, 32, 33):
+    for number in (1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28, 29, 30, 31, 32, 33, 34):
         assert f"<b>{number}. " in page
     for place in re.findall(r'data-from="([^"]+)"', page):
         assert f'<template id="{place}">' in page
@@ -290,6 +297,26 @@ def test_the_page_says_how_quick_answers_are(tmp_path: Path) -> None:
     assert f"{DRAFT_RUNS} times over" in page
 
 
+def test_the_check_of_an_answer_is_tried_on_answers_that_are_there(tmp_path: Path) -> None:
+    results, kept = compare(Claude(), tmp_path)
+    ask = results.asked[0].ask
+    before = results.asked[0].answers[NOW.name].text
+    proof = results.proofs[ask.question, NOW.name]
+    assert proof.doubts == ["decays: It falls."]
+    assert proof.text == before.replace("<script>decays</script>", "falls") != before
+    assert set(results.settled) == {
+        (asked.ask.question, arm.name) for asked in results.asked[:2] for arm in PROVED
+    }
+    results.settled[ask.question, NOW.name].spoiled = ["Now <b>wrong</b>."]
+    page = report(results, kept.spent, kept.limit, SONNET, OPUS)
+    table = page.split('id="answer-check"')[1].split("</section>")[0]
+    assert "Now &lt;b&gt;wrong&lt;/b&gt;." in table
+    # Going on from there pays for nothing again.
+    again = Claude()
+    compare(again, tmp_path)
+    assert again.calls == []
+
+
 def test_the_timed_answers_find_the_paper_at_hand(tmp_path: Path) -> None:
     """Whatever ran before them, none of them is timed while it loads the paper."""
     compare(Claude(), tmp_path)
@@ -303,9 +330,9 @@ def test_the_timed_answers_find_the_paper_at_hand(tmp_path: Path) -> None:
     compare(claude, tmp_path)
     asked_first = str(claude.calls[0]["messages"])
     assert "What is this about, in one line?" in asked_first
-    assert len(claude.calls) == 2 * (2 + 5 + 2) + 2 * (3 + 5 + 2) + 2 * (
-        1 + 3 + 2
-    )  # copies, answers, gradings
+    # Copies, answers and gradings; then each of six answers checked and settled, and judged.
+    answered = 2 * (2 + 5 + 2) + 2 * (3 + 5 + 2) + 2 * (1 + 3 + 2)
+    assert len(claude.calls) == answered + 2 * (6 + 6 + 1)
 
 
 def test_what_an_answer_costs_with_the_paper_loaded_and_at_hand() -> None:

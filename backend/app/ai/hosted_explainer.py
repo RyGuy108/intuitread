@@ -84,6 +84,7 @@ from app.ai.paper_view import MARK, PaperView, excerpt, view
 from app.ai.pricing import Tokens
 from app.ai.prompts import (
     APPENDIX_APART,
+    CHECK_ANSWER_PROMPT,
     CHECK_CLAIMS_SYSTEM_PROMPT,
     CLAIMS_SYSTEM_PROMPT,
     CLOSEST_ONLY,
@@ -105,6 +106,7 @@ from app.ai.prompts import (
     REVIEW_PLAN_SYSTEM_PROMPT,
     RIGHTED_SYSTEM_PROMPT,
     SCREEN_SYSTEM_PROMPT,
+    SETTLE_DOUBTS,
     SHORT_SYSTEM_PROMPT,
     SYSTEM_PROMPT,
     THEME_SYSTEM_PROMPT,
@@ -293,6 +295,25 @@ RIGHTED_SCHEMA: dict[str, Any] = {
     "required": ["answer"],
     "additionalProperties": False,
 }
+
+
+def _rows_of(name: str, *texts: str) -> dict[str, Any]:
+    row = {
+        "type": "object",
+        "properties": {text: {"type": "string"} for text in texts},
+        "required": list(texts),
+        "additionalProperties": False,
+    }
+    return {
+        "type": "object",
+        "properties": {name: {"type": "array", "items": row}},
+        "required": [name],
+        "additionalProperties": False,
+    }
+
+
+DOUBTS_SCHEMA = _rows_of("doubts", "words", "doubt")
+_FIX = re.compile(r"<was>(.*?)</was>\s*<now>(.*?)</now>", re.DOTALL)
 PICK_WORK_SCHEMA: dict[str, Any] = PICK_SCHEMA | {
     "properties": {
         **PICK_SCHEMA["properties"],
@@ -535,6 +556,15 @@ class RightedAnswer(BaseModel):
     answer: str = ""
 
 
+class Doubt(BaseModel):
+    words: str
+    doubt: str
+
+
+class Doubts(BaseModel):
+    doubts: list[Doubt] = []
+
+
 class Picked(BaseModel):
     first: int
     last: int
@@ -579,6 +609,16 @@ _WORK_OUT = re.compile(
     re.IGNORECASE,
 )
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+
+
+def put_right(answer: str, fixes: str) -> str:
+    """The answer with the fixes of ``SETTLE_DOUBTS`` in it."""
+    for was, now in _FIX.findall(fixes):
+        was = was.strip()
+        # A stretch that is not there word for word, or is there twice, can't be placed.
+        if was and now.strip() and answer.count(was) == 1:
+            answer = answer.replace(was, now.strip())
+    return answer
 
 
 def needs_working_out(request: ChatRequest) -> bool:
@@ -741,6 +781,12 @@ class HostedExplainer(ABC):
 
     async def chat(self, paper: PaperContext, request: ChatRequest) -> ChatDraft:
         draft = await self._chat(paper, request)
+        if Saving.ANSWER_CHECK in self.savings and draft.answer.strip():
+            try:
+                answer, _ = await self.check_answer(paper, request.question, draft.answer)
+                draft = draft.model_copy(update={"answer": answer})
+            except AIProviderError:
+                logger.info("answer.not_checked")
         wrong = slips(draft.answer) if self.checks_sums else []
         if not wrong:
             return draft
@@ -760,6 +806,31 @@ class HostedExplainer(ABC):
         if not righted.answer.strip() or len(slips(righted.answer)) >= len(wrong):
             return draft
         return draft.model_copy(update={"answer": righted.answer})
+
+    async def check_answer(
+        self, paper: PaperContext, question: str, answer: str
+    ) -> tuple[str, list[Doubt]]:
+        """The answer with what the paper contradicts put right, and what the small model doubted
+        (Saving.ANSWER_CHECK)."""
+        found = await self._send_as(
+            Doubts,
+            DOUBTS_SCHEMA,
+            [Block(CHECK_ANSWER_PROMPT), Block(paper_block(paper), Keep.LONG)],
+            Question(
+                f"<question>\n{question}\n</question>\n\n<answer>\n{answer}\n</answer>\n\nCheck it."
+            ),
+            Task.QUESTION,
+            model=self._notes_model,
+            effort=MEDIUM if self.effort == RECOMMENDED else None,
+            paper_id=paper.paper_id,
+        )
+        if not found.doubts:
+            return answer, []
+        doubts = "\n".join(f"- {d.words}\n  Doubt: {d.doubt}" for d in found.doubts)
+        asked = SETTLE_DOUBTS.format(question=question, answer=answer, doubts=doubts)
+        # In the shape of any answer, so that it reads the saved copy of the paper.
+        out = await self._call(paper, Question(asked), Task.QUESTION)
+        return put_right(answer, out.answer), found.doubts
 
     async def _chat(self, paper: PaperContext, request: ChatRequest) -> ChatDraft:
         # Earlier turns come from the memory file inside the instruction, so explanations and

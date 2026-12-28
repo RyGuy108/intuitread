@@ -651,6 +651,64 @@ def _ratings_section(results: Results) -> str:
     )
 
 
+def _proof_section(results: Results) -> str:
+    """Saving.ANSWER_CHECK, on answers whose mistakes the judge had listed before."""
+    names = {
+        NOW.name: "28 (on now)",
+        AT_ONCE.name: "33",
+        AT_ONCE_BRIEF.name: "33 with 29",
+        QUICK.name: "31",
+        QUICK_OTHER.name: "31, on Sonnet 5.5",
+        QUICK_SMALL.name: "31, on Haiku 5.5",
+    }
+    rows, details = [], []
+    for arm, title in names.items():
+        found = [a for a in results.asked if (a.ask.question, arm) in results.proofs]
+        if not found:
+            continue
+        known = fixed = more = spoiled = changed = 0
+        proofs = [results.proofs[a.ask.question, arm] for a in found]
+        for asked, proof in zip(found, proofs, strict=True):
+            mistakes = asked.checked[arm].mistakes if arm in asked.checked else []
+            known += len(mistakes)
+            changed += proof.text != asked.answers[arm].text
+            settled = results.settled.get((asked.ask.question, arm))
+            done = {n for n in settled.fixed if 1 <= n <= len(mistakes)} if settled else set()
+            fixed += len(done)
+            lines = [
+                f"<b>{'Put right' if n in done else 'Not found'}</b> {esc(m.claim)} "
+                f"<i>In truth:</i> {esc(m.truth)}"
+                for n, m in enumerate(mistakes, 1)
+            ]
+            if settled:
+                more += len(settled.also_fixed)
+                spoiled += len(settled.spoiled)
+                lines += [f"<b>Also put right</b> {esc(text)}" for text in settled.also_fixed]
+                lines += [f"<b>Made worse</b> {esc(text)}" for text in settled.spoiled]
+            if lines:
+                items = "".join(f"<li>{line}</li>" for line in lines)
+                details.append(f"<p>{esc(title)}: {esc(asked.ask.question)}</p><ul>{items}</ul>")
+        rows.append(
+            f"<tr><td>{esc(title)}</td><td>{len(found)}</td><td>{fixed} of {known}</td>"
+            f"<td>{more}</td><td>{spoiled}</td><td>{changed}</td>"
+            f"<td>${_average([p.cost for p in proofs]):.4f}</td>"
+            f"<td>{_mean([p.seconds for p in proofs])}</td></tr>"
+        )
+    if not rows:
+        return ""
+    info = SAVINGS[Saving.ANSWER_CHECK]
+    title = f"{info.number}. {info.title}"
+    return (
+        f'<section class="saving" id="{Saving.ANSWER_CHECK.value}"><h2>{esc(title)}</h2>'
+        f"<p>{esc(info.change)} Tried on answers from this test, whose mistakes were already "
+        'listed.</p><div class="wide"><table><tr><th>Answers of</th><th>Answers</th>'
+        "<th>Known mistakes put right</th><th>Others put right</th><th>Made worse</th>"
+        "<th>Answers changed</th><th>Cost of one check</th><th>Time</th></tr>"
+        f"{''.join(rows)}</table></div>{''.join(details)}"
+        f"{_verdict(Saving.ANSWER_CHECK.value, title)}</section>"
+    )
+
+
 def _place(score: int) -> str:
     return "relevant" if score >= RELEVANT else "related" if score >= RELATED else "left out"
 
@@ -841,6 +899,7 @@ def report(results: Results, spent: float, limit: float, reader: str, strong: st
         _speed_section(results),
         *(_side_section(side, results, ids) for side in sides()),
         *(_versus_section(s, results, blocks) for s in (Saving.LOW_EFFORT, Saving.MAP_PICKS)),
+        _proof_section(results),
         _ratings_section(results),
         _draft_section(results),
         _cache_section(results),

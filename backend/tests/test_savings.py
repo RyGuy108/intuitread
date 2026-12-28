@@ -41,7 +41,7 @@ from app.ai.base import (
     ThemeRequest,
 )
 from app.ai.demo_explainer import DemoExplainer
-from app.ai.hosted_explainer import LOW, OUTPUT_SCHEMA, needs_working_out
+from app.ai.hosted_explainer import LOW, OUTPUT_SCHEMA, needs_working_out, put_right
 from app.ai.overnight import Overnight, overnight
 from app.ai.paper_view import MARK, split_appendix, view
 from app.ai.pricing import Tokens, cost_usd
@@ -176,7 +176,7 @@ def test_only_what_was_accepted_is_on_until_more_is_chosen(client: TestClient) -
     assert client.get("/api/v1/ai/status").json()["savings"] == list(ACCEPTED)
     settings = client.get("/api/v1/ai/model").json()
     assert [s["number"] for s in settings["savings"]] == [
-        1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28, 29, 30, 31, 32, 33,
+        1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28, 29, 30, 31, 32, 33, 34,
     ]  # fmt: skip
     assert [s["id"] for s in settings["savings"] if s["on"]] == list(ACCEPTED)
     assert set(SAVINGS) == set(Saving)
@@ -800,6 +800,29 @@ def test_an_answer_at_once_reads_the_saved_copy_of_the_whole_paper() -> None:
     assert "minimal thinking" not in str(thought["messages"])
     assert '"effort": "low"' in json.dumps(quick["messages"])
     assert '"effort": "low"' not in json.dumps(thought["messages"])
+
+
+def test_an_answer_is_checked_against_the_paper() -> None:
+    doubts = {"doubts": [{"words": "It works.", "doubt": "Page 2 says otherwise."}]}
+    fix = GOOD | {"answer": "<fix><was>It works.</was><now>It fails.</now></fix>"}
+    claude = Claude(GOOD | {"answer": "Look: It works. Fine."}, doubts, fix)
+    draft = asyncio.run(make(claude, Saving.ANSWER_CHECK).chat(LONG, ASKED))
+    assert draft.answer == "Look: It fails. Fine."
+    answer, check, settle = claude.calls
+    assert check["model"] == HAIKU
+    assert settle["system"] == answer["system"]  # the copy of the paper that is at hand
+    assert settle["output_config"]["format"] == answer["output_config"]["format"]
+
+    claude = Claude(GOOD, {"doubts": []})
+    draft = asyncio.run(make(claude, Saving.ANSWER_CHECK).chat(LONG, ASKED))
+    assert draft.answer == GOOD["answer"] and len(claude.calls) == 2
+
+
+def test_a_fix_that_has_no_place_is_left_out() -> None:
+    fixes = "<fix><was>one</was><now>1</now></fix><fix><was>gone</was><now>x</now></fix>"
+    assert put_right("one and one", fixes) == "one and one"
+    assert put_right("only one", fixes) == "only 1"
+    assert put_right("only one", "none") == "only one"
 
 
 def test_which_questions_are_worked_out_first() -> None:

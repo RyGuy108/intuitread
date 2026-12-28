@@ -41,6 +41,7 @@ class Saving(StrEnum):
     QUICK = "quick-answers"
     CLOSE_RATINGS = "close-ratings"
     AT_ONCE = "at-once"
+    ANSWER_CHECK = "answer-check"
 
 
 @dataclass(frozen=True)
@@ -233,6 +234,16 @@ SAVINGS: dict[Saving, SavingInfo] = {
         "Ask what the authors argue, how far to trust it, and what the paper says against it.",
         "A claim that the paper doesn't make, a condition left out, or an answer that contradicts "
         "itself.",
+    ),
+    # Costs a little more, and is here to be checked in the same way.
+    Saving.ANSWER_CHECK: SavingInfo(
+        34,
+        "Check each answer against the paper",
+        "While you read an answer, the smallest model compares every statement in it with the "
+        "whole paper. What it doubts goes to the reading model, which looks it up and puts right "
+        "only what is wrong. Meant for use with 33.",
+        "Ask about the numbers in a table, and what causes what.",
+        "A sentence that was right and changed to a wrong one, or a long wait at the end.",
     ),
 }
 
