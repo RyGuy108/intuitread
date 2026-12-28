@@ -78,7 +78,8 @@ from app.services.literature_review import SCREEN_BATCH
 from app.services.passages import question_passages
 from app.services.structured_summary import cite_points
 
-LIMIT = 65.0
+# For all runs together. The estimate printed before each run says what it adds.
+LIMIT = 100.0
 # A summary is long, so only the first papers get theirs written twice.
 DRAFTED = 8
 MAP_SIZE = 8
