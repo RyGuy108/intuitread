@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'" />
+    <title>Find in page</title>
+    <style>
+      :root { color-scheme: light dark; font: 13px/1 system-ui, sans-serif; }
+      body { margin: 0; height: 100vh; box-sizing: border-box; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 10px; border: 1px solid light-dark(#d5d5d2, #47474b); background: light-dark(#fff, #232326); }
+      input { flex: 1; min-width: 0; height: 28px; border: 0; outline: 0; background: none; font: inherit; }
+      output { color: light-dark(#6b6b68, #a2a2a6); white-space: nowrap; }
+      button { width: 28px; height: 28px; border: 0; border-radius: 5px; background: none; font: 15px/1 system-ui, sans-serif; }
+      button:hover, button:focus-visible { background: light-dark(#ececea, #38383c); outline: 0; }
+    </style>
+  </head>
+  <body>
+    <input type="text" aria-label="Find in page" placeholder="Find in page" spellcheck="false" />
+    <output aria-live="polite"></output>
+    <button id="previous" aria-label="Previous match">↑</button>
+    <button id="next" aria-label="Next match">↓</button>
+    <button id="close" aria-label="Close">×</button>
+  </body>
+</html>

@@ -138,10 +138,10 @@ def add_writing_tools(
     mcp: MCPServer, api: IntuitReadApi, call: Call, resolve_folder: FolderResolver
 ) -> None:
     def review_url(review_id: str) -> str:
-        return f"{api.config.web_url}/?review={review_id}"
+        return f"{api.web_url}/?review={review_id}"
 
     def map_url(map_id: str) -> str:
-        return f"{api.config.web_url}/?map={map_id}"
+        return f"{api.web_url}/?map={map_id}"
 
     def work(result: dict[str, Any]) -> dict[str, Any]:
         """A review's state, without what is empty."""
@@ -571,7 +571,7 @@ def add_writing_tools(
         folder_id = await resolve_folder(folder, create=False)
         body = {"question": question, "answer": answer, "citations": _dump(citations)}
         saved = await call(api.post(f"/own-assistant/folders/{folder_id}/answers", body))
-        return {**_saved(saved), "url": f"{api.config.web_url}/?folder={folder_id}"}
+        return {**_saved(saved), "url": f"{api.web_url}/?folder={folder_id}"}
 
 
 def _list_answer(

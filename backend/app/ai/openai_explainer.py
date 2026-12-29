@@ -25,6 +25,7 @@ from app.ai.hosted_explainer import (
 )
 from app.ai.pricing import Tokens
 from app.ai.savings import Saving
+from app.core.config import SETTINGS_FILE
 
 # Each use of a cached paper keeps it for this long again.
 CACHE_SECONDS = 1800.0
@@ -183,7 +184,7 @@ def explained(error: openai.OpenAIError) -> AIProviderError:
     if isinstance(error, openai.AuthenticationError | openai.PermissionDeniedError):
         return AIProviderError(
             "OpenAI did not accept the API key; check it under AI model in the library, or "
-            "OPENAI_API_KEY in .env"
+            f"OPENAI_API_KEY in {SETTINGS_FILE}"
         )
     if isinstance(error, openai.NotFoundError):
         return AIProviderError(

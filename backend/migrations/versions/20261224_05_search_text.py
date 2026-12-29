@@ -51,6 +51,8 @@ def upgrade() -> None:
                 for row, text in zip(rows, texts, strict=True)
             ],
         )
+    if connection.dialect.name != "postgresql":
+        return  # SQLite, in the desktop app, has no such index
     op.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
     op.create_index(
         "ix_paper_pages_search_text",

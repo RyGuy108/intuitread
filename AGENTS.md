@@ -8,3 +8,7 @@
 - Every AI quote shown to a reader must pass `validate_quotes`; never display unvalidated quotes.
 - Model changes need a migration (`alembic revision --autogenerate`); CI runs `alembic check`.
 - Run `make check` before calling a change ready, and exercise user-facing changes in a browser.
+- `desktop/` is the app for Mac, Windows and Linux: Electron around the same backend and frontend,
+  with SQLite in place of PostgreSQL (`backend/app/desktop.py`). See `docs/desktop.md`.
+- So migrations run on SQLite too: change tables inside `op.batch_alter_table`, and skip what only
+  PostgreSQL has. `backend/tests/test_desktop.py` checks it.

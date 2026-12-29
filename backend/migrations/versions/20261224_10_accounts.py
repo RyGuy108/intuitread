@@ -86,11 +86,12 @@ def upgrade() -> None:
             sa.Column("user_id", sa.String(length=32), nullable=False, server_default="local"),
         )
         # From now on whoever saves something has to be named.
-        op.alter_column(table, "user_id", server_default=None)
-        op.create_index(f"ix_{table}_user_id", table, ["user_id"])
-        op.create_foreign_key(
-            f"fk_{table}_user_id_users", table, "users", ["user_id"], ["id"], ondelete="CASCADE"
-        )
+        with op.batch_alter_table(table) as batch:
+            batch.alter_column("user_id", server_default=None)
+            batch.create_index(f"ix_{table}_user_id", ["user_id"])
+            batch.create_foreign_key(
+                f"fk_{table}_user_id_users", "users", ["user_id"], ["id"], ondelete="CASCADE"
+            )
 
 
 def downgrade() -> None:

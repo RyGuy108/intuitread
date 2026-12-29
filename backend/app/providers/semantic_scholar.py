@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.core.config import SETTINGS_FILE
 from app.domain.paper import PaperMetadata
 from app.providers.base import ProviderResponseError
 from app.providers.openalex import normalize_doi
@@ -14,11 +15,13 @@ from app.providers.openalex import normalize_doi
 FIELDS = "title,authors,year,venue,abstract,externalIds,openAccessPdf,url"
 SEARCH_FIELDS = f"{FIELDS},citationCount"
 
-KEY_REFUSED = "Semantic Scholar refused the key set as SEMANTIC_SCHOLAR_API_KEY in .env."
+KEY_REFUSED = (
+    f"Semantic Scholar refused the key set as SEMANTIC_SCHOLAR_API_KEY in {SETTINGS_FILE}."
+)
 SHARED_LIMIT = (
     "Without a key, Semantic Scholar shares one limit among everyone who uses it, and it is often "
     "full. A free key from semanticscholar.org/product/api, set as SEMANTIC_SCHOLAR_API_KEY in "
-    ".env, avoids that."
+    f"{SETTINGS_FILE}, avoids that."
 )
 
 

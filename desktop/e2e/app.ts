@@ -1,0 +1,72 @@
+import { _electron, expect, type ElectronApplication, type Page } from "@playwright/test";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { makePdf } from "./pdf";
+
+export const TITLE = "Sparse Attention for Long Documents";
+export const PAPER = makePdf([TITLE, "Transformers struggle with long inputs because attention cost grows.", "Our method reduces memory use by a factor of eight."]);
+
+export class Desk {
+  /** With a space and a letter that is not in ASCII, as in many people's names. */
+  readonly folder = mkdtempSync(join(tmpdir(), "Zoë Reader "));
+  app!: ElectronApplication;
+  page!: Page;
+
+  file(name: string, data: Buffer | string): string {
+    writeFileSync(join(this.folder, name), data);
+    return join(this.folder, name);
+  }
+
+  async open(args: string[] = []): Promise<Page> {
+    this.app = await _electron.launch({
+      args: [".", "--no-sandbox", `--user-data-dir=${join(this.folder, "data")}`, ...args],
+      env: { ...(process.env as Record<string, string>), CI: "1", LC_ALL: "C.UTF-8" },
+    });
+    this.page = await this.app.firstWindow();
+    return this.page;
+  }
+
+  connection(): { url: string; token: string } {
+    return JSON.parse(readFileSync(join(this.folder, "data/connection.json"), "utf8")) as { url: string; token: string };
+  }
+
+  async quit(): Promise<void> {
+    await this.app.close();
+    expect(existsSync(join(this.folder, "data/connection.json"))).toBe(false);
+  }
+
+  /** What the app hands to the browser is written down instead. */
+  async watchLinks(): Promise<() => Promise<string[]>> {
+    await this.app.evaluate(({ shell }) => {
+      const opened: string[] = [];
+      (globalThis as unknown as { opened: string[] }).opened = opened;
+      shell.openExternal = (url) => Promise.resolve(void opened.push(url));
+    });
+    return () => this.app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened);
+  }
+
+  /** Answers the app's questions with this button, and keeps what they said. */
+  async answer(button: string): Promise<() => Promise<string[]>> {
+    await this.app.evaluate(({ dialog }, wanted) => {
+      const said: string[] = [];
+      (globalThis as unknown as { said: string[] }).said = said;
+      dialog.showMessageBox = ((...args: unknown[]) => {
+        const options = args[args.length - 1] as Electron.MessageBoxOptions;
+        said.push(`${options.message}\n${options.detail ?? ""}`);
+        return Promise.resolve({ response: Math.max(0, options.buttons?.indexOf(wanted) ?? 0), checkboxChecked: false });
+      }) as typeof dialog.showMessageBox;
+    }, button);
+    return () => this.app.evaluate(() => (globalThis as unknown as { said: string[] }).said);
+  }
+
+  menu(label: string): Promise<void> {
+    return this.app.evaluate(({ Menu, BrowserWindow }, wanted) => {
+      for (const top of Menu.getApplicationMenu()!.items) {
+        for (const item of top.submenu?.items ?? []) if (item.label === wanted) return void item.click(undefined, BrowserWindow.getAllWindows()[0]);
+      }
+      throw new Error(`no menu item ${wanted}`);
+    }, label);
+  }
+}

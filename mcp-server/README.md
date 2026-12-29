@@ -53,6 +53,7 @@ Set these as environment variables (in Claude Desktop, under `"env"` in the conf
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `INTUITREAD_CONNECTION` | unset | For the desktop app: the file that says where it is. **Help > Use from Claude** in the app sets it, and the others are then not needed. |
 | `INTUITREAD_API_URL` | `http://localhost:8000` | Where the IntuitRead API runs. |
 | `INTUITREAD_WEB_URL` | `http://localhost:3000` | Used for the reader links the assistant gives you. |
 | `INTUITREAD_API_KEY` | unset | A key from **Account settings** in IntuitRead, if you have an account there; otherwise the app's `WRITE_API_KEY`, if you set one. |
