@@ -14,6 +14,7 @@ import re
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import cache
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
@@ -119,15 +120,18 @@ def find_dois(details: str, first_page: str) -> tuple[str, ...]:
 
 def clean_pages(pages: Sequence[str]) -> list[str]:
     """Mend words split over two lines, and drop arXiv's margin stamp and control characters."""
-    words = Counter(w.lower() for page in pages for w in _WORD.findall(page))
+
+    @cache
+    def words() -> Counter[str]:  # most papers have no split word left when they are read again
+        return Counter(w.lower() for page in pages for w in _WORD.findall(page))
 
     def mend(match: re.Match[str]) -> str:
         left, right, hyphen_follows = match.groups()
         joined, hyphenated = f"{left}{right}".lower(), f"{left}-{right}".lower()
         # The rest of the paper shows which spelling is meant ("pre-train" or "representation").
         # Failing that, a digit or a second hyphen ("English-to-German") marks a compound.
-        if words[hyphenated] != words[joined]:
-            keep = words[hyphenated] > words[joined]
+        if words()[hyphenated] != words()[joined]:
+            keep = words()[hyphenated] > words()[joined]
         else:
             keep = bool(hyphen_follows) or left[-1].isdigit() or right[0].isdigit()
         return f"{left}{'-' if keep else ''}{right}{hyphen_follows}"
@@ -135,7 +139,9 @@ def clean_pages(pages: Sequence[str]) -> list[str]:
     cleaned: list[str] = []
     for index, page in enumerate(pages):
         text = _ARXIV_STAMP.sub("", page, count=1).rstrip("\n") if index == 0 else page
-        cleaned.append(_CONTROL.sub(" ", _SPLIT_WORD.sub(mend, text)))
+        if "\x02" in text or "\ufffe" in text:
+            text = _SPLIT_WORD.sub(mend, text)
+        cleaned.append(_CONTROL.sub(" ", text))
     return cleaned
 
 

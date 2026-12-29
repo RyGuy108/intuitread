@@ -20,7 +20,7 @@ from app.db.models import PaperPage
 from app.domain.search_text import shown_text
 from app.services.evidence_validator import page_bodies
 from app.services.library_search import reference_list
-from app.services.manuscript import ARXIV, DOI, TITLE_START, Record, library_copy, squash
+from app.services.manuscript import ARXIV, DOI, TITLE_START, Shelf, squash
 from app.services.pdf_text import clean_pages
 
 # Fewer letters than this are not enough to know a work by its title in another list.
@@ -112,16 +112,22 @@ class ReferenceList:
     def by_key(self) -> dict[str, Reference]:
         return {entry.key: entry for entry in self.entries if entry.key}
 
+    @cached_property
+    def _titles(self) -> dict[str, set[str]]:
+        """The first authors of the works under each title."""
+        found: dict[str, set[str]] = defaultdict(set)
+        for entry in self.entries:
+            found[entry.squashed_title].add(entry.surname)
+        return dict(found)
+
     def has(self, title: str, surname: str = "") -> bool:
         """Whether the list names a work with this title (both in squashed letters)."""
         if len(title) < MIN_SHARED_TITLE:
             return False
         if len(title) < SURE_TITLE:
             # "Statistical machine translation" also ends other works' titles.
-            return any(
-                entry.squashed_title == title and (not surname or entry.surname == surname)
-                for entry in self.entries
-            )
+            surnames = self._titles.get(title, set())
+            return surname in surnames if surname else bool(surnames)
         return title[:TITLE_START] in self.squashed
 
 
@@ -332,7 +338,7 @@ class Wanted:
 
 
 def often_cited(
-    lists: Mapping[str, ReferenceList], library: Sequence[Record], *, least: int = 2
+    lists: Mapping[str, ReferenceList], library: Shelf, *, least: int = 2
 ) -> list[Wanted]:
     """The works that at least ``least`` of the papers cite, most cited first, without those in the
     library."""
@@ -348,7 +354,9 @@ def often_cited(
     for start, entries in written.items():
         surname = Counter(e.surname for e in entries).most_common(1)[0][0]
         cited_by = tuple(name for name, each in lists.items() if each.has(start, surname))
-        if len(cited_by) < least or any(library_copy(e.text, library) for e in entries):
+        if len(cited_by) < least or any(
+            map(library.copy_of, dict.fromkeys(e.text for e in entries))
+        ):
             continue
         best = Counter(e.title for e in entries if e.surname == surname).most_common(1)[0][0]
         shown = next(e for e in entries if e.title == best and e.surname == surname)

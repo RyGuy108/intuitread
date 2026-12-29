@@ -365,9 +365,8 @@ def _cut(
 
 def _body(pages: Sequence[tuple[int, str]], wanted: set[int]) -> list[tuple[int, list[str]]]:
     """The sentences of the wanted pages, without the list of references."""
-    texts = [text for _, text in pages]
-    if any("\x02" in text or "\ufffe" in text for text in texts):
-        texts = clean_pages(texts)  # added before split words were mended on upload
+    # Papers added before split words were mended on upload still have them in the database.
+    texts = clean_pages([text for _, text in pages])
     found: list[tuple[int, list[str]]] = []
     in_references = False
     for (number, _), text in zip(pages, texts, strict=True):
