@@ -1528,8 +1528,8 @@ CALCULATED_PAPERS = (
                     "qubits have come out.",
                     "One in a million is about 2^-20, so c is 20.",
                     "Past the half-way point Bob needs k + c = 20 + 20 = 40 more qubits.",
-                    "For the young hole he needs (n + k + c) / 2 = (1000 + 20 + 20) / 2 = 520 "
-                    "qubits in all, just past half of them.",
+                    "For the young hole the error halves with each qubit past (n + k) / 2 = 510, "
+                    "so he needs 510 + 20 = 530 qubits in all, just past half of them.",
                     "The estimate takes for granted that the hole mixes its qubits thoroughly and "
                     "that Bob controls all the radiation.",
                 ),
