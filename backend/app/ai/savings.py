@@ -31,7 +31,7 @@ class Saving(StrEnum):
     # Not savings on today's first answers: they are here to be checked in the same way.
     PLAIN_TERMS = "plain-terms"
     AT_ONCE = "at-once"
-    FOCUSED = "focused"
+    COMPLETE = "complete"
 
 
 @dataclass(frozen=True)
@@ -132,14 +132,16 @@ SAVINGS: dict[Saving, SavingInfo] = {
         "A claim that the paper doesn't make, a condition left out, or an answer that contradicts "
         "itself.",
     ),
-    Saving.FOCUSED: SavingInfo(
-        36,
-        "Spend the words on the main findings, and explain whatever stays",
-        "Answers give the paper's own main finding for each part of the question first, with its "
-        "number and reason. Side remarks nobody asked for go, and with them the terms that they "
-        "bring along. Every term, table and number that stays is explained where it stands.",
-        "Ask what a paper found and how far to trust it, and read only the answer.",
-        "A limit of the paper that you would have wanted to know, and that is no longer there.",
+    Saving.COMPLETE: SavingInfo(
+        37,
+        "More complete answers",
+        "Not a saving. Answers keep every fact of the paper that bears on the question, and say "
+        "who did what. They are about a quarter longer, so they take longer and cost more. The "
+        "paper is sent in slightly fewer tokens: its list of references loses journals, pages and "
+        "further authors. Questions that need a calculation are answered as before.",
+        "Ask what a paper found and how far to trust it, and compare the answer with the paper.",
+        "Facts that don't bear on the question, or a question about a journal or page number in "
+        "the list of references that it can't answer.",
     ),
 }
 
@@ -154,6 +156,7 @@ ACCEPTED = (
     Saving.OVERNIGHT,
     Saving.PLAIN_TERMS,
     Saving.AT_ONCE,
+    Saving.COMPLETE,
 )
 
 

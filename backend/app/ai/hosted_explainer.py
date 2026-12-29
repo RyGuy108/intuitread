@@ -84,9 +84,9 @@ from app.ai.pricing import Tokens, cost_usd
 from app.ai.prompts import (
     CHECK_CLAIMS_SYSTEM_PROMPT,
     CLAIMS_SYSTEM_PROMPT,
+    COMPLETE_ANSWER,
     CONCEPT_SYSTEM_PROMPT,
     CONNECT_SYSTEM_PROMPT,
-    FOCUSED_ANSWER,
     FOLDER_SYSTEM_PROMPT,
     LIST_SYSTEM_PROMPT,
     NO_THINKING,
@@ -127,6 +127,7 @@ from app.ai.prompts import (
     theme_instruction,
 )
 from app.ai.savings import Saving
+from app.ai.shorter_paper import shorter
 from app.ai.sums import slips
 
 logger = logging.getLogger(__name__)
@@ -642,9 +643,10 @@ class HostedExplainer(ABC):
         # chat answers share one history.
         everyday = not request.hard and not request.attachments
         asked = chat_instruction(request, plain=self._plain)
-        if everyday and self.answer_rules:
+        plain_question = everyday and not needs_working_out(request)
+        if plain_question and self.answer_rules:
             asked += f"\n\n{self.answer_rules}"
-        at_once = everyday and Saving.AT_ONCE in self.savings and not needs_working_out(request)
+        at_once = plain_question and Saving.AT_ONCE in self.savings
         if at_once:
             # After the question, so that the saved copy of the paper stays as it is.
             asked += f"\n\n{REASONS_GIVEN}\n\n{NO_THINKING}"
@@ -971,8 +973,8 @@ class HostedExplainer(ABC):
 
     @property
     def answer_rules(self) -> str:
-        """What a chat answer keeps to, besides its level."""
-        return FOCUSED_ANSWER if Saving.FOCUSED in self.savings else ""
+        """What a chat answer without a calculation keeps to, besides its level."""
+        return COMPLETE_ANSWER if Saving.COMPLETE in self.savings else ""
 
     @property
     def _everyday_keep(self) -> Keep:
@@ -988,6 +990,9 @@ class HostedExplainer(ABC):
         # same paper, so the first cache breakpoint sits right after the paper. The Guide and
         # summary written on upload fill it, so the reader's first question reads the paper from
         # cache. The reading notes get a second breakpoint: they change once or twice per paper.
+        # All of them get the shorter text, or they could not share that copy.
+        if Saving.COMPLETE in self.savings:
+            paper = replace(paper, pages=shorter(paper.pages))
         return [
             Block(SYSTEM_PROMPT),
             Block(paper_block(paper), keep),

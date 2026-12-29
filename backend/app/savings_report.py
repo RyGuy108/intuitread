@@ -1,4 +1,4 @@
-"""The page that ``app.compare_savings`` writes: each way to answer beside what is on now."""
+"""The page that ``app.compare_savings`` writes: each way to answer beside what was on before."""
 
 import html
 import re
@@ -287,7 +287,7 @@ def _pair(key: str, heading: str, about: str, now: str, new: str, differs: bool)
         f'<details class="pair" data-differs="{int(differs)}" data-title="{esc(heading)}">'
         f"<summary><span>{esc(heading)}</span> "
         f'<span class="muted">{esc(about)}</span></summary>'
-        f'<div class="columns"><section><h4>Now</h4><div data-from="{now}"></div></section>'
+        f'<div class="columns"><section><h4>Before</h4><div data-from="{now}"></div></section>'
         f'<section><h4>The new way</h4><div data-from="{new}"></div></section></div>'
         f"{_choices(f'q:{key}', ('Just as good', 'New one is better', 'New one is worse'), 'You')}"
         "</details>"
@@ -295,7 +295,7 @@ def _pair(key: str, heading: str, about: str, now: str, new: str, differs: bool)
 
 
 def _section(asked: Sequence[Asked], arm: Arm, ids: dict[tuple[int, str], str]) -> str:
-    """One new way, question by question, beside what is on now."""
+    """One new way, question by question, beside what was on before."""
     now, new = ARMS[0].name, arm.name
     pairs = [
         _pair(
@@ -344,7 +344,7 @@ def report(results: Results, spent: float, limit: float, reader: str, strong: st
         f'<template id="{esc(key)}">{block}</template>' for key, block in blocks.items()
     )
     return f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>New ways to answer beside today's</title>
+<html lang="en"><head><meta charset="utf-8"><title>New ways to answer beside the earlier one</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="{KATEX}katex.min.css" crossorigin="anonymous"
  integrity="sha384-WwGtaC6ywCHxA5cstpj/3+xIZvTez8dq2IcBQaXRkenHZ7FVVq1ZROtURwfbtTlG">
@@ -356,7 +356,7 @@ def report(results: Results, spent: float, limit: float, reader: str, strong: st
 <nav><b>Ways to answer</b><a href="#sums">All at a glance</a>{links}
 <button type="button" id="copy">Copy my verdicts</button>
 <span id="copied" role="status"></span></nav>
-<main><h1>New ways to answer beside today's</h1>{unfinished}
+<main><h1>New ways to answer beside the earlier one</h1>{unfinished}
 <section id="sums"><p>{len(results.asked)} questions about papers, answered by
 {esc(name_of(reader))}. All runs together cost ${spent:.2f} (limit ${limit:.2f}).</p>
 <p>{esc(name_of(strong))} graded the answers without knowing which was which: against the paper and

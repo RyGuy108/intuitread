@@ -18,7 +18,7 @@ from app.ai.pricing import Tokens
 from app.ai.savings import ACCEPTED, Saving
 from app.compare_savings import (
     ARMS,
-    ON_NOW,
+    BEFORE,
     Checked,
     Comparison,
     Kept,
@@ -33,7 +33,7 @@ from app.savings_report import prose, report, tally
 from tests.test_ai_costs import HAIKU, OPUS, SONNET, _usage
 
 # Those that change how a question about one paper is answered.
-ANSWERS = {Saving.PLAIN_TERMS, Saving.FIVE_MINUTES, Saving.AT_ONCE}
+ANSWERS = {Saving.PLAIN_TERMS, Saving.FIVE_MINUTES, Saving.AT_ONCE, Saving.COMPLETE}
 FILLER = "The committee met on a quiet afternoon and wrote down what it had heard. " * 90
 
 
@@ -153,7 +153,8 @@ def test_every_question_is_answered_every_way_and_graded_blind(tmp_path: Path) -
     claude = Claude()
     results, kept = compare(claude, tmp_path)
     assert results.problems == []
-    assert ON_NOW.on == frozenset(ACCEPTED) & ANSWERS
+    (chosen,) = [arm for arm in ARMS if arm.title.startswith("D.")]
+    assert chosen.on == frozenset(ACCEPTED) & ANSWERS and chosen.kind is AnthropicExplainer
     assert [asked.ask for asked in results.asked] == list(NEW_PAPERS[0].asks)
     for asked in results.asked:
         names = {arm.name for arm in ARMS}
@@ -195,7 +196,7 @@ def test_it_stops_at_the_limit_and_goes_on_later(tmp_path: Path) -> None:
 
 def test_the_page_shows_every_pair_and_what_went_wrong(tmp_path: Path) -> None:
     results, kept = compare(Claude(), tmp_path)
-    first = results.asked[0].checked[ON_NOW.name]
+    first = results.asked[0].checked[BEFORE.name]
     first.facts[0].verdict = "missing"
     first.mistakes.append(Mistake(claim="a <b>", truth="not a", kind="maths"))
     page = report(results, kept.spent, kept.limit, SONNET, OPUS)
@@ -226,9 +227,9 @@ def test_what_an_answer_costs_with_the_paper_loaded_and_at_hand() -> None:
 def test_a_fact_the_judge_skips_counts_as_missing(tmp_path: Path) -> None:
     results, _ = compare(Claude(), tmp_path)
     asked = results.asked[0]
-    asked.checked[ON_NOW.name] = Checked(letter="A", facts=[], mistakes=[])
-    assert tally([asked], ON_NOW.name).right == 0
-    assert tally([asked], ON_NOW.name).facts == len(asked.ask.facts)
+    asked.checked[BEFORE.name] = Checked(letter="A", facts=[], mistakes=[])
+    assert tally([asked], BEFORE.name).right == 0
+    assert tally([asked], BEFORE.name).facts == len(asked.ask.facts)
 
 
 def test_letters_are_shuffled_the_same_way_each_time(tmp_path: Path) -> None:

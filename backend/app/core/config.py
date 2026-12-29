@@ -97,7 +97,8 @@ class Settings(BaseSettings):
     # "all"), until something else is chosen in the app. Only those that have been checked and
     # accepted (app.ai.savings.ACCEPTED) are on by default.
     ai_savings: str = (
-        "five-minutes,think-harder,low-effort,draft-check,map-picks,overnight,plain-terms,at-once"
+        "five-minutes,think-harder,low-effort,draft-check,map-picks,overnight,plain-terms,at-once,"
+        "complete"
     )
     # Lets the reader choose the AI in the app: the model, the effort, a key, or a model of their
     # own (experimental). The server then uses whatever key and address they enter, for everyone,

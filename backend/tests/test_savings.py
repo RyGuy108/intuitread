@@ -37,7 +37,7 @@ from app.ai.demo_explainer import DemoExplainer
 from app.ai.hosted_explainer import LOW, needs_working_out
 from app.ai.overnight import Overnight, overnight
 from app.ai.pricing import Tokens, cost_usd
-from app.ai.prompts import FOCUSED_ANSWER
+from app.ai.prompts import COMPLETE_ANSWER
 from app.ai.savings import ACCEPTED, SAVINGS, Saving, Savings, parse_savings
 from app.services.reused_answers import request_key
 from tests.pdf_factory import make_pdf
@@ -145,19 +145,19 @@ def test_only_what_was_accepted_is_on_until_more_is_chosen(client: TestClient) -
     assert client.get("/api/v1/ai/status").json()["savings"] == list(ACCEPTED)
     settings = client.get("/api/v1/ai/model").json()
     assert [s["number"] for s in settings["savings"]] == [
-        3, 4, 6, 8, 9, 11, 15, 18, 28, 33, 36,
+        3, 4, 6, 8, 9, 11, 15, 18, 28, 33, 37,
     ]  # fmt: skip
     assert [s["id"] for s in settings["savings"] if s["on"]] == list(ACCEPTED)
     assert set(SAVINGS) == set(Saving)
 
 
 def test_a_choice_holds_and_beats_the_env_file(client: TestClient, settings: Any) -> None:
-    body = {"on": ["reuse", "focused"]}
+    body = {"on": ["reuse", "complete"]}
     chosen = client.put("/api/v1/ai/model/savings", json=body).json()["savings"]
-    assert [s["id"] for s in chosen if s["on"]] == ["reuse", "focused"]
-    assert client.get("/api/v1/ai/status").json()["savings"] == ["reuse", "focused"]
+    assert [s["id"] for s in chosen if s["on"]] == ["reuse", "complete"]
+    assert client.get("/api/v1/ai/status").json()["savings"] == ["reuse", "complete"]
     path = settings.storage_dir / "settings" / "savings.json"
-    assert Savings(parse_savings(["all"]), path).on == [Saving.REUSE, Saving.FOCUSED]
+    assert Savings(parse_savings(["all"]), path).on == [Saving.REUSE, Saving.COMPLETE]
     assert client.put("/api/v1/ai/model/savings", json={"on": ["nope"]}).status_code == 422
     assert client.put("/api/v1/ai/model/savings", json={"on": []}).json()["savings"][0]["on"] is (
         False
@@ -406,7 +406,7 @@ def test_an_identical_question_shows_the_saved_answer(
     assert ask(level="expert")["content"] == "Answer 5"
     assert ask(focus_text="0.003")["content"] == "Answer 6"
     # Another way of asking the AI may answer differently, so it is asked.
-    client.put("/api/v1/ai/model/savings", json={"on": ["reuse", "focused"]})
+    client.put("/api/v1/ai/model/savings", json={"on": ["reuse", "complete"]})
     assert ask()["content"] == "Answer 7"
 
 
@@ -452,14 +452,14 @@ GOOD = {"answer": "It was seen.", "organize": False, "quotes": []}
 ASKED = ChatRequest("Which value was seen?", Level.EXPERT)
 
 
-def test_an_answer_can_be_told_to_keep_to_the_point() -> None:
+def test_answers_are_complete_except_for_calculations() -> None:
     claude = Claude(GOOD, GOOD)
-    explainer = make(claude, Saving.AT_ONCE, Saving.PLAIN_TERMS, Saving.FOCUSED)
+    explainer = make(claude, Saving.AT_ONCE, Saving.PLAIN_TERMS, Saving.COMPLETE)
     argued = replace(ASKED, question="What do the authors argue?")
     asyncio.run(explainer.chat(LONG, argued))
     asyncio.run(explainer.chat(LONG, replace(ASKED, question="Derive the loss.")))
     at_once, derived = (str(call["messages"]) for call in claude.calls)
-    assert FOCUSED_ANSWER[:30] in at_once and FOCUSED_ANSWER[:30] in derived
+    assert COMPLETE_ANSWER[:30] in at_once and COMPLETE_ANSWER[:30] not in derived
     assert "minimal thinking" in at_once and "minimal thinking" not in derived
     # The saved copy of the paper serves both.
     assert all(call["system"] == claude.calls[0]["system"] for call in claude.calls)

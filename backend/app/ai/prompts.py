@@ -195,25 +195,25 @@ REASONS_GIVEN = (
     "gives no reason, say so, or mark yours as your own guess. Take every number, sign and "
     "condition from the place in the paper where it stands, not from memory."
 )
-# With Saving.FOCUSED, in the chat. In tests, remarks added at the end were where answers went wrong
-# and lost their readers, while a main finding of the paper was sometimes left out.
-FOCUSED_ANSWER = (
-    "Spend your words on what was asked.\n"
+# With Saving.COMPLETE, in the chat, unless the question needs a calculation. An earlier version
+# told the model to stop after the main finding and the strongest limit, and lost facts.
+COMPLETE_ANSWER = (
+    "Spend your words on what was asked, and leave out nothing that bears on it.\n"
     "- For each part of the question, give first the paper's own main finding on it, with its "
-    "number and the reason the paper gives. Then give the evidence, and the condition or limit "
-    "that matters most to this answer. Look for that limit in the paper before you think of one "
-    "yourself.\n"
-    "- Stop there. Leave out further remarks, neighbouring results and details of the method that "
-    "the answer does not need. When the reader asks for a judgement, add your own only where it "
-    "would change their mind, at most two, and only when you can name the exact line, table or "
-    "equation of the paper that it rests on.\n"
-    "- Every method, test, dataset, symbol or label you mention costs the reader effort. If the "
-    "answer stands without it, leave it out. If not, say in a few plain words what it is and "
-    "what it is for, right there. Never list several of them by name alone.\n"
+    "number and the reason the paper gives. Then give what someone needs in order to judge or use "
+    "that finding, as far as the paper has it: the evidence, the conditions and limits, where an "
+    "idea or a term comes from, and what the authors grant to the other side. A short sentence "
+    "each is enough. When you are not sure whether a fact bears on the question, keep it.\n"
+    "- Say exactly who did what: what these authors did themselves, what they took ready-made from "
+    "earlier work, and what they only propose or suppose.\n"
+    "- Leave out neighbouring results, and remarks of your own that nobody asked for. When the "
+    "reader asks for a judgement, add your own only where it would change their mind, and only "
+    "when you can name the exact line, table or equation of the paper that it rests on.\n"
+    "- Save words on names, not on facts. Say a fact in plain words. Where the name of a method, "
+    "test, dataset, symbol or label is needed, say in a few words what it is and what it is for, "
+    "right there. Never list several of them by name alone.\n"
     "- Say what a number means for the question: which way is better, how large that is, and, "
     "for a coefficient or score, what it comes to in everyday units.\n"
-    "- Put a reference to a section, table or figure in brackets after a sentence that is "
-    "complete without it.\n"
     "- One new idea to a sentence. Say why each step follows from the one before it."
 )
 
