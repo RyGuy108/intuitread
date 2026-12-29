@@ -50,6 +50,7 @@ from app.ai.base import (
     ReadingMapDraft,
     ReadingMapRequest,
     Relation,
+    ResearchTopic,
     ReviewPlanDraft,
     ReviewPlanRequest,
     ScreenDraft,
@@ -164,6 +165,7 @@ class DemoExplainer:
                 points.append(
                     SummaryPoint(section=section, text=f"(demo) {sentence}", quotes=[sentence])
                 )
+        points += _topic_points(paper, request.topic)
         # Words of the points themselves, so that each can be clicked there.
         text = " ".join(point.quotes[0] for point in points)
         return SummaryDraft(points=points, terms=_demo_terms(text))
@@ -216,6 +218,7 @@ class DemoExplainer:
             ),
             concepts=_demo_terms(text),
             papers=[PaperSuggestion(title=title) for title in _reference_titles(paper)[:4]],
+            points=_topic_points(paper, request.topic),
         )
 
     async def teach(self, paper_id: str, request: ConceptRequest) -> ConceptDraft:
@@ -411,6 +414,16 @@ def _words(text: str) -> set[str]:
 def _sentences(text: str) -> list[str]:
     flat = " ".join(text.split())
     return [s.strip() for s in _SENTENCE.split(flat) if len(s.strip()) >= 20]
+
+
+def _topic_points(paper: PaperContext, topic: ResearchTopic | None) -> list[SummaryPoint]:
+    """The sentences that share a word with the reader's topic."""
+    words = _words(f"{topic.topic} {topic.why}") if topic else set()
+    found = [s for _, text in paper.pages for s in _sentences(text) if words & _words(s)]
+    return [
+        SummaryPoint(section=SummarySection.TOPIC, text=f"(demo) {sentence}", quotes=[sentence])
+        for sentence in found[:2]
+    ]
 
 
 def _demo_terms(text: str) -> list[KeyTerm]:

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, ValidationError
 
-from app.ai.base import KeyTerm, Level, SummaryPoint, SummarySection
+from app.ai.base import KeyTerm, Level, ResearchTopic, SummaryPoint, SummarySection
 from app.services.chat_memory import valid_id
 from app.services.evidence_validator import validate_quotes
 
@@ -39,6 +39,8 @@ class StructuredSummary(BaseModel):
     points: list[CitedPoint] = []
     # The terms and ideas the points rest on. The app underlines them in the points.
     terms: list[KeyTerm] = []
+    # What the reader was researching when it was written, for its points on that topic.
+    topic: ResearchTopic | None = None
     # Points the AI wrote whose quotes could not be found in the paper, so were left out.
     dropped: int = 0
     # Written by the cheaper model for first drafts: the reader can ask for a deeper version.
@@ -52,9 +54,14 @@ SECTION_ORDER = list(SummarySection)
 
 
 def cite_points(
-    pages: list[tuple[int, str]], points: list[SummaryPoint], level: Level
+    pages: list[tuple[int, str]],
+    points: list[SummaryPoint],
+    level: Level,
+    topic: ResearchTopic | None = None,
 ) -> StructuredSummary:
     """Keep each point with the quotes found in the paper; drop points left with none."""
+    if topic is None:
+        points = [p for p in points if p.section is not SummarySection.TOPIC]
     kept: list[CitedPoint] = []
     dropped = 0
     for point in points:
@@ -70,7 +77,7 @@ def cite_points(
             )
         )
     kept.sort(key=lambda p: SECTION_ORDER.index(p.section))  # stable: keeps the AI's order
-    return StructuredSummary(level=level, points=kept, dropped=dropped)
+    return StructuredSummary(level=level, points=kept, dropped=dropped, topic=topic)
 
 
 def recite(pages: list[tuple[int, str]], summary: StructuredSummary) -> StructuredSummary:
@@ -79,7 +86,7 @@ def recite(pages: list[tuple[int, str]], summary: StructuredSummary) -> Structur
         SummaryPoint(section=p.section, text=p.text, quotes=[c.quote for c in p.citations])
         for p in summary.points
     ]
-    found = cite_points(pages, points, summary.level)
+    found = cite_points(pages, points, summary.level, summary.topic)
     return found.model_copy(
         update={
             "created_at": summary.created_at,

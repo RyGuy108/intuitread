@@ -43,6 +43,8 @@ import type { Anchor } from "@/lib/preview-place";
 import type { LinkReader, LinkTarget, PageLink } from "@/lib/references";
 import { tourSeen } from "@/lib/tour";
 import { useOnReturn, withNew } from "@/lib/use-on-return";
+import { useZoom } from "@/lib/use-zoom";
+import { clampZoom, MAX_ZOOM, MIN_ZOOM } from "@/lib/zoom";
 import { outlineFromBlocks, type Block, type OutlineEntry } from "@/lib/structure";
 
 import {
@@ -69,6 +71,7 @@ import { Menu } from "./menu";
 import { CreditMeter } from "./credits";
 import { ThemePicker } from "./theme-picker";
 import { ContentsPanel } from "./contents-panel";
+import { FolderTrail } from "./folder-trail";
 import { PdfPage, type Mode } from "./pdf-page";
 import {
   MAX_PANEL,
@@ -151,15 +154,12 @@ interface ExplainJob {
 
 const TEAM_REFRESH_MS = 30_000;
 
-const SCALES = [0.6, 0.8, 1, 1.2, 1.4, 1.7, 2];
-
 /** 120%, or on a narrow window the largest size at which a Letter page (612 pt) fits its width. */
 function startingScale(): number {
-  const usual = SCALES.indexOf(1.2);
+  const usual = 1.2;
   if (typeof window === "undefined" || window.innerWidth > 720) return usual;
   const room = window.innerWidth - 64; // the contents rail and the padding around the page
-  const fits = SCALES.findLastIndex((scale) => scale * 612 <= room);
-  return Math.min(usual, Math.max(0, fits));
+  return Math.min(usual, clampZoom(Math.floor((room / 612) * 100) / 100));
 }
 
 export function Reader({ paperId }: { paperId: string }) {
@@ -173,7 +173,6 @@ export function Reader({ paperId }: { paperId: string }) {
   const [backlinks, setBacklinks] = useState<Backlink[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>("select");
-  const [scaleIndex, setScaleIndex] = useState(startingScale);
   const [level, setLevel] = useState<Level>(storedLevel);
   const [tab, setTab] = useState<Tab>("overview");
   const [askMode, setAskMode] = useState<AskMode>("ask");
@@ -204,7 +203,7 @@ export function Reader({ paperId }: { paperId: string }) {
   const [flash, setFlash] = useState<{ page: number; pageEnd?: number | null; quote?: string; box?: Rect; key: number } | null>(null);
   // The paper's links (citations above all), and where the reader was before following one.
   const [links, setLinks] = useState<LinkReader | null>(null);
-  const [cameFrom, setCameFrom] = useState<{ page: number; top: number } | null>(null);
+  const [cameFrom, setCameFrom] = useState<{ page: number; fraction: number } | null>(null);
   // The citation that was followed to the reference list, to look into from there.
   const [followed, setFollowed] = useState<{ link: PageLink; page: number } | null>(null);
   // A figure, table or equation shown beside the words that name it, or outlined on its page when
@@ -262,6 +261,7 @@ export function Reader({ paperId }: { paperId: string }) {
   const [structure, setStructure] = useState<Block[][] | null>(null);
   const [outline, setOutline] = useState<OutlineEntry[] | null>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
+  const { scale, step: zoomStep, fit: zoomToFit } = useZoom(pagesRef, !!doc, startingScale);
   // Citing: the Cite panel under its button, the Cite list on a selection, and the details screen.
   const [citeOpen, setCiteOpen] = useState(false);
   const [selectionCite, setSelectionCite] = useState(false);
@@ -751,20 +751,29 @@ export function Reader({ paperId }: { paperId: string }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [openAsk]);
 
+  const returnTo = useCallback((place: { page: number; fraction: number }) => {
+    const container = pagesRef.current;
+    const row = container?.querySelector<HTMLElement>(`[data-page="${place.page}"]`);
+    if (container && row) {
+      const top = row.getBoundingClientRect().top - container.getBoundingClientRect().top + place.fraction * row.offsetHeight;
+      container.scrollBy({ top, behavior: "instant" });
+    }
+    setCameFrom(null);
+    setFlash(null);
+  }, []);
+
   // Alt+Left goes back after a citation, as it does in a PDF viewer or a browser.
   useEffect(() => {
     if (!cameFrom) return;
     function onKey(event: KeyboardEvent) {
       if (event.altKey && event.key === "ArrowLeft") {
         event.preventDefault();
-        pagesRef.current?.scrollTo({ top: cameFrom!.top, behavior: "instant" });
-        setCameFrom(null);
-        setFlash(null);
+        returnTo(cameFrom!);
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cameFrom]);
+  }, [cameFrom, returnTo]);
 
   function captureSelection() {
     if (mode !== "select" || !pagesRef.current) return;
@@ -935,7 +944,10 @@ export function Reader({ paperId }: { paperId: string }) {
     const size = doc.sizes[target.page - 1];
     if (!row || !size) return;
     // Keep the first place the reader left, so a chain of links still leads back to the reading.
-    setCameFrom((current) => current ?? { page: currentPage, top: container.scrollTop });
+    const left = container.querySelector<HTMLElement>(`[data-page="${currentPage}"]`);
+    // As a part of its page, so that it is still right after zooming.
+    const fraction = left ? (container.getBoundingClientRect().top - left.getBoundingClientRect().top) / left.offsetHeight : 0;
+    setCameFrom((current) => current ?? { page: currentPage, fraction });
     holdPlace(row, target.top / size.height);
     const box = target.box && {
       x: (target.box.left - 3) / size.width,
@@ -1002,9 +1014,7 @@ export function Reader({ paperId }: { paperId: string }) {
 
   function goBack() {
     if (!cameFrom) return;
-    pagesRef.current?.scrollTo({ top: cameFrom.top, behavior: "instant" });
-    setCameFrom(null);
-    setFlash(null);
+    returnTo(cameFrom);
   }
 
   const saveSummary = useCallback(
@@ -1033,7 +1043,6 @@ export function Reader({ paperId }: { paperId: string }) {
   }
   if (!paper) return <p className="status loadingPage">Opening paper…</p>;
 
-  const scale = SCALES[scaleIndex];
   const { backLabel } = arrival;
 
   const ownModel = aiStatus && ownModelNotice(aiStatus);
@@ -1044,32 +1053,35 @@ export function Reader({ paperId }: { paperId: string }) {
         <Link href={arrival.back} className="iconButton" aria-label={backLabel} title={backLabel} onNavigate={pauseDrawing}>
           <ChevronLeft />
         </Link>
-        {editingTitle ? (
-          <input
-            className="titleInput"
-            aria-label="Paper title"
-            defaultValue={paper.title}
-            autoFocus
-            onBlur={(event) => {
-              setEditingTitle(false);
-              const title = event.target.value.trim();
-              if (title && title !== paper.title) {
-                client.updatePaper(paper.id, { title }).then((updated) => {
-                  setPaper(updated);
-                  void refreshPaperTitles();
-                }, reportError);
-              }
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") event.currentTarget.blur();
-              if (event.key === "Escape") setEditingTitle(false);
-            }}
-          />
-        ) : (
-          <h1 className="readerTitle" title="Click to rename" onClick={() => setEditingTitle(true)}>
-            <MathText text={paper.title} />
-          </h1>
-        )}
+        <div className="readerHeading">
+          <FolderTrail folderId={paper.folder_id} places={places} />
+          {editingTitle ? (
+            <input
+              className="titleInput"
+              aria-label="Paper title"
+              defaultValue={paper.title}
+              autoFocus
+              onBlur={(event) => {
+                setEditingTitle(false);
+                const title = event.target.value.trim();
+                if (title && title !== paper.title) {
+                  client.updatePaper(paper.id, { title }).then((updated) => {
+                    setPaper(updated);
+                    void refreshPaperTitles();
+                  }, reportError);
+                }
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.currentTarget.blur();
+                if (event.key === "Escape") setEditingTitle(false);
+              }}
+            />
+          ) : (
+            <h1 className="readerTitle" title="Click to rename" onClick={() => setEditingTitle(true)}>
+              <MathText text={paper.title} />
+            </h1>
+          )}
+        </div>
         <div className="modeSwitch" role="radiogroup" aria-label="Reading tool" data-tour="reading-tools">
           {(
             [
@@ -1131,18 +1143,22 @@ export function Reader({ paperId }: { paperId: string }) {
         <div className="zoom" aria-label="Zoom">
           <button
             className="iconButton small"
-            onClick={() => setScaleIndex((i) => Math.max(0, i - 1))}
+            onClick={() => zoomStep(-1)}
             aria-label="Zoom out"
-            disabled={scaleIndex === 0}
+            title="Zoom out (Ctrl or ⌘ and −, or pinch on the page)"
+            disabled={scale <= MIN_ZOOM}
           >
             <Minus />
           </button>
-          <span>{Math.round(scale * 100)}%</span>
+          <button className="zoomLevel" onClick={zoomToFit} title="Fit the page to the window (Ctrl or ⌘ and 0)">
+            {Math.round(scale * 100)}%
+          </button>
           <button
             className="iconButton small"
-            onClick={() => setScaleIndex((i) => Math.min(SCALES.length - 1, i + 1))}
+            onClick={() => zoomStep(1)}
             aria-label="Zoom in"
-            disabled={scaleIndex === SCALES.length - 1}
+            title="Zoom in (Ctrl or ⌘ and +, or pinch on the page)"
+            disabled={scale >= MAX_ZOOM}
           >
             <Plus />
           </button>

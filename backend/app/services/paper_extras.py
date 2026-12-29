@@ -7,7 +7,16 @@ from collections.abc import Callable, Sequence
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.ai.base import Explainer, Level, PaperContext, PrereqDraft, PrereqRequest, SummaryRequest
+from app.ai.base import (
+    Explainer,
+    Level,
+    PaperContext,
+    PrereqDraft,
+    PrereqRequest,
+    ResearchTopic,
+    SummaryRequest,
+    SummarySection,
+)
 from app.db.models import Paper
 from app.services.paper_check import LibraryEntry, PaperChecker, mark_owned
 from app.services.paper_prep import StepWatcher, WriteStep
@@ -44,17 +53,33 @@ class GuideExtra:
         self._prefetch = prefetch
 
     async def write(
-        self, context: PaperContext, level: Level, deeper: bool, on_step: StepWatcher
+        self,
+        context: PaperContext,
+        level: Level,
+        deeper: bool,
+        on_step: StepWatcher,
+        topic: ResearchTopic | None = None,
     ) -> None:
-        request = PrereqRequest(level, deeper, on_start=lambda: on_step(WriteStep.WRITING))
+        request = PrereqRequest(
+            level, deeper, on_start=lambda: on_step(WriteStep.WRITING), topic=topic
+        )
         draft = await self._explainer.prerequisites(context, request)
         on_step(WriteStep.CHECKING)
-        await self.save(context.paper_id, level, draft)
+        await self.save(context, level, draft, topic)
 
     async def save(
-        self, paper_id: str, level: Level, draft: PrereqDraft, *, by_assistant: bool = False
+        self,
+        context: PaperContext,
+        level: Level,
+        draft: PrereqDraft,
+        topic: ResearchTopic | None = None,
+        *,
+        by_assistant: bool = False,
     ) -> Prerequisites:
-        """Keep a Guide with the papers it recommends that really exist."""
+        """Keep a Guide with the papers it recommends that really exist, and the places for the
+        reader's topic that are really in the paper."""
+        paper_id = context.paper_id
+        places = [p for p in draft.points if p.section is SummarySection.TOPIC]
         async with self._sessions() as session:
             entries = await library_entries(session)
         library = [e for e in entries if e.paper_id != paper_id]
@@ -67,6 +92,8 @@ class GuideExtra:
             overview=draft.overview,
             concepts=draft.concepts,
             papers=papers,
+            topic=topic,
+            topic_points=cite_points(list(context.pages), places, level, topic).points,
             not_found=checked.not_found,
             unchecked=checked.unchecked,
             first_draft=draft.first_draft,
@@ -85,12 +112,19 @@ class SummaryExtra:
         self._store = store
 
     async def write(
-        self, context: PaperContext, level: Level, deeper: bool, on_step: StepWatcher
+        self,
+        context: PaperContext,
+        level: Level,
+        deeper: bool,
+        on_step: StepWatcher,
+        topic: ResearchTopic | None = None,
     ) -> None:
-        request = SummaryRequest(level, deeper, on_start=lambda: on_step(WriteStep.WRITING))
+        request = SummaryRequest(
+            level, deeper, on_start=lambda: on_step(WriteStep.WRITING), topic=topic
+        )
         draft = await self._explainer.structured_summary(context, request)
         on_step(WriteStep.CHECKING)
-        summary = cite_points(list(context.pages), draft.points, level)
+        summary = cite_points(list(context.pages), draft.points, level, topic)
         summary.terms = draft.terms
         summary.first_draft = draft.first_draft
         self._store.write(context.paper_id, summary)

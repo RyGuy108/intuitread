@@ -109,9 +109,17 @@ class RecommendedPaper(Strict):
 
 
 class SummaryPoint(Strict):
-    section: Literal["problem", "method", "results", "limitations"]
+    section: Literal["topic", "problem", "method", "results", "limitations"]
     text: str
     quotes: list[str] = Field(min_length=1)
+
+
+class PlaceToRead(Strict):
+    text: str = Field(
+        description="One sentence on what is there and which part of the topic it bears on, then "
+        "one question to keep in mind while reading it. Do not answer it."
+    )
+    quote: str = Field(description="One sentence copied exactly from that place.")
 
 
 class ComparisonPoint(Strict):
@@ -390,6 +398,7 @@ def add_writing_tools(
         concepts: list[Concept],
         papers: list[RecommendedPaper],
         level: Level = "intermediate",
+        places: list[PlaceToRead] | None = None,
     ) -> dict[str, Any]:
         """Write the paper's Guide ("Before you read"), replacing the one there. Read the whole
         paper first. It prepares the reader; it does not summarize the paper.
@@ -401,12 +410,18 @@ def add_writing_tools(
         papers: 1 to 6 to read first, in order, preferably ones this paper cites and builds on.
         Set optional to false only for the 1 to 3 without which it is hard to follow. IntuitRead
         looks each up and leaves out any it can't find (not_found), so never guess a title.
+        places: only when get_paper gives a research_topic: the 1 to 4 places in the paper to
+        read most closely for it, in the order they come. None when nothing there bears on it.
         """
         body = {
             "level": LEVELS[level],
             "overview": overview,
             "concepts": _dump(concepts),
             "papers": _dump(papers),
+            "points": [
+                {"section": "topic", "text": place.text, "quotes": [place.quote]}
+                for place in places or []
+            ],
         }
         saved = await call(api.post(f"/own-assistant/papers/{paper_id}/guide", body))
         return {
@@ -431,7 +446,10 @@ def add_writing_tools(
         numbers and what they were compared against. limitations: what the authors say falls
         short and what their experiments leave untested. text is one to three sentences; quotes
         are 1 to 3 sentences of the paper that support it, copied exactly. Leave out a point you
-        can't support with a quote.
+        can't support with a quote. When get_paper gives a research_topic, add 1 to 3 points of
+        section topic: what this paper has that is of use for it, and what limits its use there.
+        Be specific, do not stretch, leave the judgement to the user, and add none when nothing
+        in the paper bears on it. The other sections stay as they would be without a topic.
         terms: the terms and ideas the points rest on that this reader may not know, most basic
         first: 5 to 10 for a novice, 4 to 8 for intermediate (both need them), 2 to 5 for
         advanced, up to 3 for an expert. The app underlines each in the points and explains it on

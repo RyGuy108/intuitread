@@ -279,10 +279,11 @@ class CustomExplainer:
         return CompareDraft(points=out.comparison)
 
     async def prerequisites(self, paper: PaperContext, request: PrereqRequest) -> PrereqDraft:
-        out = await self._on_paper(
-            paper, prerequisites_instruction(request), _fields("answer", "key_terms", "papers")
+        names = ["answer", "key_terms", "papers", *(["points"] if request.topic else [])]
+        out = await self._on_paper(paper, prerequisites_instruction(request), _fields(*names))
+        return PrereqDraft(
+            overview=out.answer, concepts=out.key_terms, papers=out.papers, points=out.points
         )
-        return PrereqDraft(overview=out.answer, concepts=out.key_terms, papers=out.papers)
 
     async def teach(self, paper_id: str, request: ConceptRequest) -> ConceptDraft:
         def build(room: int) -> tuple[str, str]:

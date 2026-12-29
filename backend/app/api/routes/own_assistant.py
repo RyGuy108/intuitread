@@ -22,6 +22,9 @@ from app.ai.base import (
     ExplainDraft,
     PaperContext,
     PrereqDraft,
+    ResearchTopic,
+    SummaryPoint,
+    SummarySection,
     TakeVerdict,
     Target,
 )
@@ -74,6 +77,7 @@ from app.services.paper_prep import load_context
 from app.services.passages import Found
 from app.services.prerequisites import Prerequisites
 from app.services.reading_map import NoResultsError
+from app.services.research_topic import load_topic
 from app.services.structured_summary import StructuredSummary, cite_points
 from app.services.take_comparison import TakeChecker, TakeComparison
 
@@ -114,6 +118,16 @@ def _checked(paper: PaperContext, quotes: Sequence[str]) -> ValidatedQuotes:
     return checked
 
 
+async def _topic(
+    session: AsyncSession, paper_id: str, points: Sequence[SummaryPoint]
+) -> ResearchTopic | None:
+    """The reader's topic, which points on a topic have to be about."""
+    topic = await load_topic(session, await load_paper(session, paper_id))
+    if topic is None and any(p.section is SummarySection.TOPIC for p in points):
+        raise _refuse("The reader has set no topic for this paper, so leave out points on one.")
+    return topic
+
+
 # One paper ----------------------------------------------------------------------------------
 
 
@@ -130,7 +144,8 @@ async def write_summary(
             "At this level a summary must come with `terms`: the terms and ideas its points rest "
             f"on, explained in plain words. {RESTART}"
         )
-    summary = cite_points(list(paper.pages), payload.points, payload.level)
+    topic = await _topic(session, paper_id, payload.points)
+    summary = cite_points(list(paper.pages), payload.points, payload.level, topic)
     if summary.dropped:
         raise _refuse("Every point needs text and at least one quote from the paper.")
     summary.terms = payload.terms
@@ -146,15 +161,26 @@ async def write_guide(
     """Save the paper's Guide, in place of any that is there. Each recommended paper is looked up,
     and left out when no paper service has it."""
     await load_paper(session, paper_id)
+    paper = await load_context(session, paper_id)
+    topic = await _topic(session, paper_id, payload.points)
     await session.commit()  # hold no database connection during the lookups
+    for point in payload.points:
+        _checked(paper, point.quotes)
+    if any(p.section is not SummarySection.TOPIC or not p.quotes for p in payload.points):
+        raise _refuse('Each of a Guide\'s `points` has the section "topic" and a quote.')
     bare = [c.term for c in payload.concepts if not c.example.strip()]
     if bare and payload.level in NEW_TO_THE_FIELD:
         raise _refuse(
             "At this level each concept needs an `example`, a small concrete case that shows it. "
             f"Missing for: {', '.join(bare)}. {RESTART}"
         )
-    draft = PrereqDraft(overview=payload.overview, concepts=payload.concepts, papers=payload.papers)
-    return await guides.save(paper_id, payload.level, draft, by_assistant=True)
+    draft = PrereqDraft(
+        overview=payload.overview,
+        concepts=payload.concepts,
+        papers=payload.papers,
+        points=payload.points,
+    )
+    return await guides.save(paper, payload.level, draft, topic, by_assistant=True)
 
 
 @router.post("/papers/{paper_id}/comparison", response_model=TakeComparison)

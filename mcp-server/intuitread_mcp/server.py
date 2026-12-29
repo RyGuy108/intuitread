@@ -147,8 +147,11 @@ def create_server(api: IntuitReadApi) -> MCPServer:
         highlights = await call(api.get(f"/papers/{paper_id}/highlights"))
         margin_notes = await call(api.get(f"/papers/{paper_id}/margin-notes"))
         paths = folder_paths(await folders())
+        topic = (await call(api.get(f"/papers/{paper_id}/topic")))["topic"]
         return {
             **paper_brief(paper, paths),
+            # What the user is researching with it: the folder's topic and why they saved it.
+            "research_topic": topic,
             "abstract": paper["abstract"],
             "source_url": paper["source_url"],
             "user_summary": paper["summary"],

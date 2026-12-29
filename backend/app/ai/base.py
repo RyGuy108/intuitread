@@ -189,7 +189,22 @@ class CiteDraft(BaseModel):
     quotes: list[str] = Field(default_factory=list)
 
 
+class ResearchTopic(BaseModel):
+    """What the reader is working on when they read a paper, in their own words. One of the two may
+    be empty, never both."""
+
+    model_config = ConfigDict(frozen=True)
+
+    # From the folder the paper is in.
+    topic: str = ""
+    # Why they saved this paper.
+    why: str = ""
+
+
 class SummarySection(StrEnum):
+    # What is useful for the reader's own topic. Only when they have one. The Guide uses it too,
+    # for the places to read closely.
+    TOPIC = "topic"
     PROBLEM = "problem"
     METHOD = "method"
     RESULTS = "results"
@@ -213,6 +228,7 @@ class SummaryRequest:
     deeper: bool = False
     # Called when the model has read the paper and begins to answer.
     on_start: Callable[[], None] | None = None
+    topic: ResearchTopic | None = None
 
 
 class SummaryDraft(BaseModel):
@@ -306,9 +322,10 @@ class PaperSuggestion(BaseModel):
 @dataclass(frozen=True)
 class PrereqRequest:
     level: Level
-    # Both as in SummaryRequest.
+    # All as in SummaryRequest.
     deeper: bool = False
     on_start: Callable[[], None] | None = None
+    topic: ResearchTopic | None = None
 
 
 class PrereqDraft(BaseModel):
@@ -319,6 +336,8 @@ class PrereqDraft(BaseModel):
     concepts: list[KeyTerm] = Field(default_factory=list)
     # Papers to read first, in reading order.
     papers: list[PaperSuggestion] = Field(default_factory=list)
+    # Places to read closely for the reader's topic (SummarySection.TOPIC), in reading order.
+    points: list[SummaryPoint] = Field(default_factory=list)
     # As in SummaryDraft.
     first_draft: bool = False
 

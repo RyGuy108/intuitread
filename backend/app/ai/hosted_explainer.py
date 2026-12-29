@@ -740,6 +740,7 @@ class HostedExplainer(ABC):
             overview=out.answer,
             concepts=out.key_terms,
             papers=out.papers,
+            points=out.points,
             first_draft=first_draft,
         )
 

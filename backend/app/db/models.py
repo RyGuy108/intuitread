@@ -121,6 +121,9 @@ class Folder(Owned, Base):
     parent_id: Mapped[str | None] = mapped_column(
         ForeignKey("folders.id", ondelete="CASCADE"), index=True
     )
+    # What the reader is researching with its papers, in their words. Null: go by its name. Empty:
+    # they want its papers read for no topic (app.services.research_topic).
+    topic: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
