@@ -799,9 +799,9 @@ def test_an_answer_can_be_told_to_keep_to_the_point() -> None:
     explainer.plans = True
     asyncio.run(explainer.chat(LONG, argued))
     at_once, derived, longer, listed = (str(call["messages"]) for call in claude.calls)
-    # A calculation too; not when the reader asks for more detail.
-    assert FOCUSED_ANSWER[:30] in at_once and FOCUSED_ANSWER[:30] in derived
-    assert FOCUSED_ANSWER[:30] not in longer
+    # Not for a calculation, whose steps all count, nor when the reader asks for more detail.
+    assert FOCUSED_ANSWER[:30] in at_once
+    assert FOCUSED_ANSWER[:30] not in derived and FOCUSED_ANSWER[:30] not in longer
     assert "minimal thinking" in at_once and "minimal thinking" not in listed
     assert "at most 60 words" in listed
     # The saved copy of the paper serves them all.

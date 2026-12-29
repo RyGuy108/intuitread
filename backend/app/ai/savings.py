@@ -264,7 +264,8 @@ SAVINGS: dict[Saving, SavingInfo] = {
         "Spend the words on the main findings, and explain whatever stays",
         "Answers give the paper's own main finding for each part of the question first, with its "
         "number and reason. Side remarks nobody asked for go, and with them the terms that they "
-        "bring along. Every term, table and number that stays is explained where it stands.",
+        "bring along. Every term, table and number that stays is explained where it stands. "
+        "Calculations and proofs are answered as before, with every step.",
         "Ask what a paper found and how far to trust it, and read only the answer.",
         "A limit of the paper that you would have wanted to know, and that is no longer there.",
     ),
@@ -281,6 +282,7 @@ ACCEPTED = (
     Saving.OVERNIGHT,
     Saving.PLAIN_TERMS,
     Saving.AT_ONCE,
+    Saving.FOCUSED,
 )
 
 

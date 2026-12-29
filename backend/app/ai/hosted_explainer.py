@@ -877,7 +877,9 @@ class HostedExplainer(ABC):
         short = may_shorten and Saving.SHORT_ANSWERS in self.savings
         brief = may_shorten and (Saving.PLAIN_BRIEF in self.savings or self._from_picks)
         question = Question(chat_instruction(request, short=short, plain=self._plain, brief=brief))
-        if may_shorten and not request.detail and Saving.FOCUSED in self.savings:
+        # A calculation keeps every step, some of which would otherwise go.
+        keep_to_point = may_shorten and not request.detail and not needs_working_out(request)
+        if keep_to_point and Saving.FOCUSED in self.savings:
             question = Question(f"{question.text}\n\n{FOCUSED_ANSWER}")
         if may_shorten and self._from_picks:
             picked = await self._chat_from_picks(paper, request, question)
