@@ -61,25 +61,18 @@ export function DraftChecksHome({
   const [busy, setBusy] = useState<"reading" | "starting" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ai, setAi] = useState<AIStatus | null>(null);
-  // The plan of someone whose plan has no draft checks.
-  const [without, setWithout] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
   const file = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     client.aiStatus().then(setAi, () => undefined);
-    // Plans belong to accounts. Asking without one would show the sign-in page.
-    client
-      .account()
-      .then((account) => (account.user ? client.usage() : null))
-      .then((usage) => setWithout(usage && !usage.draft_checks ? usage.plan : null), () => undefined);
     client.draftChecks().then(setChecks, (caught: Error) => setError(caught.message));
   }, []);
 
   useOnReturn(() => void client.draftChecks().then(setChecks, () => undefined));
 
   const length = text.trim().length;
-  const ready = length >= MIN_CHARS && length <= MAX_CHARS && paperCount !== 0 && !without;
+  const ready = length >= MIN_CHARS && length <= MAX_CHARS && paperCount !== 0;
 
   async function open(chosen: File | undefined) {
     if (!chosen) return;
@@ -123,12 +116,7 @@ export function DraftChecksHome({
           }}
         >
           <h2 className="formTitle">Your draft</h2>
-          {without && (
-            <p className="reviewNote" role="status">
-              Checking a draft is part of the Plus plan and up, and you are on {without}. Drafts you have checked before stay open to you.
-            </p>
-          )}
-          {paperCount === 0 && !without && (
+          {paperCount === 0 && (
             <p className="reviewNote">Your library is empty. Add the papers your draft cites first, so there is something to check it against.</p>
           )}
           {ai?.provider === "custom" && (
@@ -528,7 +516,10 @@ function Notices({ check: { stats, status } }: { check: DraftCheck }) {
     stats.list_missing &&
       "This draft cites papers by number, but has no reference list to look the numbers up in. Paste the list along with it and check again.",
     !!stats.left_out && `Only the first claims were checked. ${plural(stats.left_out, "more claim")} came after them: check that part of the draft by itself.`,
-    !!stats.failed && `${plural(stats.failed, "claim")} could not be checked because the AI did not answer. Check again to retry.`,
+    !!stats.failed &&
+      (stats.stopped
+        ? `${stats.stopped} ${plural(stats.failed, "claim")} could not be checked.`
+        : `${plural(stats.failed, "claim")} could not be checked because the AI did not answer. Check again to retry.`),
     !!stats.own?.length && `“${stats.own[0]}” in your library looks like a copy of this draft, so it was left out as a source.`,
   ].filter((note): note is string => !!note);
   return notes.map((note) => (

@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.ai.base import (
+    AILimitError,
     AIProviderError,
     CheckClaimsRequest,
     ClaimCheck,
@@ -263,6 +264,8 @@ class ScriptedExplainer(DemoExplainer):
         }
         self.find_error: Exception | None = None
         self.check_error: Exception | None = None
+        # How many times it judges claims before the reader's credits run out.
+        self.credits: int | None = None
 
     async def find_claims(self, request: FindClaimsRequest) -> ClaimsDraft:
         self.found.append(request)
@@ -273,6 +276,8 @@ class ScriptedExplainer(DemoExplainer):
 
     async def check_claims(self, request: CheckClaimsRequest) -> ClaimChecksDraft:
         self.checked.append(request)
+        if self.credits is not None and len(self.checked) > self.credits:
+            raise AILimitError("Out of credits.")
         if self.check_error:
             raise self.check_error
         checks = []
@@ -384,6 +389,20 @@ def test_a_copy_of_the_draft_does_not_back_it(client: TestClient, papers: dict[s
     done = check(client)
     assert done["stats"]["own"] == ["My Own Paper About Attention"]
     assert done["stats"]["papers"] == 3
+
+
+def test_a_draft_check_keeps_what_was_checked_before_the_credits_ran_out(
+    client: TestClient,
+    papers: dict[str, str],
+    explainer: ScriptedExplainer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.services.manuscript_check.CLAIMS_AT_ONCE", 1)
+    explainer.credits = 1
+    done = check(client)
+    assert done["status"] == "done" and done["stats"]["stopped"] == "Out of credits."
+    assert done["stats"]["failed"] == len(explainer.checked) - 1 > 0
+    assert len([c for c in done["claims"] if c["verdict"] == "supported"]) == 1
 
 
 def test_when_the_ai_fails(

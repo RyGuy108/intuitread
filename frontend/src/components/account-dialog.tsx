@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { keySetting, loadAccount, setAccount } from "@/lib/account";
-import { client, type AccessKey, type Account, type Person, type Usage } from "@/lib/api";
+import { client, type AccessKey, type Account, type Person } from "@/lib/api";
 
 import { Dialog } from "./dialog";
 import { FormFoot, MIN_PASSWORD, useSubmit } from "./sign-in";
@@ -14,7 +14,6 @@ export function AccountDialog({ account, user, onClose }: { account: Account; us
   return (
     <Dialog title="Account settings" className="accountDialog" onClose={onClose}>
       <NameForm user={user} />
-      <Month />
       <Keys />
       <PasswordForm />
       <Leave account={account} />
@@ -62,27 +61,6 @@ function NameForm({ user }: { user: Person }) {
           </p>
         )}
       </form>
-    </section>
-  );
-}
-
-/** What is used of the month, where a plan limits it. */
-function Month() {
-  const [usage, setUsage] = useState<Usage | null>(null);
-  useEffect(() => {
-    client.usage().then(setUsage, () => undefined);
-  }, []);
-  if (!usage?.plan || usage.papers_included === null || usage.renews_at === null) return null;
-  const renews = new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", timeZone: "UTC" }).format(new Date(usage.renews_at));
-  const share = Math.round((usage.budget_used ?? 0) * 100);
-  return (
-    <section aria-labelledby="account-month">
-      <h3 id="account-month">{usage.plan} plan</h3>
-      <p className="folderAbout">
-        {usage.people > 1 && `Your team’s plan is shared by ${usage.people} people. `}
-        The AI has worked on {usage.papers} of {usage.papers_included} new papers this month, and {share}% of the AI in {usage.people > 1 ? "the" : "your"} plan is used.
-        Both start again on {renews}. Reading, notes and citations are not limited.
-      </p>
     </section>
   );
 }

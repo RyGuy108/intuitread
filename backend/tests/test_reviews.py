@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.ai.base import (
+    AILimitError,
     AIProviderError,
     PaperRating,
     ReviewPlanDraft,
@@ -165,6 +166,8 @@ class ScriptedExplainer(DemoExplainer):
         # mosses a point less, then a close look at the strongest.
         self.two_passes = False
         self.fail_checks = False
+        # How many times it rates papers before the reader's credits run out.
+        self.credits: int | None = None
 
     async def plan_review(self, request: ReviewPlanRequest) -> ReviewPlanDraft:
         self.plans.append(request)
@@ -175,6 +178,8 @@ class ScriptedExplainer(DemoExplainer):
 
     async def screen_papers(self, request: ScreenRequest) -> ScreenDraft:
         self.screens.append(request)
+        if self.credits is not None and len(self.screens) > self.credits:
+            raise AILimitError("You ran out of credits partway, so the AI stopped here.")
         if self.fail_screening or (self.fail_checks and request.closely):
             raise AIProviderError("Claude is rate limited; try again in a moment")
         ratings = []
@@ -359,6 +364,23 @@ def test_first_ratings_stand_when_the_closer_look_fails(
     url = f"/api/v1/reviews/{review['id']}/check"
     failed = api.post(url, json={"paper_ids": [review["papers"][0]["id"]]})
     assert failed.status_code == 502 and "rate limited" in failed.json()["detail"]
+
+
+def test_a_review_keeps_what_was_rated_before_the_credits_ran_out(
+    api: TestClient, scripted: ScriptedExplainer, services: FakeServices
+) -> None:
+    whole = run_review(api)
+    assert "stopped" not in whole["stats"] and whole["stats"]["from_citations"]
+    scripted.screens.clear()
+    scripted.two_passes, scripted.credits = True, 1
+    review = run_review(api)
+    assert review["status"] == "done" and "ran out of credits" in review["stats"]["stopped"]
+    assert review["stats"]["relevant"] and not review["stats"]["from_citations"]
+    # With none left from the start there is nothing to keep.
+    scripted.screens.clear()
+    scripted.credits = 0
+    review = run_review(api)
+    assert review["status"] == "failed" and "ran out of credits" in review["error"]
 
 
 def test_search_reports_each_service_as_it_goes(services: FakeServices) -> None:

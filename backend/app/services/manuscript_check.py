@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.base import (
+    AILimitError,
     AIProviderError,
     CheckClaimsRequest,
     ClaimCheck,
@@ -264,8 +265,7 @@ class ManuscriptChecker:
                 finish([claim.result(Verdict.UNCHECKED)])
         others = [p for p in library if inside is None or library[p].id in inside]
         waiting = [claim for claim in claims if claim.number not in done]
-        failed = await self._judge_all(waiting, library, others, search, finish)
-        stats["failed"] = failed
+        stats |= await self._judge_all(waiting, library, others, search, finish)
         await self._save(
             check_id,
             status="done",
@@ -299,9 +299,10 @@ class ManuscriptChecker:
         others: Sequence[str],
         search: PassageSearch,
         finish: Callable[[Iterable[CheckedClaim]], None],
-    ) -> int:
+    ) -> dict[str, Any]:
         """Finds the passages near each claim and has them judged, a few claims at a time. Returns
-        how many could not be, because the AI failed on them."""
+        how many could not be, because the AI failed on them, and why it stopped if the credits
+        ran out."""
         errors: list[AIProviderError] = []
 
         async def judge(batch: list[_Claim]) -> int:
@@ -331,7 +332,10 @@ class ManuscriptChecker:
                 tasks.append(group.create_task(judge(batch)))
         if errors and len(errors) == len(tasks):
             raise errors[0]
-        return sum(task.result() for task in tasks)
+        stats: dict[str, Any] = {"failed": sum(task.result() for task in tasks)}
+        if limits := [str(error) for error in errors if isinstance(error, AILimitError)]:
+            stats["stopped"] = limits[0]
+        return stats
 
     async def _judge(
         self, claims: Sequence[_Claim], library: dict[str, Listed]

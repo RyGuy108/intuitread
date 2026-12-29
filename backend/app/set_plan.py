@@ -28,7 +28,11 @@ async def main(email: str, plan: str) -> int:
     if found is None:
         print(f"There is no account with the email {email}.", file=sys.stderr)
         return 1
-    print(f"{email} is on {PLANS[plan].label}: {PLANS[plan].papers} papers a month.")
+    chosen = PLANS[plan]
+    print(
+        f"{email} is on {chosen.label}: {chosen.papers} papers and {chosen.credits:,} credits "
+        "a month."
+    )
     return 0
 
 

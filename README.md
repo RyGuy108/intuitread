@@ -286,7 +286,7 @@ Websites can't be shared with a team yet.
 | Ask with files | Attach up to five PDFs or text/Markdown files to a question in Ask. The assistant can use them but never quotes them as the paper. Ask and Find share one stream; Find answers show as exact quotes with Copy and a page link. |
 | Your own model | Experimental. **AI model** in the library's sidebar switches from Claude to a model in Ollama or LM Studio, or a hosted one, and tests it first. See [Use your own model](#use-your-own-model-experimental). |
 | Use from Claude | An MCP server lets Claude Desktop and Claude Code search the library, add papers, leave notes, and write literature reviews, reading maps, Guides, summaries and answers on your own Claude plan, without the app's AI key. See [Use IntuitRead from Claude](#use-intuitread-from-claude). |
-| AI cost | At the bottom of the Overview tab: what the AI has really cost on this paper, by task and model, and the average over your papers. |
+| Credits | What the AI does is counted in credits: one is a cent of what the models charge. The meter in the library's sidebar and the reader's bar shows what is left of a plan, or what you used this month on your own computer, where you can set a budget. Click it for the credits by day, activity and paper, what things usually use, and the plans. **Credits used** at the bottom of a paper's Overview tab lists that paper's, by task and model. |
 | Your notes, your files | Notes are Markdown. `[[Paper title]]` links notes to papers, each paper lists its backlinks, and you can export a paper's notes as a `.md` file. **Export notes** on a folder's page exports every paper in it, and in the folders inside it, as a .zip for Obsidian or Notion: your summary, highlights and margin notes, and the websites kept there, with each page number linking back to its passage in IntuitRead (while the app is running). In Obsidian, unzip it into your vault. In Notion, type `/zip` on a page and upload it. Links between papers become links between the notes. |
 
 ### AI runs only when you ask
@@ -368,7 +368,7 @@ reasons** holds the answers as they are now against the quicker ones, before and
 the 39 questions that the quicker way answers differently. It stops at $100 in all (`--limit`
 changes that), keeps what it has paid for, and goes on from there when you run it again.
 
-The **AI cost** section of the Overview tab shows what each paper really cost, from the tokens every
+The credits meter and the **Credits used** section of the Overview tab show what the AI really cost (one credit is a cent), from the tokens every
 call used. Prices are in `backend/app/ai/pricing.py`; update them there when Anthropic's or OpenAI's
 change. The models that can be chosen are listed in `backend/app/ai/hosted_models.py`.
 

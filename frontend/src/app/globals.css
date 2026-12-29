@@ -7474,3 +7474,263 @@ kbd {
   font-weight: 600;
   color: var(--accent);
 }
+
+/* Credits: the meter in the sidebar and the reader's bar, and where they went. */
+.creditMeter {
+  position: relative;
+}
+.creditMeter strong {
+  font-weight: 600;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+.creditMeter > .creditBar {
+  flex: 1;
+  margin-left: auto;
+  max-width: 64px;
+}
+.creditMeter.barButton .creditCount {
+  display: inline;
+}
+.creditMeter.low svg,
+.creditMeter.low strong {
+  color: var(--warn-fg);
+}
+.creditMeter.out svg,
+.creditMeter.out strong {
+  color: var(--danger-text);
+}
+.creditGain {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
+  animation: creditGain 0.3s ease-out;
+}
+/* In the narrow bar it floats below the number, so that the tools beside it stay where they are. */
+.creditMeter.barButton .creditGain {
+  position: absolute;
+  top: calc(100% + 2px);
+  right: 4px;
+  z-index: 5;
+  display: inline;
+  padding: 1px 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  box-shadow: var(--shadow-raised);
+}
+@keyframes creditGain {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .creditGain {
+    animation: none;
+  }
+}
+.creditBar {
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  background: var(--bg-active);
+  border-radius: 2px;
+}
+.creditBar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 2px;
+  transition: width 0.4s ease-out;
+}
+.low > .creditBar > span {
+  background: var(--warn-fg);
+}
+.out > .creditBar > span {
+  background: var(--danger);
+}
+.creditHint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.creditHint.short {
+  color: var(--danger-text);
+}
+.creditHint svg {
+  width: 13px;
+  height: 13px;
+}
+.summaryStart .creditHint {
+  margin-left: 10px;
+}
+
+.creditsDialog > section,
+.creditsDialog > details {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.creditsDialog > .creditBalance {
+  padding-top: 4px;
+  border-top: 0;
+}
+.creditsDialog h3,
+.creditsDialog summary {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.creditsDialog summary {
+  cursor: pointer;
+}
+.creditsDialog details:not([open]) summary {
+  margin: 0;
+}
+.creditsDialog > .hint:last-child {
+  margin: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.creditBalance p {
+  margin: 8px 0 0;
+  line-height: 1.5;
+  color: var(--fg-muted);
+}
+.creditBalance .creditTotal {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.creditTotal svg {
+  align-self: center;
+  width: 22px;
+  height: 22px;
+  color: var(--accent-text);
+}
+.creditTotal strong {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--fg);
+}
+.creditBalance > .creditBar {
+  height: 8px;
+  border-radius: 4px;
+}
+.creditBalance > .creditBar > span {
+  border-radius: 4px;
+}
+.creditBalance .creditNotice {
+  padding: 8px 10px;
+  color: var(--warn-fg);
+  background: var(--warn-tint);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius);
+}
+.creditBudget {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-top: 10px;
+}
+.creditBudget label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.creditBudget input {
+  width: 80px;
+  height: 28px;
+  padding: 0 8px;
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+.creditBudget .hint,
+.creditBudget .error {
+  margin: 0;
+}
+.creditDay {
+  margin: 0 0 6px;
+  color: var(--fg-muted);
+}
+.creditDay strong {
+  font-weight: 600;
+  color: var(--fg);
+}
+.creditDays {
+  display: flex;
+  height: 72px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-bottom: 1px solid var(--line-strong);
+}
+/* The whole height of a day can be pointed at, however little was used on it. */
+.creditDays li {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-end;
+  justify-content: center;
+  max-width: 40px;
+  padding: 0 1px;
+}
+.creditColumn {
+  width: 100%;
+  max-width: 24px;
+  background: var(--accent);
+  border-radius: 4px 4px 0 0;
+  opacity: 0.55;
+}
+.creditDays li.on .creditColumn {
+  opacity: 1;
+}
+.creditAxis {
+  display: flex;
+  justify-content: space-between;
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.creditRows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.creditRows li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(60px, 34%) 56px;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 0;
+}
+.creditLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.creditAmount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.creditPlans thead th {
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.creditPlans thead th:not(:first-child) {
+  padding-right: 0;
+  text-align: right;
+}
+.creditPlans .current th,
+.creditPlans .current td {
+  font-weight: 600;
+}
