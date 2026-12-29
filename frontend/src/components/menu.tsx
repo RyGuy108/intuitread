@@ -57,9 +57,11 @@ export function Menu({
   // Keep the list on screen: it opens upward when there is more room above the button than below,
   // scrolls when neither side fits it, and shifts sideways from the window's edge.
   useLayoutEffect(() => {
+    // Measuring makes the browser lay out the page there and then, so only an open menu does.
+    if (!open) return;
     const element = list.current;
     const anchor = root.current?.getBoundingClientRect();
-    if (!open || !element || !anchor) return;
+    if (!element || !anchor) return;
     const margin = 8;
     const box = element.getBoundingClientRect();
     if (box.bottom > window.innerHeight - margin && box.top >= anchor.bottom) {

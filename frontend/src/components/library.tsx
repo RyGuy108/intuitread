@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { fetchPdfAhead, loadViewerAhead, readyPaper, whenIdle } from "@/lib/ahead";
 import {
@@ -23,6 +23,7 @@ import {
 } from "@/lib/api";
 import { useAccount } from "@/lib/account";
 import { authorLine } from "@/lib/format";
+import { keepSame, rowsToReach, useGrowingList } from "@/lib/growing-list";
 import { laterComponent, loadTheRest } from "@/lib/later";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 import { tourSeen } from "@/lib/tour";
@@ -178,6 +179,8 @@ interface Seen {
   papers: PaperSummary[];
   maps: ReadingMap[];
   links: WebLink[];
+  /** How far down the page was scrolled when it was left. */
+  scrolled?: number;
 }
 let seen: Seen | null = null;
 
@@ -302,15 +305,24 @@ export function Library() {
       client.readingMaps(),
       client.webLinks(),
     ]);
-    setFolders(folderList);
-    setPapers(paperList);
-    setMaps(mapList);
-    setLinks(linkList);
+    // Mostly nothing changed since they were last read, and then nothing is drawn again.
+    setFolders((now) => keepSame(now, folderList));
+    setPapers((now) => keepSame(now, paperList));
+    setMaps((now) => keepSame(now, mapList));
+    setLinks((now) => keepSame(now, linkList));
   }, []);
 
   useEffect(() => {
     if (loaded && !loadFailed) seen = { user: account?.user?.id, folders, papers, maps, links };
   }, [loaded, loadFailed, account, folders, papers, maps, links]);
+
+  // The page is still scrolled where it was when this runs, before the next one is drawn.
+  useLayoutEffect(
+    () => () => {
+      if (seen) seen.scrolled = window.scrollY;
+    },
+    [],
+  );
 
   // Teams are apart from the library: it opens all the same when they can't be read.
   const loadTeams = useCallback(() => client.teams().then(setTeams, () => undefined), []);
@@ -483,11 +495,10 @@ export function Library() {
 
   const showsPapers = view.kind === "all" || view.kind === "unfiled" || view.kind === "folder";
   const visibleIds = useMemo(() => visible.map((p) => p.id), [visible]);
-  const selection = usePaperSelection(
-    visibleIds,
-    JSON.stringify([viewToQuery(view), query, statusFilter]),
-    showsPapers,
-  );
+  const listScope = JSON.stringify([viewToQuery(view), query, statusFilter]);
+  const selection = usePaperSelection(visibleIds, listScope, showsPapers);
+  const [firstRows] = useState(() => (before?.scrolled ? rowsToReach(before.scrolled, window.innerHeight) : undefined));
+  const rowsDrawn = useGrowingList(loaded ? visible.length : 0, listScope, firstRows);
 
   const showsTour =
     view.kind === "all" && loaded && !loadFailed && (tour === "open" || (tour === "auto" && !tourSeen("library")));
@@ -632,6 +643,22 @@ export function Library() {
       setDuplicates(known);
     });
   }
+
+  // Handed to the rows as one thing that stays the same, so that they needn't be drawn again.
+  const rowActions = useRef<RowActions | null>(null);
+  useLayoutEffect(() => {
+    rowActions.current = {
+      toggle: selection.toggle,
+      drag: (event, id) => startPaperDrag(event, selection.ids.has(id) ? [...selection.ids] : [id]),
+      move: (id, folderId) =>
+        void run("Moving…", () => client.updatePaper(id, folderId ? { folder_id: folderId } : { move_to_root: true })),
+      moveToNew: (id) => newFolder(null, [id]),
+      why: (id, note) => saveWhy([id], note),
+      share: (id) => shareWithTeam([id]),
+      status: (id, status) => void run("Saving…", () => client.updatePaper(id, { reading_status: status })),
+      remove: (id) => void run("Deleting…", () => client.deletePaper(id)),
+    };
+  });
 
   // Whatever the search and status filter hide: an export takes the whole folder.
   const canExport =
@@ -1541,27 +1568,15 @@ export function Library() {
                 </tr>
               </thead>
               <tbody>
-                {visible.map((paper) => (
+                {visible.slice(0, rowsDrawn).map((paper) => (
                   <PaperRow
                     key={paper.id}
                     paper={paper}
                     selected={selection.ids.has(paper.id)}
-                    onToggle={() => selection.toggle(paper.id)}
-                    dragIds={selection.ids.has(paper.id) ? [...selection.ids] : [paper.id]}
                     folderName={folderName(paper.folder_id)}
                     options={options}
-                    onMove={(folderId) =>
-                      void run("Moving…", () =>
-                        folderId
-                          ? client.updatePaper(paper.id, { folder_id: folderId })
-                          : client.updatePaper(paper.id, { move_to_root: true }),
-                      )
-                    }
-                    onMoveToNew={() => newFolder(null, [paper.id])}
-                    onWhy={(note) => saveWhy([paper.id], note)}
-                    onShare={canShare ? () => shareWithTeam([paper.id]) : undefined}
-                    onStatus={(status) => void run("Saving…", () => client.updatePaper(paper.id, { reading_status: status }))}
-                    onDelete={() => void run("Deleting…", () => client.deletePaper(paper.id))}
+                    canShare={canShare}
+                    actions={rowActions}
                   />
                 ))}
               </tbody>
@@ -1694,36 +1709,38 @@ function startPaperDrag(event: React.DragEvent, ids: string[]) {
   setTimeout(() => label.remove(), 0);
 }
 
-function PaperRow({
+/** What can be done to one paper from its row. */
+interface RowActions {
+  toggle: (id: string) => void;
+  /** Dragging a selected row carries the whole selection. */
+  drag: (event: React.DragEvent, id: string) => void;
+  move: (id: string, folderId: string | null) => void;
+  /** Make a folder, then move the paper into it. */
+  moveToNew: (id: string) => void;
+  /** Save why the paper was saved. */
+  why: (id: string, note: string) => Promise<unknown>;
+  /** Put it in a team folder. */
+  share: (id: string) => void;
+  status: (id: string, status: ReadingStatus) => void;
+  remove: (id: string) => void;
+}
+
+/** Drawn again only when something about this paper changes: a library can have hundreds. */
+const PaperRow = memo(function PaperRow({
   paper,
   selected,
-  onToggle,
-  dragIds,
   folderName,
   options,
-  onMove,
-  onMoveToNew,
-  onWhy,
-  onShare,
-  onStatus,
-  onDelete,
+  canShare,
+  actions,
 }: {
   paper: PaperSummary;
   selected: boolean;
-  onToggle: () => void;
-  /** What dragging this row carries: the whole selection when the row is part of it. */
-  dragIds: string[];
   folderName: string;
   options: Array<{ folder: Folder; depth: number }>;
-  onMove: (folderId: string | null) => void;
-  /** Make a folder, then move the paper into it. */
-  onMoveToNew: () => void;
-  /** Save why the paper was saved. */
-  onWhy: (note: string) => Promise<unknown>;
-  /** Put it in a team folder. Left out where there can be no teams. */
-  onShare?: () => void;
-  onStatus: (status: ReadingStatus) => void;
-  onDelete: () => void;
+  /** False where there can be no teams. */
+  canShare: boolean;
+  actions: React.RefObject<RowActions | null>;
 }) {
   const [mode, setMode] = useState<"move" | "why" | "delete" | null>(null);
   return (
@@ -1733,11 +1750,11 @@ function PaperRow({
       data-paper-id={paper.id}
       className={selected ? "selected" : ""}
       draggable={selected}
-      onDragStart={(event) => startPaperDrag(event, dragIds)}
+      onDragStart={(event) => actions.current?.drag(event, paper.id)}
     >
       <td className="selectCol">
         {/* The cell handles the pointer, so a drag can run down the column; this handles the keyboard. */}
-        <input type="checkbox" aria-label={`Select ${paper.title}`} checked={selected} onChange={onToggle} />
+        <input type="checkbox" aria-label={`Select ${paper.title}`} checked={selected} onChange={() => actions.current?.toggle(paper.id)} />
       </td>
       <td className="titleCell">
         <Link
@@ -1753,7 +1770,7 @@ function PaperRow({
           {paper.venue && <span className="venue">{paper.venue}</span>}
         </span>
         {mode === "why" ? (
-          <WhySavedForm label={`Why you saved ${paper.title}`} initial={paper.saved_note} autoFocus onSave={onWhy} onClose={() => setMode(null)} />
+          <WhySavedForm label={`Why you saved ${paper.title}`} initial={paper.saved_note} autoFocus onSave={async (note) => actions.current?.why(paper.id, note)} onClose={() => setMode(null)} />
         ) : (
           paper.saved_note && (
             <span className="savedNote" title={paper.saved_note}>
@@ -1775,8 +1792,8 @@ function PaperRow({
               }}
               onChange={(event) => {
                 setMode(null);
-                if (event.target.value === NEW_FOLDER) onMoveToNew();
-                else onMove(event.target.value || null);
+                if (event.target.value === NEW_FOLDER) actions.current?.moveToNew(paper.id);
+                else actions.current?.move(paper.id, event.target.value || null);
               }}
             >
               <option value="">Unfiled</option>
@@ -1804,7 +1821,7 @@ function PaperRow({
         {mode === "delete" ? (
           <span className="confirm" role="group" aria-label="Delete this paper and its notes?">
             <span>Delete with its notes?</span>
-            <button className="button small danger" autoFocus onClick={onDelete}>
+            <button className="button small danger" autoFocus onClick={() => actions.current?.remove(paper.id)}>
               Delete
             </button>
             <button className="button small" onClick={() => setMode(null)}>
@@ -1820,12 +1837,12 @@ function PaperRow({
             items={[
               { label: "Move to folder…", onSelect: () => setMode("move") },
               { label: paper.saved_note ? "Edit why I saved it…" : "Add why I saved it…", onSelect: () => setMode("why") },
-              ...(onShare ? [{ label: "Share with team…", onSelect: onShare }] : []),
+              ...(canShare ? [{ label: "Share with team…", onSelect: () => actions.current?.share(paper.id) }] : []),
               "divider",
               ...STATUS_ORDER.map((status) => ({
                 label: `Mark ${READING_STATUS[status].toLowerCase()}`,
                 checked: paper.reading_status === status,
-                onSelect: () => onStatus(status),
+                onSelect: () => actions.current?.status(paper.id, status),
               })),
               "divider",
               { label: "Delete paper", danger: true, onSelect: () => setMode("delete") },
@@ -1835,7 +1852,7 @@ function PaperRow({
       </td>
     </tr>
   );
-}
+});
 
 function FolderTree({
   folders,
