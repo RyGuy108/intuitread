@@ -824,19 +824,47 @@ textarea {
   border-bottom: 1px solid var(--line);
   background: var(--bg);
 }
-.readerTitle {
-  margin: 0;
+.readerHeading {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.folderTrail {
+  display: flex;
+  gap: 4px;
+  font-size: 11.5px;
+  line-height: 15px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+/* A long path gives way evenly, each folder keeping the start of its name. */
+.folderTrail > :not([aria-hidden]) {
+  flex: 0 1 auto;
+  min-width: 2ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: inherit;
+}
+.folderTrail > a:hover {
+  color: var(--fg);
+  text-decoration: underline;
+}
+.readerTitle {
+  margin: 0;
   font-size: 14px;
+  line-height: 19px;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: text;
 }
-.titleInput {
-  flex: 1;
+.readerHeading .titleInput {
+  width: 100%;
+  height: 22px;
+  padding: 0 4px;
   font-size: 14px;
   font-weight: 600;
 }
@@ -897,9 +925,22 @@ textarea {
   font-variant-numeric: tabular-nums;
   color: var(--fg-muted);
 }
-.zoom span {
-  min-width: 42px;
+.zoomLevel {
+  min-width: 44px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
   text-align: center;
+  cursor: pointer;
+}
+.zoomLevel:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
 }
 
 .pageCounter {
@@ -1071,6 +1112,14 @@ textarea {
   align-items: safe center;
   gap: 28px;
   background: var(--canvas);
+  /* Zooming keeps the place under the pointer itself (use-zoom.ts). */
+  overflow-anchor: none;
+  /* One finger scrolls; two are ours to zoom with. */
+  touch-action: pan-x pan-y;
+}
+/* Laying out every word again for each movement of a pinch would make it stutter. */
+.pages.zooming .textLayer {
+  display: none;
 }
 
 .pageRow {
@@ -1089,6 +1138,8 @@ textarea {
 }
 .pdfPage canvas {
   display: block;
+  width: 100%;
+  height: 100%;
 }
 .pdfPage.pulse {
   box-shadow:
@@ -1171,6 +1222,13 @@ textarea {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-float);
 }
+/* Bridges the gap to the highlight, so the pointer never leaves both on its way here. */
+.highlightTip::before {
+  content: "";
+  position: absolute;
+  inset: -8px 0 auto;
+  height: 8px;
+}
 .highlightTip .markdown {
   font-size: 13px;
   overflow-wrap: anywhere;
@@ -1180,6 +1238,7 @@ textarea {
 }
 .tipActions {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
   margin-top: 8px;
@@ -1187,7 +1246,10 @@ textarea {
 
 .marginColumn {
   position: relative;
-  flex: 0 1 230px;
+  /* A width rather than a flex-basis: the row is only as wide as its contents ask for, and the
+     notes, being placed absolutely, ask for nothing. */
+  flex: 0 1 auto;
+  width: 240px;
   min-width: 140px;
   border-radius: var(--radius);
   cursor: copy;
@@ -1196,6 +1258,49 @@ textarea {
 }
 .marginColumn:hover {
   background: var(--margin-hover);
+}
+.marginHeading,
+.marginAdd,
+.marginNoteLabel {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+.marginHeading svg,
+.marginAdd svg,
+.marginNoteLabel svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+.marginHeading {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 0;
+  pointer-events: none;
+}
+.marginAdd {
+  position: absolute;
+  left: 0;
+  right: 0;
+  padding: 5px 8px;
+  transform: translateY(-50%);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  pointer-events: none;
+}
+.marginNote .marginNoteLabel {
+  margin: 0 0 4px;
+}
+/* Writing needs more room than a narrow margin has, so the box reaches over the page's edge. */
+.marginNote.editing {
+  z-index: 4;
+  left: auto;
+  width: max(100%, 232px);
 }
 .marginNote {
   position: absolute;
@@ -1765,6 +1870,7 @@ body.resizing {
   background: none;
   color: var(--fg-muted);
   font-size: 12px;
+  white-space: nowrap;
   cursor: pointer;
 }
 .toolButton:hover {
@@ -2185,7 +2291,7 @@ body.resizing {
     gap: 4px;
     padding: 0 6px;
   }
-  .zoom span,
+  .zoomLevel,
   .readerBar > a.iconButton[download] {
     display: none;
   }
@@ -5641,15 +5747,13 @@ kbd {
     gap: 6px 8px;
     padding: 6px 8px;
   }
-  .readerBar .readerTitle,
-  .readerBar .titleInput {
+  .readerBar .readerHeading {
     /* Leaves room in the first row for Back, More and the panel button. */
     flex: 1 1 calc(100% - 140px);
   }
   .readerBar > .menuRoot,
   .readerBar > a.iconButton,
-  .readerBar .readerTitle,
-  .readerBar .titleInput,
+  .readerBar .readerHeading,
   .readerBar > button.iconButton:last-child {
     order: -1;
   }
