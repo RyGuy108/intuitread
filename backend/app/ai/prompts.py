@@ -334,6 +334,20 @@ PICKED_PASSAGES = (
     "is not shown, and never mention passages, a helper or what you were given: the reader knows "
     "only the paper."
 )
+# With Saving.VISIT: the same for every question of a visit, so that the saved copy stays as it is.
+VISIT_PASSAGES = (
+    "This time you do not get the whole paper: only how it begins and passages that a helper, who "
+    "went through all of it, picked for the reader's questions so far. They come in one or more "
+    "<paper> parts, a new part for each question that needed more. The parts belong to one paper: "
+    "read them together, by page and sentence number. [...] stands for what was left out there, "
+    "which may stand in another part. First decide whether something is missing that a complete "
+    "and correct answer needs: a definition, a condition, an earlier equation, a number, the "
+    "caption or notes of a table, the other side of an argument. If so, say in `missing` in one "
+    "sentence what to look for, and leave every other field empty: you are then asked again with "
+    "more. Do the same before you would say that the paper doesn't say something. Otherwise leave "
+    "`missing` empty and answer. Never guess at what is not shown, and never mention passages, a "
+    "helper or what you were given: the reader knows only the paper."
+)
 SHORT_ANSWER = (
     "Aim for about 120 words: the answer first, then only what this reader needs to follow it. "
     "Never drop a condition, a limit, a number or an explanation of a term to save words: "

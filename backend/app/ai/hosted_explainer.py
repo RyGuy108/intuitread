@@ -111,6 +111,7 @@ from app.ai.prompts import (
     SHORT_SYSTEM_PROMPT,
     SYSTEM_PROMPT,
     THEME_SYSTEM_PROMPT,
+    VISIT_PASSAGES,
     appendix_block,
     chat_instruction,
     check_claims_instruction,
@@ -639,6 +640,9 @@ def needs_working_out(request: ChatRequest) -> bool:
 
 # Saving.QUICK: more the first time, as asking again costs more time than reading a little more.
 QUICK_CHARS = (18_000, 36_000)
+# Saving.VISIT: how much is new in the first question of a visit, in a later one, and when something
+# was missing.
+VISIT_CHARS, NEXT_CHARS, MISSING_CHARS = 18_000, 10_000, 18_000
 # Saving.LIST_CHAT: papers whose text goes along with a question, and the most asked for by number.
 CLOSEST_PAPERS = 12
 READ_MORE = 30
@@ -718,6 +722,18 @@ class Models:
     draft: str | None = None
 
 
+@dataclass(frozen=True)
+class Visit:
+    """What the reading model was given of a paper in the questions so far (Saving.VISIT)."""
+
+    record: str
+    sentences: dict[int, str]
+    # The numbers of the sentences in ``parts``, and the parts as they were sent.
+    given: frozenset[int] = frozenset()
+    parts: tuple[str, ...] = ()
+    used_at: float = 0.0
+
+
 class HostedExplainer(ABC):
     name: str
     # What to call it in messages to the reader.
@@ -774,6 +790,8 @@ class HostedExplainer(ABC):
         self._loading: dict[tuple[str, str, str], asyncio.Event] = {}
         # When a question about a paper was last answered from passages of it.
         self._from_passages: dict[str, float] = {}
+        # By paper, while the parts are still saved.
+        self._visits: dict[str, Visit] = {}
 
     async def explain(self, paper: PaperContext, request: ExplainRequest) -> ExplainDraft:
         question = Question(
@@ -859,6 +877,10 @@ class HostedExplainer(ABC):
             picked = await self._chat_from_picks(paper, request, question)
             if picked is not None:
                 return picked
+        elif may_shorten and Saving.VISIT in self.savings:
+            visited = await self._chat_in_visit(paper, request, question)
+            if visited is not None:
+                return visited
         elif Saving.AFTER_BREAK in self.savings:
             quick = await self._chat_from_passages(paper, request, question)
             if quick is not None:
@@ -890,8 +912,7 @@ class HostedExplainer(ABC):
     ) -> ChatDraft | None:
         """The answer from the passages that the small model picks out of the whole paper. None:
         the whole paper is needed, or reading it costs less because its copy is at hand."""
-        small = self._notes_model
-        if small == self._reader_model or self._at_hand(paper.paper_id):
+        if self._notes_model == self._reader_model or self._at_hand(paper.paper_id):
             return None
         seen = view(paper.pages, appendix_apart=False, numbered=True)
         quick = Saving.QUICK in self.savings and not request.detail
@@ -900,31 +921,14 @@ class HostedExplainer(ABC):
             return None
         wanted: set[int] = set()
         _take(range(1, len(seen.sentences) + 1), seen, wanted, BEGINS_CHARS)
-        picker = f"{PICK_PASSAGES_PROMPT}\n\n{PICK_WORK_OUT}" if quick else PICK_PASSAGES_PROMPT
         rules = f"{self._rules}\n\n{NUMBERED_SENTENCES}\n\n{PICKED_PASSAGES}"
         work_out = False
         heard = request.on_text
         missing = ""
         for most in amounts:
-            try:
-                picks = await self._send_as(
-                    Picks,
-                    PICK_WORK_SCHEMA if quick else PICK_SCHEMA,
-                    # Its copy is so cheap that keeping it for an hour costs less than loading it
-                    # again for a question ten minutes later.
-                    [
-                        Block(picker),
-                        Block(paper_block(replace(paper, pages=seen.pages)), Keep.LONG),
-                    ],
-                    Question(pick_instruction(request, missing)),
-                    Task.QUESTION,
-                    model=small,
-                    effort=LOW if self.effort == RECOMMENDED else None,
-                    think=not quick,
-                    paper_id=paper.paper_id,
-                )
-            except AIRefusedError:
-                return None  # the small model turns some biology papers away
+            picks = await self._pick(paper, request, seen, missing, quick=quick)
+            if picks is None:
+                return None
             key = [number for number in picks.key[:8] if number in seen.sentences]
             left = most - _take(key, seen, wanted, most)
             for passage in picks.passages:
@@ -967,6 +971,117 @@ class HostedExplainer(ABC):
                 if other is None:
                     raise
                 return None  # the reading model may still answer
+            missing = draft.missing.strip()
+            if draft.organize or (draft.answer.strip() and not missing):
+                return ChatDraft(
+                    organize=draft.organize,
+                    answer=seen.answer(draft.answer),
+                    quotes=seen.quotes(draft.quotes),
+                )
+        return None
+
+    async def _pick(
+        self,
+        paper: PaperContext,
+        request: ChatRequest,
+        seen: PaperView,
+        missing: str,
+        *,
+        quick: bool,
+    ) -> Picks | None:
+        """The passages that the small model picks for a question. None: it turned the paper away,
+        as it does with some in biology."""
+        picker = f"{PICK_PASSAGES_PROMPT}\n\n{PICK_WORK_OUT}" if quick else PICK_PASSAGES_PROMPT
+        try:
+            return await self._send_as(
+                Picks,
+                PICK_WORK_SCHEMA if quick else PICK_SCHEMA,
+                # Its copy is so cheap that keeping it for an hour costs less than loading it
+                # again for a question ten minutes later.
+                [
+                    Block(picker),
+                    Block(paper_block(replace(paper, pages=seen.pages)), Keep.LONG),
+                ],
+                Question(pick_instruction(request, missing)),
+                Task.QUESTION,
+                model=self._notes_model,
+                effort=LOW if self.effort == RECOMMENDED else None,
+                think=not quick,
+                paper_id=paper.paper_id,
+            )
+        except AIRefusedError:
+            return None
+
+    async def _chat_in_visit(
+        self, paper: PaperContext, request: ChatRequest, question: Question
+    ) -> ChatDraft | None:
+        """The answer from the passages picked for this question and for the earlier ones, which
+        are read from the cache (Saving.VISIT). None: the whole paper is needed, or its copy is at
+        hand and costs less."""
+        if self._notes_model == self._reader_model or self._at_hand(paper.paper_id):
+            return None
+        seen = view(paper.pages, appendix_apart=False, numbered=True)
+        if sum(len(text) for _, text in seen.pages) < 2 * VISIT_CHARS:
+            return None
+        now = time.monotonic()
+        self._visits = {
+            name: one for name, one in self._visits.items() if now - one.used_at < self._short_term
+        }
+        record = record_block(paper)
+        visit = self._visits.get(paper.paper_id)
+        if visit is None or (visit.record, visit.sentences) != (record, seen.sentences):
+            visit = Visit(record, seen.sentences)
+        room = NEXT_CHARS if visit.parts else VISIT_CHARS
+        work_out = needs_working_out(request)
+        heard = request.on_text
+        rules = f"{self._rules}\n\n{NUMBERED_SENTENCES}\n\n{VISIT_PASSAGES}"
+        missing = ""
+        for most in (room, MISSING_CHARS):
+            picks = await self._pick(paper, request, seen, missing, quick=True)
+            if picks is None:
+                return None
+            given = set(visit.given)
+            if not visit.parts:
+                _take(range(1, len(seen.sentences) + 1), seen, given, BEGINS_CHARS)
+            key = [number for number in picks.key[:8] if number in seen.sentences]
+            left = most - _take(key, seen, given, most)
+            for passage in picks.passages:
+                numbers = range(passage.first - 1, passage.last + 2)
+                left -= _take(numbers, seen, given, left)
+            if new := given - visit.given:
+                part = paper_block(replace(paper, pages=excerpt(seen.pages, new)))
+                visit = replace(visit, given=frozenset(given), parts=(*visit.parts, part))
+            work_out = work_out or picks.work_out
+            at_once = not work_out and not request.detail
+            asked = question.text
+            if key:
+                listed = ", ".join(f"{MARK}{number}" for number in key)
+                asked += f"\n\n{KEY_SENTENCES.format(numbers=listed)}"
+            if at_once:
+                asked += f"\n\n{REASONS_GIVEN}\n\n{NO_THINKING}"
+            less = LOW if at_once and self.effort == RECOMMENDED else None
+            # The parts are saved for one effort, so less thought is asked for after them.
+            effort, turn_effort = (None, less) if self._turn_effort else (less, None)
+            draft = await self._send_as(
+                PickedDraft,
+                PICKED_SCHEMA,
+                [
+                    # The same for every paper.
+                    Block(rules, Keep.SHORT),
+                    Block(record),
+                    *(Block(text) for text in visit.parts[:-1]),
+                    Block(visit.parts[-1], Keep.SHORT),
+                ],
+                Question(asked, question.image_png),
+                Task.QUESTION,
+                model=self._reader_model,
+                effort=effort,
+                turn_effort=turn_effort,
+                paper_id=paper.paper_id,
+                on_text=None if heard is None else lambda text: heard(seen.answer(text)),
+            )
+            visit = replace(visit, used_at=time.monotonic())
+            self._visits[paper.paper_id] = visit
             missing = draft.missing.strip()
             if draft.organize or (draft.answer.strip() and not missing):
                 return ChatDraft(

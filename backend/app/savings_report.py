@@ -37,6 +37,7 @@ from app.compare_savings import (
     TODAY,
     TODAY_LATER,
     TOGETHER,
+    VISIT,
     Answer,
     Asked,
     DraftRun,
@@ -341,7 +342,18 @@ def sides() -> list[Side]:
             PLAIN_TIMED.name,
         ),
     )
+    visit = SAVINGS[Saving.VISIT]
     made[:0] = [
+        Side(
+            VISIT.name,
+            f"{visit.number}. {visit.title}",
+            f"{visit.change} {now}",
+            NOW.name,
+            VISIT.name,
+            None,
+            FIVE,
+            _visit,
+        ),
         Side(
             REASONED.name,
             f"{at_once.number}, with the paper's own reasons",
@@ -351,7 +363,7 @@ def sides() -> list[Side]:
             None,
             FIVE,
             _visit,
-        )
+        ),
     ] + [
         Side(new, f"{info.number}. {info.title}{more}", change, today, new, None, FIVE, _visit)
         for info, new, more, change, today in timed
@@ -556,6 +568,73 @@ def _again_section(results: Results) -> str:
     )
 
 
+def _visit_section(results: Results) -> str:
+    """35: every question again, each paper's as one visit."""
+    if not results.visits:
+        return ""
+    quicker = [asked for asked in results.visits if REASONED.name in asked.answers]
+    calculations = [asked for asked in results.visits if REASONED.name not in asked.answers]
+    starts = {asked.title: asked for asked in reversed(results.visits)}
+    begins = {id(asked) for asked in starts.values()}
+    rows = []
+    for title, pool, arms in (
+        ("without a calculation", quicker, (NOW.name, REASONED.name, VISIT.name)),
+        ("with a calculation or proof", calculations, (NOW.name, VISIT.name)),
+    ):
+        if not pool:
+            continue
+        for arm in arms:
+            answers = [asked.answers[arm] for asked in pool]
+            firsts = [a.first_word for a in answers if a.first_word is not None]
+            total = tally(pool, arm)
+            each = _average([a.later for a in answers])
+            rows.append(
+                f"<tr><td>{len(pool)} {title}: {_VISITED[arm]}</td><td>{_average(firsts):.1f} s"
+                f"</td><td>{_average([a.seconds for a in answers]):.1f} s</td>"
+                f"<td>${each:.4f}</td><td>{total.right} of {total.facts}</td>"
+                f"<td>{total.mistakes}</td><td>{total.high_schooler} of {total.judged}</td>"
+                f"<td>{total.of(total.words):.0f}</td></tr>"
+            )
+
+    def five(arm: str) -> float:
+        answers = [(id(a) in begins, a.answers.get(arm, a.answers[NOW.name])) for a in pool_all]
+        if arm != VISIT.name:
+            found = [answer for _, answer in answers]
+            return _average([a.first for a in found]) + 4 * _average([a.later for a in found])
+        first = _average([answer.first for begun, answer in answers if begun])
+        return first + 4 * _average([answer.later for begun, answer in answers if not begun])
+
+    pool_all = results.visits
+    listed = "".join(
+        f"<li>{_VISITED[arm]}: {esc(asked.ask.question)}<br>{esc(m.claim)} <i>In truth:</i> "
+        f"{esc(m.truth)}</li>"
+        for asked in results.visits
+        for arm in (NOW.name, REASONED.name, VISIT.name)
+        if arm in asked.checked
+        for m in asked.checked[arm].mistakes
+    )
+    return (
+        '<section class="saving" id="visits"><h2>35, passages kept through a visit</h2>'
+        f"<p>All {len(results.visits)} questions. For 35, those about one paper were asked one "
+        "after the other, as in a visit, and each cost is what was really paid. The other answers "
+        "are from earlier runs, so their times are from another hour.</p>"
+        f"<p><b>Five questions, calculations included: ${five(NOW.name):.3f} now, "
+        f"${five(REASONED.name):.3f} with 33, ${five(VISIT.name):.3f} with 35. The goal is "
+        "$0.13.</b></p>"
+        '<div class="wide"><table><tr><th>Answers</th><th>First word</th><th>Whole answer</th>'
+        "<th>Cost each, once the visit is under way</th><th>Facts right</th><th>Mistakes</th>"
+        f"<th>High schooler follows</th><th>Words</th></tr>{''.join(rows)}</table></div>"
+        f"{f'<ul>{listed}</ul>' if listed else ''}</section>"
+    )
+
+
+_VISITED = {
+    NOW.name: "28 (on now)",
+    REASONED.name: "33",
+    VISIT.name: "35",
+}
+
+
 def _fresh_section(results: Results) -> str:
     """33 as it was first, on questions that played no part in choosing it."""
     if not results.fresh:
@@ -586,6 +665,8 @@ def _beside(before: float, now: float) -> str:
 def _pool(results: Results, side: Side) -> list[Asked]:
     if side.key == REASONED.name:
         return results.again
+    if side.key == VISIT.name:
+        return results.visits
     return results.lists if side.key == Saving.LIST_CHAT.value else results.asked
 
 
@@ -969,11 +1050,14 @@ def _checklist() -> str:
 def report(results: Results, spent: float, limit: float, reader: str, strong: str) -> str:
     blocks: dict[str, str] = {}
     ids: dict[tuple[int, str], str] = {}
-    for n, asked in enumerate([*results.asked, *results.fresh, *results.again, *results.lists]):
+    for n, asked in enumerate(
+        [*results.asked, *results.fresh, *results.again, *results.visits, *results.lists]
+    ):
         for arm in asked.answers:
             ids[id(asked), arm] = key = f"a{n}-{arm.replace(' ', '-')}"
             blocks[key] = _answer(asked, arm)
     sections = [
+        _visit_section(results),
         _again_section(results),
         _fresh_section(results),
         _speed_section(results),

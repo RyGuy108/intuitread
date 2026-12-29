@@ -176,7 +176,7 @@ def test_only_what_was_accepted_is_on_until_more_is_chosen(client: TestClient) -
     assert client.get("/api/v1/ai/status").json()["savings"] == list(ACCEPTED)
     settings = client.get("/api/v1/ai/model").json()
     assert [s["number"] for s in settings["savings"]] == [
-        1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28, 29, 30, 31, 32, 33, 34,
+        1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28, 29, 30, 31, 32, 33, 34, 35,
     ]  # fmt: skip
     assert [s["id"] for s in settings["savings"] if s["on"]] == list(ACCEPTED)
     assert set(SAVINGS) == set(Saving)
@@ -787,6 +787,58 @@ def test_an_answer_that_is_written_at_once() -> None:
         answer
     )
     assert "about 300 words" in sent_text(answer)
+
+
+def test_a_visit_keeps_its_passages_and_adds_only_what_is_new() -> None:
+    first = PICKED | {"key": [700], "work_out": False}
+    second = {"passages": [{"first": 401, "last": 402}, {"first": 900, "last": 901}]}
+    second |= {"key": [], "work_out": True}
+    claude = Claude(first, GOOD, second, GOOD)
+    explainer = make(claude, Saving.VISIT, Saving.PLAIN_TERMS)
+    draft = asyncio.run(explainer.chat(LONG, ASKED))
+    assert MARK not in draft.answer and validate_quotes(LONG.pages, draft.quotes).citations
+    asyncio.run(explainer.chat(LONG, ASKED))
+    one, two = claude.calls[1], claude.calls[3]
+    given = str(one["system"])
+    assert all(f"{MARK}{n} " in given for n in (1, 399, 403, 700)) and f"{MARK}900 " not in given
+    # Word for word what was sent before comes first, or it could not be read from the cache.
+    texts = [[block["text"] for block in call["system"]] for call in (one, two)]
+    assert texts[1][: len(texts[0])] == texts[0] and len(texts[1]) == len(texts[0]) + 1
+    assert f"{MARK}900 " in texts[1][-1] and f"{MARK}401 " not in texts[1][-1]
+    assert "cache_control" in one["system"][-1] and "cache_control" in two["system"][-1]
+    assert sum("cache_control" in block for block in two["system"]) <= 4
+    assert one["output_config"] == two["output_config"]
+    # The calculation is thought through; the other starts at once.
+    assert "minimal thinking" in str(one["messages"]) and '"low"' in json.dumps(one["messages"])
+    assert "minimal thinking" not in str(two["messages"])
+    assert "about 300 words" not in sent_text(one) and "last year of high school" in sent_text(one)
+
+
+def test_a_visit_gives_more_when_something_is_missing_and_then_the_whole_paper() -> None:
+    lacking = {"missing": "how trial 7 was run", "answer": "", "organize": False, "quotes": []}
+    picked = PICKED | {"key": [], "work_out": False}
+    more = picked | {"passages": [{"first": 900, "last": 901}]}
+    claude = Claude(picked, lacking, more, lacking, ANSWER)
+    explainer = make(claude, Saving.VISIT)
+    assert asyncio.run(explainer.chat(LONG, ASKED)).answer == "A"
+    assert "how trial 7 was run" in sent_text(claude.calls[2])
+    assert f"{MARK}900 " in sent_text(claude.calls[3])
+    assert "Page 20 says" in sent_text(claude.calls[4])
+    # Once the whole paper is at hand, it is used.
+    asyncio.run(explainer.chat(LONG, ASKED))
+    assert len(claude.calls) == 6 and "Page 20 says" in sent_text(claude.calls[5])
+
+
+def test_a_visit_starts_anew_once_its_passages_are_no_longer_saved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    picked = PICKED | {"key": [], "work_out": False}
+    claude = Claude(picked, GOOD, picked, GOOD)
+    explainer = make(claude, Saving.VISIT)
+    asyncio.run(explainer.chat(LONG, ASKED))
+    monkeypatch.setattr(explainer, "_short_term", 0.0)
+    asyncio.run(explainer.chat(LONG, ASKED))
+    assert claude.calls[1]["system"] == claude.calls[3]["system"]
 
 
 def test_an_answer_at_once_reads_the_saved_copy_of_the_whole_paper() -> None:

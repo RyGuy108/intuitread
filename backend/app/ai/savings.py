@@ -41,6 +41,7 @@ class Saving(StrEnum):
     QUICK = "quick-answers"
     CLOSE_RATINGS = "close-ratings"
     AT_ONCE = "at-once"
+    VISIT = "visit"
     ANSWER_CHECK = "answer-check"
 
 
@@ -244,6 +245,18 @@ SAVINGS: dict[Saving, SavingInfo] = {
         "which looks it up and puts right only what is wrong. Meant for use with 33.",
         "Ask about the numbers in a table, and what causes what.",
         "A sentence that was right and changed to a wrong one, or a long wait at the end.",
+    ),
+    Saving.VISIT: SavingInfo(
+        35,
+        "Send only the passages a question needs, and keep them for the next ones",
+        "For each question the smallest model goes through the whole paper and picks the passages "
+        "that bear on it. The reading model answers from those and from all that were picked "
+        "earlier in the visit, which stay saved, so that every question adds only what is new. "
+        "Answers are as long as now and start at once, except for calculations. The reading model "
+        "can ask for more passages or for the whole paper.",
+        "Ask four or five questions in a row about one paper, some about its limits.",
+        "It says the paper doesn't cover something it does, or misses a condition stated "
+        "elsewhere.",
     ),
 }
 

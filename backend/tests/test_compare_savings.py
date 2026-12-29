@@ -32,6 +32,7 @@ from app.compare_savings import (
     TODAY,
     TODAY_LATER,
     TOGETHER,
+    VISIT,
     Answer,
     Checked,
     Comparison,
@@ -45,6 +46,8 @@ from app.compare_savings import (
     picked_costs,
     quicker_asks,
     shuffled,
+    timed_asks,
+    visit_cost,
 )
 from app.savings_questions import DRAFT, LISTS, PAPERS
 from app.savings_report import Tally, prose, report, tally, worse_in
@@ -276,7 +279,7 @@ def test_the_page_shows_every_pair_and_escapes_what_was_written(tmp_path: Path) 
     page = report(results, kept.spent, kept.limit, SONNET, OPUS)
     assert "<script>decays" not in page
     assert "&lt;script&gt;decays" in page
-    for number in (1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28, 29, 30, 31, 32, 33, 34):
+    for number in (1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28, 29, 30, 31, 32, 33, 34, 35):
         assert f"<b>{number}. " in page
     for place in re.findall(r'data-from="([^"]+)"', page):
         assert f'<template id="{place}">' in page
@@ -343,6 +346,29 @@ def test_33_with_the_papers_reasons_is_held_against_today(tmp_path: Path) -> Non
     assert "&lt;b&gt;A" in section
 
 
+def test_whole_visits_are_held_against_the_answers_that_are_there(tmp_path: Path) -> None:
+    results, kept = compare(Claude(), tmp_path)
+    test = PAPERS[0]
+    assert [a.ask for a in results.visits] == [*timed_asks(test), *fresh_asks(test)]
+    for asked in results.visits:
+        quicker = asked.ask in quicker_asks(test)
+        names = {NOW.name, VISIT.name} | ({REASONED.name} if quicker else set())
+        assert set(asked.answers) == set(asked.checked) == names
+        assert asked.answers[VISIT.name].first > 0
+    there = {a.ask.question: a.answers[NOW.name] for a in results.again}
+    for asked in results.visits:
+        if asked.ask.question in there:
+            assert asked.answers[NOW.name] == there[asked.ask.question]
+    page = report(results, kept.spent, kept.limit, SONNET, OPUS)
+    section = page.split('id="visits"')[1].split("</section>")[0]
+    assert "with 35. The goal is $0.13." in section and "3 without a calculation: 35" in section
+
+
+def test_the_small_models_copy_in_a_visit_is_priced_for_an_hour() -> None:
+    use = AIUse(Task.QUESTION, HAIKU, Tokens(cache_write_5m=50_000))
+    assert visit_cost([use]) == pytest.approx(50_000 * 0.20e-6)
+
+
 def test_the_timed_answers_find_the_paper_at_hand(tmp_path: Path) -> None:
     """Whatever ran before them, none of them is timed while it loads the paper."""
     compare(Claude(), tmp_path)
@@ -361,7 +387,9 @@ def test_the_timed_answers_find_the_paper_at_hand(tmp_path: Path) -> None:
     # The third question lost its two answers as well: a copy, both again, gradings, their checks,
     # and the grading beside the later way.
     third = 1 + 2 + 2 + (2 * 2 + 1) + 2
-    assert len(claude.calls) == answered + 2 * (6 + 6 + 1) + third
+    # Each question of the visit is graded beside the new answers.
+    visit = 2 * 3
+    assert len(claude.calls) == answered + 2 * (6 + 6 + 1) + third + visit
 
 
 def test_what_an_answer_costs_with_the_paper_loaded_and_at_hand() -> None:
