@@ -411,10 +411,10 @@ def test_calls_on_a_chatgpt_plan_cost_nothing_and_are_told_apart(client: TestCli
         use = AIUse(Task.QUESTION, "gpt-6.2-sol", Tokens(output=10_000), paper_id, on_plan)
         client.portal.call(log.record, use)  # type: ignore[union-attr]
     found = client.get(f"/api/v1/papers/{first}/cost").json()
-    assert [(t["on_plan"], t["cost_usd"]) for t in found["tasks"]] == [(False, 0.1), (True, 0.0)]
-    assert (found["cost_usd"], found["unpriced_calls"]) == (0.1, 0)
+    assert [(t["on_plan"], t["credits"]) for t in found["tasks"]] == [(False, 10), (True, 0)]
+    assert (found["credits"], found["unpriced_calls"]) == (10, 0)
     # The paper read only on the plan does not pull the average down.
-    assert found["library"] == {"papers": 1, "cost_usd": 0.1}
+    assert found["library"] == {"papers": 1, "credits": 10}
 
 
 def test_the_counter_adds_up_a_paper_and_the_library(client: TestClient) -> None:
@@ -426,7 +426,7 @@ def test_the_counter_adds_up_a_paper_and_the_library(client: TestClient) -> None
         client.portal.call(log.record, use)  # type: ignore[union-attr]
 
     empty = client.get(f"/api/v1/papers/{first}/cost").json()
-    assert (empty["calls"], empty["cost_usd"], empty["tasks"]) == (0, 0, [])
+    assert (empty["calls"], empty["credits"], empty["tasks"]) == (0, 0, [])
     record(Task.GUIDE, SONNET, first)
     record(Task.QUESTION, SONNET, first)
     record(Task.QUESTION, SONNET, first)
@@ -434,16 +434,16 @@ def test_the_counter_adds_up_a_paper_and_the_library(client: TestClient) -> None
     record(Task.NOTES, HAIKU, second)
     record(Task.REVIEW, OPUS, None)  # belongs to no paper
     found = client.get(f"/api/v1/papers/{first}/cost").json()
-    assert found["cost_usd"] == pytest.approx(0.3)
+    assert found["credits"] == 30 and found["usd_per_credit"] == 0.01
     assert (found["calls"], found["unpriced_calls"]) == (4, 1)
     assert [(t["task"], t["model"], t["calls"]) for t in found["tasks"]] == [
         ("question", SONNET, 2),
         ("guide", SONNET, 1),
         ("question", "local-model", 1),
     ]
-    assert found["tasks"][2]["cost_usd"] is None
+    assert found["tasks"][2]["credits"] is None
     assert found["library"]["papers"] == 2
-    assert found["library"]["cost_usd"] == pytest.approx(0.305)
+    assert found["library"]["credits"] == 30.5
     # Merging copies of a paper brings their costs together.
     client.patch(f"/api/v1/papers/{first}", json={"title": "Paper Two On Dense"})
     merge = {"keep_id": second, "merge_ids": [first]}

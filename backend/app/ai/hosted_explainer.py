@@ -20,9 +20,11 @@ from pydantic import BaseModel, ValidationError
 from pydantic_core import from_json
 
 from app.ai.base import (
+    AILimitError,
     AIProviderError,
     AIRefusedError,
     AIUse,
+    Allowance,
     AnswerWatcher,
     ChangeKind,
     ChatDraft,
@@ -77,7 +79,8 @@ from app.ai.base import (
     UseLimiter,
     UseRecorder,
 )
-from app.ai.pricing import Tokens
+from app.ai.overnight import tonight
+from app.ai.pricing import Tokens, cost_usd
 from app.ai.prompts import (
     CHECK_CLAIMS_SYSTEM_PROMPT,
     CLAIMS_SYSTEM_PROMPT,
@@ -1151,8 +1154,7 @@ class HostedExplainer(ABC):
         read: Callable[[str], str] | None = None,
     ) -> Reply:
         """One request, with its tokens recorded whatever came of it."""
-        if self._allow is not None:
-            await self._allow(paper_id)
+        allowance = await self._allow(paper_id) if self._allow is not None else None
         effort = effort or self._effort_for(model)
         # Thinking counts as output, and the highest efforts think at length.
         room = (
@@ -1160,20 +1162,43 @@ class HostedExplainer(ABC):
             if (turn_effort or effort) in DEEP_EFFORTS
             else self._max_tokens
         )
-        reply = await self._request(
-            Call(
-                model,
-                system,
-                question,
-                schema,
-                effort,
-                max_tokens or room,
-                read or answer_so_far,
-                turn_effort,
-            ),
-            on_start,
-            on_text,
+        call = Call(
+            model,
+            system,
+            question,
+            schema,
+            effort,
+            max_tokens or room,
+            read or answer_so_far,
+            turn_effort,
         )
+        if allowance is None:
+            return await self._ask_now(call, task, paper_id, on_start, on_text)
+        loaded = self._used_at.get((model, effort, paper_id or ""), float("-inf"))
+        cached = time.monotonic() - loaded < self._short_term
+        whole = call.max_tokens
+        within, held = _within(call, allowance, cached=cached)
+        # Work left for the night is sent as it is: asked for again, it has to be the same.
+        if tonight() is None:
+            call = within
+        allowance.hold(held)
+        try:
+            reply = await self._ask_now(call, task, paper_id, on_start, on_text)
+        finally:
+            allowance.hold(-held)
+        if reply.stop is Stop.CUT_OFF and call.max_tokens < whole:
+            raise AILimitError(allowance.stopped)
+        return reply
+
+    async def _ask_now(
+        self,
+        call: Call,
+        task: Task,
+        paper_id: str | None,
+        on_start: Callable[[], None] | None,
+        on_text: AnswerWatcher | None,
+    ) -> Reply:
+        reply = await self._request(call, on_start, on_text)
         self.usage["calls"] += 1
         for used_model, tokens in reply.uses:
             self.usage["input"] += tokens.input
@@ -1193,6 +1218,39 @@ class HostedExplainer(ABC):
         on_start: Callable[[], None] | None,
         on_text: AnswerWatcher | None,
     ) -> Reply: ...
+
+
+# About how many characters make a token, on the low side, so that a prompt is not taken for less
+# than it is; what a picture counts for; what an answer usually takes; and the shortest one that is
+# worth beginning.
+CHARS_A_TOKEN = 3.5
+PICTURE_TOKENS = 1_600
+USUAL_ANSWER = 1_500
+SHORTEST_ANSWER = 300
+
+
+def _within(call: Call, allowance: Allowance, *, cached: bool) -> tuple[Call, float]:
+    """The call with room to write only what is still paid for, and the dollars to hold for it
+    while it runs. The model itself stops there, thinking included. Raises AILimitError when there
+    is no room for an answer."""
+    each = cost_usd(call.model, Tokens(output=1_000))
+    if each is None:  # the price is not known, so nothing is counted either
+        return call, 0.0
+    saved = sum(len(block.text) for block in call.system) / CHARS_A_TOKEN
+    asked = len(call.question.text) / CHARS_A_TOKEN
+    if call.question.image_png is not None:
+        asked += PICTURE_TOKENS
+    prompt = Tokens(
+        input=round(asked),
+        cache_read=round(saved) if cached else 0,
+        cache_write_5m=0 if cached else round(saved),
+    )
+    reading = cost_usd(call.model, prompt) or 0.0
+    room = int((allowance.left() - reading) / each * 1_000)
+    if room < min(call.max_tokens, SHORTEST_ANSWER):
+        raise AILimitError(allowance.too_few)
+    most = min(call.max_tokens, room)
+    return replace(call, max_tokens=most), reading + min(most, USUAL_ANSWER) * each / 1_000
 
 
 def _partial(text: str) -> dict[str, Any] | None:

@@ -1,9 +1,18 @@
 """Making an account, signing in and out, and keys for other programs."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 
@@ -16,6 +25,7 @@ from app.api.security import (
     PersonDep,
     browser_user,
     check_origin,
+    require_viewer,
 )
 from app.core.config import AccountsMode, Settings, SignUps
 from app.core.viewer import LOCAL_USER_ID
@@ -28,7 +38,7 @@ from app.services.accounts import (
     WrongPasswordError,
 )
 from app.services.mailer import Mailer, reset_mail
-from app.services.plans import UsageOut, month_so_far
+from app.services.plans import HistoryOut, UsageOut, history, month_so_far
 from app.services.teams import is_last_owner
 
 router = APIRouter(prefix="/account", tags=["account"])
@@ -277,10 +287,19 @@ async def forgot_password(
     return Response(status_code=status.HTTP_204_NO_CONTENT, background=later)
 
 
-@router.get("/usage", response_model=UsageOut)
-async def usage(request: Request, session: SessionDep, user: PersonDep) -> UsageOut:
-    """What the signed-in person has used of the AI this month."""
-    return await month_so_far(session, request.app.state.settings, user)
+# Also there without an account, and for a key: both can use the AI.
+@router.get("/usage", response_model=UsageOut, dependencies=[Depends(require_viewer)])
+async def usage(request: Request, session: SessionDep) -> UsageOut:
+    """The credits used and left this month."""
+    return await month_so_far(session, request.app.state.settings)
+
+
+@router.get("/usage/history", response_model=HistoryOut, dependencies=[Depends(require_viewer)])
+async def usage_history(
+    session: SessionDep, offset: Annotated[int, Query(ge=-840, le=840)] = 0
+) -> HistoryOut:
+    """Where the credits went. ``offset`` is the viewer's clock less UTC, in minutes."""
+    return await history(session, timedelta(minutes=offset))
 
 
 @router.post("/reset", response_model=AccountOut)

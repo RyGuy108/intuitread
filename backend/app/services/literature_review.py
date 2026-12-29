@@ -20,7 +20,9 @@ their counts and the rules are saved with the review, so it can be checked and r
 
 import asyncio
 import logging
-from collections.abc import Callable, Coroutine, Mapping, Sequence
+from collections.abc import Callable, Coroutine, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, replace
 from functools import partial
 from pathlib import Path
@@ -31,6 +33,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.base import (
+    AILimitError,
     AIProviderError,
     Explainer,
     MapCandidate,
@@ -201,6 +204,21 @@ def final_counts(papers: Sequence[ReviewPaper], unique: int) -> dict[str, Any]:
 def _shown(candidate: Candidate) -> tuple[str, str]:
     """What a rating is based on."""
     return candidate.record.title, candidate.record.abstract or ""
+
+
+# Why the review being done now had to stop asking the AI, once it had to.
+_stopped: ContextVar[list[str] | None] = ContextVar("review_stopped", default=None)
+
+
+@contextmanager
+def _noting_a_stop() -> Iterator[None]:
+    """Other failures cost a batch of ratings. This one ends the review with those it has."""
+    try:
+        yield
+    except AILimitError as error:
+        if (stopped := _stopped.get()) is not None:
+            stopped.append(str(error))
+        raise
 
 
 class FirstRatings:
@@ -379,6 +397,8 @@ class ReviewRunner:
         await self._update(review_id, {"stage": "searching"}, queries=queries, criteria=criteria)
 
         live = self._live.setdefault(review_id, {})
+        stopped: list[str] = []
+        _stopped.set(stopped)
 
         first_limit, cited_limit = DEPTHS.get(depth, DEPTHS["quick"])
         first_checks, cited_checks = CHECKED.get(depth, CHECKED["quick"])
@@ -447,7 +467,7 @@ class ReviewRunner:
             # until the end.
             worth = [r.candidate for r in rated if r.score >= RELATED]
             details = asyncio.get_running_loop().create_task(self.use_publisher_details(worth))
-            if seeds and cited_limit:
+            if seeds and cited_limit and not stopped:
                 live.update(read=0, to_read=0, rechecked=0, to_recheck=0)
                 await self._update(review_id, {**stats, "stage": "citations"})
                 topic = " ".join([question, *queries])
@@ -480,6 +500,8 @@ class ReviewRunner:
             paper.record = _saved(result.candidate.record)
 
         stats |= final_counts(papers, len(pool))
+        if stopped:
+            stats["stopped"] = stopped[0]
         async with self._sessions() as session:
             review = await session.get(LiteratureReview, review_id)
             if review is None:
@@ -527,7 +549,8 @@ class ReviewRunner:
             question, criteria, [_as_candidate(c) for c in batch], closely=closely
         )
         async with self._slots if tonight() is None else self._night_slots:
-            draft = await self._explainer.screen_papers(request)
+            with _noting_a_stop():
+                draft = await self._explainer.screen_papers(request)
         ratings: dict[int, PaperRating] = {}
         for rating in draft.ratings:
             if 1 <= rating.number <= len(batch):
@@ -682,7 +705,8 @@ class ReviewRunner:
             ],
         )
         try:
-            draft = await self._explainer.map_themes(request)
+            with _noting_a_stop():
+                draft = await self._explainer.map_themes(request)
         except AIProviderError:
             logger.info("review.themes_failed")
             return []

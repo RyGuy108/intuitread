@@ -51,7 +51,7 @@ SAVINGS: dict[Saving, SavingInfo] = {
         "Save the paper for five minutes at a time",
         "The saved copy lasts five minutes, renewed about every four while you are reading, "
         "instead of an hour. Answers are the same.",
-        "Read for ten minutes, asking a question now and then. The AI cost on the Overview tab "
+        "Read for ten minutes, asking a question now and then. Credits used on the Overview tab "
         "should show the paper loaded once.",
         "Answers start more slowly after a pause of over ten minutes.",
     ),

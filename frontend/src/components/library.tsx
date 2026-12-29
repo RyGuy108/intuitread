@@ -50,6 +50,7 @@ import {
   Upload,
 } from "./icons";
 import { AccountButton } from "./account-button";
+import { CreditMeter } from "./credits";
 import { DuplicatePapers } from "./duplicate-papers";
 import { OftenCitedPapers } from "./often-cited";
 import { FeatureLink } from "./feature-link";
@@ -755,6 +756,7 @@ export function Library() {
         )}
 
         <div className="sidebarFoot">
+          <CreditMeter />
           <button className="navLink" onClick={() => newFolder()}>
             <FolderIcon />
             New folder

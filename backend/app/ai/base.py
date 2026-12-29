@@ -47,8 +47,25 @@ class AIUse:
 
 
 UseRecorder = Callable[[AIUse], Awaitable[None]]
-# Asked before each call, with the paper it is about. Raises AILimitError to stop the call.
-UseLimiter = Callable[[str | None], Awaitable[None]]
+
+
+@dataclass(frozen=True)
+class Allowance:
+    """What one call may cost, on a plan that is stopped the moment its credits run out."""
+
+    # The dollars left now, without those held by calls still running.
+    left: Callable[[], float]
+    # Sets dollars aside while a call runs; a negative amount gives them back.
+    hold: Callable[[float], None]
+    # What to tell the reader when the credits ran out during a call, and when too few are left to
+    # begin one.
+    stopped: str
+    too_few: str
+
+
+# Asked before each call, with the paper it is about. Raises AILimitError to stop the call. Null
+# where a call that has begun may finish, whatever it costs.
+UseLimiter = Callable[[str | None], Awaitable[Allowance | None]]
 
 
 class Level(StrEnum):

@@ -252,6 +252,14 @@ export const BookIcon = (p: IconProps) => (
   </Icon>
 );
 
+/** A stack of coins: the credits the AI uses. */
+export const CoinIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <ellipse cx="8" cy="4.5" rx="5.25" ry="2.25" />
+    <path d="M2.75 4.5V8c0 1.25 2.35 2.25 5.25 2.25S13.25 9.25 13.25 8V4.5M2.75 8v3.5c0 1.25 2.35 2.25 5.25 2.25s5.25-1 5.25-2.25V8" />
+  </Icon>
+);
+
 /** A processor: which AI model answers. */
 export const ChipIcon = (p: IconProps) => (
   <Icon {...p}>

@@ -14,6 +14,7 @@ import {
   type ReviewRequest,
   type ReviewSummary,
 } from "@/lib/api";
+import { TYPICAL } from "@/lib/credit-text";
 import {
   bandCounts,
   bandOf,
@@ -30,6 +31,7 @@ import {
 } from "@/lib/review";
 import { SOURCE_NAMES, listNames } from "@/lib/search-gaps";
 import { useOnReturn } from "@/lib/use-on-return";
+import { CreditHint } from "./credits";
 import { ArrowLeft, Check, ChevronDown, Close, Download, PeopleIcon, Plus, Search } from "./icons";
 import { ConfirmButton } from "./inline-controls";
 import { AskButton, CHAT_COVERS, ListChat, WithListChat } from "./list-chat";
@@ -220,6 +222,8 @@ export function ReviewsHome({
             <button className="button primary" type="submit" disabled={busy || !ready}>
               <Search /> {busy ? "Starting…" : "Search the literature"}
             </button>
+            {/* An overnight one is half the price; a thorough one rates twice the abstracts. */}
+            <CreditHint credits={(TYPICAL.review * (depth === "thorough" ? 2 : 1)) / (canWait && overnight ? 2 : 1)} />
             {badYear && <span className="error">Years need four digits, such as 2019.</span>}
             {backwards && <span className="error">The first year is after the last.</span>}
             {error && (
@@ -627,6 +631,11 @@ export function ReviewDetail({
 
         {review.status === "done" && (
           <>
+            {stats.stopped && (
+              <p className="reviewNote" role="status">
+                {stats.stopped} The papers it had rated by then are below.
+              </p>
+            )}
             <SearchFlow stats={stats} read={papers.length} relevant={counts.relevant} related={counts.related} />
             <SearchGaps
               answered={Object.keys(stats.sources ?? {})}

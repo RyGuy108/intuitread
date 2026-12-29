@@ -66,6 +66,7 @@ import { CiteTools, SelectionCite } from "./cite-tools";
 import { MathText } from "./math-text";
 import { KeptObject, ObjectPreview } from "./object-preview";
 import { Menu } from "./menu";
+import { CreditMeter } from "./credits";
 import { ThemePicker } from "./theme-picker";
 import { ContentsPanel } from "./contents-panel";
 import { PdfPage, type Mode } from "./pdf-page";
@@ -1146,6 +1147,7 @@ export function Reader({ paperId }: { paperId: string }) {
             <Plus />
           </button>
         </div>
+        <CreditMeter compact />
         <ThemePicker compact />
         <span className="barDivider" aria-hidden />
         <div className="citeRoot" ref={citeRef} data-tour="cite">
