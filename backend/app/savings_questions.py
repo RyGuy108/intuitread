@@ -1394,6 +1394,291 @@ HARD_PAPERS = (
     ),
 )
 
-# What a run asks about: the hard papers, and of the others a physics paper and a critical essay, so
-# that a way that only helps with hard papers shows.
-TESTED = (*HARD_PAPERS, NEW_PAPERS[1], NEW_PAPERS[3])
+# Way D on what it had not been tried on: calculations, which it was held back from, and papers that
+# no test had used. The sums were worked out from the papers' own formulas before any model was asked.
+CALCULATED_PAPERS = (
+    TestPaper(
+        "1203.5426",
+        "The Energetic Costs of Cellular Computation",
+        "biophysics",
+        (
+            Ask(
+                "A receptor counts 200 binding events during one measurement, and nothing is lost "
+                "downstream. Calculate by what percentage the cell's estimate of the concentration "
+                "is typically off, with Berg and Purcell's strategy and with maximum likelihood. "
+                "How many events would halve the error?",
+                N,
+                (
+                    "Berg and Purcell: the squared relative error is 2 divided by the number of "
+                    "binding events, 2/200 = 0.01, so the typical error is 10%.",
+                    "Maximum likelihood halves the squared error, to 0.005, so the typical error "
+                    "is about 7.1%, not 5%.",
+                    "Maximum likelihood does better because it ignores the noise from ligands "
+                    "coming off the receptor.",
+                    "Halving the error takes four times as many events, 800.",
+                ),
+            ),
+            Ask(
+                "Take equal rates of switching on and off, each 10 times the rate k1 at which the "
+                "protein is switched off again, next to no phosphorylation in the off state, and "
+                "25 active proteins on average. Work out how much of the squared error in the "
+                "concentration comes from the proteins and how much from the receptor. What does "
+                "having 100 proteins change?",
+                X,
+                (
+                    "The receptor is on half the time, and the difference in phosphorylation "
+                    "rates (in units of k1) is about 50, because the mean is that difference times "
+                    "one half.",
+                    "The protein term is 25 / (0.25 x 50)^2 = 0.16.",
+                    "The receptor term is 1 / (0.25 x (1 + 10 + 10)), about 0.19.",
+                    "Together that is about 0.35, so the typical error is about 59%.",
+                    "With 100 proteins the protein term falls to a quarter, 0.04, and the receptor "
+                    "term stays, so the sum is about 0.23 (about 48%): more proteins can't remove "
+                    "the receptor's own noise.",
+                ),
+            ),
+        ),
+    ),
+    TestPaper(
+        "0903.0544",
+        "A constructive proof of the general Lovasz Local Lemma",
+        "computer science",
+        (
+            Ask(
+                "Colour the vertices of a hypergraph red or blue at random. Every edge has 10 "
+                "vertices. Calculate how many other edges each edge may touch for this paper's "
+                "algorithm to be guaranteed to work when every event gets the same x, and at most "
+                "how many recolourings to expect with 1000 edges. How does that compare with "
+                "Beck's algorithm?",
+                A,
+                (
+                    "An edge ends up in one colour with probability 2 x 2^-10 = 1/512.",
+                    "With d neighbours the condition is 1/512 <= x (1 - x)^d, and the best choice "
+                    "is x = 1/(d + 1).",
+                    "It holds up to d = 187 and fails at 188 (2^10 / (2e) is about 188.4, which "
+                    "d + 1 may not exceed).",
+                    "Each edge is expected to be recoloured at most x / (1 - x) = 1/187 times, so "
+                    "1000 edges need at most about 5.3 recolourings.",
+                    "Beck's threshold of roughly 2^(k/48) is about 1.2 here, so next to no overlap "
+                    "between edges was allowed.",
+                ),
+            ),
+            Ask(
+                "Derive the bound x(A) / (1 - x(A)) on how often an event A is resampled, step by "
+                "step.",
+                X,
+                (
+                    "Every resampling of A gets a witness tree with A at its root, which records "
+                    "the earlier resamplings that led to it, and different resamplings of A give "
+                    "different trees. So the expected number is the sum over trees of the "
+                    "probability that the tree occurs.",
+                    "A given tree occurs with probability at most the product of the "
+                    "probabilities of the events at its vertices, because each vertex uses fresh "
+                    "random samples.",
+                    "By the condition of the theorem, each of those probabilities is at most "
+                    "x'(B) = x(B) times the product of (1 - x(C)) over the neighbours C of B.",
+                    "A branching process (Galton-Watson) that adds each neighbour B, or the event "
+                    "itself, as a child with probability x(B) makes a given tree with probability "
+                    "(1 - x(A)) / x(A) times the product of the x' values.",
+                    "The process makes only one tree at a time, so these probabilities add up to "
+                    "at most 1, which gives the bound x(A) / (1 - x(A)).",
+                ),
+            ),
+        ),
+    ),
+    TestPaper(
+        "1311.4600",
+        "Small gaps between primes",
+        "number theory",
+        (
+            Ask(
+                "Calculate the level of distribution of the primes that the argument needs for two "
+                "primes with 5 shifts, for two with 105 shifts, and for three with 105 shifts. "
+                "Which of these levels is known to hold, and what gap follows from each?",
+                X,
+                (
+                    "At least theta times M_k / 2, rounded up, of the shifted numbers are prime, "
+                    "so two primes need theta above 2 / M_k and three need theta above 4 / M_k.",
+                    "With 5 shifts, M_5 is at least 1417255 / 708216, about 2.001, so theta must "
+                    "be above about 0.999.",
+                    "With 105 shifts, M_105 is at least about 4.002, so two primes need theta "
+                    "above about 0.4997 (just under 1/2).",
+                    "Three primes with 105 shifts need theta above about 0.9995.",
+                    "Every theta below 1/2 is known (Bombieri-Vinogradov); levels near 1 are the "
+                    "Elliott-Halberstam conjecture.",
+                    "The gaps: at most 600 without any conjecture; with the conjecture at most 12 "
+                    "between neighbouring primes, and at most 600 across three primes.",
+                ),
+            ),
+        ),
+    ),
+    TestPaper(
+        "0708.4025",
+        "Black holes as mirrors: quantum information in random subsystems",
+        "theoretical physics",
+        (
+            Ask(
+                "Alice throws 20 qubits into a black hole. Calculate how many more qubits of "
+                "radiation Bob needs for an error of about one in a million if the hole is past "
+                "its half-way point. And how many in all if it is a young hole that holds 1000 "
+                "qubits with hers?",
+                M,
+                (
+                    "The fidelity falls short of one by no more than 2^-c, on average, when k + c "
+                    "qubits have come out.",
+                    "One in a million is about 2^-20, so c is 20.",
+                    "Past the half-way point Bob needs k + c = 20 + 20 = 40 more qubits.",
+                    "For the young hole he needs (n + k + c) / 2 = (1000 + 20 + 20) / 2 = 520 "
+                    "qubits in all, just past half of them.",
+                    "The estimate takes for granted that the hole mixes its qubits thoroughly and "
+                    "that Bob controls all the radiation.",
+                ),
+            ),
+        ),
+    ),
+    TestPaper(
+        "cond-mat/9910332",
+        "Emergence of Scaling in Random Networks",
+        "network science",
+        (
+            Ask(
+                "In their model every new page makes 3 links. Calculate how many links a page "
+                "added at step 100 has at step 10,000, and one added at step 2,500. When does the "
+                "older one reach 60, and what share of all pages has more than 30 by then?",
+                N,
+                (
+                    "A page's links grow with the square root of time: 3 times the square root of "
+                    "(now / when it was added).",
+                    "The page from step 100 has 3 x 10 = 30 links.",
+                    "The page from step 2,500 has 3 x 2 = 6 links.",
+                    "The older one reaches 60 at step 40,000: twice the links takes four times as "
+                    "long.",
+                    "The share with more than 30 links is 3^2 / 30^2 = 1%, whatever the time.",
+                ),
+            ),
+            Ask(
+                "Does the paper show that the rich getting richer is what gives real networks "
+                "their hubs? How far would you trust that?",
+                M,
+                (
+                    "The number of links follows a power law in the networks they looked at, with "
+                    "exponents of 2.3 (actors), 2.1 (web), about 4 (power grid) and 3 (citations).",
+                    "Their model has two ingredients, growth and preferential attachment, and "
+                    "gives an exponent of about 2.9 when simulated and 3 when calculated.",
+                    "Without preferential attachment the model loses the power law: big hubs "
+                    "become exponentially rare.",
+                    "Without growth the power law does not last: in the end every page is linked "
+                    "to every other.",
+                    "The plain model always gives 3, so other exponents need changes to it, such "
+                    "as directed links; the authors grant that it can't explain everything.",
+                    "It is not a direct test: how links of real networks grow over time could not "
+                    "be checked yet, for want of data with dates.",
+                    "The power grid is small (4,941 vertices), and its power law is less clear.",
+                ),
+            ),
+        ),
+    ),
+    TestPaper(
+        "1412.6980",
+        "Adam: A Method for Stochastic Optimization",
+        "machine learning",
+        (
+            Ask(
+                "A weight sees the gradients 0.5 and then 0.1. Work out Adam's first two steps "
+                "with the default settings, and what they would be without the bias correction.",
+                M,
+                (
+                    "After the first gradient m = 0.05 and v = 0.00025; corrected they are 0.5 and "
+                    "0.25.",
+                    "The first step is therefore 0.001, the full stepsize, against the gradient.",
+                    "After the second gradient m = 0.055 and v = 0.00025975; corrected they are "
+                    "about 0.2895 and 0.1299.",
+                    "The second step is about 0.00080.",
+                    "Without the correction the steps are about 0.0032 and 0.0034, three to four "
+                    "times as large, because v starts much too close to zero.",
+                ),
+            ),
+            Ask(
+                "A weight's gradient was zero for thousands of steps, and then one arrives. "
+                "Calculate how big Adam's step is with the default settings, whether it matters "
+                "how big the gradient is, and what a second decay rate of 0.99 would change.",
+                A,
+                (
+                    "The step is alpha (1 - beta1) / sqrt(1 - beta2) = 0.001 x 0.1 / sqrt(0.001).",
+                    "That is about 0.0032, a little over three times alpha.",
+                    "The size of the gradient cancels out, as m grows with it and the square root "
+                    "of v does too (as long as epsilon is negligible).",
+                    "With beta2 = 0.99, sqrt(1 - beta2) equals 1 - beta1 (both 0.1), and the step "
+                    "is alpha, 0.001.",
+                    "This is the most extreme case of sparse gradients; usually a step is at most "
+                    "about alpha.",
+                ),
+            ),
+            Ask(
+                "What do the authors really guarantee about Adam, and what do they only see in "
+                "experiments?",
+                X,
+                (
+                    "The guarantee is a bound on regret that grows like the square root of the "
+                    "number of steps, so the average regret goes to zero.",
+                    "It holds for convex functions with bounded gradients and bounded distances "
+                    "between the parameters.",
+                    "It also needs a stepsize that shrinks like 1 over the square root of time and "
+                    "a first decay rate that itself fades away, which the default algorithm does "
+                    "not have.",
+                    "The authors say that the analysis does not cover non-convex problems such as "
+                    "neural networks; there they report what they found in experiments.",
+                    "In the experiments Adam did as well as or better than other methods on "
+                    "logistic regression, multilayer and convolutional networks.",
+                ),
+            ),
+        ),
+    ),
+    TestPaper(
+        "0905.2292",
+        "Information Causality as a Physical Principle",
+        "quantum foundations",
+        (
+            Ask(
+                "Suppose there were boxes with E = 0.75. Calculate their CHSH value S and whether "
+                "it is beyond quantum physics. Then find how many levels of the pyramid are needed "
+                "before one bit from Alice gives Bob more than one bit of information.",
+                X,
+                (
+                    "S = 2 (1 + E) = 3.5, above the quantum limit of 2 + sqrt(2), about 3.41, and "
+                    "below the 4 of a perfect (PR) box.",
+                    "2 E^2 = 1.125 is above 1, so a tall enough pyramid must break Information "
+                    "Causality.",
+                    "With n levels Alice has 2^n bits, and Bob guesses any one of them right with "
+                    "probability (1 + E^n) / 2.",
+                    "One level gives about 0.91 bits and two levels about 0.97 bits, both still "
+                    "below one.",
+                    "Three levels (8 bits, right 71% of the time) give about 1.06 bits, so three "
+                    "are needed.",
+                ),
+            ),
+            Ask(
+                "What does Information Causality say, and does it explain why quantum physics has "
+                "the limits it has?",
+                N,
+                (
+                    "If Alice sends Bob m ordinary bits, all that he can gain about data of hers "
+                    "that he did not know is at most m bits, whatever they shared beforehand.",
+                    "With m = 0 it is the rule that nothing can be signalled without a message.",
+                    "Classical and quantum physics both obey it.",
+                    "Every correlation that is stronger than the quantum (Tsirelson) limit of the "
+                    "CHSH test breaks it.",
+                    "With the strongest boxes one bit would let Bob read any one bit of Alice's "
+                    "choice of data, though not all of them.",
+                    "Whether it singles out exactly the quantum correlations is not known: some "
+                    "below that limit may not be quantum and still obey it.",
+                    "The authors suggest it as a basic principle of nature; that is a proposal, "
+                    "not something they prove.",
+                ),
+            ),
+        ),
+    ),
+)
+
+# What a run asks about.
+TESTED = CALCULATED_PAPERS

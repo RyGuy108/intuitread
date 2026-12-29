@@ -353,11 +353,11 @@ docker compose exec backend python -m app.compare_savings --papers 1 > savings-c
 docker compose exec backend python -m app.compare_savings > savings-check.html
 ```
 
-It asks 23 questions about seven papers, five of them hard (prime gaps, black holes, the energy use of
-cells, a randomized algorithm, the philosophy of set theory). `--all` adds 62 about 14 more, from machine
-learning and biology to history and literature. The ways it compares are in `backend/app/new_ways.py`
-and `ARMS` in `backend/app/compare_savings.py`; D is the one that is on now. The page it writes shows the
-answer from before them beside each new one.
+It asks 13 questions about seven papers, ten of them calculations or derivations (cell sensing, a
+randomized algorithm, prime gaps, black holes, networks, an optimizer, quantum correlations). `--all` adds
+the 85 of earlier tests, from machine learning and biology to history and literature. The ways it compares are in `backend/app/new_ways.py`
+and `ARMS` in `backend/app/compare_savings.py`: now it is more complete answers for calculations too, which
+the app does not give yet. The page it writes shows the answer from before beside each new one.
 Correctness is graded against the paper; whether a student could follow is graded separately. It stops at
 $100 in all (`--limit` changes that), keeps what it has paid for, and goes on from there when you run it
 again.

@@ -43,14 +43,14 @@ from app.ai.base import (
     PaperContext,
     Task,
 )
-from app.ai.hosted_explainer import Block, Keep, Question
+from app.ai.hosted_explainer import Block, Keep, Question, needs_working_out
 from app.ai.hosted_models import HostedModels, Provider
 from app.ai.pricing import Tokens, cost_usd
 from app.ai.prompts import paper_block
 from app.ai.savings import Saving
 from app.compare_drafts import CHARS_PER_TOKEN, Source, _object, load
 from app.core.config import Settings, get_settings
-from app.new_ways import Complete, QuotesFirst, SmallReader, WithExamples
+from app.new_ways import CompleteEverywhere
 from app.savings_questions import HARD_PAPERS, NEW_PAPERS, PAPERS, TESTED, Ask, TestPaper
 from app.services.evidence_validator import validate_quotes
 
@@ -73,22 +73,21 @@ class Arm:
     own_copy: bool = False
 
 
-SMALL = frozenset({Saving.PLAIN_TERMS, Saving.FIVE_MINUTES})
 BEFORE = Arm(
     "now with 33",
-    "As it was (33)",
+    "Before D",
     frozenset({Saving.PLAIN_TERMS, Saving.FIVE_MINUTES, Saving.AT_ONCE}),
 )
-# D, which Ryan chose, is what the app does now.
-CHOSEN_ON = BEFORE.on | {Saving.COMPLETE}
-# What was on when these were tested, and what it is held against.
+# What was on before the way under test, and that way.
 ARMS = (
     BEFORE,
-    Arm("complete", "A. To the point, every fact kept", BEFORE.on, Complete),
-    Arm("complete, examples", "B. A, with two example answers", BEFORE.on, WithExamples),
-    Arm("complete, quotes first", "C. A, evidence picked first", BEFORE.on, QuotesFirst, True),
-    Arm("complete, shorter paper", "D. A, paper in fewer tokens", CHOSEN_ON, own_copy=True),
-    Arm("complete, small model", "E. A, smallest model", SMALL, SmallReader, True),
+    Arm(
+        "complete everywhere",
+        "D, on calculations too",
+        BEFORE.on | {Saving.COMPLETE},
+        CompleteEverywhere,
+        True,
+    ),
 )
 
 
@@ -471,11 +470,11 @@ class Comparison:
 # For the estimate: tokens written for each answer, thinking included. Set so that the run of Dec 29
 # comes out a little above the $2.59 that it cost.
 ANSWER_TOKENS, CHECK_TOKENS, FOLLOW_TOKENS = 1_300, 600, 300
+# A calculation is thought through before it is written, and before it is graded.
+WORKED_TOKENS, WORKED_CHECK_TOKENS = 3_500, 1_500
 
 
-def estimate(
-    papers: Sequence[tuple[TestPaper, PaperContext]], reader: str, strong: str, small: str
-) -> float:
+def estimate(papers: Sequence[tuple[TestPaper, PaperContext]], reader: str, strong: str) -> float:
     """About what a whole run costs in US dollars, when nothing of it is finished."""
 
     def price(model: str, **tokens: int) -> float:
@@ -487,18 +486,18 @@ def estimate(
         total += price(strong, cache_write_5m=size)
         # The first way loads the paper for those that share its copy.
         total += sum(
-            price(small if arm.kind is SmallReader else reader, cache_write_5m=size)
-            for arm in ARMS
-            if arm.own_copy or arm is BEFORE
+            price(reader, cache_write_5m=size) for arm in ARMS if arm.own_copy or arm is BEFORE
         )
-        for _ in test.asks:
+        for ask in test.asks:
+            worked = needs_working_out(ChatRequest(ask.question, ask.level))
+            written = WORKED_TOKENS if worked else ANSWER_TOKENS
+            checking = WORKED_CHECK_TOKENS if worked else CHECK_TOKENS
             for arm in ARMS:
-                model = small if arm.kind is SmallReader else reader
-                total += price(model, cache_read=size, input=1_500, output=ANSWER_TOKENS)
+                total += price(reader, cache_read=size, input=1_500, output=written)
                 if arm.own_copy or arm is BEFORE:
-                    total += price(model, cache_read=size, output=100)
+                    total += price(reader, cache_read=size, output=100)
             shown = 2_000 + 700 * len(ARMS)
-            total += price(strong, cache_read=size, input=shown, output=CHECK_TOKENS * len(ARMS))
+            total += price(strong, cache_read=size, input=shown, output=checking * len(ARMS))
             total += price(strong, input=shown, output=FOLLOW_TOKENS * len(ARMS))
     return total
 
@@ -573,14 +572,16 @@ def main() -> int:
         say("This needs a Claude API key, in ANTHROPIC_API_KEY or under AI model in the app.")
         return 2
     kept = Kept(settings.storage_dir / "savings-test", args.limit)
-    tests: Sequence[TestPaper] = (*HARD_PAPERS, *NEW_PAPERS, *PAPERS) if args.all else TESTED
+    tests: Sequence[TestPaper] = (
+        (*TESTED, *HARD_PAPERS, *NEW_PAPERS, *PAPERS) if args.all else TESTED
+    )
     if args.papers is not None:
         tests = tests[: max(1, args.papers)]
     papers = read_papers(tests, args.folder, kept.folder / "papers", say)
     if not papers:
         return 1
     dollars = min(
-        estimate(papers, reader, strong, settings.anthropic_screen_model or strong),
+        estimate(papers, reader, strong),
         max(0.0, args.limit - kept.spent),
     )
     say(f"{len(papers)} papers: about ${dollars:.2f}, less what earlier runs have finished.")
