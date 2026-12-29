@@ -971,7 +971,8 @@ class HostedExplainer(ABC):
         return Saving.PLAIN_TERMS in self.savings
 
     def answer_rules(self, request: ChatRequest) -> str:
-        """What a chat answer keeps to, besides its level. Not yet tested on calculations."""
+        """What a chat answer keeps to, besides its level. On calculations it was more complete
+        too, but 9 s slower with the same results, so Ryan left them out."""
         complete = Saving.COMPLETE in self.savings and not needs_working_out(request)
         return COMPLETE_ANSWER if complete else ""
 
