@@ -26,8 +26,10 @@ import {
   type Paper,
   type PaperInTeam,
   type Rect,
+  type KnownReference,
 } from "@/lib/api";
 import { pageLocator } from "@/lib/citation";
+import { citationContext, citedEntries, type CitedPlace } from "@/lib/cited-passage";
 import { connectionNote, type Selected } from "@/lib/connect";
 import { readPassageTarget } from "@/lib/passage-link";
 import { pauseDrawing } from "@/lib/draw-order";
@@ -202,6 +204,8 @@ export function Reader({ paperId }: { paperId: string }) {
   // The paper's links (citations above all), and where the reader was before following one.
   const [links, setLinks] = useState<LinkReader | null>(null);
   const [cameFrom, setCameFrom] = useState<{ page: number; top: number } | null>(null);
+  // The citation that was followed to the reference list, to look into from there.
+  const [followed, setFollowed] = useState<{ link: PageLink; page: number } | null>(null);
   // A figure, table or equation shown beside the words that name it, or outlined on its page when
   // it is in view already; and one kept open in the side panel.
   const [preview, setPreview] = useState<{ object: PaperObject; anchor: Anchor; enlarged?: boolean } | null>(null);
@@ -224,6 +228,10 @@ export function Reader({ paperId }: { paperId: string }) {
     };
   }, [preview]);
   // The passage being connected to other papers, and the highlight that keeps what was found.
+  // What the library knows of the works this paper cites, by citation.
+  const [known, setKnown] = useState<Map<PageLink, KnownReference>>(new Map());
+  // The citation whose cited paper is being looked into, in the side panel.
+  const [citation, setCitation] = useState<CitedPlace | null>(null);
   const [connecting, setConnecting] = useState<(Selected & { segments: PageSegment[] }) | null>(null);
   const connectNote = useRef<{ of: Selected; highlight: Highlight } | null>(null);
   const [citing, setCiting] = useState<string[]>([]);
@@ -398,6 +406,7 @@ export function Reader({ paperId }: { paperId: string }) {
   const openAsk = useCallback((mode: AskMode) => {
     setTab("ask");
     setConnecting(null);
+    setCitation(null);
     setAskMode(mode);
     setPanelOpen(true);
   }, []);
@@ -883,15 +892,43 @@ export function Reader({ paperId }: { paperId: string }) {
   }
   useEffect(() => () => stopHolding.current?.(), []);
 
+  const markCitations = useCallback(async () => {
+    if (!links) return;
+    const entries = await citedEntries(links);
+    const texts = [...new Set(entries.values())];
+    if (!texts.length) return;
+    const answers = await client.knownReferences(paperId, texts).catch(() => null); // the paper reads as well without
+    if (!answers) return;
+    const byText = new Map(texts.map((text, index) => [text, answers[index]]));
+    setKnown(new Map([...entries].map(([link, text]) => [link, byText.get(text)!])));
+  }, [links, paperId]);
+  useEffect(() => {
+    setKnown(new Map());
+    return whenIdle(() => void markCitations());
+  }, [markCitations]);
+
+  /** Show what the cited paper says itself, beside the sentence that cites it. */
+  async function checkCitation(link: PageLink, pageNumber: number) {
+    const size = doc?.sizes[pageNumber - 1];
+    if (!links || !size) return;
+    const [target, lines] = await Promise.all([links.target(link), links.lines(pageNumber)]);
+    const place = citationContext(lines, link, size);
+    if (!target?.text) return;
+    openAsk("ask");
+    setCitation({ paperId, reference: target.text.slice(0, 3000), ...(place ?? { context: target.text, at: 0 }) });
+  }
+
   /** Follow a link in the paper: to its reference entry, to another place, or out to the web. */
-  async function followLink(link: PageLink) {
+  async function followLink(link: PageLink, page: number) {
     if (link.url) {
       window.open(link.url, "_blank", "noopener,noreferrer");
       return;
     }
     const container = pagesRef.current;
     const target = await links?.target(link);
-    if (target && container) goTo(target);
+    if (!target || !container) return;
+    goTo(target);
+    setFollowed(target.text ? { link, page } : null);
   }
 
   function goTo(target: LinkTarget) {
@@ -1314,9 +1351,11 @@ export function Reader({ paperId }: { paperId: string }) {
                   flash={flash && number >= flash.page && number <= (flash.pageEnd ?? flash.page) ? flash : null}
                   links={links?.index.pages[index]}
                   linkTarget={links?.target}
+                  known={known}
+                  onCheckCitation={(link) => void checkCitation(link, number)}
                   onFollow={(link) => {
                     setPreview(null);
-                    void followLink(link);
+                    void followLink(link, number);
                   }}
                   onObject={showObject}
                   outlined={outlined?.page === number ? regionOnPage(outlined, size) : null}
@@ -1366,6 +1405,11 @@ export function Reader({ paperId }: { paperId: string }) {
               <button type="button" onClick={goBack} title="Back to where you were reading (Alt+Left)">
                 <span aria-hidden>←</span> Back to page {cameFrom.page}
               </button>
+              {followed && (
+                <button type="button" onClick={() => void checkCitation(followed.link, followed.page)}>
+                  {known.get(followed.link)?.paper_id === null ? "Find the cited paper" : "See the cited passage"}
+                </button>
+              )}
               <button type="button" className="backPillClose" onClick={() => setCameFrom(null)} aria-label="Dismiss">
                 ×
               </button>
@@ -1399,6 +1443,9 @@ export function Reader({ paperId }: { paperId: string }) {
           askMode={askMode}
           onAskMode={setAskMode}
           connecting={connecting}
+          citation={citation}
+          onCitationClose={() => setCitation(null)}
+          onCitedAdded={() => void markCitations()}
           onConnectClose={() => setConnecting(null)}
           onConnectNote={keepConnection}
           chat={chat}

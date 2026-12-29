@@ -28,6 +28,7 @@ import {
 import { AttachmentError, MAX_ATTACHMENTS, readAttachment } from "@/lib/attachments";
 import { dropDraft, highlightDraft, keepDraft, marginDraft, readDraft } from "@/lib/drafts";
 import { ENTRY_TYPES, entryType } from "@/lib/citation";
+import type { CitedPlace } from "@/lib/cited-passage";
 import type { Selected } from "@/lib/connect";
 import { mergeTerms } from "@/lib/terms";
 import { showable, type LiveAnswerStore } from "@/lib/live-answer";
@@ -41,6 +42,7 @@ import { Answer } from "./answer";
 import { ChangesList } from "./changes-made";
 import { Citations } from "./citations";
 import { CiteTools } from "./cite-tools";
+import { CitedPassageView } from "./cited-passage";
 import { ConnectView } from "./connect-view";
 import { CompareTake } from "./compare-take";
 import { ConceptHelp, LookUpForm, TermList, TermMeaning, TermText, useConcept } from "./concept-help";
@@ -119,6 +121,10 @@ interface SidePanelProps {
   onAskMode: (mode: AskMode) => void;
   /** A passage being connected to the reader's other papers, shown in place of the chat. */
   connecting: Selected | null;
+  /** The citation whose cited paper is being looked into. */
+  citation: CitedPlace | null;
+  onCitationClose: () => void;
+  onCitedAdded: () => void;
   onConnectClose: () => void;
   onConnectNote: (connection: Connection) => Promise<boolean>;
   /** A passage from the paper attached to the next Explain or question. */
@@ -400,7 +406,10 @@ export function SidePanel(props: SidePanelProps) {
               onLevel={props.onLevel}
             />
           )}
-          {props.tab === "ask" && props.connecting && (
+          {props.tab === "ask" && props.citation && (
+            <CitedPassageView key={`${props.citation.at} ${props.citation.context}`} citation={props.citation} onAdded={props.onCitedAdded} onBack={props.onCitationClose} />
+          )}
+          {props.tab === "ask" && !props.citation && props.connecting && (
             <ConnectView
               paperId={props.paper.id}
               selected={props.connecting}
@@ -410,7 +419,7 @@ export function SidePanel(props: SidePanelProps) {
               onBack={props.onConnectClose}
             />
           )}
-          {props.tab === "ask" && !props.connecting && (
+          {props.tab === "ask" && !props.citation && !props.connecting && (
             <AskPanel {...props} question={question} setQuestion={setQuestion} files={files} setFiles={setFiles} />
           )}
           {props.tab === "notes" && <NotesPanel {...props} />}

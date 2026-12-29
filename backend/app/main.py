@@ -42,6 +42,7 @@ from app.services.pdf_fetcher import PdfFetcher
 from app.services.plans import PlanLimits
 from app.services.prerequisites import PrereqStore
 from app.services.reading_map import ReadingMapFinder
+from app.services.references import ReferenceLists
 from app.services.storage import PdfStorage
 from app.services.structured_summary import SummaryStore
 from app.services.take_comparison import ComparisonStore
@@ -128,6 +129,7 @@ def create_app(
     application.state.accounts = Accounts(resolved, application.state.session_factory)
     application.state.mailer = Mailer(resolved)
     application.state.answers = AnswerStreams()
+    application.state.reference_lists = ReferenceLists()
     application.state.storage = PdfStorage(resolved.storage_dir)
     application.state.memory = ChatMemory(resolved.storage_dir)
     application.state.deleted = DeletedItems(resolved.storage_dir)

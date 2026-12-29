@@ -4881,6 +4881,32 @@ code.citeValue {
   -webkit-line-clamp: 7;
   overflow: hidden;
 }
+.linkTip.reference {
+  pointer-events: auto;
+}
+/* Bridges the gap to the citation, so the pointer never leaves both. */
+.linkTip.reference::before {
+  content: "";
+  position: absolute;
+  inset: -8px 0;
+  z-index: -1;
+}
+.linkTipKnown {
+  margin: 6px 0 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.linkTip .textButton {
+  margin-top: 6px;
+  font-size: 12.5px;
+}
+.citeMark {
+  position: absolute;
+  border-bottom: 1.5px solid var(--accent);
+}
+.citeMark.shared {
+  border-bottom: 1.5px dotted var(--fg-muted);
+}
 .linkTipHint {
   margin: 4px 0 0;
   font-size: 11px;
@@ -5000,6 +5026,9 @@ code.citeValue {
 }
 .backPill button:hover {
   background: var(--bg-hover);
+}
+.backPill button + button {
+  border-left: 1px solid var(--line);
 }
 .backPill .backPillClose {
   padding: 6px 10px 6px 8px;
@@ -6390,6 +6419,80 @@ kbd {
   text-align: left;
   cursor: pointer;
 }
+/* A claim beside what the paper it cites says itself. */
+.citedView h2 {
+  margin-top: 18px;
+}
+.chatHead + div > h2:first-child {
+  margin-top: 10px;
+}
+.citedClaim,
+.citedOpening {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.citedClaim {
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--quote-bg);
+}
+.citedMissing {
+  margin-top: 6px;
+}
+.addCited {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 13px;
+}
+.citedOnward {
+  margin: 0 8px 8px 60px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.citedOnward .textButton {
+  font-size: inherit;
+}
+.wantedList {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.wantedList > li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.wantedList .recordTitle {
+  font-size: 15px;
+}
+.wantedList details {
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+.wantedList summary {
+  cursor: pointer;
+}
+.wantedList details ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+.wantedActions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 12px;
+  max-width: 45%;
+}
+
 .connections {
   margin: 0;
   padding: 0;
