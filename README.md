@@ -328,7 +328,8 @@ Nearly all the cost of a paper is loading it into Claude and what Claude writes.
   when you ask. Set `ANTHROPIC_SCREEN_MODEL` to the same model as `ANTHROPIC_MODEL` to skip the first
   pass and have Opus rate everything.
 - **Less is written and resent.** The reading notes are short, and with each question only the last two
-  exchanges are sent in full. The paper is never shortened, as quotes must match it word for word.
+  exchanges are sent in full. No part of the paper itself is left out, as quotes must match
+  it word for word; only its list of references loses journals, page numbers and further authors.
 
 **When Claude declines.** Claude's safety checks sometimes stop harmless questions, mostly on papers
 about security, biology, code-breaking or training language models. Every AI feature then asks another
@@ -339,13 +340,12 @@ paper has to be loaded again.
 step is wrong, Claude is asked to put it right before the answer is kept.
 
 **Savings to check.** Ways to spend less or answer better are built behind switches, because each could
-change an answer. Eight are on, after a test on real answers: clearer answers, answers that start at once
-unless they need a calculation, less thinking for the summary, the paper saved for five minutes at a
-time, Think harder on the reading model, a cheaper first pass in the draft check, map papers and themes
+change an answer. Nine are on, after a test on real answers: clearer answers, more complete
+answers, answers that start at once unless they need a calculation, less thinking for the summary, the
+paper saved for five minutes at a time, Think harder on the reading model, a cheaper first pass in the draft check, map papers and themes
 picked by the reading model, and overnight reviews. **AI model**, then **Cost savings to check**, turns
 each one on or off and says what to try and what to watch for. `AI_SAVINGS` in `.env` sets which are on
-until someone changes them there. To hold a new way to answer against the one that is on, with real
-answers:
+until someone changes them there. To compare ways to answer, with real answers:
 
 ```bash
 docker compose exec backend python -m app.compare_savings --estimate   # free: says what it costs
@@ -355,7 +355,9 @@ docker compose exec backend python -m app.compare_savings > savings-check.html
 
 It asks 23 questions about seven papers, five of them hard (prime gaps, black holes, the energy use of
 cells, a randomized algorithm, the philosophy of set theory). `--all` adds 62 about 14 more, from machine
-learning and biology to history and literature. The ways it compares are in `backend/app/new_ways.py`. The page it writes shows today's answer beside each new one.
+learning and biology to history and literature. The ways it compares are in `backend/app/new_ways.py`
+and `ARMS` in `backend/app/compare_savings.py`; D is the one that is on now. The page it writes shows the
+answer from before them beside each new one.
 Correctness is graded against the paper; whether a student could follow is graded separately. It stops at
 $100 in all (`--limit` changes that), keeps what it has paid for, and goes on from there when you run it
 again.

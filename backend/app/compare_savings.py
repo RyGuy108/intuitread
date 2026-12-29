@@ -1,4 +1,4 @@
-"""Do new ways to answer (app.new_ways) do as well as the way that is on now?
+"""Do new ways to answer (app.new_ways) do as well as the way that was on before them?
 
     docker compose exec backend python -m app.compare_savings > savings-check.html
 
@@ -50,7 +50,7 @@ from app.ai.prompts import paper_block
 from app.ai.savings import Saving
 from app.compare_drafts import CHARS_PER_TOKEN, Source, _object, load
 from app.core.config import Settings, get_settings
-from app.new_ways import Complete, QuotesFirst, ShorterPaper, SmallReader, WithExamples
+from app.new_ways import Complete, QuotesFirst, SmallReader, WithExamples
 from app.savings_questions import HARD_PAPERS, NEW_PAPERS, PAPERS, TESTED, Ask, TestPaper
 from app.services.evidence_validator import validate_quotes
 
@@ -74,18 +74,20 @@ class Arm:
 
 
 SMALL = frozenset({Saving.PLAIN_TERMS, Saving.FIVE_MINUTES})
-ON_NOW = Arm(
+BEFORE = Arm(
     "now with 33",
-    "As it is now (33)",
+    "As it was (33)",
     frozenset({Saving.PLAIN_TERMS, Saving.FIVE_MINUTES, Saving.AT_ONCE}),
 )
-# What is on now, and what it is held against.
+# D, which Ryan chose, is what the app does now.
+CHOSEN_ON = BEFORE.on | {Saving.COMPLETE}
+# What was on when these were tested, and what it is held against.
 ARMS = (
-    ON_NOW,
-    Arm("complete", "A. To the point, every fact kept", ON_NOW.on, Complete),
-    Arm("complete, examples", "B. A, with two example answers", ON_NOW.on, WithExamples),
-    Arm("complete, quotes first", "C. A, evidence picked first", ON_NOW.on, QuotesFirst, True),
-    Arm("complete, shorter paper", "D. A, paper in fewer tokens", ON_NOW.on, ShorterPaper, True),
+    BEFORE,
+    Arm("complete", "A. To the point, every fact kept", BEFORE.on, Complete),
+    Arm("complete, examples", "B. A, with two example answers", BEFORE.on, WithExamples),
+    Arm("complete, quotes first", "C. A, evidence picked first", BEFORE.on, QuotesFirst, True),
+    Arm("complete, shorter paper", "D. A, paper in fewer tokens", CHOSEN_ON, own_copy=True),
     Arm("complete, small model", "E. A, smallest model", SMALL, SmallReader, True),
 )
 
@@ -378,10 +380,10 @@ class Comparison:
         asked = Asked(ask, test.title, test.subject)
         about = [test.arxiv_id, ask.question, ask.level]
         missing = [arm for arm in ARMS if not self._kept.has("answer", self._key(arm, about))]
-        copies = {arm.kind: arm for arm in missing if arm.own_copy}
+        copies = [arm for arm in missing if arm.own_copy]
         if len(copies) < len(missing):
-            copies[AnthropicExplainer] = ON_NOW
-        await self._all(self._warm(arm, paper, ask) for arm in copies.values())
+            copies.append(BEFORE)
+        await self._all(self._warm(arm, paper, ask) for arm in copies)
         found: dict[str, Answer] = {}
 
         async def answer(arm: Arm) -> None:
@@ -487,13 +489,13 @@ def estimate(
         total += sum(
             price(small if arm.kind is SmallReader else reader, cache_write_5m=size)
             for arm in ARMS
-            if arm.own_copy or arm is ON_NOW
+            if arm.own_copy or arm is BEFORE
         )
         for _ in test.asks:
             for arm in ARMS:
                 model = small if arm.kind is SmallReader else reader
                 total += price(model, cache_read=size, input=1_500, output=ANSWER_TOKENS)
-                if arm.own_copy or arm is ON_NOW:
+                if arm.own_copy or arm is BEFORE:
                     total += price(model, cache_read=size, output=100)
             shown = 2_000 + 700 * len(ARMS)
             total += price(strong, cache_read=size, input=shown, output=CHECK_TOKENS * len(ARMS))

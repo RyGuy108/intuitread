@@ -8,9 +8,10 @@ import pytest
 
 from app.ai.anthropic_explainer import AnthropicExplainer
 from app.ai.base import ChatRequest, Level, PaperContext
-from app.ai.prompts import NO_THINKING
+from app.ai.prompts import COMPLETE_ANSWER, NO_THINKING
+from app.ai.shorter_paper import shorter
 from app.compare_savings import ARMS, Arm
-from app.new_ways import COMPLETE_ANSWER, WORKED_EXAMPLES, shorter
+from app.new_ways import WORKED_EXAMPLES
 from app.services.evidence_validator import validate_quotes
 from tests.test_ai_costs import HAIKU, OPUS, SONNET
 from tests.test_compare_savings import Claude
