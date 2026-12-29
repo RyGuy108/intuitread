@@ -7543,3 +7543,15 @@ kbd {
 .creditPlans .current td {
   font-weight: 600;
 }
+
+/* What the reader is researching */
+.topicHint {
+  overflow-wrap: anywhere;
+}
+.topicHint strong {
+  color: var(--fg);
+  font-weight: 500;
+}
+.summarySection .topicHint {
+  margin: -4px 0 6px;
+}

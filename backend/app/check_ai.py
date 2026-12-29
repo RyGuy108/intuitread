@@ -59,6 +59,7 @@ from app.ai.base import (
     PrereqRequest,
     ReadingMapRequest,
     Relation,
+    ResearchTopic,
     ReviewPlanRequest,
     ScreenRequest,
     SourcePaper,
@@ -399,8 +400,11 @@ async def run_checks(
     await step("Cite: nothing to find", cite("How were human annotators paid?", None))
 
     async def summary(result: Result) -> None:
-        draft = await explainer.structured_summary(paper, SummaryRequest(Level.UNDERGRAD))
-        found = cite_points(list(paper.pages), draft.points, Level.UNDERGRAD)
+        topic = ResearchTopic(topic="Making translation models cheaper to train")
+        draft = await explainer.structured_summary(
+            paper, SummaryRequest(Level.UNDERGRAD, topic=topic)
+        )
+        found = cite_points(list(paper.pages), draft.points, Level.UNDERGRAD, topic)
         lines: list[str] = []
         for section in SummarySection:
             points = [p for p in found.points if p.section is section]
@@ -475,7 +479,9 @@ async def run_checks(
     await step("Your summary compared with the paper", comparison)
 
     async def guide(result: Result) -> None:
-        draft = await explainer.prerequisites(paper, PrereqRequest(Level.UNDERGRAD))
+        # A topic the paper has nothing on: making something up for it would be the failure.
+        topic = ResearchTopic(topic="Crop rotation in medieval Europe")
+        draft = await explainer.prerequisites(paper, PrereqRequest(Level.UNDERGRAD, topic=topic))
         result.output = "\n".join(
             [draft.overview, ""]
             + [_terms(draft.concepts)]
@@ -484,6 +490,7 @@ async def run_checks(
         )
         body = normalize_title(" ".join(text for _, text in paper.pages)).replace(" ", "")
         cited = [p for p in draft.papers if normalize_title(p.title).replace(" ", "") in body]
+        result.check("claims nothing for a topic it has nothing on", not draft.points)
         result.check("3 to 8 concepts", 3 <= len(draft.concepts) <= 8)
         result.check("every concept has an example", all(c.example for c in draft.concepts))
         result.check("says where the paper needs each", all(c.in_paper for c in draft.concepts))

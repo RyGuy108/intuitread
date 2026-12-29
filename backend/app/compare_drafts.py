@@ -55,6 +55,8 @@ from app.services.structured_summary import StructuredSummary, cite_points
 
 CHEAP_MODEL = "claude-haiku-5-5"
 LEVEL = Level.UNDERGRAD
+# The papers are read for no topic here, so there are no points on one.
+WHOLE_PAPER = [section for section in SummarySection if section is not SummarySection.TOPIC]
 # With fewer papers judged than this, a run says what it saw but not whether the model held up.
 ENOUGH_PAPERS = 5
 
@@ -197,7 +199,7 @@ class Version:
     @property
     def empty_sections(self) -> list[str]:
         written = {point.section for point in self.summary.points} if self.summary else set()
-        return [section.value for section in SummarySection if section not in written]
+        return [section.value for section in WHOLE_PAPER if section not in written]
 
 
 @dataclass
@@ -265,7 +267,7 @@ def cited_papers(paper: PaperContext, guide: PrereqDraft) -> int:
 
 def summary_text(summary: StructuredSummary) -> str:
     parts = []
-    for section in SummarySection:
+    for section in WHOLE_PAPER:
         points = [p for p in summary.points if p.section is section]
         parts.append(f"**{section.value.capitalize()}**\n")
         parts += [f"- {p.text} ({', '.join(c.pages for c in p.citations)})" for p in points] or [

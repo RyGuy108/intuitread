@@ -322,7 +322,17 @@ export interface Folder {
   id: string;
   name: string;
   parent_id: string | null;
+  /** What its papers are read for. Null: go by the name. Empty: no topic. */
+  topic: string | null;
   created_at: string;
+}
+
+/** What the reader is researching when they read a paper. One of the two can be empty. */
+export interface ResearchTopic {
+  /** From the paper's folder. */
+  topic: string;
+  /** Why they saved the paper. */
+  why: string;
 }
 
 /** A repository, dataset or model that goes with a paper. */
@@ -582,12 +592,20 @@ export interface ChatMessage {
   created_at: string;
 }
 
-export type SummarySection = "problem" | "method" | "results" | "limitations";
+export type SummarySection = "topic" | "problem" | "method" | "results" | "limitations";
+
+export interface CitedPoint {
+  section: SummarySection;
+  text: string;
+  citations: Citation[];
+}
 
 /** The paper's problem, method, key results and limitations; every point cited. */
 export interface StructuredSummary {
   level: Level;
-  points: Array<{ section: SummarySection; text: string; citations: Citation[] }>;
+  points: CitedPoint[];
+  /** What the reader was researching when it was written, for its points on that topic. */
+  topic?: ResearchTopic | null;
   /** The terms and ideas the points rest on. */
   terms: Term[];
   /** Written by the cheaper model for first drafts, so a deeper version can be asked for. */
@@ -688,6 +706,10 @@ export interface Prerequisites {
   not_found: string[];
   /** Titles that could not be checked because the lookup services were unreachable. */
   unchecked: string[];
+  /** As in StructuredSummary. */
+  topic?: ResearchTopic | null;
+  /** The places to read closely for that topic. */
+  topic_points?: CitedPoint[];
   /** Both as in StructuredSummary. */
   first_draft?: boolean;
   by_assistant?: boolean;
@@ -1383,6 +1405,9 @@ export const client = {
   createFolder: (name: string, parent_id: string | null) =>
     request<Folder>("/folders", json("POST", { name, parent_id })),
   renameFolder: (id: string, name: string) => request<Folder>(`/folders/${id}`, json("PATCH", { name })),
+  /** Null goes back to the folder's name; "" is no topic. */
+  setFolderTopic: (id: string, topic: string | null) => request<Folder>(`/folders/${id}`, json("PATCH", { topic })),
+  paperTopic: (paperId: string) => request<{ topic: ResearchTopic | null }>(`/papers/${paperId}/topic`),
   deleteFolder: (id: string) => request<void>(`/folders/${id}`, { method: "DELETE" }),
 
   /** The code and data that go with a paper: links in its PDF and those the reader added. */

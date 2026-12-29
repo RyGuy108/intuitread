@@ -42,6 +42,7 @@ from app.api.schemas import (
     PaperOut,
     PaperSummaryOut,
     PaperTextOut,
+    PaperTopicOut,
     PaperUpdate,
 )
 from app.core.config import Settings
@@ -59,6 +60,7 @@ from app.services.markdown_export import paper_markdown
 from app.services.paper_service import create_paper
 from app.services.pdf_fetcher import PdfDownloadError
 from app.services.pdf_text import InvalidPdfError, clean_pages, extract_pdf, printed_details
+from app.services.research_topic import load_topic
 from app.services.wikilinks import (
     LinkResolver,
     excerpt_around_link,
@@ -100,6 +102,8 @@ async def update_folder(folder_id: str, payload: FolderUpdate, session: SessionD
         if await _would_cycle(session, folder_id, payload.parent_id):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "a folder cannot go inside itself")
         folder.parent_id = payload.parent_id
+    if "topic" in payload.model_fields_set:
+        folder.topic = payload.topic
     await session.commit()
     return folder
 
@@ -351,6 +355,12 @@ async def update_paper(paper_id: str, payload: PaperUpdate, session: SessionDep)
     await session.commit()
     await session.refresh(paper)
     return paper
+
+
+@router.get("/papers/{paper_id}/topic", response_model=PaperTopicOut)
+async def paper_topic(paper_id: str, session: SessionDep) -> PaperTopicOut:
+    """The reader's topic, which the Guide and summary are written for."""
+    return PaperTopicOut(topic=await load_topic(session, await load_paper(session, paper_id)))
 
 
 @router.post("/papers/{paper_id}/details/lookup", response_model=PaperDetailsOut)
