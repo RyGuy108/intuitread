@@ -42,6 +42,7 @@ class Saving(StrEnum):
     CLOSE_RATINGS = "close-ratings"
     AT_ONCE = "at-once"
     VISIT = "visit"
+    FOCUSED = "focused"
     ANSWER_CHECK = "answer-check"
 
 
@@ -257,6 +258,15 @@ SAVINGS: dict[Saving, SavingInfo] = {
         "Ask four or five questions in a row about one paper, some about its limits.",
         "It says the paper doesn't cover something it does, or misses a condition stated "
         "elsewhere.",
+    ),
+    Saving.FOCUSED: SavingInfo(
+        36,
+        "Spend the words on the main findings, and explain whatever stays",
+        "Answers give the paper's own main finding for each part of the question first, with its "
+        "number and reason. Side remarks nobody asked for go, and with them the terms that they "
+        "bring along. Every term, table and number that stays is explained where it stands.",
+        "Ask what a paper found and how far to trust it, and read only the answer.",
+        "A limit of the paper that you would have wanted to know, and that is no longer there.",
     ),
 }
 

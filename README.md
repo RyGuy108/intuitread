@@ -359,7 +359,8 @@ biology to history and literature, plus a draft with 20 claims, half of them cha
 page it writes shows today's answer beside each new one. Correctness is graded against the paper;
 whether a student could follow is graded separately. **How quick each one is** times the first word
 and the whole answer, on 22 of the questions, and the draft check. **35, passages kept through a
-visit** asks all questions about a paper in a row and shows what that really cost. **33 with the paper's own
+visit** asks all questions about a paper in a row and shows what that really cost. **36, answers that
+keep to the point** holds a clearer way to answer against what is on now, on all 50 questions. **33 with the paper's own
 reasons** holds the answers as they are now against the quicker ones, before and after the check, on
 the 39 questions that the quicker way answers differently. It stops at $100 in all (`--limit`
 changes that), keeps what it has paid for, and goes on from there when you run it again.

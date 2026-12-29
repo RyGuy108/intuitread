@@ -106,6 +106,8 @@ class Arm:
     quick: str | None = None
     # Whether that model may think first all the same.
     quick_thinks: bool = False
+    # Whether an answer at once lists first what it rests on.
+    plans: bool = False
     # Whether its sums are checked by the app, as they are for a reader.
     sums: bool = False
 
@@ -171,6 +173,11 @@ FRESH = (NOW, AT_ONCE)
 REASONED = Arm("at-once, reasons", AT_ONCE.on, sums=True)
 # Whole visits: every question about a paper, one after the other, from the passages picked so far.
 VISIT = Arm(Saving.VISIT.value, NOW.on | {Saving.VISIT}, sums=True)
+# 33 as it is on now, asked anew beside answers that keep to the point: at once, or after a list.
+ON_NOW = Arm("now with 33", AT_ONCE.on, sums=True)
+FOCUSED = Arm(Saving.FOCUSED.value, AT_ONCE.on | {Saving.FOCUSED}, sums=True)
+FOCUSED_PLAN = Arm("focused, list first", FOCUSED.on, sums=True, plans=True)
+CLEARER = (ON_NOW, FOCUSED, FOCUSED_PLAN)
 # The draft check is timed so many times each way: one run says little.
 DRAFT_RUNS = 3
 # Today's two answers as they were graded beside those.
@@ -563,6 +570,8 @@ class Results:
     again: list[Asked] = field(default_factory=list)
     # Every question once more, in a visit (VISIT) beside what is there in NOW and in 33.
     visits: list[Asked] = field(default_factory=list)
+    # Every question in the ways of CLEARER.
+    clearer: list[Asked] = field(default_factory=list)
     lists: list[Asked] = field(default_factory=list)
     versus: list[Versus] = field(default_factory=list)
     # The claims of the draft check, and what each way of checking said of them.
@@ -728,6 +737,7 @@ class Comparison:
         self.results.fresh.sort(key=lambda a: order[a.title])
         self.results.again.sort(key=lambda a: order[a.title])
         self.results.visits.sort(key=lambda a: order[a.title])
+        self.results.clearer.sort(key=lambda a: order[a.title])
         return self.results
 
     def _problem(self, about: str, error: AIProviderError) -> None:
@@ -760,6 +770,7 @@ class Comparison:
             explainer.quick_model = arm.quick
             explainer.quick_thinks = arm.quick_thinks
             explainer.checks_sums = arm.sums
+            explainer.plans = arm.plans
             started = time.monotonic()
             try:
                 text, quotes, note = await make(explainer)
@@ -849,6 +860,8 @@ class Comparison:
             self.results.again.append(asked)
             await self._prove(test, paper, asked, (REASONED,))
         await self._visit(test, paper)
+        for ask in (*timed_asks(test), *fresh_asks(test)):
+            self.results.clearer.append(await self._beside(test, paper, ask, CLEARER, "clearer"))
 
     async def _visit(self, test: TestPaper, paper: PaperContext) -> None:
         """All questions about a paper as one visit, graded beside the answers that are there."""
@@ -1450,6 +1463,11 @@ def estimate(
             total += price(reader, cache_write_5m=6_000, cache_read=10_000, output=ANSWER_TOKENS)
             total += 0.003 + price(strong, input=2_800, output=FOLLOW_TOKENS)
             total += price(strong, cache_read=size, input=2_800, output=CHECK_TOKENS * 2 // 3)
+            # Three ways once more, and the judge on them.
+            total += price(reader, cache_write_5m=size // 3, output=400)
+            total += 3 * price(reader, cache_read=size, output=ANSWER_TOKENS)
+            total += price(strong, cache_read=size, input=2_800, output=CHECK_TOKENS * 2 // 3)
+            total += price(strong, cache_write_5m=size // 3, input=2_800, output=FOLLOW_TOKENS)
         total += price(strong, cache_write_5m=size)
         if at < DRAFTED:
             total += price(reader, cache_write_5m=size, output=2 * 2_600)

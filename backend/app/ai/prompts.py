@@ -286,6 +286,35 @@ REASONS_GIVEN = (
     "gives no reason, say so, or mark yours as your own guess. Take every number, sign and "
     "condition from the place in the paper where it stands, not from memory."
 )
+# With Saving.FOCUSED, in the chat. In tests, remarks added at the end were where answers went wrong
+# and lost their readers, while a main finding of the paper was sometimes left out.
+FOCUSED_ANSWER = (
+    "Spend your words on what was asked.\n"
+    "- For each part of the question, give first the paper's own main finding on it, with its "
+    "number and the reason the paper gives. Then give the evidence, and the condition or limit "
+    "that matters most to this answer. Look for that limit in the paper before you think of one "
+    "yourself.\n"
+    "- Stop there. Leave out further remarks, neighbouring results and details of the method that "
+    "the answer does not need. When the reader asks for a judgement, add your own only where it "
+    "would change their mind, at most two, and only when you can name the exact line, table or "
+    "equation of the paper that it rests on.\n"
+    "- Every method, test, dataset, symbol or label you mention costs the reader effort. If the "
+    "answer stands without it, leave it out. If not, say in a few plain words what it is and "
+    "what it is for, right there. Never list several of them by name alone.\n"
+    "- Say what a number means for the question: which way is better, how large that is, and, "
+    "for a coefficient or score, what it comes to in everyday units.\n"
+    "- Put a reference to a section, table or figure in brackets after a sentence that is "
+    "complete without it.\n"
+    "- One new idea to a sentence. Say why each step follows from the one before it."
+)
+# In place of NO_THINKING, to see whether a short list is worth its time.
+PLAN_FIRST = (
+    "Keep your thinking to one list of at most 60 words, and write no draft in it: for each part "
+    "of the question, the page and the finding, number or condition of the paper that settles it, "
+    "and the strongest limit the paper states. Then write the answer from it. The one exception "
+    "is arithmetic that takes several steps: always work that out in your thinking, using only "
+    "numbers."
+)
 # With Saving.ANSWER_CHECK: for the small model, which sees the whole paper and the answer.
 CHECK_ANSWER_PROMPT = (
     "You check an answer that was written about a paper, before a student relies on it. The paper "

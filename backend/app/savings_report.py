@@ -21,10 +21,14 @@ from app.compare_savings import (
     BEFORE_TIMED,
     BRIEF,
     BRIEF_LATER,
+    CLEARER,
+    FOCUSED,
+    FOCUSED_PLAN,
     HARD_NEW,
     HARD_TODAY,
     LATER,
     NOW,
+    ON_NOW,
     PICKS,
     PICKS_MORE,
     PLAIN_AGAIN,
@@ -343,31 +347,48 @@ def sides() -> list[Side]:
         ),
     )
     visit = SAVINGS[Saving.VISIT]
-    made[:0] = [
-        Side(
-            VISIT.name,
-            f"{visit.number}. {visit.title}",
-            f"{visit.change} {now}",
-            NOW.name,
-            VISIT.name,
-            None,
-            FIVE,
-            _visit,
-        ),
-        Side(
-            REASONED.name,
-            f"{at_once.number}, with the paper's own reasons",
-            f"{at_once.change} It is told to give only the reasons that the paper gives. {now}",
-            NOW.name,
-            REASONED.name,
-            None,
-            FIVE,
-            _visit,
-        ),
-    ] + [
-        Side(new, f"{info.number}. {info.title}{more}", change, today, new, None, FIVE, _visit)
-        for info, new, more, change, today in timed
-    ]
+    focused = SAVINGS[Saving.FOCUSED]
+    made[:0] = (
+        [
+            Side(
+                arm.name,
+                f"{focused.number}. {focused.title}{more}",
+                f"{focused.change} Today is 33, which is on now.",
+                ON_NOW.name,
+                arm.name,
+                None,
+                FIVE,
+                _visit,
+            )
+            for arm, more in ((FOCUSED, ""), (FOCUSED_PLAN, ", with a short list first"))
+        ]
+        + [
+            Side(
+                VISIT.name,
+                f"{visit.number}. {visit.title}",
+                f"{visit.change} {now}",
+                NOW.name,
+                VISIT.name,
+                None,
+                FIVE,
+                _visit,
+            ),
+            Side(
+                REASONED.name,
+                f"{at_once.number}, with the paper's own reasons",
+                f"{at_once.change} It is told to give only the reasons that the paper gives. {now}",
+                NOW.name,
+                REASONED.name,
+                None,
+                FIVE,
+                _visit,
+            ),
+        ]
+        + [
+            Side(new, f"{info.number}. {info.title}{more}", change, today, new, None, FIVE, _visit)
+            for info, new, more, change, today in timed
+        ]
+    )
     return made
 
 
@@ -568,6 +589,59 @@ def _again_section(results: Results) -> str:
     )
 
 
+_CLEARER = {
+    ON_NOW.name: "As it is now (33)",
+    FOCUSED.name: "36, to the point",
+    FOCUSED_PLAN.name: "36, with a short list first",
+}
+
+
+def _clearer_section(results: Results) -> str:
+    """36: whether answers get better at no more cost or time."""
+    pool = results.clearer
+    if not pool:
+        return ""
+    rows, listed = [], []
+    for arm in CLEARER:
+        name, total = arm.name, tally(pool, arm.name)
+        followed = [asked.followed[name] for asked in pool if name in asked.followed]
+        lost = _average([len(f.unexplained) for f in followed])
+        rows.append(
+            f"<tr><td>{_CLEARER[name]}</td><td>{total.right} of {total.facts}</td>"
+            f"<td>{total.wrong}</td><td>{total.mistakes}</td><td>{lost:.1f}</td>"
+            f"<td>{sum(f.high_schooler == 'all' for f in followed)}</td>"
+            f"<td>{total.high_schooler} of {total.judged}</td>"
+            f"<td>{sum(f.undergraduate == 'all' for f in followed)} of {len(followed)}</td></tr>"
+        )
+        for asked in pool:
+            checked = asked.checked.get(name)
+            if checked is None:
+                continue
+            verdicts = {fact.number: fact.verdict for fact in checked.facts}
+            notes = [
+                f"<b>Mistake</b> {esc(m.claim)} <i>In truth:</i> {esc(m.truth)}"
+                for m in checked.mistakes
+            ] + [
+                f"<b>Left out or wrong</b> {esc(fact)}"
+                for n, fact in enumerate(asked.ask.facts, 1)
+                if verdicts.get(n) != "right"
+            ]
+            if notes:
+                items = "".join(f"<li>{note}</li>" for note in notes)
+                listed.append(f"<p>{_CLEARER[name]}: {esc(asked.ask.question)}</p><ul>{items}</ul>")
+    return (
+        '<section class="saving" id="clearer"><h2>36, answers that keep to the point</h2>'
+        "<p>Every question, calculations too, asked in each way at the same moment. Better means "
+        "more facts, fewer mistakes and fewer unexplained terms, with no more time or cost.</p>"
+        f"{_speed_table(pool, tuple(_CLEARER.items()))}"
+        '<div class="wide"><table><tr><th>Answers</th><th>Facts right</th><th>Facts wrong</th>'
+        "<th>Mistakes</th><th>Unexplained terms in each (at most 6 are listed)</th>"
+        "<th>High schooler follows all</th><th>High schooler follows most or all</th>"
+        f"<th>Undergraduate follows all</th></tr>{''.join(rows)}</table></div>"
+        f"{''.join(listed)}</section>"
+    )
+
+
 def _visit_section(results: Results) -> str:
     """35: every question again, each paper's as one visit."""
     if not results.visits:
@@ -665,6 +739,8 @@ def _beside(before: float, now: float) -> str:
 def _pool(results: Results, side: Side) -> list[Asked]:
     if side.key == REASONED.name:
         return results.again
+    if side.key in (FOCUSED.name, FOCUSED_PLAN.name):
+        return results.clearer
     if side.key == VISIT.name:
         return results.visits
     return results.lists if side.key == Saving.LIST_CHAT.value else results.asked
@@ -1051,12 +1127,20 @@ def report(results: Results, spent: float, limit: float, reader: str, strong: st
     blocks: dict[str, str] = {}
     ids: dict[tuple[int, str], str] = {}
     for n, asked in enumerate(
-        [*results.asked, *results.fresh, *results.again, *results.visits, *results.lists]
+        [
+            *results.asked,
+            *results.fresh,
+            *results.again,
+            *results.visits,
+            *results.clearer,
+            *results.lists,
+        ]
     ):
         for arm in asked.answers:
             ids[id(asked), arm] = key = f"a{n}-{arm.replace(' ', '-')}"
             blocks[key] = _answer(asked, arm)
     sections = [
+        _clearer_section(results),
         _visit_section(results),
         _again_section(results),
         _fresh_section(results),
