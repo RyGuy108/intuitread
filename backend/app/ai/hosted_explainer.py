@@ -565,6 +565,8 @@ class HostedExplainer(ABC):
     _turn_effort = False
     # Whether work can be left for the night, at half the price (app.ai.overnight).
     can_wait = False
+    # The fields of what is written on a paper, in the order they are written.
+    output_schema = OUTPUT_SCHEMA
 
     def __init__(
         self,
@@ -640,8 +642,8 @@ class HostedExplainer(ABC):
         # chat answers share one history.
         everyday = not request.hard and not request.attachments
         asked = chat_instruction(request, plain=self._plain)
-        if everyday and Saving.FOCUSED in self.savings:
-            asked += f"\n\n{FOCUSED_ANSWER}"
+        if everyday and self.answer_rules:
+            asked += f"\n\n{self.answer_rules}"
         at_once = everyday and Saving.AT_ONCE in self.savings and not needs_working_out(request)
         if at_once:
             # After the question, so that the saved copy of the paper stays as it is.
@@ -689,7 +691,7 @@ class HostedExplainer(ABC):
                 self._reader_model,
                 self._paper_system(paper, self._everyday_keep),
                 Question("Reply with an empty answer."),
-                OUTPUT_SCHEMA,
+                self.output_schema,
                 Task.KEEP_READY,
                 paper_id=paper_id,
                 max_tokens=self._least_tokens,
@@ -968,6 +970,11 @@ class HostedExplainer(ABC):
         return Saving.PLAIN_TERMS in self.savings
 
     @property
+    def answer_rules(self) -> str:
+        """What a chat answer keeps to, besides its level."""
+        return FOCUSED_ANSWER if Saving.FOCUSED in self.savings else ""
+
+    @property
     def _everyday_keep(self) -> Keep:
         """For the copy of a paper that everyday questions read."""
         return Keep.SHORT if Saving.FIVE_MINUTES in self.savings else Keep.LONG
@@ -1067,7 +1074,7 @@ class HostedExplainer(ABC):
         try:
             return await self._send_as(
                 Output,
-                OUTPUT_SCHEMA,
+                self.output_schema,
                 self._paper_system(paper, keep),
                 question,
                 task,
