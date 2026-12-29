@@ -53,7 +53,7 @@ def _give(client: TestClient, user_id: str, credits: float) -> None:
 
 def test_plans_have_the_credits_their_budgets_pay_for() -> None:
     assert {name: plan.credits for name, plan in PLANS.items()} == {
-        "free": 75,
+        "free": 100,
         "plus": 525,
         "pro": 1155,
         "max": 3063,
@@ -127,17 +127,17 @@ def test_extra_credits_are_used_only_after_the_plans(client: TestClient) -> None
         found = client.get(f"{API}/account/usage", headers=signed).json()
         return found["used"], found["included"], found["extra"], found["left"]
 
-    _run(user_id, lambda: log.record(_use(70)))
-    assert usage() == (70, 75, 20, 25)
+    _run(user_id, lambda: log.record(_use(95)))
+    assert usage() == (95, 100, 20, 25)
     # Five from the plan, seven of the extra ones.
     _run(user_id, lambda: log.record(_use(12)))
-    assert usage() == (82, 75, 13, 13)
+    assert usage() == (107, 100, 13, 13)
     _run(user_id, lambda: limits.allow("paper"))
     _run(user_id, lambda: log.record(_use(30)))
-    assert usage() == (112, 75, 0, 0)
+    assert usage() == (137, 100, 0, 0)
 
     async def refused() -> None:
-        with pytest.raises(AILimitError, match="all 75 credits of the Free plan"):
+        with pytest.raises(AILimitError, match="all 100 credits of the Free plan"):
             await limits.allow("paper")
 
     _run(user_id, refused)

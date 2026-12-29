@@ -36,7 +36,7 @@ in dollars; one credit is one cent of what the AI costs you.
 
 | Plan | New papers a month | Credits a month | Which cost you at most | Check a draft |
 |---|---|---|---|---|
-| Free | 5 | 75 | $0.75 | No |
+| Free | 5 | 100 | $1.00 | No |
 | Plus | 30 | 525 | $5.25 | Yes |
 | Pro | 66 | 1,155 | $11.55 | Yes |
 | Max | 175 | 3,063 | $30.63 | Yes |
