@@ -203,6 +203,11 @@ def _split(lines: Sequence[str]) -> list[_Entry]:
     return entries
 
 
+def split_references(lines: Sequence[str]) -> list[tuple[str, str | None]]:
+    """The entries of a reference list, each with the number or label it is cited by."""
+    return [(entry.text, entry.key) for entry in _split(lines)]
+
+
 def _starts_with_names(line: str) -> bool:
     """Whether a line opens the way an entry does: "Vaswani, A.", "Ashish Vaswani, Noam"."""
     head = re.split(r",|\s(?:and|&)\s|\.\s|\s\(|\s(?:19|20)\d{2}", line, maxsplit=1)[0]

@@ -1092,3 +1092,308 @@ NEW_PAPERS = (
         ),
     ),
 )
+
+# Harder papers, dense with technical language, that the rules in ``app.new_ways`` were not written
+# with in mind. As with the ones above, nothing has to be calculated.
+HARD_PAPERS = (
+    TestPaper(
+        "1311.4600",
+        "Small gaps between primes",
+        "number theory",
+        (
+            Ask(
+                "What does this paper establish about gaps between primes, what was known before, "
+                "and what is still only a guess?",
+                N,
+                (
+                    "There are infinitely many pairs of neighbouring primes that are at most 600 "
+                    "apart.",
+                    "Zhang had been the first to give any finite bound, 70 million, and the "
+                    "polymath project had brought it down to 4680.",
+                    "If the Elliott-Halberstam conjecture is assumed, the bound falls to 12.",
+                    "The same holds for more primes: for every number m there are infinitely "
+                    "often m + 1 primes in an interval of bounded length.",
+                    "The prime k-tuples conjecture itself, of which twin primes are a case, is "
+                    "not known for any k above 1.",
+                ),
+            ),
+            Ask(
+                "What is the one new idea that gets past the barrier of earlier work, and why "
+                "does it help so much?",
+                A,
+                (
+                    "The weights that pick out promising numbers n may depend on the divisors of "
+                    "each n + h_i separately, where the GPY method used only the divisors of "
+                    "their product.",
+                    "This beats the earlier weights by an arbitrarily large factor once k is "
+                    "large enough.",
+                    "The GPY method needs primes with a level of distribution above 1/2, and just "
+                    "fails with what is known.",
+                    "The new method works with any positive level of distribution, so the "
+                    "Bombieri-Vinogradov theorem (every level below 1/2) is enough, without "
+                    "Zhang's results.",
+                    "The idea is not wholly new: Selberg had suggested such weights, and Goldston "
+                    "and Yildirim had tried them in a more restricted form.",
+                ),
+            ),
+            Ask(
+                "How does the argument turn a statement about the quantity M_k into the bound of "
+                "600? And which part of it rests on a machine?",
+                X,
+                (
+                    "If the primes have level of distribution theta, at least theta times M_k "
+                    "over 2, rounded up, of the numbers n + h_i are prime for infinitely many n.",
+                    "M_105 is above 4 and theta can be taken just below 1/2, so the product is "
+                    "above 1 and at least two of the numbers are prime.",
+                    "There is an admissible set of 105 numbers whose largest and smallest differ "
+                    "by 600, found by computer (Engelsma).",
+                    "The bound on M_105 comes from the largest eigenvalue, about 4.002, of a "
+                    "problem with 42 by 42 matrices, solved by machine.",
+                    "The author says that 600 is not the best that can be had: more calculation, "
+                    "or Zhang's ideas, should lower it.",
+                ),
+            ),
+        ),
+    ),
+    TestPaper(
+        "0708.4025",
+        "Black holes as mirrors: quantum information in random subsystems",
+        "theoretical physics",
+        (
+            Ask(
+                "Why do the authors call an old black hole a mirror? What comes back out, and "
+                "after how long?",
+                M,
+                (
+                    "Old means past the half-way point: at least half of its initial entropy has "
+                    "been radiated away.",
+                    "Whatever k qubits are thrown in can be recovered once only a few more than k "
+                    "qubits have come out as radiation.",
+                    "It works because the inside is by then almost maximally entangled with the "
+                    "radiation given off before, which the observer (Bob) has collected.",
+                    "The time is of order k times the radius, or the radius times its logarithm "
+                    "(r_S log r_S), whichever is larger.",
+                    "It assumes that Bob has unlimited control over the radiation, and that the "
+                    "black hole's dynamics keep information and mix it rapidly.",
+                ),
+            ),
+            Ask(
+                "What changes if the black hole is still young, and what does the paper add to "
+                "what Don Page had already seen?",
+                A,
+                (
+                    "Information thrown into a young black hole stays hidden until half of the "
+                    "entropy has been radiated, and then comes out quickly.",
+                    "At that point any k qubits of interest can be recovered almost at once, but "
+                    "not more than k of them.",
+                    "Page had found that information stays hidden until the half-way point and "
+                    "then comes out at a constant rate.",
+                    "Page followed the entanglement of the whole black hole with its "
+                    "surroundings; this paper asks when a chosen, fixed amount of information can "
+                    "be recovered.",
+                    "What makes the step possible is the theory of quantum error correction (the "
+                    "capacity of the quantum erasure channel), which came after Page's work.",
+                ),
+            ),
+            Ask(
+                "How shaky is the claim that the information gets scrambled fast enough, and why "
+                "must it not happen any faster?",
+                X,
+                (
+                    "Treating the inside as a random unitary transformation is not realistic, "
+                    "because a typical one needs a circuit of exponential size.",
+                    "Much smaller circuits (approximate 2-designs) encode well enough, and give a "
+                    "scrambling time of order r_S log r_S.",
+                    "The estimate rests on speculative assumptions about the dynamics at the "
+                    "stretched horizon, as there is no full theory of quantum gravity to check it "
+                    "with.",
+                    "If it came out sooner, Bob could decode it, jump in and find a second copy, "
+                    "which would be a verifiable cloning of a quantum state.",
+                    "The lower limit from that argument is also of order r_S log r_S, so that the "
+                    "two are only just compatible.",
+                    "The no-cloning argument leaves out the time that Bob needs for decoding, "
+                    "which may be very long.",
+                ),
+            ),
+        ),
+    ),
+    TestPaper(
+        "1203.5426",
+        "The Energetic Costs of Cellular Computation",
+        "cell biology and thermodynamics",
+        (
+            Ask(
+                "How does a cell take stock of its surroundings here, and why does that cost "
+                "energy?",
+                N,
+                (
+                    "The cell estimates how much of a chemical (a ligand) there is around it.",
+                    "A receptor switches between on and off as the chemical binds and lets go, "
+                    "and while it is on it activates a protein inside the cell much faster.",
+                    "The number of activated proteins is the cell's memory of the concentration, "
+                    "and it is erased as the proteins are inactivated.",
+                    "Erasing a memory costs energy, by Landauer's principle.",
+                    "Without any energy use the number of activated proteins would say nothing "
+                    "about the concentration.",
+                ),
+            ),
+            Ask(
+                "The power goes to zero as the memory is erased ever more slowly. So can a cell "
+                "learn for free?",
+                A,
+                (
+                    "No: the energy for one measurement, which is the power times the measuring "
+                    "time, goes up as the erasure gets slower.",
+                    "Slower erasure means a longer measuring time, and so less uncertainty about "
+                    "the concentration.",
+                    "With no erasure at all there is no steady state, and the theory no longer "
+                    "applies.",
+                    "The energy use is zero only when the activation rates in the on and off "
+                    "state are equal, and then the uncertainty is infinite.",
+                ),
+            ),
+            Ask(
+                "How far does the story about dormant spores follow from the model, and what did "
+                "the authors leave out?",
+                X,
+                (
+                    "In one current model, spores add up a signal and germinate once a threshold "
+                    "is reached, which matches the limit of almost no erasure (k1 near zero).",
+                    "The authors suggest that spores may do so because energy is so scarce, and "
+                    "not because it is the best strategy.",
+                    "It is a suggestion from the model: the paper has no measurements on spores.",
+                    "Only a constant concentration and steady states are treated, not signals "
+                    "that change over time or gradients.",
+                    "The network has two components and is simplified: proteins are taken to be "
+                    "abundant, and saturation is ignored.",
+                    "Better strategies, such as maximum likelihood, are said to be likely to need "
+                    "more energy, but this is not worked out.",
+                ),
+            ),
+        ),
+    ),
+    TestPaper(
+        "0903.0544",
+        "A constructive proof of the general Lovasz Local Lemma",
+        "theory of algorithms",
+        (
+            Ask(
+                "What does this algorithm do, and what was missing from Lovasz's lemma before it?",
+                N,
+                (
+                    "The lemma says that all bad events can be avoided at once when each is "
+                    "unlikely enough and depends on few of the others.",
+                    "Its original argument only shows that such a choice exists, and gives no "
+                    "efficient way to find it.",
+                    "The algorithm starts with random values, picks any bad event that happens, "
+                    "draws new values for only the variables of that event, and repeats until "
+                    "none happens.",
+                    "Earlier algorithms, from Beck's on, worked only under stricter conditions "
+                    "than the lemma itself.",
+                    "The new one covers almost all known uses: the events must be determined by "
+                    "independent random variables.",
+                ),
+            ),
+            Ask(
+                "Redrawing the values for one event could break others again and again. Why does "
+                "the process still end quickly?",
+                A,
+                (
+                    "Each redraw is given a witness tree, which records the earlier redraws that "
+                    "led to it.",
+                    "The chance that a given tree appears is at most the product of the "
+                    "probabilities of the events in it.",
+                    "The trees are compared with a random branching process (Galton-Watson), "
+                    "whose chances for the different trees add up to at most one.",
+                    "So an event A is redrawn at most x(A)/(1 - x(A)) times on average, and the "
+                    "total is at most the sum of these.",
+                    "It does not matter which of the violated events is picked at each step.",
+                ),
+            ),
+            Ask(
+                "What do they pay for the parallel version and for the version without "
+                "randomness, and what stays open?",
+                X,
+                (
+                    "Both need slightly stronger limits on the probabilities, by a factor of 1 - "
+                    "epsilon.",
+                    "The parallel version then takes an expected number of steps that is only "
+                    "logarithmic, of order 1/epsilon times the logarithm of the sum of x(A)/(1 - "
+                    "x(A)).",
+                    "The version without randomness also needs a constant limit on how many "
+                    "others each event depends on, and conditional probabilities that can be "
+                    "worked out in polynomial time.",
+                    "It runs in polynomial time.",
+                    "It is open whether the randomness can be removed when the number of "
+                    "dependencies has no limit.",
+                    "For the lopsided version of the lemma they found no effective way to run it "
+                    "in parallel.",
+                ),
+            ),
+        ),
+    ),
+    TestPaper(
+        "1203.4026",
+        "Is the dream solution of the continuum hypothesis attainable?",
+        "philosophy of mathematics",
+        (
+            Ask(
+                "What is a 'dream solution', and why does Hamkins think that nobody will ever "
+                "find one?",
+                M,
+                (
+                    "It has two steps: a new axiom that everyone finds obviously true, and then "
+                    "an argument from it that the continuum hypothesis (CH) is true, or that it "
+                    "is false.",
+                    "Set theorists have long experience with worlds of sets in which CH holds and "
+                    "others in which it fails, and both seem perfectly legitimate.",
+                    "So as soon as a principle is seen to settle CH, it no longer looks obviously "
+                    "true: success in the second step undermines the first.",
+                    "CH can be switched on and off by moving to a larger universe (forcing), like "
+                    "a light switch.",
+                ),
+            ),
+            Ask(
+                "What is the story with the darts meant to show, and is it a fair test of "
+                "Hamkins's prediction?",
+                A,
+                (
+                    "Freiling's axiom of symmetry: if every real number is given a countable set "
+                    "of reals, there are two numbers of which neither lies in the other's set.",
+                    "Two darts thrown one after the other are meant to make that obvious, as each "
+                    "will almost surely miss the other's countable set.",
+                    "The axiom turns out to be equivalent to CH being false, so it follows the "
+                    "dream solution's two steps exactly.",
+                    "It was not accepted: mathematicians objected that it takes for granted that "
+                    "certain sets can be measured, knowing from experience how badly sets can "
+                    "behave.",
+                    "It is now mostly seen as another way of saying that CH is false, or as a "
+                    "warning about sets that can't be measured.",
+                    "What people thought of it is reported largely from Hamkins's own experience, "
+                    "not from a survey.",
+                ),
+            ),
+            Ask(
+                "Is saying that CH is already settled an answer, or a way of giving up? What "
+                "would change Hamkins's mind?",
+                X,
+                (
+                    "On the multiverse view there are many universes of sets, each as real as the "
+                    "others.",
+                    "The answer to CH is then the detailed knowledge of where it holds and fails, "
+                    "and how to bring about either.",
+                    "This keeps the claim that sets are real and gives up the claim that there is "
+                    "only one universe of them.",
+                    "Others, such as Isaacson and Martin, hold that CH is a definite question, "
+                    "from arguments that the universe of sets is unique.",
+                    "Whoever claims a definite answer must also explain away, as an illusion, the "
+                    "experience with worlds where the opposite holds.",
+                ),
+            ),
+        ),
+    ),
+)
+
+# What a run asks about: the hard papers, and of the others a physics paper and a critical essay, so
+# that a way that only helps with hard papers shows.
+TESTED = (*HARD_PAPERS, NEW_PAPERS[1], NEW_PAPERS[3])

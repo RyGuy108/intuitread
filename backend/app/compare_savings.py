@@ -1,4 +1,4 @@
-"""Do new ways to answer (app.ai.savings) do as well as the way that is on now?
+"""Do new ways to answer (app.new_ways) do as well as the way that is on now?
 
     docker compose exec backend python -m app.compare_savings > savings-check.html
 
@@ -50,7 +50,8 @@ from app.ai.prompts import paper_block
 from app.ai.savings import Saving
 from app.compare_drafts import CHARS_PER_TOKEN, Source, _object, load
 from app.core.config import Settings, get_settings
-from app.savings_questions import NEW_PAPERS, PAPERS, Ask, TestPaper
+from app.new_ways import Complete, QuotesFirst, ShorterPaper, SmallReader, WithExamples
+from app.savings_questions import HARD_PAPERS, NEW_PAPERS, PAPERS, TESTED, Ask, TestPaper
 from app.services.evidence_validator import validate_quotes
 
 # For all runs together. The estimate printed before each run says what it adds.
@@ -67,16 +68,26 @@ class Arm:
     name: str
     title: str
     on: frozenset[Saving]
+    kind: type[AnthropicExplainer] = AnthropicExplainer
+    # Whether it can't read the copy of the paper that the first way loaded.
+    own_copy: bool = False
 
 
+SMALL = frozenset({Saving.PLAIN_TERMS, Saving.FIVE_MINUTES})
 ON_NOW = Arm(
     "now with 33",
     "As it is now (33)",
     frozenset({Saving.PLAIN_TERMS, Saving.FIVE_MINUTES, Saving.AT_ONCE}),
 )
-FOCUSED = Arm(Saving.FOCUSED.value, "36, to the point", ON_NOW.on | {Saving.FOCUSED})
 # What is on now, and what it is held against.
-ARMS = (ON_NOW, FOCUSED)
+ARMS = (
+    ON_NOW,
+    Arm("complete", "A. To the point, every fact kept", ON_NOW.on, Complete),
+    Arm("complete, examples", "B. A, with two example answers", ON_NOW.on, WithExamples),
+    Arm("complete, quotes first", "C. A, evidence picked first", ON_NOW.on, QuotesFirst, True),
+    Arm("complete, shorter paper", "D. A, paper in fewer tokens", ON_NOW.on, ShorterPaper, True),
+    Arm("complete, small model", "E. A, smallest model", SMALL, SmallReader, True),
+)
 
 
 class Answer(BaseModel):
@@ -366,8 +377,11 @@ class Comparison:
         """A question answered in every way at one moment, timed and graded together."""
         asked = Asked(ask, test.title, test.subject)
         about = [test.arxiv_id, ask.question, ask.level]
-        if not all(self._kept.has("answer", self._key(arm, about)) for arm in ARMS):
-            await self._warm(paper, ask)
+        missing = [arm for arm in ARMS if not self._kept.has("answer", self._key(arm, about))]
+        copies = {arm.kind: arm for arm in missing if arm.own_copy}
+        if len(copies) < len(missing):
+            copies[AnthropicExplainer] = ON_NOW
+        await self._all(self._warm(arm, paper, ask) for arm in copies.values())
         found: dict[str, Answer] = {}
 
         async def answer(arm: Arm) -> None:
@@ -385,7 +399,7 @@ class Comparison:
 
     async def _answer(self, arm: Arm, paper: PaperContext, ask: Ask) -> Answer:
         uses: list[AIUse] = []
-        explainer = self._build(AnthropicExplainer, arm.on, uses)
+        explainer = self._build(arm.kind, arm.on, uses)
         heard: list[float] = []
 
         def on_text(_: str) -> None:
@@ -414,9 +428,9 @@ class Comparison:
             note=note,
         )
 
-    async def _warm(self, paper: PaperContext, ask: Ask) -> None:
+    async def _warm(self, arm: Arm, paper: PaperContext, ask: Ask) -> None:
         """Load the paper, so that no way is timed doing it."""
-        ready = self._build(AnthropicExplainer, ON_NOW.on, [])
+        ready = self._build(arm.kind, arm.on, [])
         with suppress(AIRefusedError):  # then the answer is timed as it comes
             await ready.chat(paper, ChatRequest("What is this about, in one line?", ask.level))
 
@@ -452,11 +466,14 @@ class Comparison:
         await self._all([check_it(), follow_it()])
 
 
-# For the estimate: tokens written, thinking included, guessed from earlier runs with real Claude.
-ANSWER_TOKENS, CHECK_TOKENS, FOLLOW_TOKENS = 1_300, 3_000, 1_750
+# For the estimate: tokens written for each answer, thinking included. Set so that the run of Dec 29
+# comes out a little above the $2.59 that it cost.
+ANSWER_TOKENS, CHECK_TOKENS, FOLLOW_TOKENS = 1_300, 600, 300
 
 
-def estimate(papers: Sequence[tuple[TestPaper, PaperContext]], reader: str, strong: str) -> float:
+def estimate(
+    papers: Sequence[tuple[TestPaper, PaperContext]], reader: str, strong: str, small: str
+) -> float:
     """About what a whole run costs in US dollars, when nothing of it is finished."""
 
     def price(model: str, **tokens: int) -> float:
@@ -465,13 +482,22 @@ def estimate(papers: Sequence[tuple[TestPaper, PaperContext]], reader: str, stro
     total = 0.0
     for test, paper in papers:
         size = round(sum(len(text) for _, text in paper.pages) / CHARS_PER_TOKEN)
-        total += price(reader, cache_write_5m=size) + price(strong, cache_write_5m=size)
+        total += price(strong, cache_write_5m=size)
+        # The first way loads the paper for those that share its copy.
+        total += sum(
+            price(small if arm.kind is SmallReader else reader, cache_write_5m=size)
+            for arm in ARMS
+            if arm.own_copy or arm is ON_NOW
+        )
         for _ in test.asks:
-            # Now and then the copy is gone by the time of the next question.
-            total += price(reader, cache_write_5m=size // 3, output=400)
-            total += len(ARMS) * price(reader, cache_read=size, output=ANSWER_TOKENS)
-            total += price(strong, cache_read=size, input=2_000, output=CHECK_TOKENS)
-            total += price(strong, cache_write_5m=size // 3, input=2_000, output=FOLLOW_TOKENS)
+            for arm in ARMS:
+                model = small if arm.kind is SmallReader else reader
+                total += price(model, cache_read=size, input=1_500, output=ANSWER_TOKENS)
+                if arm.own_copy or arm is ON_NOW:
+                    total += price(model, cache_read=size, output=100)
+            shown = 2_000 + 700 * len(ARMS)
+            total += price(strong, cache_read=size, input=shown, output=CHECK_TOKENS * len(ARMS))
+            total += price(strong, input=shown, output=FOLLOW_TOKENS * len(ARMS))
     return total
 
 
@@ -545,13 +571,16 @@ def main() -> int:
         say("This needs a Claude API key, in ANTHROPIC_API_KEY or under AI model in the app.")
         return 2
     kept = Kept(settings.storage_dir / "savings-test", args.limit)
-    tests: Sequence[TestPaper] = (*NEW_PAPERS, *PAPERS) if args.all else NEW_PAPERS
+    tests: Sequence[TestPaper] = (*HARD_PAPERS, *NEW_PAPERS, *PAPERS) if args.all else TESTED
     if args.papers is not None:
         tests = tests[: max(1, args.papers)]
     papers = read_papers(tests, args.folder, kept.folder / "papers", say)
     if not papers:
         return 1
-    dollars = min(estimate(papers, reader, strong), max(0.0, args.limit - kept.spent))
+    dollars = min(
+        estimate(papers, reader, strong, settings.anthropic_screen_model or strong),
+        max(0.0, args.limit - kept.spent),
+    )
     say(f"{len(papers)} papers: about ${dollars:.2f}, less what earlier runs have finished.")
     if kept.spent:
         say(f"Earlier runs cost ${kept.spent:.2f}. All together stop at ${args.limit:.2f}.")
