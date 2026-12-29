@@ -35,6 +35,7 @@ from app.compare_savings import (
     TODAY,
     TODAY_LATER,
     TOGETHER,
+    UNSEEN,
     VISIT,
     Answer,
     Checked,
@@ -52,7 +53,7 @@ from app.compare_savings import (
     timed_asks,
     visit_cost,
 )
-from app.savings_questions import DRAFT, LISTS, PAPERS
+from app.savings_questions import DRAFT, LISTS, NEW_PAPERS, PAPERS
 from app.savings_report import Tally, prose, report, tally, worse_in
 from tests.test_ai_costs import HAIKU, OPUS, SONNET, _usage
 
@@ -172,6 +173,7 @@ def _paper(arxiv_id: str) -> PaperContext:
 
 RECORDS = [MapCandidate(f"Novel {n}", ["Ada"], 2020, "Arcs of novels.") for n in range(1, 21)]
 CHOSEN = [(PAPERS[0], _paper(PAPERS[0].arxiv_id))]
+NEW = [(NEW_PAPERS[0], _paper(NEW_PAPERS[0].arxiv_id))]
 
 
 def compare(claude: Claude, folder: Path, limit: float = 1000.0) -> tuple[Results, Kept]:
@@ -197,7 +199,7 @@ def compare(claude: Claude, folder: Path, limit: float = 1000.0) -> tuple[Result
         return None
 
     comparison = Comparison(build, kept, (SONNET, OPUS), lambda _: None, sleep=no_wait)
-    return asyncio.run(comparison.run(CHOSEN, [(LISTS[0], RECORDS)])), kept
+    return asyncio.run(comparison.run(CHOSEN, [(LISTS[0], RECORDS)], NEW)), kept
 
 
 def test_every_question_is_answered_every_way_and_graded_blind(tmp_path: Path) -> None:
@@ -407,6 +409,29 @@ def test_answers_that_keep_to_the_point_are_held_against_what_is_on(tmp_path: Pa
     section = page.split('id="clearer"')[1].split("</section>")[0]
     assert "The same 5 questions" in section and "36, with a short list first" in section
     assert f"<b>Left out or wrong</b> {html.escape(first.ask.facts[0])[:20]}" in section
+
+
+def test_the_last_check_is_on_questions_that_came_after(tmp_path: Path) -> None:
+    results, kept = compare(Claude(), tmp_path)
+    assert [a.ask for a in results.unseen] == list(NEW_PAPERS[0].asks)
+    for asked in results.unseen:
+        assert set(asked.answers) == set(asked.checked) == {arm.name for arm in UNSEEN}
+    # Nothing else is asked about them.
+    others = (*results.asked, *results.fresh, *results.again, *results.visits, *results.clearer)
+    assert not any(asked.title == NEW_PAPERS[0].title for asked in others)
+    page = report(results, kept.spent, kept.limit, SONNET, OPUS)
+    section = page.split('id="unseen"')[1].split("</section></div>")[0]
+    assert "The same 4 questions" in section and "36, to the point" in section
+    for key in re.findall(r'data-from="([^"]+)"', section):
+        assert f'<template id="{key}">' in page
+
+
+def test_the_new_questions_are_ones_that_36_changes() -> None:
+    asks = [ask for paper in NEW_PAPERS for ask in paper.asks]
+    assert len(asks) == 20 == sum(len(quicker_asks(paper)) for paper in NEW_PAPERS)
+    assert not {p.arxiv_id for p in NEW_PAPERS} & {p.arxiv_id for p in PAPERS}
+    assert {ask.level for ask in asks} == set(type(asks[0].level))
+    assert all(len(ask.facts) >= 4 for ask in asks)
 
 
 def test_the_small_models_copy_in_a_visit_is_priced_for_an_hour() -> None:

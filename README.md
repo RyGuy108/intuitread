@@ -354,13 +354,14 @@ docker compose exec backend python -m app.compare_savings --papers 1 > savings-c
 docker compose exec backend python -m app.compare_savings > savings-check.html
 ```
 
-It asks 54 questions about 11 papers and two reading lists, from mathematics, computer science and
+It asks 70 questions about 16 papers and four about two reading lists, from mathematics, computer science and
 biology to history and literature, plus a draft with 20 claims, half of them changed on purpose. The
 page it writes shows today's answer beside each new one. Correctness is graded against the paper;
 whether a student could follow is graded separately. **How quick each one is** times the first word
 and the whole answer, on 22 of the questions, and the draft check. **35, passages kept through a
 visit** asks all questions about a paper in a row and shows what that really cost. **36, answers that
-keep to the point** holds a clearer way to answer against what is on now, on all 50 questions. **33 with the paper's own
+keep to the point** holds a clearer way to answer against what is on now, on all 50 questions. **36 on
+new questions** does so on 20 more, about five papers that were added after it was written. **33 with the paper's own
 reasons** holds the answers as they are now against the quicker ones, before and after the check, on
 the 39 questions that the quicker way answers differently. It stops at $100 in all (`--limit`
 changes that), keeps what it has paid for, and goes on from there when you run it again.

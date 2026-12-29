@@ -819,6 +819,343 @@ PAPERS = (
     ),
 )
 
+# Papers and questions that no way of answering was tried on, or written with in mind, before 36 was
+# chosen. They are only for the last check of a way that did well on those above.
+NEW_PAPERS = (
+    TestPaper(
+        "0709.1916",
+        "Interaction ruling animal collective behaviour (starling flocks)",
+        "ecology",
+        (
+            Ask(
+                "What did the birds turn out to keep track of, and how could the authors "
+                "tell that apart from keeping to a fixed distance?",
+                N,
+                (
+                    "Each bird interacts with a fixed number of neighbours, six to seven on "
+                    "average (6.5), and not with all those within a fixed distance.",
+                    "They compared ten flocks that differed in density, measuring the range "
+                    "both in birds and in metres.",
+                    "The range counted in birds did not change with how spread out a flock "
+                    "was (no correlation, P = 0.97).",
+                    "The range in metres grew as flocks were more spread out (R^2 = 0.78, P = "
+                    "0.00072).",
+                ),
+            ),
+            Ask(
+                "How do they get from photographs of where the birds are to a claim about "
+                "which birds influence each other? What does that step rest on?",
+                A,
+                (
+                    "A bird's nearest neighbours are seldom ahead of or behind it: the "
+                    "arrangement depends on direction.",
+                    "Birds far away from each other are spread evenly in all directions, as "
+                    "if there were no interaction.",
+                    "The range is the neighbour number at which the measure g falls to 1/3, "
+                    "its value without interaction.",
+                    "It rests on the assumption that the arrangement in space is an effect of "
+                    "the interaction, so that the one can be read from the other.",
+                ),
+            ),
+            Ask(
+                "Why would following a fixed number of neighbours serve a flock better "
+                "than a fixed distance? What is the evidence, and how strong is it?",
+                M,
+                (
+                    "With a fixed distance, birds that get further apart than that no longer "
+                    "interact, and stragglers are lost.",
+                    "With a fixed number, the interaction is as strong in a sparse flock as "
+                    "in a dense one.",
+                    "In a simulated attack by a predator, flocks with a fixed distance mostly "
+                    "broke up (most often into five parts), while those with a fixed number "
+                    "most often stayed whole.",
+                    "This part is a simple two-dimensional simulation, not a measurement of "
+                    "real flocks under attack.",
+                ),
+            ),
+            Ask(
+                "Which flocks were studied, and which were thrown out along the way? "
+                "Could that choice affect the result?",
+                N,
+                (
+                    "Ten flocking events of starlings over a roost in Rome (Termini station), "
+                    "in the winter of 2005 to 2006.",
+                    "They come from about 500 recorded events, of which about 50 were usable.",
+                    "Events were dropped when they were not in view of all cameras, too far "
+                    "away or in bad light.",
+                    "The ten were picked for sharp borders, strong cohesion and more than 400 "
+                    "birds.",
+                    "Flocks that were too dense were left out because the matching of birds "
+                    "between photographs could not handle them.",
+                ),
+            ),
+        ),
+    ),
+    TestPaper(
+        "1508.05949",
+        "Loophole-free violation of a Bell inequality",
+        "quantum physics",
+        (
+            Ask(
+                "What is a loophole in an experiment like this one, and which did earlier "
+                "tests leave open?",
+                N,
+                (
+                    "The locality loophole: the two sides could in principle communicate "
+                    "their settings before the results are in.",
+                    "The detection loophole: when some trials give no result, those that do "
+                    "may not be a fair sample.",
+                    "Experiments with photons far apart dealt with locality but lost too many "
+                    "photons, which left the detection loophole open.",
+                    "Others closed the detection loophole but not the locality loophole; none "
+                    "had closed both at once.",
+                ),
+            ),
+            Ask(
+                "How does the setup make sure that neither side can know the other's "
+                "setting in time?",
+                M,
+                (
+                    "The two electron spins are about 1.3 km apart, which light needs about "
+                    "4.27 microseconds to cross.",
+                    "Each side picks its setting with its own fast random number generator, "
+                    "in each trial.",
+                    "Picking the setting and reading out the spin fit within that time (at "
+                    "most 480 ns, then a readout of 3.7 microseconds).",
+                    "The signal that the spins are entangled comes from a third place, too "
+                    "far away for the random settings to influence it.",
+                ),
+            ),
+            Ask(
+                "How convincing is the result statistically? Why do they give two "
+                "different p-values, and which should I go by?",
+                A,
+                (
+                    "They found S = 2.42 with an uncertainty of 0.20, above the limit of 2, "
+                    "in 245 trials.",
+                    "The conventional analysis gives p = 0.019 and assumes independent "
+                    "trials, a Gaussian distribution and settings that can't be predicted.",
+                    "The complete analysis gives p = 0.039 and allows for memory of earlier "
+                    "trials and partly predictable settings.",
+                    "The authors say that the assumptions of the conventional analysis are "
+                    "not justified here, so 0.039 is the one to go by.",
+                ),
+            ),
+            Ask(
+                "What does this rule out about the world, and what does it leave open?",
+                X,
+                (
+                    "It speaks against local realist theories that accept that the generators "
+                    "produce a free random bit in time and that results are final once "
+                    "recorded.",
+                    "No Bell test can exclude every local realist theory, as nobody can prove "
+                    "when and where the random inputs and the results came into existence.",
+                    "It also excludes models in which the inputs were fixed at most 690 ns "
+                    "before they were recorded.",
+                    "Larger distances or other sources of randomness, such as human choices, "
+                    "could narrow down what is left.",
+                ),
+            ),
+        ),
+    ),
+    TestPaper(
+        "2307.03172",
+        "Lost in the Middle",
+        "language models",
+        (
+            Ask(
+                "What goes wrong when a language model gets a long input, and how did "
+                "they test it?",
+                N,
+                (
+                    "Models do best when the needed information is at the start or the end of "
+                    "the input, and worst when it is in the middle.",
+                    "They asked questions along with a set of documents of which exactly one "
+                    "holds the answer, and moved that one around.",
+                    "They also varied how many documents there were (10, 20 and 30).",
+                    "GPT-3.5-Turbo dropped by more than 20%, in the worst case below its "
+                    "score without any documents (56.1%).",
+                ),
+            ),
+            Ask(
+                "I'm building a search assistant that hands documents to a model. What "
+                "does the paper suggest I do, and what does that rest on?",
+                M,
+                (
+                    "Going from 20 documents to more gained very little (about 1.5% for "
+                    "GPT-3.5-Turbo and 1% for Claude-1.3).",
+                    "The search kept finding more right documents, but the models stopped "
+                    "getting better long before that.",
+                    "Put the relevant documents near the start of the input (rerank them).",
+                    "Pass on fewer documents when that is enough; more also cost time and money.",
+                ),
+            ),
+            Ask(
+                "Why does it happen? Which explanations did they try, and what did each "
+                "one turn up?",
+                A,
+                (
+                    "Encoder-decoder models hardly depend on position, but only for inputs as "
+                    "short as those they were trained on.",
+                    "Putting the question both before and after the data makes the look-up of "
+                    "values near perfect but hardly changes the result with documents.",
+                    "Training on instructions is not the cause: MPT-30B shows the same U "
+                    "shape without it.",
+                    "Of the Llama-2 models only the larger ones show the U shape; the 7B one "
+                    "just favours the end.",
+                ),
+            ),
+            Ask(
+                "Do models with a longer context window cope better? And is simply "
+                "looking up a value any easier for them?",
+                M,
+                (
+                    "Where the input fits both, the version with the longer window does "
+                    "almost exactly as well as the ordinary one.",
+                    "The look-up task gives random keys and values as JSON and asks for the "
+                    "value of one key.",
+                    "Claude-1.3, in both versions, is almost perfect at it.",
+                    "Others, such as GPT-3.5-Turbo and MPT-30B-Instruct, still do worst when "
+                    "the key is in the middle.",
+                ),
+            ),
+        ),
+    ),
+    TestPaper(
+        "1807.03341",
+        "Troubling Trends in Machine Learning Scholarship",
+        "philosophy of science",
+        (
+            Ask(
+                "What are the bad habits they describe? Give me an example of each from the paper.",
+                N,
+                (
+                    "Passing off speculation as explanation, as with 'internal covariate "
+                    "shift' in the batch normalization paper.",
+                    "Not finding out where gains come from, as when tuning and not a new "
+                    "architecture made the difference.",
+                    "Mathiness, such as theorems that add an air of depth but do not support "
+                    "the main claim (the Adam paper's convergence theorem, for one).",
+                    "Misuse of language: suggestive names, technical terms used for something "
+                    "else, and suitcase words.",
+                ),
+            ),
+            Ask(
+                "What do the authors mean by mathiness, and how is that different from "
+                "simply having a lot of maths in a paper?",
+                M,
+                (
+                    "Mathiness mixes formal and informal claims without making clear how they "
+                    "are related.",
+                    "The word comes from the economist Paul Romer.",
+                    "Its forms are theorems put in for show, claims that are neither clearly "
+                    "formal nor clearly informal, and loose appeals to theory such as the no "
+                    "free lunch theorem.",
+                    "Maths itself is essential when it is used clearly: they praise a paper "
+                    "on counterfactual reasoning that has a lot of it.",
+                ),
+            ),
+            Ask(
+                "One could say that the field moves fast, so why slow it down? How do "
+                "they answer that, and is the answer good enough?",
+                A,
+                (
+                    "They grant that the breakthrough ImageNet paper left out ablations and "
+                    "that waiting for them was perhaps not worth it.",
+                    "They grant that high standards can hold up original ideas, and that in "
+                    "economics publishing can take years.",
+                    "They reply that much of today's culture is a result of the field's "
+                    "success and not its cause: many papers behind it were careful "
+                    "experiments.",
+                    "They say the standards often take only a few extra days, and are strong "
+                    "heuristics and not unbreakable rules.",
+                ),
+            ),
+            Ask(
+                "How far does this paper live up to its own standards? Look at what it "
+                "offers as evidence.",
+                X,
+                (
+                    "The authors say themselves that they do not give a full or balanced view.",
+                    "The evidence is a set of chosen examples; there is no count that shows "
+                    "the habits are becoming more common.",
+                    "They label their account of the causes as speculation, which is what "
+                    "they ask of others.",
+                    "They name their own papers as guilty of the same habits.",
+                    "They picked examples mostly from established researchers, to spare "
+                    "junior ones.",
+                ),
+            ),
+        ),
+    ),
+    TestPaper(
+        "1711.08412",
+        "Word Embeddings Quantify 100 Years of Gender and Ethnic Stereotypes",
+        "social history",
+        (
+            Ask(
+                "How can the positions of words in a model tell you anything about "
+                "prejudice? Take me through the idea without formulas.",
+                N,
+                (
+                    "Each word gets a position (a vector) learned from a large body of text, "
+                    "and words with related meanings end up close together.",
+                    "A word's bias is how much closer it is to the words for one group than "
+                    "to the words for the other.",
+                    "There is a separate model for each decade, so that changes over time can "
+                    "be followed.",
+                    "The measure is compared with outside facts, such as who worked in which "
+                    "occupation according to the census.",
+                ),
+            ),
+            Ask(
+                "How do they know that their measure picks up something real?",
+                M,
+                (
+                    "Across occupations it goes along with the share of women in them "
+                    "(r-squared about .46).",
+                    "Occupations that are about half women have about no bias.",
+                    "The link with census data holds in each decade from 1910 to 1990, and is "
+                    "much the same in all of them.",
+                    "For adjectives it agrees with ratings that people gave in 1977 and 1990.",
+                ),
+            ),
+            Ask(
+                "Does the language just mirror who does which job, or is there more to "
+                "it? What is the evidence?",
+                A,
+                (
+                    "There is more to it: the bias is closer to people's stereotypes than to "
+                    "the real share of women.",
+                    "With both in one regression, the stereotype scores stay significant and "
+                    "the share of women does not.",
+                    "What the share of women leaves unexplained in the bias goes along with "
+                    "what it leaves unexplained in the stereotype scores (correlation .65).",
+                    "The scores come from workers on Mechanical Turk, who may not represent "
+                    "the U.S. population.",
+                ),
+            ),
+            Ask(
+                "What changed in how Asian Americans were described, and can the authors "
+                "say what caused it?",
+                M,
+                (
+                    "Before 1950 the words closest to them were very negative ones used for "
+                    "outsiders, such as barbaric, monstrous and cruel.",
+                    "Later these gave way to today's stereotypes, such as sensitive, passive "
+                    "and complacent.",
+                    "The descriptions shift sharply in the 1960s and the 1980s, at the time "
+                    "of the 1965 immigration law and of a growing second generation.",
+                    "The words for outsiders lost their link with Asians steadily, also when "
+                    "there was little immigration.",
+                    "The study explores and measures; the authors say it does not pin down causes.",
+                ),
+            ),
+        ),
+    ),
+)
+
+
 DRAFT = (
     DraftLine(
         "1707.07592",

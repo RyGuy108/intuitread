@@ -71,7 +71,7 @@ from app.compare_drafts import CHARS_PER_TOKEN, Source, _object, load, summary_t
 from app.core.config import Settings, get_settings
 from app.providers.base import ProviderResponseError
 from app.providers.openalex import OpenAlexProvider
-from app.savings_questions import DRAFT, LISTS, PAPERS, Ask, TestList, TestPaper
+from app.savings_questions import DRAFT, LISTS, NEW_PAPERS, PAPERS, Ask, TestList, TestPaper
 from app.services.evidence_validator import validate_quotes
 from app.services.library_search import sentence_spans
 from app.services.literature_review import SCREEN_BATCH
@@ -178,6 +178,8 @@ ON_NOW = Arm("now with 33", AT_ONCE.on, sums=True)
 FOCUSED = Arm(Saving.FOCUSED.value, AT_ONCE.on | {Saving.FOCUSED}, sums=True)
 FOCUSED_PLAN = Arm("focused, list first", FOCUSED.on, sums=True, plans=True)
 CLEARER = (ON_NOW, FOCUSED, FOCUSED_PLAN)
+# On questions that were written after 36 was, about papers that no other part uses.
+UNSEEN = (ON_NOW, FOCUSED)
 # The draft check is timed so many times each way: one run says little.
 DRAFT_RUNS = 3
 # Today's two answers as they were graded beside those.
@@ -572,6 +574,8 @@ class Results:
     visits: list[Asked] = field(default_factory=list)
     # Every question in the ways of CLEARER.
     clearer: list[Asked] = field(default_factory=list)
+    # Those of NEW_PAPERS, in UNSEEN.
+    unseen: list[Asked] = field(default_factory=list)
     lists: list[Asked] = field(default_factory=list)
     versus: list[Versus] = field(default_factory=list)
     # The claims of the draft check, and what each way of checking said of them.
@@ -694,6 +698,7 @@ class Comparison:
         self,
         papers: Sequence[tuple[TestPaper, PaperContext]],
         lists: Sequence[tuple[TestList, list[MapCandidate]]],
+        unseen: Sequence[tuple[TestPaper, PaperContext]] = (),
     ) -> Results:
         slots = asyncio.Semaphore(3)
 
@@ -717,7 +722,11 @@ class Comparison:
         async def sort_out(asked: TestList, records: list[MapCandidate]) -> None:
             await one(f"List: {asked.topic}", lambda: self._list(asked, records))
 
+        async def new(test: TestPaper, context: PaperContext) -> None:
+            await one(f"New questions: {test.title}", lambda: self._unseen(test, context))
+
         jobs = [whole(at) for at in range(len(papers))]
+        jobs += [new(test, context) for test, context in unseen]
         jobs += [sort_out(asked, records) for asked, records in lists]
 
         async def rate(asked: TestList, records: list[MapCandidate]) -> None:
@@ -738,6 +747,8 @@ class Comparison:
         self.results.again.sort(key=lambda a: order[a.title])
         self.results.visits.sort(key=lambda a: order[a.title])
         self.results.clearer.sort(key=lambda a: order[a.title])
+        later = {paper.title: n for n, (paper, _) in enumerate(unseen)}
+        self.results.unseen.sort(key=lambda a: later[a.title])
         return self.results
 
     def _problem(self, about: str, error: AIProviderError) -> None:
@@ -862,6 +873,10 @@ class Comparison:
         await self._visit(test, paper)
         for ask in (*timed_asks(test), *fresh_asks(test)):
             self.results.clearer.append(await self._beside(test, paper, ask, CLEARER, "clearer"))
+
+    async def _unseen(self, test: TestPaper, paper: PaperContext) -> None:
+        for ask in test.asks:
+            self.results.unseen.append(await self._beside(test, paper, ask, UNSEEN, "unseen"))
 
     async def _visit(self, test: TestPaper, paper: PaperContext) -> None:
         """All questions about a paper as one visit, graded beside the answers that are there."""
@@ -1404,7 +1419,11 @@ ANSWER_TOKENS, HARD_TOKENS, CHECK_TOKENS, FOLLOW_TOKENS = 1_300, 4_500, 6_000, 3
 
 
 def estimate(
-    papers: Sequence[tuple[TestPaper, PaperContext]], lists: int, reader: str, strong: str
+    papers: Sequence[tuple[TestPaper, PaperContext]],
+    lists: int,
+    reader: str,
+    strong: str,
+    unseen: Sequence[tuple[TestPaper, PaperContext]] = (),
 ) -> float:
     """About what a whole run costs in US dollars."""
 
@@ -1472,6 +1491,14 @@ def estimate(
         if at < DRAFTED:
             total += price(reader, cache_write_5m=size, output=2 * 2_600)
             total += price(strong, input=size + 5_000, output=2_500)
+    for test, paper in unseen:
+        size = round(sum(len(text) for _, text in paper.pages) / CHARS_PER_TOKEN)
+        total += price(reader, cache_write_5m=size) + price(strong, cache_write_5m=size)
+        for _ in test.asks:
+            total += price(reader, cache_write_5m=size // 3, output=400)
+            total += 2 * price(reader, cache_read=size, output=ANSWER_TOKENS)
+            total += price(strong, cache_read=size, input=2_000, output=CHECK_TOKENS // 2)
+            total += price(strong, cache_write_5m=size // 3, input=2_000, output=FOLLOW_TOKENS // 2)
     size = 18_000  # a list of forty abstracts
     total += lists * (
         price(strong, cache_write_5m=2 * size, output=6 * 1_500)
@@ -1587,8 +1614,14 @@ def main() -> int:
         return 1
     # A trial on a paper or two leaves the lists out.
     wanted = len(LISTS) if len(tests) > 2 else 0
-    dollars = estimate(papers, wanted, reader, strong)
-    say(f"{len(papers)} papers: a whole run costs about ${dollars:.2f}, at most ${args.limit:.2f}.")
+    # Only beside the whole test, whose answers they are the last check of.
+    last = NEW_PAPERS if len(tests) == len(PAPERS) else ()
+    unseen = read_papers(last, args.folder, kept.folder / "papers", say)
+    dollars = estimate(papers, wanted, reader, strong, unseen)
+    say(
+        f"{len(papers) + len(unseen)} papers: a whole run costs about ${dollars:.2f}, "
+        f"at most ${args.limit:.2f}."
+    )
     if kept.spent:
         say(f"Earlier runs cost ${kept.spent:.2f}. What they finished is not paid for again.")
         left = max(0.0, min(dollars, args.limit) - kept.spent)
@@ -1603,7 +1636,7 @@ def main() -> int:
             say(f"Lists left out, OpenAlex did not answer: {error}")
     models = (reader, strong, settings.anthropic_screen_model or "")
     comparison = Comparison(builder(settings, key, kept), kept, models, say)
-    results = asyncio.run(comparison.run(papers, lists))
+    results = asyncio.run(comparison.run(papers, lists, unseen))
     print(report(results, kept.spent, kept.limit, reader, strong))
     say(f"Done. All runs together cost ${kept.spent:.2f}.")
     if results.problems:
