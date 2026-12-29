@@ -81,6 +81,8 @@ def comparable_text(value: str) -> str:
     """Normalize away PDF artifacts (ligatures, hyphens in words, wrapping) but nothing else."""
     value = unicodedata.normalize("NFKC", value)
     value = value.replace("\u00ad\n", "-\n").replace("\u00ad", "").translate(_QUOTES)
+    # "10^-21" and "10-21" are the same words of the paper (see pdf_text).
+    value = value.replace("^", "")
     value = _DIGIT_BREAK.sub("-", _WORD_HYPHEN.sub("", value))
     return _SPACE.sub(" ", value).strip().casefold()
 

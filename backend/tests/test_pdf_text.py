@@ -77,3 +77,43 @@ def test_identify_uses_arxiv_record_only_when_the_title_matches() -> None:
     assert _identify(plain, answer("Sparse Attention for Short Documents")) is None
     down = httpx.MockTransport(lambda _: httpx.Response(503))
     assert _identify(stamped, down) is None
+
+
+def test_a_power_is_told_from_the_number_it_stands_on() -> None:
+    page = " ".join(
+        extract_pdf(
+            make_pdf(
+                [
+                    [
+                        "The strain is 1.0 x 10{^-21} and the sky area is 600 deg{^2} wide.",
+                        "Sorting takes O(n{^2}) steps, for a rate of 12 Gpc{^-3} yr{^-1} in all.",
+                    ]
+                ]
+            )
+        )
+        .pages[0]
+        .split()
+    )
+
+    assert "1.0 x 10^-21 and the sky area is 600 deg^2 wide" in page
+    assert "O(n^2) steps, for a rate of 12 Gpc^-3 yr^-1 in all" in page
+
+
+def test_raised_numbers_that_point_elsewhere_are_left_alone() -> None:
+    lines = [
+        "Jane Good{^1} and others{^2,3} found this in 1999{^4} and again.{^5}",
+        "The charge of Ca{^2+} and plain numbers such as 1021 stay the same.",
+    ]
+
+    page = " ".join(extract_pdf(make_pdf([lines])).pages[0].split())
+
+    assert "^" not in page
+    assert "Jane Good1 and others2,3 found this in 19994 and again.5" in page
+
+
+def test_the_same_words_with_and_without_a_power_mark_the_right_place() -> None:
+    page = " ".join(
+        extract_pdf(make_pdf([["A code of 105 is not 10{^5} and a code of 105."]])).pages[0].split()
+    )
+
+    assert "A code of 105 is not 10^5 and a code of 105." in page

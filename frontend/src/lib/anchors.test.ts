@@ -10,6 +10,12 @@ describe("findQuote", () => {
     expect(hay.slice(found![0], found![1])).toBe("sparse atten-\ntion pattern");
   });
 
+  it("finds a quote that marks a power the PDF only draws higher", () => {
+    const hay = "a strain of 1.0 × 10−21 at its peak";
+    const found = findQuote(hay, "1.0 × 10^−21 at");
+    expect(hay.slice(found![0], found![1])).toBe("1.0 × 10−21 at");
+  });
+
   it("returns null when the quote is absent", () => {
     expect(findQuote("abc def", "xyz")).toBeNull();
   });

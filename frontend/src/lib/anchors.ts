@@ -1,10 +1,11 @@
 /**
  * Highlights are anchored by their quote, so a highlight made in one view can be found in the
  * other. Matching ignores whitespace and hyphens, which differ between the PDF text layer
- * (line breaks, "hyphen-\nated" words) and the reflowed text view.
+ * (line breaks, "hyphen-\nated" words) and the reflowed text view, and "^", which only the text
+ * view writes before a power ("10^21").
  */
 
-const SKIP = /[\s\u00ad\-\u2010\u2011]/;
+const SKIP = /[\s\u00ad\-\u2010\u2011^]/;
 
 export interface Compact {
   text: string;
