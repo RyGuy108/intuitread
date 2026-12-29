@@ -3,20 +3,23 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 
-from app.ai.base import AILimitError, AIUse, Task
+from app.ai.anthropic_explainer import AnthropicExplainer
+from app.ai.base import AILimitError, AIUse, ChatRequest, Level, Task
+from app.ai.overnight import Overnight, overnight
 from app.ai.pricing import Tokens
 from app.core.viewer import LOCAL_USER_ID, acting_as
 from app.db.models import AICall, User
 from app.services.ai_costs import CostLog
-from app.services.plans import PLANS
+from app.services.plans import PLANS, PlanLimits
 from tests.test_accounts import ADA, API
-from tests.test_ai_costs import SONNET, _paper
+from tests.test_ai_costs import PAPER, SONNET, FakeClaude, _paper, _usage
 from tests.test_hosting import on_plan
 
 # A thousand tokens written by Sonnet cost one cent, which is one credit.
@@ -53,7 +56,7 @@ def _give(client: TestClient, user_id: str, credits: float) -> None:
 
 def test_plans_have_the_credits_their_budgets_pay_for() -> None:
     assert {name: plan.credits for name, plan in PLANS.items()} == {
-        "free": 100,
+        "free": 200,
         "plus": 525,
         "pro": 1155,
         "max": 3063,
@@ -127,17 +130,17 @@ def test_extra_credits_are_used_only_after_the_plans(client: TestClient) -> None
         found = client.get(f"{API}/account/usage", headers=signed).json()
         return found["used"], found["included"], found["extra"], found["left"]
 
-    _run(user_id, lambda: log.record(_use(95)))
-    assert usage() == (95, 100, 20, 25)
+    _run(user_id, lambda: log.record(_use(195)))
+    assert usage() == (195, 200, 20, 25)
     # Five from the plan, seven of the extra ones.
     _run(user_id, lambda: log.record(_use(12)))
-    assert usage() == (107, 100, 13, 13)
+    assert usage() == (207, 200, 13, 13)
     _run(user_id, lambda: limits.allow("paper"))
     _run(user_id, lambda: log.record(_use(30)))
-    assert usage() == (137, 100, 0, 0)
+    assert usage() == (237, 200, 0, 0)
 
     async def refused() -> None:
-        with pytest.raises(AILimitError, match="all 100 credits of the Free plan"):
+        with pytest.raises(AILimitError, match="all 200 credits of the Free plan"):
             await limits.allow("paper")
 
     _run(user_id, refused)
@@ -163,3 +166,96 @@ def test_a_hosted_copy_does_not_say_what_a_credit_costs(client: TestClient) -> N
     assert client.get(f"{API}/account/usage", headers=signed).json()["usd_per_credit"] is None
     client.cookies.clear()
     assert client.get(f"{API}/account/usage").status_code == 401
+
+
+def _limited(claude: FakeClaude, client: TestClient, limits: PlanLimits) -> AnthropicExplainer:
+    state = client.app.state  # type: ignore[attr-defined]
+    return AnthropicExplainer(
+        claude,  # type: ignore[arg-type]
+        model=SONNET,
+        effort="medium",
+        max_tokens=16_000,
+        record=CostLog(state.session_factory, state.settings).record,
+        allow=limits.allow,
+    )
+
+
+def test_free_is_stopped_in_the_middle_of_an_answer(client: TestClient) -> None:
+    limits, user_id = on_plan(client, "free")
+    claude = FakeClaude()
+    claude.usage = _usage(output_tokens=2_000)
+    claude.stops = ["end_turn", "max_tokens"]
+    explainer = _limited(claude, client, limits)
+    state = client.app.state  # type: ignore[attr-defined]
+    log = CostLog(state.session_factory, state.settings)
+
+    async def work() -> None:
+        await explainer.chat(PAPER, ChatRequest("q", Level.GRAD))
+        assert claude.calls[0]["max_tokens"] == 16_000
+        await log.record(_use(192))
+        # Six credits are left, which is six thousand tokens less what the question takes.
+        with pytest.raises(AILimitError, match="ran out of credits partway"):
+            await explainer.chat(PAPER, ChatRequest("q", Level.GRAD))
+        assert 3_000 < claude.calls[1]["max_tokens"] < 6_000
+        await log.record(_use(3))
+        with pytest.raises(AILimitError, match="too few credits left"):
+            await limits_and_ask()
+        assert len(claude.calls) == 2  # not asked: there was no room for an answer
+
+    async def limits_and_ask() -> None:
+        await log.record(AIUse(Task.QUESTION, SONNET, Tokens(output=900)))
+        await explainer.chat(PAPER, ChatRequest("q", Level.GRAD))
+
+    _run(user_id, work)
+
+
+def test_calls_made_together_do_not_each_get_the_last_credits(client: TestClient) -> None:
+    limits, user_id = on_plan(client, "free")
+    log = CostLog(client.app.state.session_factory)  # type: ignore[attr-defined]
+
+    async def work() -> None:
+        await log.record(_use(190))
+        first, second = await limits.allow(None), await limits.allow(None)
+        assert first and second
+        assert first.left() == pytest.approx(0.10)
+        first.hold(0.06)
+        assert second.left() == pytest.approx(0.04)
+        first.hold(-0.06)
+        assert second.left() == pytest.approx(0.10)
+
+    _run(user_id, work)
+
+
+def test_a_paid_plan_finishes_the_answer_it_began(client: TestClient) -> None:
+    limits, user_id = on_plan(client, "plus")
+    claude = FakeClaude()
+    explainer = _limited(claude, client, limits)
+    log = CostLog(client.app.state.session_factory)  # type: ignore[attr-defined]
+
+    async def work() -> None:
+        await log.record(_use(524))
+        assert (await explainer.chat(PAPER, ChatRequest("q", Level.GRAD))).answer
+        assert claude.calls[0]["max_tokens"] == 16_000
+
+    _run(user_id, work)
+
+
+def test_free_cannot_leave_more_for_the_night_than_it_can_pay_for(
+    client: TestClient, tmp_path: Path
+) -> None:
+    limits, user_id = on_plan(client, "free")
+    claude = FakeClaude()
+    explainer = _limited(claude, client, limits)
+    log = CostLog(client.app.state.session_factory)  # type: ignore[attr-defined]
+
+    async def work() -> None:
+        await log.record(_use(199))
+        await log.record(AIUse(Task.QUESTION, SONNET, Tokens(output=900)))
+        with (
+            overnight(Overnight(tmp_path / "night.json")),
+            pytest.raises(AILimitError, match="too few credits left"),
+        ):
+            await explainer.chat(PAPER, ChatRequest("q", Level.GRAD))
+        assert not claude.calls
+
+    _run(user_id, work)

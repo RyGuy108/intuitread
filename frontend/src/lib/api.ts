@@ -177,7 +177,7 @@ export interface UsageHistory {
   months: Array<{ month: string; credits: number }>;
   /** Calls whose model has no known price, left out of all this. */
   uncounted: number;
-  plans: Array<{ label: string; papers: number; credits: number; draft_checks: boolean }>;
+  plans: Array<{ label: string; papers: number; credits: number }>;
 }
 
 /** Credits, this month. */
@@ -195,8 +195,6 @@ export interface Usage {
   extra: number;
   left: number | null;
   renews_at: string | null;
-  /** Whether the plan includes checking drafts. True where nothing is limited. */
-  draft_checks: boolean;
   /** How many share the papers included: more than one in a team on a plan of its own. */
   people: number;
 }
@@ -946,6 +944,8 @@ export interface Review extends ReviewSummary {
     /** The strongest papers, rated a second time by the best model. */
     rechecked?: number;
     to_recheck?: number;
+    /** Why the AI stopped early, once the reader's credits ran out. */
+    stopped?: string;
     /** Rated by the reader's own assistant, through the MCP server. */
     by_assistant?: boolean;
   };
@@ -1085,6 +1085,8 @@ export interface DraftCheck extends DraftCheckSummary {
     list_missing?: boolean;
     left_out?: number;
     failed?: number;
+    /** Why the AI stopped early, once the reader's credits ran out. */
+    stopped?: string;
   };
 }
 

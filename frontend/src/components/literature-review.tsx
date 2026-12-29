@@ -631,6 +631,11 @@ export function ReviewDetail({
 
         {review.status === "done" && (
           <>
+            {stats.stopped && (
+              <p className="reviewNote" role="status">
+                {stats.stopped} The papers it had rated by then are below.
+              </p>
+            )}
             <SearchFlow stats={stats} read={papers.length} relevant={counts.relevant} related={counts.related} />
             <SearchGaps
               answered={Object.keys(stats.sources ?? {})}

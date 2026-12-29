@@ -266,7 +266,6 @@ function Plans({ history, current }: { history: UsageHistory; current: string })
             <th scope="col">Each month</th>
             <th scope="col">Credits</th>
             <th scope="col">New papers</th>
-            <th scope="col">Draft checks</th>
           </tr>
         </thead>
         <tbody>
@@ -279,11 +278,11 @@ function Plans({ history, current }: { history: UsageHistory; current: string })
               </th>
               <td>{amount(plan.credits)}</td>
               <td>{plan.papers}</td>
-              <td>{plan.draft_checks ? "Yes" : "No"}</td>
             </tr>
           ))}
         </tbody>
       </table>
+      <p className="hint">Every plan has every feature. On Free, the AI stops as soon as the credits run out, even partway through an answer.</p>
     </details>
   );
 }

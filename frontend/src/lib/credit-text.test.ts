@@ -16,7 +16,6 @@ const own: Usage = {
   extra: 0,
   left: null,
   renews_at: null,
-  draft_checks: true,
 };
 const plus: Usage = { ...own, plan: "Plus", papers_included: 30, included: 525, left: 497, usd_per_credit: null };
 

@@ -18,7 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
-from app.ai.base import AILimitError
+from app.ai.base import AILimitError, Allowance
 from app.core.config import Settings
 from app.core.viewer import viewer_id
 from app.db.models import AICall, Paper, PaperStart, TeamMember, User
@@ -39,8 +39,8 @@ class Plan:
     papers: int
     # The most the AI may cost in a month.
     budget_usd: float
-    # One check of a whole draft can cost most of what Free may cost in a month.
-    draft_checks: bool = True
+    # Whether an answer that has begun is finished when the credits run out during it.
+    finishes: bool = True
 
     @property
     def credits(self) -> int:
@@ -48,7 +48,7 @@ class Plan:
 
 
 PLANS = {
-    "free": Plan("Free", 5, 1.00, draft_checks=False),
+    "free": Plan("Free", 5, 2.00, finishes=False),
     "plus": Plan("Plus", 30, 5.25),
     "pro": Plan("Pro", 66, 11.55),
     "max": Plan("Max", 175, 30.63),
@@ -71,8 +71,6 @@ class UsageOut(BaseModel):
     extra: float = 0
     left: float | None = None
     renews_at: datetime | None = None
-    # Whether drafts can be checked against the library.
-    draft_checks: bool = True
     # What a credit is worth in dollars, for someone who pays the AI's maker themselves.
     usd_per_credit: float | None = None
 
@@ -102,7 +100,6 @@ class PlanOut(BaseModel):
     label: str
     papers: int
     credits: int
-    draft_checks: bool
 
 
 class HistoryOut(BaseModel):
@@ -197,7 +194,6 @@ async def month_so_far(session: AsyncSession, settings: Settings) -> UsageOut:
         extra=round(user.extra_credits, 2),
         left=round(max(plan.credits - used, 0) + user.extra_credits, 2),
         renews_at=after,
-        draft_checks=plan.draft_checks,
     )
 
 
@@ -261,7 +257,6 @@ async def history(session: AsyncSession, offset: timedelta) -> HistoryOut:
                 label=plan.label,
                 papers=plan.papers,
                 credits=plan.credits,
-                draft_checks=plan.draft_checks,
             )
             for plan in PLANS.values()
         ],
@@ -287,27 +282,17 @@ async def draw_extra(session: AsyncSession, cost: float) -> None:
         user.extra_credits = max(user.extra_credits - beyond / CREDIT_USD, 0.0)
 
 
-async def allow_draft_check(session: AsyncSession, settings: Settings) -> None:
-    """Raises AILimitError when the viewer's plan has no draft checks."""
-    if not settings.in_production:
-        return
-    plan, _ = await _allowance(session, await session.get_one(User, viewer_id()))
-    if not plan.draft_checks:
-        raise AILimitError(
-            f"Checking a draft is part of the Plus plan and up, and you are on {plan.label}. "
-            "Drafts you have checked before stay open to you."
-        )
-
-
 class PlanLimits:
     def __init__(self, settings: Settings, sessions: async_sessionmaker[AsyncSession]) -> None:
         self._settings = settings
         self._sessions = sessions
+        # Dollars set aside for calls still running, by person: a review makes several at once.
+        self._held: defaultdict[str, float] = defaultdict(float)
 
-    async def allow(self, paper_id: str | None) -> None:
+    async def allow(self, paper_id: str | None) -> Allowance | None:
         """Called before each AI call. Raises AILimitError when the plan is used up."""
         if not self._settings.in_production:
-            return
+            return None
         async with self._sessions() as session:
             user = await session.get_one(User, viewer_id())
             plan, together = await _allowance(session, user)
@@ -321,10 +306,11 @@ class PlanLimits:
                     f"{whose} used all {plan.credits:,} credits of the {plan.label} plan this "
                     f"month. They start again on {renews}. Your papers and notes stay open to you."
                 )
+            allowance = None if plan.finishes else self._allowance(user, plan, spent, renews)
             if paper_id is None or await session.scalar(
                 select(PaperStart.id).where(PaperStart.paper_id == paper_id)
             ):
-                return
+                return allowance
             if papers >= plan.papers and not extra:
                 raise AILimitError(
                     f"The AI has worked on {plan.papers} new papers this month, as many as your "
@@ -336,3 +322,24 @@ class PlanLimits:
                 await session.commit()
             except IntegrityError:  # another call on the same paper got there first
                 await session.rollback()
+        return allowance
+
+    def _allowance(self, user: User, plan: Plan, spent: float, renews: str) -> Allowance:
+        left = max(plan.budget_usd - spent, 0.0) + user.extra_credits * CREDIT_USD
+        user_id = user.id
+        again = (
+            f"The {plan.label} plan's {plan.credits:,} credits start again on {renews}. Your "
+            "papers and notes stay open to you."
+        )
+
+        def hold(usd: float) -> None:
+            self._held[user_id] += usd
+            if self._held[user_id] < 1e-9:
+                del self._held[user_id]
+
+        return Allowance(
+            left=lambda: left - self._held.get(user_id, 0.0),
+            hold=hold,
+            stopped=f"You ran out of credits partway, so the AI stopped here. {again}",
+            too_few=f"You have too few credits left for this. {again}",
+        )
