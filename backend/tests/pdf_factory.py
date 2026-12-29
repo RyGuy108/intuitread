@@ -1,4 +1,9 @@
-"""Builds small, valid text PDFs for tests without any PDF library."""
+"""Builds small, valid text PDFs for tests without any PDF library.
+
+"{^2}" in a line is drawn as a small, raised 2.
+"""
+
+import re
 
 
 def make_pdf(pages: list[list[str]], title: str | None = None) -> bytes:
@@ -11,7 +16,8 @@ def make_pdf(pages: list[list[str]], title: str | None = None) -> bytes:
         stream_lines = ["BT", "/F1 11 Tf", "14 TL", "72 720 Td"]
         for line in lines:
             escaped = line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
-            stream_lines.append(f"({escaped}) Tj T*")
+            drawn = re.sub(r"\{\^(.+?)\}", r") Tj /F1 7 Tf 4 Ts (\1) Tj 0 Ts /F1 11 Tf (", escaped)
+            stream_lines.append(f"({drawn}) Tj T*")
         stream_lines.append("ET")
         stream = "\n".join(stream_lines).encode("latin-1")
         content_id, page_id = next_id, next_id + 1

@@ -90,3 +90,12 @@ def test_a_running_head_and_page_number_do_not_break_a_sentence() -> None:
         "The cost of attention grows with the square of the number of tokens in the input."
     )
     assert found.pages == "pp. 2-3"
+
+
+def test_a_quote_matches_whether_or_not_it_marks_a_power() -> None:
+    marked = [(1, "The strain reached 1.0 x 10^-21 at its peak.")]
+    plain = [(1, "The strain reached 1.0 x 10\u221221 at its peak.")]
+
+    for pages in (marked, plain):
+        for quote in ("The strain reached 1.0 x 10^-21 at", "The strain reached 1.0 x 10-21 at"):
+            assert not validate_quotes(pages, [quote]).rejected

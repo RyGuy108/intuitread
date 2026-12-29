@@ -4,8 +4,12 @@ pdfium marks a word that was split over two lines with a control character (U+00
 hyphen was. Left in, "representa\\x02tion" reaches the AI and the reader as broken text, and a
 quote that spells the word normally no longer matches the paper, so its citation is thrown away.
 ``clean_pages`` mends those words. It is safe to run again on text that is already clean.
+
+A PDF only draws a power higher and smaller, so plain text turns 10 to the power -21 into "10-21"
+and 600 square degrees into "600 deg2". ``_with_powers`` writes those as "10^-21" and "deg^2".
 """
 
+import ctypes
 import re
 from collections import Counter
 from collections.abc import Sequence
@@ -45,6 +49,16 @@ _DOI_LABEL = re.compile(r"(?i)doi(?:\.org/|:|\s)\s*$")
 _SPLIT_WORD = re.compile(r"(\w+)[\x02\ufffe]\s*(\w+)(-?)")
 _WORD = re.compile(r"\w+(?:-\w+)+|\w+")
 _ABSTRACT = re.compile(r"(?i)^abstract\b")
+# Where a power may start: a digit, or a sign and a digit, right after a letter, digit or bracket.
+_MAYBE_POWER = re.compile(r"(?<=[^\W_]|[)\]])(?=[-\u2212\u2013+]?\d)")
+_SIGNS = "-\u2212\u2013+"
+_UNITS = frozenset(
+    re.findall(
+        r"\w+",
+        "nm mm cm km pm fm deg arcsec arcmin pc kpc Mpc Gpc ms ns min hr yr Hz eV keV MeV GeV TeV "
+        "mol kg mg mL \u03bcm \u00b5m",
+    )
+)
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\ufffe\uffff]")
 
 
@@ -62,7 +76,7 @@ def extract_pdf(data: bytes) -> ExtractedPdf:
             page = document[index]
             textpage = page.get_textpage()
             try:
-                pages.append(textpage.get_text_bounded().replace("\r\n", "\n"))
+                pages.append(_with_powers(textpage).replace("\r\n", "\n"))
                 if index == 0:
                     heading = _largest_text(textpage, page.get_height())
             finally:
@@ -148,6 +162,90 @@ def printed_details(extracted: ExtractedPdf) -> PaperMetadata | None:
     asking any service. DOIs are left out, as one printed there may be of a cited paper."""
     title = guess_title(extracted, "")
     return PaperMetadata(title=title, arxiv_id=extracted.arxiv_id) if title else None
+
+
+def _with_powers(textpage: pdfium.PdfTextPage) -> str:
+    """The page's text, with "^" before each number that is set as a power.
+
+    Raised numbers that point to a note or a reference stay as they are, as far as that can be
+    told: those follow a whole word or a year, and a power follows a number, a symbol or a unit.
+    """
+    text: str = textpage.get_text_bounded()
+    chars = "".join(
+        chr(pdfium_c.FPDFText_GetUnicode(textpage, index))
+        for index in range(textpage.count_chars())
+    )
+    marks: list[int] = []
+    for match in _MAYBE_POWER.finditer(chars):
+        start = match.start()
+        end = _raised_until(textpage, chars, start)
+        if end and _is_power(chars[:start][-20:], chars[start:end]):
+            found = _same_place(chars, text, start, end)
+            if found is not None:
+                marks.append(found)
+    for place in sorted(set(marks), reverse=True):
+        text = f"{text[:place]}^{text[place:]}"
+    return text
+
+
+def _raised_until(textpage: pdfium.PdfTextPage, chars: str, start: int) -> int | None:
+    """Where the small number that starts here above the line ends, if there is one."""
+    if abs(pdfium_c.FPDFText_GetCharAngle(textpage, start)) > 0.01:
+        return None
+    base, line = _char_height(textpage, start - 1), _baseline(textpage, start - 1)
+    level = _baseline(textpage, start)
+    if not 0.15 * base < level - line < 0.7 * base:
+        return None
+    digits = start + (chars[start] in _SIGNS)
+    # A minus sign often comes from another font, whose box says nothing about its size.
+    if _char_height(textpage, digits) > 0.85 * base:
+        return None
+    end = digits
+    while end < len(chars) and not chars[end].isspace():
+        if abs(_baseline(textpage, end) - level) > 0.3:
+            break
+        # A list of references ("57,58"), a charge ("2+") or a longer exponent ("2k").
+        if not chars[end].isdecimal():
+            return None
+        end += 1
+    return end
+
+
+def _is_power(before: str, raised: str) -> bool:
+    word = re.search(r"[^\W_]*$", before)
+    base = word.group() if word else ""
+    signed = raised[0] in _SIGNS
+    digits = raised.lstrip(_SIGNS)
+    # Some fonts keep the prime of x' where a 0 would be.
+    if len(digits) > 3 or digits == "0":
+        return False
+    if signed:
+        return True
+    if not base:
+        return digits in ("2", "3")
+    if base.isdecimal():
+        return base == "10" or len(base) <= 3 and digits in ("2", "3")
+    return (len(base) == 1 and digits in tuple("23456")) or (
+        base in _UNITS and digits in ("2", "3")
+    )
+
+
+def _same_place(chars: str, text: str, start: int, end: int) -> int | None:
+    """Where the character at ``start`` is in ``text``, which leaves a few characters out."""
+    begin = max(chars.rfind("\n", 0, start) + 1, start - 12)
+    around = chars[begin:end]
+    if chars.count(around) != text.count(around):
+        return None
+    place = -1
+    for _ in range(chars.count(around, 0, end)):
+        place = text.find(around, place + 1)
+    return place + start - begin if place >= 0 else None
+
+
+def _baseline(textpage: pdfium.PdfTextPage, index: int) -> float:
+    x, y = ctypes.c_double(), ctypes.c_double()
+    pdfium_c.FPDFText_GetCharOrigin(textpage, index, x, y)
+    return y.value
 
 
 def _largest_text(textpage: pdfium.PdfTextPage, page_height: float) -> str | None:
