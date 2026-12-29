@@ -216,7 +216,6 @@
    page color underneath; dark ink and the colors in figures are left as they are. */
 :root[data-theme="parchment"] .pdfPage canvas,
 :root[data-theme="parchment"] .thumbList canvas,
-:root[data-theme="parchment"] .galleryImage img,
 :root[data-theme="parchment"] .snipPreview,
 :root[data-theme="parchment"] .objectImage,
 :root[data-theme="parchment"] .keptImage img {
@@ -684,22 +683,6 @@ textarea {
 .pageHeader .inlineInput {
   margin-right: auto;
 }
-.folderActions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-right: 12px;
-}
-.folderActions > .textButton {
-  padding: 0 6px;
-}
-.importForm {
-  display: flex;
-  gap: 6px;
-}
-.importForm input {
-  width: 260px;
-}
 
 .listToolbar {
   display: flex;
@@ -723,11 +706,6 @@ textarea {
   width: 320px;
   max-width: 100%;
   padding-left: 31px;
-}
-.toolbarHint {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--fg-faint);
 }
 
 .paperTable {
@@ -778,31 +756,6 @@ textarea {
   white-space: nowrap;
   color: var(--fg-muted);
 }
-.sortButton {
-  display: inline-flex;
-  vertical-align: top;
-  line-height: inherit;
-  align-items: center;
-  gap: 4px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-.sortButton:hover,
-.sortButton.active {
-  color: var(--fg);
-}
-.num .sortButton {
-  flex-direction: row-reverse;
-}
-.sortArrow {
-  display: inline-block;
-  width: 10px;
-  font-size: 11px;
-}
 .venue {
   margin-left: 8px;
   padding-left: 8px;
@@ -832,38 +785,6 @@ textarea {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.rowActions {
-  width: 1%;
-  white-space: nowrap;
-  text-align: right;
-}
-.rowActions label,
-.rowActions .confirm {
-  display: inline-flex;
-  vertical-align: middle;
-}
-.rowActions select {
-  height: 28px;
-  max-width: 170px;
-  padding: 0 28px 0 6px;
-  margin-right: 10px;
-  border-color: transparent;
-  background-color: transparent;
-  color: var(--fg-muted);
-}
-.paperTable tr:hover .rowActions select,
-.rowActions select:focus {
-  border-color: var(--line-strong);
-  background-color: var(--bg);
-  color: var(--fg);
-}
-.rowActions > .textButton {
-  opacity: 0;
-}
-.paperTable tr:hover .rowActions > .textButton,
-.rowActions > .textButton:focus-visible {
-  opacity: 1;
 }
 
 .emptyState {
@@ -949,19 +870,9 @@ textarea {
   color: var(--fg);
   box-shadow: var(--shadow-raised);
 }
-
-.levelPicker {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
 .toolbarLabel {
   font-size: 13px;
   color: var(--fg-muted);
-}
-.levelPicker select {
-  height: 30px;
-  padding: 0 28px 0 6px;
 }
 
 .themePicker {
@@ -1767,36 +1678,12 @@ body.resizing {
   font-size: 15px;
   line-height: 1;
 }
-
-.noteList {
-  list-style: none;
-  padding: 0;
-  margin: 8px 0;
-}
-.noteList li {
-  display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 6px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line);
-  font-size: 13px;
-}
-.noteItemBody {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.noteItemBody textarea {
-  width: 100%;
-  margin-top: 6px;
-}
 .noteItemActions {
   display: flex;
   gap: 2px;
   opacity: 0;
   color: var(--fg-muted);
 }
-.noteList li:hover .noteItemActions,
 .noteItemActions:focus-within {
   opacity: 1;
 }
@@ -1818,17 +1705,6 @@ body.resizing {
   background: var(--bg-sidebar);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-}
-.noteList .markdown {
-  font-size: 13px;
-}
-.noteList .pageRef {
-  margin: 1px 0 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  text-align: left;
-  cursor: pointer;
 }
 .quote {
   display: inline;
@@ -2157,12 +2033,6 @@ body.resizing {
   .modeSwitch button span {
     display: none;
   }
-  .importForm input {
-    width: 200px;
-  }
-  .toolbarHint {
-    display: none;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2191,8 +2061,7 @@ body.resizing {
 }
 
 @media (max-width: 1100px) {
-  .paperTable .year,
-  .paperTable .pageCount {
+  .paperTable .year {
     display: none;
   }
 }
@@ -2228,7 +2097,6 @@ body.resizing {
     z-index: 25;
     box-shadow: var(--shadow-float);
   }
-  .levelPicker,
   .pageCounter span {
     display: none;
   }
@@ -2236,14 +2104,6 @@ body.resizing {
     flex-wrap: wrap;
     height: auto;
     padding: 12px 16px;
-  }
-  .importForm {
-    flex: 1;
-  }
-  .importForm input {
-    flex: 1;
-    width: auto;
-    min-width: 0;
   }
   .paperTable .date {
     display: none;
@@ -2321,10 +2181,6 @@ body.resizing {
   .searchField input {
     width: 100%;
   }
-  .rowActions select {
-    max-width: 96px;
-    margin-right: 0;
-  }
   .readerBar {
     gap: 4px;
     padding: 0 6px;
@@ -2335,12 +2191,6 @@ body.resizing {
   }
   .marginColumn {
     display: none;
-  }
-}
-
-@media (max-width: 720px) {
-  .textPage {
-    padding: 20px 18px 24px;
   }
 }
 
@@ -2493,9 +2343,6 @@ a.button {
   color: inherit;
   text-decoration: none;
 }
-.levelPicker {
-  flex: none;
-}
 
 /* Seven tabs don't fit a narrow panel: the row scrolls sideways instead of wrapping. */
 .tabList {
@@ -2512,77 +2359,6 @@ a.button {
 }
 
 /* Cite mode */
-.citePanel {
-  display: flex;
-  flex-direction: column;
-}
-.citeForm {
-  position: sticky;
-  top: -4px;
-  z-index: 1;
-  display: flex;
-  gap: 8px;
-  margin: 0 -18px;
-  padding: 10px 18px 8px;
-  background: var(--bg);
-}
-.citeForm input {
-  flex: 1;
-  min-width: 0;
-  padding: 7px 10px;
-  font: inherit;
-  font-size: 13px;
-  color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-}
-.citeForm input:focus {
-  outline: 2px solid var(--accent-tint);
-  border-color: var(--accent);
-}
-.citeResult {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line);
-}
-.citeResult h3 {
-  margin: 0 0 8px;
-  font-size: 13px;
-  font-weight: 600;
-}
-.citeSentences {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.citeSentences button {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  width: 100%;
-  margin: 4px 0;
-  padding: 7px 10px;
-  text-align: left;
-  font: inherit;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--fg);
-  background: var(--bg-sidebar);
-  border: 1px solid transparent;
-  border-left: 2px solid var(--accent);
-  border-radius: var(--radius);
-  cursor: pointer;
-}
-.citeSentences button:hover {
-  border-color: var(--line-strong);
-  border-left-color: var(--accent);
-}
-.citeSentences .sentence {
-  flex: 1;
-}
-.citeResult .panelActions {
-  margin: 8px 0 0;
-}
 .nothingFound {
   margin: 0;
   padding: 7px 10px;
@@ -2636,47 +2412,6 @@ a.button {
 }
 
 /* Figures and equations galleries */
-.galleryPanel .chatHead {
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.galleryList {
-  margin: 8px 0 0;
-  padding: 0;
-  list-style: none;
-}
-.galleryItem {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line);
-}
-.galleryImage {
-  display: flex;
-  justify-content: center;
-  width: 100%;
-  padding: 8px;
-  background: var(--page);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  cursor: zoom-in;
-}
-.galleryImage:hover {
-  border-color: var(--line-strong);
-}
-.galleryImage img {
-  display: block;
-  max-width: 100%;
-  max-height: 420px;
-  height: auto;
-}
-.galleryList.equations .galleryImage {
-  justify-content: flex-start;
-  overflow-x: auto;
-}
-.galleryList.equations .galleryImage img {
-  max-width: none;
-  max-height: 120px;
-  zoom: 0.5;
-}
 .galleryPlaceholder {
   display: block;
   width: 100%;
@@ -2693,25 +2428,6 @@ a.button {
   to {
     background-position: -200% 0;
   }
-}
-.galleryMeta {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin: 8px 0 4px;
-  font-size: 13px;
-}
-.galleryList.equations .galleryMeta {
-  margin-top: 0;
-}
-.galleryMeta .pushRight {
-  margin-left: auto;
-}
-.galleryCaption {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--fg-muted);
 }
 .segmented {
   display: inline-flex;
@@ -3939,12 +3655,6 @@ a.button {
   font-size: 13px;
   line-height: 1.6;
 }
-.citeTools {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-}
 .citationText {
   margin: 0;
   padding: 10px;
@@ -3957,10 +3667,6 @@ a.button {
   background: var(--bg-sidebar);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-}
-.citeTools + .citationText + .hint {
-  margin: 8px 0 0;
-  font-size: 12px;
 }
 
 /* Level select */
@@ -7432,7 +7138,6 @@ kbd {
 .savings dd {
   margin: 0;
 }
-.moreDetail,
 .savedAnswer {
   margin-top: 8px;
 }

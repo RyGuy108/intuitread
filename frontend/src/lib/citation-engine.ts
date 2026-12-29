@@ -50,7 +50,7 @@ export async function registerStyle(id: string, xml: string): Promise<void> {
 const fetching = new Map<string, Promise<void>>();
 
 /** Make a style ready to use, fetching its CSL file the first time. */
-export function loadStyle(id: string): Promise<void> {
+function loadStyle(id: string): Promise<void> {
   if (BUNDLED.has(id)) return loadEngine().then(() => undefined);
   let pending = fetching.get(id);
   if (!pending) {

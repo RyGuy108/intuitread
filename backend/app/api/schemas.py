@@ -604,15 +604,13 @@ class ChangesUndoneOut(BaseModel):
 
 
 class AnswerEvent(BaseModel):
-    """One line of a streamed answer: exactly one of searching, doing, checking, text,
-    points, result and error."""
+    """One line of a streamed answer: exactly one of searching, doing, text, points,
+    result and error."""
 
     # The searches being run before the answer is written.
     searching: list[str] | None = None
     # What is being done in the library, when the reader asked for changes.
     doing: str | None = None
-    # The answer is written, and is being compared with the paper.
-    checking: bool = False
     text: str | None = None
     # The text replaces what was sent before: another model took over and began again.
     restart: bool = False
@@ -641,8 +639,6 @@ class ChatIn(BaseModel):
     outside: bool = False
     # Answer with the strongest model.
     hard: bool = False
-    # The long version, where answers are kept short.
-    detail: bool = False
     # A new answer, even if this very question was answered before.
     fresh: bool = False
     # Documents attached to this question (their text, extracted in the browser).
@@ -942,23 +938,6 @@ class PrereqIn(BaseModel):
     level: Level = Level.UNDERGRAD
     # As in SummaryIn.
     deeper: bool = False
-
-
-class LibraryChatIn(BaseModel):
-    question: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4_000)
-    ]
-    level: Level = Level.UNDERGRAD
-
-
-class LibraryMessageOut(ORM):
-    id: str
-    role: str
-    content: str
-    # Recommended papers, each checked against arXiv, OpenAlex or Semantic Scholar.
-    papers: list[CheckedPaper]
-    extra: dict[str, Any]
-    created_at: datetime
 
 
 class ReadingMapPreviewIn(BaseModel):

@@ -15,7 +15,7 @@ export type AppliedTheme = Exclude<ThemeChoice, "system">;
 export const THEME_KEY = "intuitread.theme";
 
 /** Browser chrome color (address bar, iOS status bar) for each applied theme. */
-export const THEME_COLORS: Record<AppliedTheme, string> = {
+const THEME_COLORS: Record<AppliedTheme, string> = {
   light: "#f7f7f6",
   parchment: "#eebd89",
   dark: "#161618",

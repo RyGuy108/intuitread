@@ -39,9 +39,6 @@ from app.ai.base import (
     FolderDraft,
     FolderRequest,
     Level,
-    LibraryChatDraft,
-    LibraryChatRequest,
-    LibraryContext,
     ListChatDraft,
     ListChatRequest,
     ListContext,
@@ -192,11 +189,6 @@ class ModelChoice:
 
     async def teach(self, paper_id: str, request: ConceptRequest) -> ConceptDraft:
         return await self.current.teach(paper_id, request)
-
-    async def library_chat(
-        self, library: LibraryContext, request: LibraryChatRequest
-    ) -> LibraryChatDraft:
-        return await self.current.library_chat(library, request)
 
     async def list_chat(self, listed: ListContext, request: ListChatRequest) -> ListChatDraft:
         return await self.current.list_chat(listed, request)

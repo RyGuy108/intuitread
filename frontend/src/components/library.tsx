@@ -1669,7 +1669,7 @@ function NavButton({
 
 const STATUS_ORDER: ReadingStatus[] = ["not_started", "in_progress", "read"];
 
-export function StatusBadge({ status }: { status: ReadingStatus }) {
+function StatusBadge({ status }: { status: ReadingStatus }) {
   return (
     <span className={`statusBadge status-${status}`}>
       <span className="statusDot" aria-hidden />

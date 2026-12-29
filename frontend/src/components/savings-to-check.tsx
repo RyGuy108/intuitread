@@ -31,7 +31,7 @@ export function SavingsToCheck({ savings, onChanged }: { savings: Saving[]; onCh
         Cost savings to check <span className="hint">{on.length ? `${on.length} of ${savings.length} on` : "all off"}</span>
       </summary>
       <p className="hint">
-        Each one might change the AI&apos;s answers. All but the last two make it cheaper; those make answers clearer. Those
+        Each one might change the AI&apos;s answers. Most make it cheaper; 28 and 36 make answers clearer. Those
         that held up in testing are on already. Switch one, try what it says, and compare. Switches work right away, for every paper.
       </p>
       <ul>

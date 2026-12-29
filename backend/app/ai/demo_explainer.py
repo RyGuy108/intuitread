@@ -36,9 +36,6 @@ from app.ai.base import (
     FoundClaim,
     KeyTerm,
     Level,
-    LibraryChatDraft,
-    LibraryChatRequest,
-    LibraryContext,
     ListChatDraft,
     ListChatRequest,
     ListContext,
@@ -232,25 +229,6 @@ class DemoExplainer:
                 SimplerIdea(term=word, meaning="(demo) an idea it builds on") for word in others[:2]
             ],
         )
-
-    async def library_chat(
-        self, library: LibraryContext, request: LibraryChatRequest
-    ) -> LibraryChatDraft:
-        words = {w.lower() for w in re.findall(r"[A-Za-z]{4,}", request.question)}
-        related = [
-            paper
-            for paper in library.papers
-            if words & {w.lower() for w in re.findall(r"[A-Za-z]{4,}", paper.title)}
-        ]
-        if not library.papers:
-            found = "Your library is empty."
-        elif related:
-            found = "Papers in your library that share words with your message:\n\n" + "\n".join(
-                f"- _{paper.title}_" for paper in related[:5]
-            )
-        else:
-            found = f"Your library has {len(library.papers)} papers; none match those words."
-        return LibraryChatDraft(answer=f"{DEMO_NOTICE}\n\n{found}")
 
     async def list_chat(self, listed: ListContext, request: ListChatRequest) -> ListChatDraft:
         """The papers that share the most words with the message, or else the first three."""

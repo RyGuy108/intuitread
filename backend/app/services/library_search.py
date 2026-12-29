@@ -32,7 +32,6 @@ _SENTENCE_END = re.compile(r"[.?!][\"'\u201d\u2019)\]]*\s+(?=[\"'\u201c\u2018(\[
 _ABBREVIATION = re.compile(
     r"(?:\b(?i:e\.g|i\.e|et al|cf|vs|figs?|eqs?|secs?|tab|refs?|no|resp|approx|dr|st)|\b[A-Z])$"
 )
-_UNMENDED = re.compile(r"[\x02\ufffe]")
 _REFERENCES = re.compile(r"(?im)^\s*(?:\d+\.?\s+)?(?:references|bibliography|literature cited)\s*$")
 _AFTER_REFERENCES = re.compile(
     # "A. Proofs" starts an appendix, "A. Vaswani, N. Shazeer" is one more reference.
@@ -157,17 +156,15 @@ async def search_library(session: AsyncSession, search: ParsedSearch, scope: Sco
     ).all()
     own = await _own_passages(session, finder, scope)
     ids = list(dict.fromkeys([*(row[0] for row in ranked), *own]))
+    # Papers found by their notes alone come on top of those found by their pages.
     matched = ranked[0][1] if ranked else 0
-    if len(own) and matched:
-        # Papers found by their notes alone come on top of those found by their pages.
-        both = await session.scalar(
-            select(func.count(PaperPage.paper_id.distinct())).where(
-                PaperPage.paper_id.in_(list(own)), *on_page
-            )
-        )
-        matched += len(own) - (both or 0)
-    else:
-        matched += len(own)
+    paged = {row[0] for row in ranked}
+    if own and matched:
+        noted = select(PaperPage.paper_id).distinct().where(PaperPage.paper_id.in_(own), *on_page)
+        found = set(await session.scalars(noted))
+        matched -= len(found)
+        paged |= found
+    matched += len(own)
 
     texts: dict[str, list[Page]] = defaultdict(list)
     # Whole papers, as the references may start pages before a match in them.
@@ -175,7 +172,7 @@ async def search_library(session: AsyncSession, search: ParsedSearch, scope: Sco
         select(
             PaperPage.paper_id, PaperPage.page_number, PaperPage.text, and_(*on_page).label("hit")
         )
-        .where(PaperPage.paper_id.in_(ids))
+        .where(PaperPage.paper_id.in_(paged))
         .order_by(PaperPage.paper_id, PaperPage.page_number)
     ):
         texts[row.paper_id].append(Page(row.page_number, row.text, row.hit))
@@ -301,6 +298,7 @@ class PassageFinder:
     def __init__(self, search: ParsedSearch) -> None:
         self._terms = search.terms
         self._each = [re.compile(term.regex) for term in search.terms]
+        self._in_words = [[p.strip("%") for p in term.patterns()] for term in search.terms]
         phrase = search.phrase or search.terms[0]
         self._phrase = re.compile(phrase.regex)
         self._any = re.compile(
@@ -314,9 +312,8 @@ class PassageFinder:
     def in_pages(self, pages: Sequence[Page]) -> list[Passage]:
         found: list[Passage] = []
         in_references = False
-        texts = [page.text for page in pages]
-        if any(map(_UNMENDED.search, texts)):  # added before split words were mended on upload
-            texts = clean_pages(texts)
+        # Papers added before split words were mended on upload still have them in the database.
+        texts = clean_pages([page.text for page in pages])
         for page, text in zip(pages, texts, strict=True):
             starts, ends = _references_on(text, in_references)
             in_references = starts is not None and ends is None
@@ -335,8 +332,8 @@ class PassageFinder:
         self, kind: PassageKind, page: int | None, text: str, quote: str | None = None
     ) -> list[Passage]:
         """A note of the reader's, when it has every term."""
-        words = search_text(text)
-        if not all(any(p.strip("%") in words for p in term.patterns()) for term in self._terms):
+        words = _note_words(text)
+        if not all(any(written in words for written in ways) for ways in self._in_words):
             return []
         shown = shown_text(text)
         return [self._passage(kind, page, shown, fold(shown), 0, len(shown), quote)]
@@ -402,7 +399,10 @@ class PassageFinder:
         )
 
 
-# A search is repeated with every letter typed, mostly over the same pages.
+# A search is repeated with every letter typed, mostly over the same notes and pages.
+_note_words = lru_cache(maxsize=10_000)(search_text)
+
+
 @lru_cache(maxsize=1500)
 def _laid_out(text: str) -> tuple[str, str, tuple[tuple[int, int], ...]]:
     """A page as it is shown, the same folded, and its sentences."""

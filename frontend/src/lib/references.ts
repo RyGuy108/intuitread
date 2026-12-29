@@ -14,7 +14,7 @@ import { toRawItems, type RawItem } from "./structure";
  */
 
 /** A run of a line's text and where it sits, so a few characters of the line can be located. */
-export interface Span {
+interface Span {
   /** Offset of the run in the line's text. */
   start: number;
   length: number;
@@ -162,7 +162,7 @@ export interface ReferenceList {
  * Lines printed on most pages at the same height (journal names, "Published as a conference
  * paper at…", page numbers) are not part of the text and must not end up inside a reference.
  */
-export function runningHeads(pages: TextLine[][]): Set<string> {
+function runningHeads(pages: TextLine[][]): Set<string> {
   const seen = new Map<string, number>();
   const keyOf = (line: TextLine) => `${Math.round(line.top / 3)}:${line.text.replace(/\d+/g, "#")}`;
   for (const lines of pages) {
@@ -408,7 +408,7 @@ export function looksLikeReference(text: string): boolean {
 }
 
 /** Turn a pdf.js destination into a page and a point on it. */
-export async function resolveDest(pdf: PDFDocumentProxy, dest: string | unknown[], sizes: PageSize[]): Promise<Place | null> {
+async function resolveDest(pdf: PDFDocumentProxy, dest: string | unknown[], sizes: PageSize[]): Promise<Place | null> {
   try {
     const explicit = typeof dest === "string" ? await pdf.getDestination(dest) : dest;
     if (!Array.isArray(explicit) || !explicit.length) return null;
@@ -485,7 +485,7 @@ export function offsetX(line: TextLine, offset: number): number {
 }
 
 /** A page's lines, read from the PDF. */
-export async function readLines(pdf: PDFDocumentProxy, pageNumber: number, size: PageSize): Promise<TextLine[]> {
+async function readLines(pdf: PDFDocumentProxy, pageNumber: number, size: PageSize): Promise<TextLine[]> {
   const page = await pdf.getPage(pageNumber);
   const content = await page.getTextContent();
   return toLines(toRawItems(content.items, size.height));
@@ -571,7 +571,7 @@ export function linksFromText(lines: TextLine[], entries: RefEntry[], size: Page
 export const rectsOverlap = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /** Everything that can be clicked in a paper, page by page. */
-export interface LinkIndex {
+interface LinkIndex {
   pages: PageLink[][];
   /** The reference list, when it had to be read from the text. */
   entries: RefEntry[];

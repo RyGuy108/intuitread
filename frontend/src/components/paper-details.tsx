@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import type { DetailsPatch, FoundDetails } from "@/lib/api";
 import { defaultCiteKey, ENTRY_TYPES, entryType, type CitablePaper } from "@/lib/citation";
 
-import { Close, Search } from "./icons";
+import { Dialog } from "./dialog";
+import { Search } from "./icons";
 
 interface Form {
   title: string;
@@ -74,11 +75,6 @@ export function PaperDetailsDialog({
   const [error, setError] = useState<string | null>(null);
   const [withTeam, setWithTeam] = useState(true);
   const [saving, setSaving] = useState(false);
-  const dialog = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    dialog.current?.querySelector<HTMLInputElement>("input")?.focus();
-  }, []);
 
   const set = (field: keyof Form) => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     setForm((current) => ({ ...current, [field]: event.target.value }));
@@ -148,174 +144,149 @@ export function PaperDetailsDialog({
   }
 
   return (
-    <div
-      className="modalBackdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div
-        ref={dialog}
-        className="detailsDialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="details-title"
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.stopPropagation();
-            onClose();
-          }
+    <Dialog title="Citation details" onClose={onClose}>
+      {note && <p className="hint">{note}</p>}
+      <form
+        className="lookupRow"
+        onSubmit={(event) => {
+          event.preventDefault();
+          lookUp();
         }}
       >
-        <div className="equationHead">
-          <h2 id="details-title">Citation details</h2>
-          <button type="button" className="iconButton small" onClick={onClose} aria-label="Close">
-            <Close />
+        <label htmlFor="details-lookup">Look up the record</label>
+        <div>
+          <input
+            id="details-lookup"
+            autoFocus
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="DOI, arXiv ID or title"
+            maxLength={500}
+          />
+          <button type="submit" className="button" disabled={looking}>
+            <Search /> {looking ? "Looking…" : "Look up"}
           </button>
         </div>
-
-        {note && <p className="hint">{note}</p>}
-        <form
-          className="lookupRow"
-          onSubmit={(event) => {
-            event.preventDefault();
-            lookUp();
-          }}
-        >
-          <label htmlFor="details-lookup">Look up the record</label>
-          <div>
-            <input
-              id="details-lookup"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="DOI, arXiv ID or title"
-              maxLength={500}
-            />
-            <button type="submit" className="button" disabled={looking}>
-              <Search /> {looking ? "Looking…" : "Look up"}
-            </button>
-          </div>
-          <p className="hint">
-            Searches Crossref, arXiv and OpenAlex. Leave it empty to search with this PDF&rsquo;s own DOI and title. To cite the published
-            version of a preprint, paste its DOI.
+        <p className="hint">
+          Searches Crossref, arXiv and OpenAlex. Leave it empty to search with this PDF&rsquo;s own DOI and title. To cite the published
+          version of a preprint, paste its DOI.
+        </p>
+        {found && (
+          <p className="lookupFound" role="status">
+            {found}
           </p>
-          {found && (
-            <p className="lookupFound" role="status">
-              {found}
-            </p>
-          )}
-        </form>
+        )}
+      </form>
 
-        <form
-          className="detailsForm"
-          onSubmit={(event) => {
-            event.preventDefault();
-            save();
-          }}
-        >
-          <label className="wide">
-            <span>Title</span>
-            <input value={form.title} onChange={set("title")} maxLength={500} required />
-          </label>
-          <label className="wide">
-            <span>Authors</span>
-            <textarea value={form.authors} onChange={set("authors")} rows={Math.min(8, Math.max(3, authors.length + 1))} spellCheck={false} />
-            <small>
-              One per line, as &ldquo;Given Family&rdquo; or &ldquo;Family, Given&rdquo;. Put a group in braces: {"{LIGO Scientific Collaboration}"}.
-            </small>
-          </label>
-          <label>
-            <span>Type</span>
-            <select value={form.entry_type} onChange={set("entry_type")}>
-              {ENTRY_TYPES.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>Year</span>
-            <input value={form.year} onChange={set("year")} inputMode="numeric" maxLength={4} aria-invalid={yearBad} />
-            {yearBad && <small className="fieldError">Enter a four-digit year.</small>}
-          </label>
-          <label className="wide">
-            <span>{type.venueLabel}</span>
-            <input value={form.venue} onChange={set("venue")} maxLength={300} />
-          </label>
-          <label>
-            <span>Volume</span>
-            <input value={form.volume} onChange={set("volume")} maxLength={50} />
-          </label>
-          <label>
-            <span>Issue</span>
-            <input value={form.issue} onChange={set("issue")} maxLength={50} />
-          </label>
-          <label>
-            <span>Pages</span>
-            <input value={form.page_range} onChange={set("page_range")} maxLength={50} placeholder="770-778" />
-          </label>
-          <label>
-            <span>Publisher</span>
-            <input value={form.publisher} onChange={set("publisher")} maxLength={300} />
-          </label>
-          <label>
-            <span>DOI</span>
-            <input value={form.doi} onChange={set("doi")} maxLength={200} spellCheck={false} placeholder="10.1038/nature14539" />
-          </label>
-          <label>
-            <span>arXiv ID</span>
-            <input value={form.arxiv_id} onChange={set("arxiv_id")} maxLength={50} spellCheck={false} placeholder="1706.03762" />
-          </label>
-          <label className="wide">
-            <span>Published page</span>
-            <input
-              value={form.published_url}
-              onChange={set("published_url")}
-              maxLength={1000}
-              spellCheck={false}
-              placeholder="https://proceedings.neurips.cc/…"
-              aria-invalid={linkBad}
-            />
-            {linkBad ? (
-              <small className="fieldError">Enter a full web address, starting with https://.</small>
-            ) : (
-              <small>For a paper with no DOI: its page in the proceedings, cited instead of the arXiv copy.</small>
-            )}
-          </label>
-          <label className="wide">
-            <span>BibTeX key</span>
-            <input value={form.cite_key} onChange={set("cite_key")} maxLength={120} spellCheck={false} placeholder={automaticKey} aria-invalid={keyBad} />
-            {keyBad ? (
-              <small className="fieldError">Use letters, digits and - _ : . + / only.</small>
-            ) : (
-              <small>Leave it empty to use {automaticKey}.</small>
-            )}
-          </label>
-          {team && (
-            <label className="wide checkLine">
-              <input type="checkbox" checked={withTeam} onChange={(event) => setWithTeam(event.target.checked)} />
-              <span>
-                Correct it for {team} too
-                <small>What you change here also changes in the team&rsquo;s reference list and in teammates&rsquo; copies.</small>
-              </span>
-            </label>
+      <form
+        className="detailsForm"
+        onSubmit={(event) => {
+          event.preventDefault();
+          save();
+        }}
+      >
+        <label className="wide">
+          <span>Title</span>
+          <input value={form.title} onChange={set("title")} maxLength={500} required />
+        </label>
+        <label className="wide">
+          <span>Authors</span>
+          <textarea value={form.authors} onChange={set("authors")} rows={Math.min(8, Math.max(3, authors.length + 1))} spellCheck={false} />
+          <small>
+            One per line, as &ldquo;Given Family&rdquo; or &ldquo;Family, Given&rdquo;. Put a group in braces: {"{LIGO Scientific Collaboration}"}.
+          </small>
+        </label>
+        <label>
+          <span>Type</span>
+          <select value={form.entry_type} onChange={set("entry_type")}>
+            {ENTRY_TYPES.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span>Year</span>
+          <input value={form.year} onChange={set("year")} inputMode="numeric" maxLength={4} aria-invalid={yearBad} />
+          {yearBad && <small className="fieldError">Enter a four-digit year.</small>}
+        </label>
+        <label className="wide">
+          <span>{type.venueLabel}</span>
+          <input value={form.venue} onChange={set("venue")} maxLength={300} />
+        </label>
+        <label>
+          <span>Volume</span>
+          <input value={form.volume} onChange={set("volume")} maxLength={50} />
+        </label>
+        <label>
+          <span>Issue</span>
+          <input value={form.issue} onChange={set("issue")} maxLength={50} />
+        </label>
+        <label>
+          <span>Pages</span>
+          <input value={form.page_range} onChange={set("page_range")} maxLength={50} placeholder="770-778" />
+        </label>
+        <label>
+          <span>Publisher</span>
+          <input value={form.publisher} onChange={set("publisher")} maxLength={300} />
+        </label>
+        <label>
+          <span>DOI</span>
+          <input value={form.doi} onChange={set("doi")} maxLength={200} spellCheck={false} placeholder="10.1038/nature14539" />
+        </label>
+        <label>
+          <span>arXiv ID</span>
+          <input value={form.arxiv_id} onChange={set("arxiv_id")} maxLength={50} spellCheck={false} placeholder="1706.03762" />
+        </label>
+        <label className="wide">
+          <span>Published page</span>
+          <input
+            value={form.published_url}
+            onChange={set("published_url")}
+            maxLength={1000}
+            spellCheck={false}
+            placeholder="https://proceedings.neurips.cc/…"
+            aria-invalid={linkBad}
+          />
+          {linkBad ? (
+            <small className="fieldError">Enter a full web address, starting with https://.</small>
+          ) : (
+            <small>For a paper with no DOI: its page in the proceedings, cited instead of the arXiv copy.</small>
           )}
-          {error && (
-            <p className="error wide" role="alert">
-              {error}
-            </p>
+        </label>
+        <label className="wide">
+          <span>BibTeX key</span>
+          <input value={form.cite_key} onChange={set("cite_key")} maxLength={120} spellCheck={false} placeholder={automaticKey} aria-invalid={keyBad} />
+          {keyBad ? (
+            <small className="fieldError">Use letters, digits and - _ : . + / only.</small>
+          ) : (
+            <small>Leave it empty to use {automaticKey}.</small>
           )}
-          <div className="detailsActions wide">
-            <button type="button" className="button" onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className="button primary" disabled={saving || !form.title.trim() || yearBad || linkBad || keyBad}>
-              {saving ? "Saving…" : "Save details"}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        </label>
+        {team && (
+          <label className="wide checkLine">
+            <input type="checkbox" checked={withTeam} onChange={(event) => setWithTeam(event.target.checked)} />
+            <span>
+              Correct it for {team} too
+              <small>What you change here also changes in the team&rsquo;s reference list and in teammates&rsquo; copies.</small>
+            </span>
+          </label>
+        )}
+        {error && (
+          <p className="error wide" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="detailsActions wide">
+          <button type="button" className="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="button primary" disabled={saving || !form.title.trim() || yearBad || linkBad || keyBad}>
+            {saving ? "Saving…" : "Save details"}
+          </button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

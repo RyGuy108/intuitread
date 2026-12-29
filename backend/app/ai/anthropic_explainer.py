@@ -49,8 +49,6 @@ NEXT_TRIES = {
 SAME_CHECKS = {"claude-sonnet-5-5"}
 # For these Anthropic advises no other model: the request itself is the matter.
 NOT_FOR_ANOTHER = {"general_harms", "reasoning_extraction"}
-# How to ask a model for an answer without thinking first; the others always think.
-THOUGHTLESS = {"claude-haiku-5-5": "disabled", "claude-sonnet-5-5": "between_tools"}
 CACHE_SECONDS = {"5m": 300.0, "1h": 3600.0}
 STOPS = {
     "refusal": Stop.REFUSED,
@@ -179,9 +177,7 @@ class AnthropicExplainer(HostedExplainer):
                 "format": {"type": "json_schema", "schema": call.schema},
             },
         }
-        if not call.think and call.model in THOUGHTLESS:
-            params["thinking"] = {"type": THOUGHTLESS[call.model]}
-        elif call.model == "claude-opus-4-8":
+        if call.model == "claude-opus-4-8":
             params["thinking"] = {"type": "adaptive"}  # the only one that must be told to think
         if call.turn_effort is not None:
             # Given after the cached part, so that it stays as it is.

@@ -68,7 +68,7 @@ function preview(template: string): string {
 }
 
 /** Turns the editor's LaTeX into note Markdown. */
-export function wrapEquation(latex: string, display: boolean): string {
+function wrapEquation(latex: string, display: boolean): string {
   const body = latex.trim();
   if (!body) return "";
   return display ? `\n$$\n${body}\n$$\n` : `$${body}$`;

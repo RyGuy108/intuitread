@@ -29,7 +29,7 @@ from app.ai.hosted_explainer import HostedExplainer
 from app.ai.hosted_models import HostedModels
 from app.ai.model_choice import ModelChoice
 from app.ai.savings import Saving
-from app.api.answer_stream import CheckWatcher, SearchWatcher, StepWatcher
+from app.api.answer_stream import SearchWatcher, StepWatcher
 from app.api.deps import (
     AnswersDep,
     DetailsDep,
@@ -408,7 +408,6 @@ async def stream_chat(
         on_text: AnswerWatcher,
         on_search: SearchWatcher,
         on_step: StepWatcher,
-        on_check: CheckWatcher,
     ) -> list[ChatMessageOut]:
         async with request.app.state.session_factory() as session:
             saved = await _chat(
@@ -424,11 +423,10 @@ async def stream_chat(
                 on_text,
                 on_search,
                 on_step,
-                on_check,
             )
             return [ChatMessageOut.model_validate(m) for m in saved]
 
-    return answers.respond_checked(work)
+    return answers.respond(work)
 
 
 async def _chat(
@@ -444,7 +442,6 @@ async def _chat(
     on_text: AnswerWatcher | None = None,
     on_search: SearchWatcher = lambda _: None,
     on_step: StepWatcher = lambda _: None,
-    on_check: CheckWatcher | None = None,
 ) -> list[ChatMessage]:
     settings: Settings = request.app.state.settings
     context = await _context(session, prep, paper_id)
@@ -457,7 +454,6 @@ async def _chat(
             payload.level,
             payload.outside,
             payload.hard,
-            payload.detail,
             payload.focus_text,
             memory.notes(paper_id),
         )
@@ -477,10 +473,8 @@ async def _chat(
                 memory=remembered,
                 outside=payload.outside,
                 hard=payload.hard,
-                detail=payload.detail,
                 attachments=[(a.name, a.text) for a in payload.attachments],
                 on_text=on_text,
-                on_check=on_check,
             ),
         )
         organized = None
@@ -506,20 +500,8 @@ async def _chat(
         draft = ChatDraft(answer=organized.answer)
     checked = validate_quotes(context.pages, draft.quotes)
     extra: dict[str, Any] = dict(organized.extra) if organized else {}
-    if not organized:
-        if key is not None:
-            extra[KEY] = key
-        shortens = isinstance(explainer, ModelChoice) and explainer.own is None
-        savings = _hosted(request).savings if shortens else ()
-        shorter = (
-            Saving.SHORT_ANSWERS,
-            Saving.PLAIN_BRIEF,
-            Saving.PAGE_PICKS,
-            Saving.QUICK,
-        )
-        shortens = any(saving in savings for saving in shorter)
-        if shortens and not (payload.hard or payload.detail or payload.attachments):
-            extra["short"] = True
+    if not organized and key is not None:
+        extra[KEY] = key
     return await save_answer(session, memory, paper_id, payload, draft, checked, extra)
 
 
@@ -563,8 +545,6 @@ def _question(paper_id: str, payload: ChatIn) -> ChatMessage:
         extra["focus"] = payload.focus_text[:2000]
     if payload.attachments:
         extra["attachments"] = [a.name for a in payload.attachments]
-    if payload.detail:
-        extra["detail"] = True
     return ChatMessage(
         paper_id=paper_id, role="user", content=payload.question, citations=[], extra=extra
     )

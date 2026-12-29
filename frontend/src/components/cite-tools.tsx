@@ -105,7 +105,7 @@ export function DialectSelect() {
   );
 }
 
-export function CommandSelect({ id }: { id?: string }) {
+function CommandSelect({ id }: { id?: string }) {
   const prefs = useCitePrefs();
   return (
     <select id={id} aria-label="LaTeX command" value={prefs.command} onChange={(event) => setCitePrefs({ command: event.target.value })}>

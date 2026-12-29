@@ -69,11 +69,9 @@ export interface AskOptions {
   outside?: boolean;
   hard?: boolean;
   attachments?: Attachment[];
-  /** The long version of a short answer. */
-  detail?: boolean;
   /** A new answer in place of a saved one. */
   fresh?: boolean;
-  /** With either of those: the passage the question was about. */
+  /** With that: the passage the question was about. */
   focus?: string;
 }
 export type Dock = "left" | "right";
@@ -93,7 +91,7 @@ export interface PendingTurn {
   attachments?: string[];
 }
 
-export interface QueuedTurn extends PendingTurn {
+interface QueuedTurn extends PendingTurn {
   id: string;
 }
 
@@ -887,7 +885,6 @@ function AnswerInProgress({ turn, answer, onGrow }: { turn: QueuedTurn; answer: 
   const { text: written, longer } = shortVersionSoFar(live?.id === turn.id ? live.text : "");
   const text = showable(written);
   const doing = live?.id === turn.id ? live.doing : undefined;
-  const checking = live?.id === turn.id && live.checking;
 
   useEffect(() => {
     if (text) onGrow();
@@ -904,7 +901,7 @@ function AnswerInProgress({ turn, answer, onGrow }: { turn: QueuedTurn; answer: 
       {written ? (
         <p className="turnStatus live" role="status">
           <span className="spinner" aria-hidden />
-          {checking ? "You can read on. Checking the answer against the paper…" : longer ? "That is the short version. Writing the longer one…" : "Writing. Quotes from the paper come last."}
+          {longer ? "That is the short version. Writing the longer one…" : "Writing. Quotes from the paper come last."}
         </p>
       ) : doing ? (
         <p className="turnStatus live" role="status">
@@ -1070,13 +1067,12 @@ function AskPanel({
     for (let i = index - 1; i >= 0; i -= 1) if (messages[i].kind === kind && messages[i].role === "user") return messages[i];
     return null;
   };
-  const askAgain = (asked: ChatMessage, how: { detail?: boolean; fresh?: boolean }) =>
+  const askAgain = (asked: ChatMessage) =>
     onAsk(asked.content, {
       outside: asked.extra.outside,
       hard: asked.extra.hard,
       focus: asked.extra.focus,
-      detail: asked.extra.detail || how.detail,
-      fresh: how.fresh,
+      fresh: true,
     });
 
   return (
@@ -1174,12 +1170,7 @@ function AskPanel({
                       not be found word for word in the paper and {message.extra.unverified_quotes > 1 ? "were" : "was"} removed.
                     </p>
                   )}
-                  {asked && <SavedAnswer message={message} onAgain={() => askAgain(asked, { fresh: true })} />}
-                  {asked && message.extra.short && (
-                    <button type="button" className="textButton moreDetail" onClick={() => askAgain(asked, { detail: true })}>
-                      More detail
-                    </button>
-                  )}
+                  {asked && <SavedAnswer message={message} onAgain={() => askAgain(asked)} />}
                   <ShareToggle kind="answer" noteId={message.id} />
                 </>
               ) : (
@@ -1189,7 +1180,6 @@ function AskPanel({
                   <AttachmentChips names={message.extra.attachments ?? []} />
                   {message.extra.outside && <p className="scopeTag">Outside papers allowed</p>}
                   {message.extra.hard && <p className="hint">Asked to think harder</p>}
-                  {message.extra.detail && <p className="hint">In more detail</p>}
                 </>
               )}
             </div>

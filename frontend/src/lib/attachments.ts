@@ -4,7 +4,7 @@ import type { Attachment } from "./api";
 import { loadPdfJs } from "./pdf";
 
 /** The most text one attachment sends with a question (the API accepts up to 60,000). */
-export const ATTACHMENT_CHARS = 60_000;
+const ATTACHMENT_CHARS = 60_000;
 export const MAX_ATTACHMENTS = 5;
 const MAX_BYTES = 30 * 1024 * 1024;
 

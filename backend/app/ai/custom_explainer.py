@@ -45,9 +45,6 @@ from app.ai.base import (
     FolderRequest,
     FoundClaim,
     KeyTerm,
-    LibraryChatDraft,
-    LibraryChatRequest,
-    LibraryContext,
     ListChatDraft,
     ListChatRequest,
     ListContext,
@@ -96,7 +93,6 @@ from app.ai.prompts import (
     CONCEPT_SYSTEM_PROMPT,
     CONNECT_SYSTEM_PROMPT,
     FOLDER_SYSTEM_PROMPT,
-    LIBRARY_SYSTEM_PROMPT,
     LIST_SYSTEM_PROMPT,
     ORGANIZE_SYSTEM_PROMPT,
     READING_MAP_SYSTEM_PROMPT,
@@ -115,8 +111,6 @@ from app.ai.prompts import (
     explain_instruction,
     folder_block,
     folder_instruction,
-    library_block,
-    library_chat_instruction,
     list_block,
     list_chat_instruction,
     organize_block,
@@ -301,18 +295,6 @@ class CustomExplainer:
             return CONCEPT_SYSTEM_PROMPT, concept_instruction(asked)
 
         return await self._send(ConceptDraft, CONCEPT_SCHEMA, build, on_text=request.on_text)
-
-    async def library_chat(
-        self, library: LibraryContext, request: LibraryChatRequest
-    ) -> LibraryChatDraft:
-        user = library_chat_instruction(replace(request, memory=_recent(request.memory)))
-
-        def build(room: int) -> tuple[str, str]:
-            space = room - len(LIBRARY_SYSTEM_PROMPT) - len(user)
-            return f"{LIBRARY_SYSTEM_PROMPT}\n\n{_library(library, space)}", user
-
-        out = await self._send(_Output, _fields("answer", "papers"), build)
-        return LibraryChatDraft(answer=out.answer, papers=out.papers)
 
     async def list_chat(self, listed: ListContext, request: ListChatRequest) -> ListChatDraft:
         brief = replace(request, conversation=request.conversation[-MEMORY_CHARS:])
@@ -597,23 +579,6 @@ def _recent(memory: str | None) -> str | None:
         return memory
     start = MEMORY_CHARS // 3
     return f"{memory[:start]}\n\n[…]\n\n{memory[-(MEMORY_CHARS - start) :]}"
-
-
-def _library(library: LibraryContext, space: int) -> str:
-    papers = list(library.papers)
-    for limit in (1_200, 400, 150, 0):
-        brief = [
-            replace(p, abstract=p.abstract[:limit], summary=p.summary[:limit], notes="")
-            for p in papers
-        ]
-        block = library_block(LibraryContext(papers if limit == 1_200 else brief))
-        if len(block) <= space:
-            return block
-    while len(brief) > 1 and len(block) > space:
-        brief = brief[: len(brief) * 3 // 4]
-        block = library_block(LibraryContext(brief))
-    missing = len(papers) - len(brief)
-    return f"{block}\n({missing} more papers in the library did not fit here.)"
 
 
 def _list(listed: ListContext, space: int) -> str:

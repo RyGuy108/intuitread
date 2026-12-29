@@ -14,7 +14,7 @@ export interface Connected {
 }
 
 /** In the order they are shown: what may change the reader's mind comes first. */
-export const RELATIONS: Array<{ relation: Relation; label: string }> = [
+const RELATIONS: Array<{ relation: Relation; label: string }> = [
   { relation: "contradicts", label: "Contradicts it" },
   { relation: "agrees", label: "Agrees with it" },
   { relation: "defines", label: "Defines its terms" },

@@ -94,12 +94,3 @@ export function blockAt(blocks: Box[], x: number, y: number, slack: number): Box
   }
   return best;
 }
-
-/** Large ink groups left after the text is erased: figures, plots, diagrams. */
-export function figureBoxes(grid: InkGrid, pageWidth: number): Box[] {
-  return inkBlocks(grid, 3, 3).filter((box) => {
-    const width = box.right - box.left;
-    const height = box.bottom - box.top;
-    return width >= Math.max(40, pageWidth * 0.12) && height >= 36;
-  });
-}

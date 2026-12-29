@@ -1,6 +1,6 @@
 import { client, type Level, type TakeComparison, type TakePoint, type TakeVerdict } from "./api";
 
-export interface ComparisonState {
+interface ComparisonState {
   found: TakeComparison | null;
   /** The points so far while a comparison is being written, otherwise null. */
   writing: TakePoint[] | null;
@@ -10,7 +10,7 @@ export interface ComparisonState {
 const NOTHING: ComparisonState = { found: null, writing: null, error: null };
 
 /** Too little to compare: the AI would only list the whole paper as missing. */
-export const MIN_WORDS = 5;
+const MIN_WORDS = 5;
 export const longEnough = (take: string): boolean => take.trim().split(/\s+/).filter(Boolean).length >= MIN_WORDS;
 
 export const VERDICTS: Array<{ id: TakeVerdict; title: string }> = [

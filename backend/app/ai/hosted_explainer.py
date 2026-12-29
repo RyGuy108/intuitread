@@ -11,7 +11,7 @@ import re
 import time
 from abc import ABC, abstractmethod
 from collections import Counter
-from collections.abc import Awaitable, Callable, Container, Iterable
+from collections.abc import Awaitable, Callable, Container
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any
@@ -49,9 +49,6 @@ from app.ai.base import (
     FolderDraft,
     FolderRequest,
     KeyTerm,
-    LibraryChatDraft,
-    LibraryChatRequest,
-    LibraryContext,
     ListChatDraft,
     ListChatRequest,
     ListContext,
@@ -83,41 +80,25 @@ from app.ai.base import (
     UseRecorder,
 )
 from app.ai.overnight import tonight
-from app.ai.paper_view import MARK, PaperView, excerpt, view
 from app.ai.pricing import Tokens, cost_usd
 from app.ai.prompts import (
-    APPENDIX_APART,
-    CHECK_ANSWER_PROMPT,
     CHECK_CLAIMS_SYSTEM_PROMPT,
     CLAIMS_SYSTEM_PROMPT,
-    CLOSEST_ONLY,
     CONCEPT_SYSTEM_PROMPT,
     CONNECT_SYSTEM_PROMPT,
     FOCUSED_ANSWER,
     FOLDER_SYSTEM_PROMPT,
-    KEY_SENTENCES,
-    LIBRARY_SYSTEM_PROMPT,
     LIST_SYSTEM_PROMPT,
     NO_THINKING,
-    NUMBERED_SENTENCES,
     ONLY_IF_SURE,
     ORGANIZE_SYSTEM_PROMPT,
-    PASSAGES_ONLY,
-    PICK_PASSAGES_PROMPT,
-    PICK_WORK_OUT,
-    PICKED_PASSAGES,
-    PLAN_FIRST,
     READING_MAP_SYSTEM_PROMPT,
     REASONS_GIVEN,
     REVIEW_PLAN_SYSTEM_PROMPT,
     RIGHTED_SYSTEM_PROMPT,
     SCREEN_SYSTEM_PROMPT,
-    SETTLE_DOUBTS,
-    SHORT_SYSTEM_PROMPT,
     SYSTEM_PROMPT,
     THEME_SYSTEM_PROMPT,
-    VISIT_PASSAGES,
-    appendix_block,
     chat_instruction,
     check_claims_instruction,
     cite_instruction,
@@ -131,14 +112,11 @@ from app.ai.prompts import (
     explain_instruction,
     folder_block,
     folder_instruction,
-    library_block,
-    library_chat_instruction,
     list_block,
     list_chat_instruction,
     organize_block,
     organize_instruction,
     paper_block,
-    pick_instruction,
     prerequisites_instruction,
     reading_map_instruction,
     record_block,
@@ -146,12 +124,10 @@ from app.ai.prompts import (
     right_the_sums,
     screen_instruction,
     summary_instruction,
-    texts_block,
     theme_instruction,
 )
 from app.ai.savings import Saving
 from app.ai.sums import slips
-from app.services.passages import closest, question_pages
 
 logger = logging.getLogger(__name__)
 
@@ -258,44 +234,6 @@ FOLDER_SCHEMA: dict[str, Any] = {
 }
 
 
-def _asking_first(schema: dict[str, Any], name: str, kind: dict[str, Any]) -> dict[str, Any]:
-    """The format with one more field before the others: whether something is missing is decided
-    before a word of the answer is written."""
-    return schema | {
-        "properties": {name: kind, **schema["properties"]},
-        "required": [name, *schema["required"]],
-    }
-
-
-# Formats that only savings use. The model asks for what it was not given.
-APPENDIX_SCHEMA = _asking_first(OUTPUT_SCHEMA, "need_appendix", {"type": "boolean"})
-CLOSEST_SCHEMA = _asking_first(LIST_SCHEMA, "read", {"type": "array", "items": {"type": "integer"}})
-PASSAGE_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "need_paper": {"type": "boolean"},
-        **{name: OUTPUT_SCHEMA["properties"][name] for name in ("organize", "answer", "quotes")},
-    },
-    "required": ["need_paper", "organize", "answer", "quotes"],
-    "additionalProperties": False,
-}
-
-PICK_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "passages": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {"first": {"type": "integer"}, "last": {"type": "integer"}},
-                "required": ["first", "last"],
-                "additionalProperties": False,
-            },
-        },
-    },
-    "required": ["passages"],
-    "additionalProperties": False,
-}
 RIGHTED_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {"answer": {"type": "string"}},
@@ -303,41 +241,6 @@ RIGHTED_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 
-
-def _rows_of(name: str, *texts: str) -> dict[str, Any]:
-    row = {
-        "type": "object",
-        "properties": {text: {"type": "string"} for text in texts},
-        "required": list(texts),
-        "additionalProperties": False,
-    }
-    return {
-        "type": "object",
-        "properties": {name: {"type": "array", "items": row}},
-        "required": [name],
-        "additionalProperties": False,
-    }
-
-
-DOUBTS_SCHEMA = _rows_of("claims", "words", "paper", "doubt")
-_FIX = re.compile(r"<was>(.*?)</was>\s*<now>(.*?)</now>", re.DOTALL)
-PICK_WORK_SCHEMA: dict[str, Any] = PICK_SCHEMA | {
-    "properties": {
-        **PICK_SCHEMA["properties"],
-        "key": {"type": "array", "items": {"type": "integer"}},
-        "work_out": {"type": "boolean"},
-    },
-    "required": ["passages", "key", "work_out"],
-}
-PICKED_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "missing": {"type": "string"},
-        **{name: OUTPUT_SCHEMA["properties"][name] for name in ("organize", "answer", "quotes")},
-    },
-    "required": ["missing", "organize", "answer", "quotes"],
-    "additionalProperties": False,
-}
 
 # The fields with which a reply can put the answer off.
 PUTS_OFF = ("organize", "searches", "look_for")
@@ -541,7 +444,6 @@ THEME_SCHEMA: dict[str, Any] = {
 
 
 class Output(BaseModel):
-    need_appendix: bool = False
     organize: bool = False
     answer: str
     key_terms: list[KeyTerm] = []
@@ -551,52 +453,8 @@ class Output(BaseModel):
     comparison: list[TakePoint] = []
 
 
-class PassageDraft(ChatDraft):
-    need_paper: bool = False
-
-
-class PickedDraft(ChatDraft):
-    missing: str = ""
-
-
 class RightedAnswer(BaseModel):
     answer: str = ""
-
-
-# What a model writes where it was told to write nothing.
-NO_DOUBT = ("", "none", "no", "n/a", "holds", "empty")
-
-
-class Doubt(BaseModel):
-    words: str
-    # What the paper has on it. Written down first, so that each claim is really looked up.
-    paper: str = ""
-    doubt: str = ""
-
-
-class LookedUp(BaseModel):
-    claims: list[Doubt] = []
-
-    @property
-    def doubts(self) -> list[Doubt]:
-        return [claim for claim in self.claims if claim.doubt.strip(" .-").lower() not in NO_DOUBT]
-
-
-class Picked(BaseModel):
-    first: int
-    last: int
-
-
-class Picks(BaseModel):
-    passages: list[Picked] = []
-    # The sentences that a complete answer can't leave out (Saving.QUICK).
-    key: list[int] = []
-    # The answer takes a calculation, a derivation or a proof (Saving.QUICK).
-    work_out: bool = False
-
-
-class ClosestDraft(ListChatDraft):
-    read: list[int] = []
 
 
 class FirstCheck(ClaimCheck):
@@ -607,15 +465,6 @@ class FirstChecks(BaseModel):
     checks: list[FirstCheck] = []
 
 
-# Saving.AFTER_BREAK: how much of the paper goes along instead of all of it, and for how long after
-# such an answer the next question gets the whole paper.
-PASSAGE_CHARS = 14_000
-OPENING_CHARS = 2_500
-SECOND_QUESTION = 600.0
-# Saving.PAGE_PICKS: how much of the paper's beginning always goes along, and how much of what the
-# small model picked, the first time and when something was missing. A shorter paper goes whole.
-BEGINS_CHARS = 1_800
-PICKED_CHARS = (12_000, 26_000)
 # Saving.AT_ONCE: what makes a question one to work out before answering. When in doubt it is, as a
 # rushed calculation can be wrong and one more moment of thought never is.
 _WORK_OUT = re.compile(
@@ -628,30 +477,9 @@ _WORK_OUT = re.compile(
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 
 
-def put_right(answer: str, fixes: str) -> str:
-    """The answer with the fixes of ``SETTLE_DOUBTS`` in it."""
-    for was, now in _FIX.findall(fixes):
-        was = was.strip()
-        # A stretch that is not there word for word, or is there twice, can't be placed.
-        if was and now.strip() and answer.count(was) == 1:
-            answer = answer.replace(was, now.strip())
-    return answer
-
-
 def needs_working_out(request: ChatRequest) -> bool:
     asked = request.question
     return bool(_WORK_OUT.search(asked)) or len(_NUMBER.findall(asked)) > 1
-
-
-# Saving.QUICK: more the first time, as asking again costs more time than reading a little more.
-QUICK_CHARS = (18_000, 36_000)
-# Saving.VISIT: how much is new in the first question of a visit, in a later one, and when something
-# was missing.
-VISIT_CHARS, NEXT_CHARS, MISSING_CHARS = 18_000, 10_000, 18_000
-# Saving.LIST_CHAT: papers whose text goes along with a question, and the most asked for by number.
-CLOSEST_PAPERS = 12
-READ_MORE = 30
-_NAMED = re.compile(r"\[?\bP(\d+)")
 
 
 class Keep(StrEnum):
@@ -688,8 +516,6 @@ class Call:
     read: Callable[[str], str]
     # For this answer only, more or less thinking than ``effort``, which the cached prompt has.
     turn_effort: str | None = None
-    # False: without thinking first, for the models that allow it.
-    think: bool = True
 
 
 class Stop(StrEnum):
@@ -727,18 +553,6 @@ class Models:
     draft: str | None = None
 
 
-@dataclass(frozen=True)
-class Visit:
-    """What the reading model was given of a paper in the questions so far (Saving.VISIT)."""
-
-    record: str
-    sentences: dict[int, str]
-    # The numbers of the sentences in ``parts``, and the parts as they were sent.
-    given: frozenset[int] = frozenset()
-    parts: tuple[str, ...] = ()
-    used_at: float = 0.0
-
-
 class HostedExplainer(ABC):
     name: str
     # What to call it in messages to the reader.
@@ -749,17 +563,6 @@ class HostedExplainer(ABC):
     on_plan = False
     # Whether the effort can change for one answer without losing the cached paper.
     _turn_effort = False
-    # How much thought goes into an answer from picked passages (Saving.PAGE_PICKS).
-    picked_effort = LOW
-    # With Saving.QUICK, a model that can answer without any thinking, to be asked in place of the
-    # reading model, whose thinking can only be kept short.
-    quick_model: str | None = None
-    # Whether that model leaves thinking out altogether.
-    quick_thinks = False
-    # Whether an answer that starts at once may first list what it rests on (Saving.AT_ONCE).
-    plans = False
-    # Whether the sums in an answer are checked (app.ai.sums). Off only to see what that changes.
-    checks_sums = True
     # Whether work can be left for the night, at half the price (app.ai.overnight).
     can_wait = False
 
@@ -795,10 +598,6 @@ class HostedExplainer(ABC):
         # now.
         self._used_at: dict[tuple[str, str, str], float] = {}
         self._loading: dict[tuple[str, str, str], asyncio.Event] = {}
-        # When a question about a paper was last answered from passages of it.
-        self._from_passages: dict[str, float] = {}
-        # By paper, while the parts are still saved.
-        self._visits: dict[str, Visit] = {}
 
     async def explain(self, paper: PaperContext, request: ExplainRequest) -> ExplainDraft:
         question = Question(
@@ -810,22 +609,13 @@ class HostedExplainer(ABC):
             question,
             Task.EXPLAIN,
             hard=request.hard,
-            page=request.page_number,
             on_text=request.on_text,
         )
         return ExplainDraft(explanation=out.answer, key_terms=out.key_terms, quotes=out.quotes)
 
     async def chat(self, paper: PaperContext, request: ChatRequest) -> ChatDraft:
         draft = await self._chat(paper, request)
-        if Saving.ANSWER_CHECK in self.savings and draft.answer.strip():
-            if request.on_check is not None:
-                request.on_check()
-            try:
-                answer, _ = await self.check_answer(paper, request.question, draft.answer)
-                draft = draft.model_copy(update={"answer": answer})
-            except AIProviderError:
-                logger.info("answer.not_checked")
-        wrong = slips(draft.answer) if self.checks_sums else []
+        wrong = slips(draft.answer)
         if not wrong:
             return draft
         try:
@@ -845,301 +635,26 @@ class HostedExplainer(ABC):
             return draft
         return draft.model_copy(update={"answer": righted.answer})
 
-    async def check_answer(
-        self, paper: PaperContext, question: str, answer: str
-    ) -> tuple[str, list[Doubt]]:
-        """The answer with what the paper contradicts put right, and what the small model doubted
-        (Saving.ANSWER_CHECK)."""
-        found = await self._send_as(
-            LookedUp,
-            DOUBTS_SCHEMA,
-            [Block(CHECK_ANSWER_PROMPT), Block(paper_block(paper), Keep.LONG)],
-            Question(
-                f"<question>\n{question}\n</question>\n\n<answer>\n{answer}\n</answer>\n\nCheck it."
-            ),
-            Task.QUESTION,
-            model=self._notes_model,
-            effort=MEDIUM if self.effort == RECOMMENDED else None,
-            paper_id=paper.paper_id,
-        )
-        if not found.doubts:
-            return answer, []
-        doubts = "\n".join(
-            f"- {d.words}\n  Doubt: {d.doubt}\n  Paper: {d.paper}" for d in found.doubts
-        )
-        asked = SETTLE_DOUBTS.format(question=question, answer=answer, doubts=doubts)
-        # In the shape of any answer, so that it reads the saved copy of the paper.
-        out = await self._call(paper, Question(asked), Task.QUESTION)
-        return put_right(answer, out.answer), found.doubts
-
     async def _chat(self, paper: PaperContext, request: ChatRequest) -> ChatDraft:
         # Earlier turns come from the memory file inside the instruction, so explanations and
         # chat answers share one history.
-        # An answer about attached documents can't be asked for again at length: they are not kept.
-        may_shorten = not request.hard and not request.attachments
-        short = may_shorten and Saving.SHORT_ANSWERS in self.savings
-        brief = may_shorten and (Saving.PLAIN_BRIEF in self.savings or self._from_picks)
-        question = Question(chat_instruction(request, short=short, plain=self._plain, brief=brief))
-        if may_shorten and not request.detail and Saving.FOCUSED in self.savings:
-            question = Question(f"{question.text}\n\n{FOCUSED_ANSWER}")
-        if may_shorten and self._from_picks:
-            picked = await self._chat_from_picks(paper, request, question)
-            if picked is not None:
-                return picked
-        elif may_shorten and Saving.VISIT in self.savings:
-            visited = await self._chat_in_visit(paper, request, question)
-            if visited is not None:
-                return visited
-        elif Saving.AFTER_BREAK in self.savings:
-            quick = await self._chat_from_passages(paper, request, question)
-            if quick is not None:
-                return quick
-        at_once = may_shorten and Saving.AT_ONCE in self.savings and not needs_working_out(request)
-        light = not request.detail and (at_once or (brief and self._from_picks))
-        if light and (at_once or Saving.QUICK in self.savings):
+        everyday = not request.hard and not request.attachments
+        asked = chat_instruction(request, plain=self._plain)
+        if everyday and Saving.FOCUSED in self.savings:
+            asked += f"\n\n{FOCUSED_ANSWER}"
+        at_once = everyday and Saving.AT_ONCE in self.savings and not needs_working_out(request)
+        if at_once:
             # After the question, so that the saved copy of the paper stays as it is.
-            pace = PLAN_FIRST if self.plans else NO_THINKING
-            told = f"{REASONS_GIVEN}\n\n{pace}" if at_once else pace
-            question = Question(f"{question.text}\n\n{told}")
+            asked += f"\n\n{REASONS_GIVEN}\n\n{NO_THINKING}"
         out = await self._call(
             paper,
-            question,
+            Question(asked),
             Task.QUESTION,
             hard=request.hard,
-            light=light,
+            light=at_once,
             on_text=request.on_text,
         )
         return ChatDraft(organize=out.organize, answer=out.answer, quotes=out.quotes)
-
-    def _at_hand(self, paper_id: str) -> bool:
-        """Whether the copy of the paper that everyday questions read is saved at the moment."""
-        key = (self._reader_model, self.usual_effort, paper_id)
-        used = self._used_at.get(key, float("-inf"))
-        return key in self._loading or time.monotonic() - used < self._everyday_term
-
-    async def _chat_from_picks(
-        self, paper: PaperContext, request: ChatRequest, question: Question
-    ) -> ChatDraft | None:
-        """The answer from the passages that the small model picks out of the whole paper. None:
-        the whole paper is needed, or reading it costs less because its copy is at hand."""
-        if self._notes_model == self._reader_model or self._at_hand(paper.paper_id):
-            return None
-        seen = view(paper.pages, appendix_apart=False, numbered=True)
-        quick = Saving.QUICK in self.savings and not request.detail
-        amounts = QUICK_CHARS if Saving.QUICK in self.savings else PICKED_CHARS
-        if sum(len(text) for _, text in seen.pages) < 2 * amounts[0]:
-            return None
-        wanted: set[int] = set()
-        _take(range(1, len(seen.sentences) + 1), seen, wanted, BEGINS_CHARS)
-        rules = f"{self._rules}\n\n{NUMBERED_SENTENCES}\n\n{PICKED_PASSAGES}"
-        work_out = False
-        heard = request.on_text
-        missing = ""
-        for most in amounts:
-            picks = await self._pick(paper, request, seen, missing, quick=quick)
-            if picks is None:
-                return None
-            key = [number for number in picks.key[:8] if number in seen.sentences]
-            left = most - _take(key, seen, wanted, most)
-            for passage in picks.passages:
-                # With the sentence on either side, as a pick can end right before the exception.
-                numbers = range(passage.first - 1, passage.last + 2)
-                left -= _take(numbers, seen, wanted, left)
-            part = replace(paper, pages=excerpt(seen.pages, wanted))
-            work_out = work_out or picks.work_out
-            at_once = quick and not work_out
-            # A model that doesn't think at all is not told so.
-            other = self.quick_model if at_once else None
-            effort = None
-            if self.effort == RECOMMENDED:
-                more = request.detail or work_out or other is not None
-                effort = MEDIUM if more else LOW if at_once else self.picked_effort
-            asked = question
-            if key:
-                listed = ", ".join(f"{MARK}{number}" for number in key)
-                asked = Question(f"{question.text}\n\n{KEY_SENTENCES.format(numbers=listed)}")
-            try:
-                draft = await self._send_as(
-                    PickedDraft,
-                    PICKED_SCHEMA,
-                    [
-                        # The same for every paper and question.
-                        Block(rules, Keep.SHORT),
-                        Block(paper_block(part)),
-                        Block(record_block(paper)),
-                        *([Block(NO_THINKING)] if at_once and other is None else []),
-                    ],
-                    asked,
-                    Task.QUESTION,
-                    model=other or self._reader_model,
-                    effort=effort,
-                    think=other is None or self.quick_thinks,
-                    paper_id=paper.paper_id,
-                    on_text=None if heard is None else lambda text: heard(seen.answer(text)),
-                )
-            except AIRefusedError:
-                if other is None:
-                    raise
-                return None  # the reading model may still answer
-            missing = draft.missing.strip()
-            if draft.organize or (draft.answer.strip() and not missing):
-                return ChatDraft(
-                    organize=draft.organize,
-                    answer=seen.answer(draft.answer),
-                    quotes=seen.quotes(draft.quotes),
-                )
-        return None
-
-    async def _pick(
-        self,
-        paper: PaperContext,
-        request: ChatRequest,
-        seen: PaperView,
-        missing: str,
-        *,
-        quick: bool,
-    ) -> Picks | None:
-        """The passages that the small model picks for a question. None: it turned the paper away,
-        as it does with some in biology."""
-        picker = f"{PICK_PASSAGES_PROMPT}\n\n{PICK_WORK_OUT}" if quick else PICK_PASSAGES_PROMPT
-        try:
-            return await self._send_as(
-                Picks,
-                PICK_WORK_SCHEMA if quick else PICK_SCHEMA,
-                # Its copy is so cheap that keeping it for an hour costs less than loading it
-                # again for a question ten minutes later.
-                [
-                    Block(picker),
-                    Block(paper_block(replace(paper, pages=seen.pages)), Keep.LONG),
-                ],
-                Question(pick_instruction(request, missing)),
-                Task.QUESTION,
-                model=self._notes_model,
-                effort=LOW if self.effort == RECOMMENDED else None,
-                think=not quick,
-                paper_id=paper.paper_id,
-            )
-        except AIRefusedError:
-            return None
-
-    async def _chat_in_visit(
-        self, paper: PaperContext, request: ChatRequest, question: Question
-    ) -> ChatDraft | None:
-        """The answer from the passages picked for this question and for the earlier ones, which
-        are read from the cache (Saving.VISIT). None: the whole paper is needed, or its copy is at
-        hand and costs less."""
-        if self._notes_model == self._reader_model or self._at_hand(paper.paper_id):
-            return None
-        seen = view(paper.pages, appendix_apart=False, numbered=True)
-        if sum(len(text) for _, text in seen.pages) < 2 * VISIT_CHARS:
-            return None
-        now = time.monotonic()
-        self._visits = {
-            name: one for name, one in self._visits.items() if now - one.used_at < self._short_term
-        }
-        record = record_block(paper)
-        visit = self._visits.get(paper.paper_id)
-        if visit is None or (visit.record, visit.sentences) != (record, seen.sentences):
-            visit = Visit(record, seen.sentences)
-        room = NEXT_CHARS if visit.parts else VISIT_CHARS
-        work_out = needs_working_out(request)
-        heard = request.on_text
-        rules = f"{self._rules}\n\n{NUMBERED_SENTENCES}\n\n{VISIT_PASSAGES}"
-        missing = ""
-        for most in (room, MISSING_CHARS):
-            picks = await self._pick(paper, request, seen, missing, quick=True)
-            if picks is None:
-                return None
-            given = set(visit.given)
-            if not visit.parts:
-                _take(range(1, len(seen.sentences) + 1), seen, given, BEGINS_CHARS)
-            key = [number for number in picks.key[:8] if number in seen.sentences]
-            left = most - _take(key, seen, given, most)
-            for passage in picks.passages:
-                numbers = range(passage.first - 1, passage.last + 2)
-                left -= _take(numbers, seen, given, left)
-            if new := given - visit.given:
-                part = paper_block(replace(paper, pages=excerpt(seen.pages, new)))
-                visit = replace(visit, given=frozenset(given), parts=(*visit.parts, part))
-            work_out = work_out or picks.work_out
-            at_once = not work_out and not request.detail
-            asked = question.text
-            if key:
-                listed = ", ".join(f"{MARK}{number}" for number in key)
-                asked += f"\n\n{KEY_SENTENCES.format(numbers=listed)}"
-            if at_once:
-                asked += f"\n\n{REASONS_GIVEN}\n\n{NO_THINKING}"
-            less = LOW if at_once and self.effort == RECOMMENDED else None
-            # The parts are saved for one effort, so less thought is asked for after them.
-            effort, turn_effort = (None, less) if self._turn_effort else (less, None)
-            draft = await self._send_as(
-                PickedDraft,
-                PICKED_SCHEMA,
-                [
-                    # The same for every paper.
-                    Block(rules, Keep.SHORT),
-                    Block(record),
-                    *(Block(text) for text in visit.parts[:-1]),
-                    Block(visit.parts[-1], Keep.SHORT),
-                ],
-                Question(asked, question.image_png),
-                Task.QUESTION,
-                model=self._reader_model,
-                effort=effort,
-                turn_effort=turn_effort,
-                paper_id=paper.paper_id,
-                on_text=None if heard is None else lambda text: heard(seen.answer(text)),
-            )
-            visit = replace(visit, used_at=time.monotonic())
-            self._visits[paper.paper_id] = visit
-            missing = draft.missing.strip()
-            if draft.organize or (draft.answer.strip() and not missing):
-                return ChatDraft(
-                    organize=draft.organize,
-                    answer=seen.answer(draft.answer),
-                    quotes=seen.quotes(draft.quotes),
-                )
-        return None
-
-    async def _chat_from_passages(
-        self, paper: PaperContext, request: ChatRequest, question: Question
-    ) -> ChatDraft | None:
-        """The answer from the passages that match the question, when the paper would have to be
-        loaded again for it. None: the whole paper is needed, or is at hand."""
-        now = time.monotonic()
-        at_hand = self._at_hand(paper.paper_id)
-        going_on = now - self._from_passages.get(paper.paper_id, float("-inf")) < SECOND_QUESTION
-        first = not (request.memory or "").strip()
-        special = request.hard or request.outside or request.detail or bool(request.attachments)
-        if at_hand or going_on or first or special:
-            return None
-        if sum(len(text) for _, text in paper.pages) < 3 * PASSAGE_CHARS:
-            return None
-        asked = f"{request.question} {(request.focus_text or '')[:1000]}"
-        found = question_pages(paper.pages, asked, max_chars=PASSAGE_CHARS)
-        if not found:
-            return None  # "why?" shares no words with anything
-        start, opening = paper.pages[0]
-        part = replace(paper, pages=[(start, f"{opening[:OPENING_CHARS]} [...]"), *found])
-        self._from_passages[paper.paper_id] = now
-        draft = await self._send_as(
-            PassageDraft,
-            PASSAGE_SCHEMA,
-            [
-                Block(self._rules),
-                Block(PASSAGES_ONLY),
-                Block(paper_block(part)),
-                Block(record_block(paper)),
-            ],
-            question,
-            Task.QUESTION,
-            model=self._reader_model,
-            paper_id=paper.paper_id,
-            on_text=request.on_text,
-        )
-        if draft.need_paper or not (draft.organize or draft.answer.strip()):
-            return None
-        return ChatDraft(organize=draft.organize, answer=draft.answer, quotes=draft.quotes)
 
     async def digest(self, paper: PaperContext, request: DigestRequest) -> str:
         question = Question(digest_instruction(request))
@@ -1170,12 +685,11 @@ class HostedExplainer(ABC):
             # The request must match the others up to the cached part, output format included;
             # that rules out asking for no output at all, so it asks for as little as it may.
             paper = await load()
-            seen = self._view(paper)
             await self._ask(
                 self._reader_model,
-                self._paper_system(paper, seen, self._everyday_keep),
+                self._paper_system(paper, self._everyday_keep),
                 Question("Reply with an empty answer."),
-                APPENDIX_SCHEMA if seen.appendix else OUTPUT_SCHEMA,
+                OUTPUT_SCHEMA,
                 Task.KEEP_READY,
                 paper_id=paper_id,
                 max_tokens=self._least_tokens,
@@ -1185,9 +699,7 @@ class HostedExplainer(ABC):
             raise
 
     async def cite(self, paper: PaperContext, request: CiteRequest) -> CiteDraft:
-        # A search has to look everywhere.
-        question = Question(cite_instruction(request))
-        out = await self._call(paper, question, Task.FIND, with_appendix=True)
+        out = await self._call(paper, Question(cite_instruction(request)), Task.FIND)
         return CiteDraft(quotes=out.quotes)
 
     async def structured_summary(
@@ -1204,18 +716,11 @@ class HostedExplainer(ABC):
 
     async def compare_take(self, paper: PaperContext, request: CompareRequest) -> CompareDraft:
         question = Question(compare_instruction(request))
-        on_points = request.on_points
-        seen = self._view(paper)
-
-        def finished(points: list[TakePoint]) -> None:
-            if on_points is not None:
-                on_points([_with_quotes(point, seen) for point in points])
-
         out = await self._call(
             paper,
             question,
             Task.COMPARE,
-            on_text=point_watcher(finished, _partial) if on_points else None,
+            on_text=point_watcher(request.on_points, _partial) if request.on_points else None,
             read=str,  # the whole reply: the points are picked out of it
         )
         return CompareDraft(points=out.comparison)
@@ -1280,68 +785,18 @@ class HostedExplainer(ABC):
         out = await self._call(paper, Question(usual), task, light=light, on_start=request.on_start)
         return out, False
 
-    async def library_chat(
-        self, library: LibraryContext, request: LibraryChatRequest
-    ) -> LibraryChatDraft:
-        # The library listing changes only when a paper is added or edited, so it is cached
-        # between the reader's messages.
-        system = [Block(LIBRARY_SYSTEM_PROMPT), Block(library_block(library), Keep.LONG)]
-        out = await self._send(system, Question(library_chat_instruction(request)), Task.LIBRARY)
-        return LibraryChatDraft(answer=out.answer, papers=out.papers)
-
     async def list_chat(self, listed: ListContext, request: ListChatRequest) -> ListChatDraft:
         # The list stays the same between questions; what the reader has done with it does not,
         # so that goes with the question.
         system = [Block(LIST_SYSTEM_PROMPT), Block(list_block(listed), Keep.LONG)]
         question = Question(list_chat_instruction(request))
         task = Task.REVIEW if listed.kind == "review" else Task.MAP
-        if Saving.LIST_CHAT in self.savings:
-            return await self._list_chat_closest(listed, request, task)
         return await self._send_as(
             ListChatDraft,
             answer_only(LIST_SCHEMA) if request.must_answer else LIST_SCHEMA,
             system,
             question,
             task,
-            on_text=request.on_text,
-        )
-
-    async def _list_chat_closest(
-        self, listed: ListContext, request: ListChatRequest, task: Task
-    ) -> ListChatDraft:
-        """As ``list_chat``, by the reader model, with the text of the papers that fit."""
-        instruction = list_chat_instruction(request)
-        if len(listed.papers) > CLOSEST_PAPERS and not request.must_answer:
-            titles = replace(listed, papers=[replace(p, brief=True) for p in listed.papers])
-            system = [
-                Block(LIST_SYSTEM_PROMPT),
-                Block(CLOSEST_ONLY),
-                Block(list_block(titles), Keep.LONG),
-            ]
-            shown = closest_papers(listed, request)
-            for again in (False, True):
-                draft = await self._send_as(
-                    ClosestDraft,
-                    CLOSEST_SCHEMA,
-                    system,
-                    Question(texts_block(listed, shown) + instruction),
-                    task,
-                    model=self._reader_model,
-                    on_text=request.on_text,
-                )
-                more = [n for n in draft.read if 1 <= n <= len(listed.papers) and n not in shown]
-                if draft.answer.strip() or draft.organize or draft.searches:
-                    return ListChatDraft(**draft.model_dump(exclude={"read"}))
-                if again or not more:
-                    break
-                shown = [*shown, *more[:READ_MORE]]
-        return await self._send_as(
-            ListChatDraft,
-            answer_only(LIST_SCHEMA) if request.must_answer else LIST_SCHEMA,
-            [Block(LIST_SYSTEM_PROMPT), Block(list_block(listed), Keep.LONG)],
-            Question(instruction),
-            task,
-            model=self._reader_model,
             on_text=request.on_text,
         )
 
@@ -1483,11 +938,10 @@ class HostedExplainer(ABC):
                 effort=LOW,
                 model=model,
             )
-            return draft.model_copy(update={"first_pass": model not in (self._model, close)})
+            return draft.model_copy(update={"first_pass": model != self._model})
 
-        close = self._reader_model if Saving.CLOSE_RATINGS in self.savings else self._model
         if request.closely:
-            return await rate(close)
+            return await rate(self._model)
         try:
             return await rate(self._screen_model)
         except AIRefusedError:
@@ -1511,17 +965,7 @@ class HostedExplainer(ABC):
     @property
     def _plain(self) -> bool:
         """Whether every term is explained, at every level."""
-        plain = (Saving.PLAIN_TERMS, Saving.PLAIN_BRIEF)
-        return self._from_picks or any(saving in self.savings for saving in plain)
-
-    @property
-    def _from_picks(self) -> bool:
-        """Whether the small model picks the passages that a question is answered from."""
-        return Saving.PAGE_PICKS in self.savings or Saving.QUICK in self.savings
-
-    @property
-    def _rules(self) -> str:
-        return SHORT_SYSTEM_PROMPT if Saving.SHORT_RULES in self.savings else SYSTEM_PROMPT
+        return Saving.PLAIN_TERMS in self.savings
 
     @property
     def _everyday_keep(self) -> Keep:
@@ -1532,28 +976,14 @@ class HostedExplainer(ABC):
     def _everyday_term(self) -> float:
         return self._short_term if self._everyday_keep is Keep.SHORT else self._long_term
 
-    def _view(self, paper: PaperContext) -> PaperView:
-        return view(
-            paper.pages,
-            appendix_apart=Saving.APPENDIX in self.savings,
-            numbered=Saving.SENTENCE_NUMBERS in self.savings,
-        )
-
-    def _paper_system(self, paper: PaperContext, seen: PaperView, keep: Keep) -> list[Block]:
+    def _paper_system(self, paper: PaperContext, keep: Keep) -> list[Block]:
         # The instructions and the paper text form a stable prefix shared by every call on the
         # same paper, so the first cache breakpoint sits right after the paper. The Guide and
         # summary written on upload fill it, so the reader's first question reads the paper from
         # cache. The reading notes get a second breakpoint: they change once or twice per paper.
-        rules = [self._rules]
-        text = paper_block(replace(paper, pages=seen.pages))
-        if seen.appendix:
-            rules.append(APPENDIX_APART)
-            text += f"\n<appendix_contents>\n{seen.contents}\n</appendix_contents>"
-        if seen.sentences:
-            rules.append(NUMBERED_SENTENCES)
         return [
-            Block("\n\n".join(rules)),
-            Block(text, keep),
+            Block(SYSTEM_PROMPT),
+            Block(paper_block(paper), keep),
             Block(record_block(paper), keep if paper.digest.strip() else None),
         ]
 
@@ -1593,61 +1023,11 @@ class HostedExplainer(ABC):
         model: str | None = None,
         hard: bool = False,
         light: bool = False,
-        page: int | None = None,
-        with_appendix: bool = False,
         on_start: Callable[[], None] | None = None,
         on_text: AnswerWatcher | None = None,
         read: Callable[[str], str] | None = None,
     ) -> Output:
-        """One answer on a paper. ``light``: with little thought. ``page``: the one it is about.
-        ``with_appendix``: it can't do without, should the appendix be kept apart."""
-        # The small models' copies are cheap, and used once or twice.
-        reads_all = model is not None and model != self._reader_model
-        seen = PaperView(list(paper.pages)) if reads_all else self._view(paper)
-        watcher = on_text
-        if on_text is not None and seen.sentences and read is None:
-            heard = on_text
-
-            def watcher(text: str) -> None:
-                heard(seen.answer(text))
-
-        async def ask(asked: Question) -> Output:
-            return await self._ask_paper(
-                paper,
-                seen,
-                asked,
-                task,
-                model=model,
-                hard=hard,
-                light=light,
-                on_start=on_start,
-                on_text=watcher,
-                read=read,
-            )
-
-        added = Question(f"{appendix_block(seen.appendix)}\n\n{question.text}", question.image_png)
-        if seen.appendix and (with_appendix or (page or 0) >= seen.appendix[0][0]):
-            out = await ask(added)
-        else:
-            out = await ask(question)
-            if seen.appendix and out.need_appendix:
-                out = await ask(added)
-        return _with_words(out, seen)
-
-    async def _ask_paper(
-        self,
-        paper: PaperContext,
-        seen: PaperView,
-        question: Question,
-        task: Task,
-        *,
-        model: str | None,
-        hard: bool,
-        light: bool,
-        on_start: Callable[[], None] | None,
-        on_text: AnswerWatcher | None,
-        read: Callable[[str], str] | None,
-    ) -> Output:
+        """One answer on a paper. ``light``: with little thought."""
         model = model or (self.hard_model if hard else self._reader_model)
         effort, turn_effort = self._effort_for(model, hard=hard), None
         if model == self._reader_model and self._turn_effort:
@@ -1687,8 +1067,8 @@ class HostedExplainer(ABC):
         try:
             return await self._send_as(
                 Output,
-                APPENDIX_SCHEMA if seen.appendix else OUTPUT_SCHEMA,
-                self._paper_system(paper, seen, keep),
+                OUTPUT_SCHEMA,
+                self._paper_system(paper, keep),
                 question,
                 task,
                 model=model,
@@ -1715,7 +1095,6 @@ class HostedExplainer(ABC):
         *,
         effort: str | None = None,
         turn_effort: str | None = None,
-        think: bool = True,
         model: str | None = None,
         paper_id: str | None = None,
         on_start: Callable[[], None] | None = None,
@@ -1731,7 +1110,6 @@ class HostedExplainer(ABC):
                 task,
                 effort=effort,
                 turn_effort=turn_effort,
-                think=think,
                 paper_id=paper_id,
                 on_start=on_start,
                 on_text=on_text,
@@ -1769,7 +1147,6 @@ class HostedExplainer(ABC):
         *,
         effort: str | None = None,
         turn_effort: str | None = None,
-        think: bool = True,
         paper_id: str | None = None,
         max_tokens: int | None = None,
         on_start: Callable[[], None] | None = None,
@@ -1794,7 +1171,6 @@ class HostedExplainer(ABC):
             max_tokens or room,
             read or answer_so_far,
             turn_effort,
-            think,
         )
         if allowance is None:
             return await self._ask_now(call, task, paper_id, on_start, on_text)
@@ -1875,62 +1251,6 @@ def _within(call: Call, allowance: Allowance, *, cached: bool) -> tuple[Call, fl
         raise AILimitError(allowance.too_few)
     most = min(call.max_tokens, room)
     return replace(call, max_tokens=most), reading + min(most, USUAL_ANSWER) * each / 1_000
-
-
-def _with_quotes[Point: (SummaryPoint, TakePoint)](point: Point, seen: PaperView) -> Point:
-    return point.model_copy(
-        update={"quotes": seen.quotes(point.quotes), "text": seen.answer(point.text)}
-    )
-
-
-def _with_words(out: Output, seen: PaperView) -> Output:
-    """What the model wrote, with the paper's sentences in place of their numbers."""
-    if not seen.sentences:
-        return out
-    return out.model_copy(
-        update={
-            "answer": seen.answer(out.answer),
-            "quotes": seen.quotes(out.quotes),
-            "points": [_with_quotes(point, seen) for point in out.points],
-            "comparison": [_with_quotes(point, seen) for point in out.comparison],
-            "key_terms": [
-                term.model_copy(
-                    update={
-                        name: seen.answer(getattr(term, name))
-                        for name in ("meaning", "example", "in_paper")
-                    }
-                )
-                for term in out.key_terms
-            ],
-        }
-    )
-
-
-def closest_papers(listed: ListContext, request: ListChatRequest) -> list[int]:
-    """The numbers of the papers whose text goes along with a question: those it names, those that
-    share the most words with it, and then the first of the list, which has the best first."""
-    named = [int(n) for n in _NAMED.findall(f"{request.question} {request.conversation[-1500:]}")]
-    texts = [
-        " ".join([p.title, *p.authors, p.text, p.summary, p.notes[:2000]]) for p in listed.papers
-    ]
-    matching = [n + 1 for n in closest(texts, request.question, CLOSEST_PAPERS - 4)]
-    everyone = range(1, len(listed.papers) + 1)
-    wanted = [n for n in named if n in everyone][:CLOSEST_PAPERS] + matching
-    return list(dict.fromkeys([*wanted, *everyone]))[: max(CLOSEST_PAPERS, len(set(wanted)))]
-
-
-def _take(numbers: Iterable[int], seen: PaperView, wanted: set[int], most: int) -> int:
-    """Add these sentences to ``wanted`` while they fit. Returns how many characters that took."""
-    taken = 0
-    for number in numbers:
-        words = seen.sentences.get(number)
-        if words is None or number in wanted:
-            continue
-        if taken + len(words) > most:
-            break
-        wanted.add(number)
-        taken += len(words)
-    return taken
 
 
 def _partial(text: str) -> dict[str, Any] | None:

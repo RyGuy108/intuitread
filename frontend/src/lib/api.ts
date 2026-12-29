@@ -1,7 +1,7 @@
 import { forgetEarly, takeEarly } from "./early";
 import { readLines } from "./ndjson";
 
-export const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 export const api = `${apiBaseUrl}/api/v1`;
 
 export type Level = "high_school" | "undergrad" | "grad" | "expert";
@@ -272,7 +272,7 @@ export interface TeamPaper {
 
 export type SharedKind = "highlight" | "margin_note" | "summary" | "answer";
 
-export interface NoteReply {
+interface NoteReply {
   id: string;
   name: string;
   mine: boolean;
@@ -576,9 +576,6 @@ export interface ChatMessage {
     /** Questions: names of the documents attached to it. */
     attachments?: string[];
     changes?: ChangesMade;
-    /** Answers kept short, so the long version can be asked for; and questions that asked for it. */
-    short?: boolean;
-    detail?: boolean;
     /** When this answer was first given, if it is a saved one shown again. */
     reused_from?: string;
   };
@@ -697,15 +694,6 @@ export interface Prerequisites {
   created_at: string;
 }
 
-export interface LibraryMessage {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  papers: CheckedPaper[];
-  extra: { not_found?: string[]; unchecked?: string[]; level?: Level };
-  created_at: string;
-}
-
 export interface ReadingMapPreview {
   topic: string;
   papers: CheckedPaper[];
@@ -749,7 +737,7 @@ interface ReadingMapPreviewEvent {
   status: number | null;
 }
 
-export interface ReadingMapPaper {
+interface ReadingMapPaper {
   paper_id: string;
   title: string;
   authors: string[];
@@ -954,7 +942,7 @@ export interface Review extends ReviewSummary {
 }
 
 /** What the team says about a paper; "split" while members disagree. */
-export type Verdict = "keep" | "skip" | "split";
+type Verdict = "keep" | "skip" | "split";
 
 export interface TeamReviewPaper extends ReviewPaper {
   /** Everyone's calls; `decision` is the viewer's own. */
@@ -1095,7 +1083,7 @@ export interface Attachment {
   text: string;
 }
 
-export class ApiError extends Error {
+class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
@@ -1166,7 +1154,7 @@ export interface Passage {
   cut_end: boolean;
 }
 
-export interface PaperPassages {
+interface PaperPassages {
   paper_id: string;
   passages: Passage[];
   /** How many there are, of which the first few are sent. */
@@ -1215,8 +1203,6 @@ interface AnswerEvent<T> {
   searching: string[] | null;
   /** What it is doing in the library, such as "Making the changes". */
   doing?: string | null;
-  /** The answer is written, and is being compared with the paper. */
-  checking?: boolean;
   text: string | null;
   restart: boolean;
   points?: TakePoint[] | null;
@@ -1235,7 +1221,6 @@ async function streamAnswer<T>(
   onText: (text: string) => void,
   onSearch?: (queries: string[]) => void,
   onStep?: (doing: string) => void,
-  onCheck?: (text: string) => void,
 ): Promise<T> {
   const response = await send(path, json("POST", body));
   let text = "";
@@ -1254,10 +1239,6 @@ async function streamAnswer<T>(
           text = "";
           onText(text);
           onStep?.(event.doing);
-          continue;
-        }
-        if (event.checking) {
-          onCheck?.(text);
           continue;
         }
         text = event.restart ? (event.text ?? "") : text + (event.text ?? "");
@@ -1505,10 +1486,9 @@ export const client = {
   chat: (paperId: string) => request<ChatMessage[]>(`/papers/${paperId}/chat`),
   ask: (
     paperId: string,
-    body: { question: string; level: Level; focus_text?: string; outside?: boolean; hard?: boolean; detail?: boolean; fresh?: boolean; attachments?: Attachment[] },
+    body: { question: string; level: Level; focus_text?: string; outside?: boolean; hard?: boolean; fresh?: boolean; attachments?: Attachment[] },
     onText: (text: string) => void,
     onStep: (doing: string) => void,
-    onCheck: (text: string) => void,
   ) =>
     streamAnswer<ChatMessage[]>(
       `/papers/${paperId}/chat/stream`,
@@ -1516,7 +1496,6 @@ export const client = {
       onText,
       (queries) => onStep(`Searching for ${queries.join("; ")}`),
       onStep,
-      onCheck,
     ),
   /** Clear the chat (questions and explanations) or the Cite searches. */
   clearChat: (paperId: string, scope: "chat" | "cite" = "chat") =>
@@ -1558,11 +1537,6 @@ export const client = {
     request<Prerequisites | null>(`/papers/${paperId}/prerequisites?wait=true`),
   findPrerequisites: (paperId: string, level: Level, deeper: boolean) =>
     request<Prerequisites>(`/papers/${paperId}/prerequisites`, json("POST", { level, deeper })),
-  libraryChat: () => request<LibraryMessage[]>("/library/chat"),
-  askLibrary: (question: string, level: Level) =>
-    request<LibraryMessage[]>("/library/chat", json("POST", { question, level })),
-  clearLibraryChat: () => request<void>("/library/chat", { method: "DELETE" }),
-
   listChat: (path: ListPath) => request<ListMessage[]>(`/${path}/chat`),
   askList: (
     path: ListPath,

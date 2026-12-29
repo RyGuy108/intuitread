@@ -350,35 +350,6 @@ def question_passages(
     return [(f.page_number or 0, f.text) for f in _spread(close, max_chars)]
 
 
-def question_pages(
-    pages: Sequence[tuple[int, str]], question: str, *, max_chars: int
-) -> list[tuple[int, str]]:
-    """What the paper says around the passages closest to a question, in the paper's order: their
-    whole pages while those fit, and then the passages alone. A passage by itself can end right
-    before the sentence that adds the exception."""
-    found: dict[int, list[str]] = defaultdict(list)
-    for number, text in question_passages(pages, question, max_chars=max_chars):
-        found[number].append(text)
-    whole = dict(pages)
-    left = max_chars
-    shown: dict[int, str] = {}
-    for number, texts in found.items():  # best first
-        for text in (whole[number], " [...] ".join(texts)):
-            if len(text) <= left:
-                shown[number] = text
-                left -= len(text)
-                break
-    return sorted(shown.items())
-
-
-def closest(texts: Sequence[str], query: str, limit: int) -> list[int]:
-    """Which of the texts share the most with ``query``, best first, by position."""
-    if not query_words(query):
-        return []
-    pages = [(str(n), 1, search_text(text)) for n, text in enumerate(texts)]
-    return [int(name) for name, _ in _Ranker(query, pages).best_pages()][:limit]
-
-
 def _cut(
     ranker: _Ranker, best: Iterable[tuple[str, int]], texts: dict[str, list[tuple[int, str]]]
 ) -> list[Found]:
@@ -394,9 +365,8 @@ def _cut(
 
 def _body(pages: Sequence[tuple[int, str]], wanted: set[int]) -> list[tuple[int, list[str]]]:
     """The sentences of the wanted pages, without the list of references."""
-    texts = [text for _, text in pages]
-    if any("\x02" in text or "\ufffe" in text for text in texts):
-        texts = clean_pages(texts)  # added before split words were mended on upload
+    # Papers added before split words were mended on upload still have them in the database.
+    texts = clean_pages([text for _, text in pages])
     found: list[tuple[int, list[str]]] = []
     in_references = False
     for (number, _), text in zip(pages, texts, strict=True):

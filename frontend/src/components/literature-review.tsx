@@ -1074,7 +1074,7 @@ export const published = (review: Pick<Review, "year_from" | "year_to">) =>
     : "Papers from any year.";
 
 /** The databases that answered, for the line under the question. */
-export const searched = (stats: Review["stats"]) =>
+const searched = (stats: Review["stats"]) =>
   listNames(Object.keys(stats.sources ?? {}).map((s) => SOURCE_NAMES[s] ?? s)) || "the literature";
 
 /** How many papers each step left, in the order a review's flow diagram reports them. */

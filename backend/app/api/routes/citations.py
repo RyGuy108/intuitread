@@ -1,6 +1,7 @@
 """Citations and the reader's library: which cited works they have, what a cited paper itself says,
 and the works their papers keep citing that they don't have. Nothing here uses AI."""
 
+import asyncio
 from collections.abc import Sequence
 
 from fastapi import APIRouter, HTTPException, status
@@ -32,7 +33,7 @@ from app.services.cited_passage import (
     opening_of,
 )
 from app.services.cross_paper import Cited
-from app.services.manuscript import Record, library_copy, record_of
+from app.services.manuscript import Record, Shelf, record_of
 from app.services.paper_check import CheckedPaper
 from app.services.references import (
     Reference,
@@ -62,10 +63,11 @@ async def known_references(
     papers, records = await _library(session)
     others = [record for record in records if record.id != paper_id]
     read = await lists.of(session, [record.id for record in others])
+    shelf = Shelf(others)
     found: list[KnownReferenceOut] = []
     for text in payload.references:
         entry = parse_reference(text)
-        copy = library_copy(text, others)
+        copy = shelf.copy_of(text)
         cited_by = [
             name
             for name, each in read.items()
@@ -92,7 +94,7 @@ async def cited_passage(
     claim = Claim(payload.claim, "") if payload.claim else claim_at(payload.context, payload.at)
     entry = parse_reference(payload.reference)
     papers, records = await _library(session)
-    copy = library_copy(payload.reference, [r for r in records if r.id != paper_id])
+    copy = Shelf([r for r in records if r.id != paper_id]).copy_of(payload.reference)
     answer = CitedPassageOut(
         claim=claim.text, title=entry.title or entry.text, reference=entry.text
     )
@@ -161,7 +163,8 @@ async def often_cited_works(
         inside = set(await with_subfolders(session, folder_id))
         chosen = [paper.id for paper in papers.values() if paper.folder_id in inside]
     read = await lists.of(session, chosen)
-    works = often_cited(read, records)
+    # Counting in a large library takes a while: other requests go on meanwhile.
+    works = await asyncio.to_thread(often_cited, read, Shelf(records))
     return OftenCitedOut(
         papers=len(chosen),
         with_references=sum(1 for each in read.values() if each.entries),

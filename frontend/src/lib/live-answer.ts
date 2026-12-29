@@ -4,8 +4,6 @@ export interface LiveAnswer {
   text: string;
   /** What it is doing, when it was asked to change something in the library. */
   doing?: string;
-  /** All of it is written, and it is being compared with the paper. */
-  checking?: boolean;
 }
 
 /**

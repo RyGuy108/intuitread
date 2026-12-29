@@ -94,7 +94,7 @@ const union = (a: Box, b: Box): Box => ({
   bottom: Math.max(a.bottom, b.bottom),
 });
 
-export function findObjects(structure: Block[][], lines: TextLine[][], sizes: PageSize[]): PaperObject[] {
+function findObjects(structure: Block[][], lines: TextLine[][], sizes: PageSize[]): PaperObject[] {
   const captioned = findCaptions(structure, sizes).flatMap(({ kind, label, caption, page, box, captionBox }): PaperObject[] =>
     captionBox ? [{ kind, label, caption, page, box, region: box ? union(box, captionBox) : captionBox }] : [],
   );

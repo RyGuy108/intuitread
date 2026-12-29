@@ -13,7 +13,7 @@ export interface RawItem {
   height: number;
 }
 
-export type BlockKind = "title" | "heading" | "paragraph" | "equation" | "figure";
+type BlockKind = "title" | "heading" | "paragraph" | "equation" | "figure";
 
 export interface Block {
   kind: BlockKind;
@@ -62,7 +62,7 @@ const SECTION_WORDS =
   /^(abstract|introduction|background|related work|method(s|ology)?|approach|experiments?|results|discussion|conclusions?|limitations|acknowledge?ments?|references|bibliography|appendix( [a-z])?)$/i;
 const NUMBERED = /^((\d+(\.\d+)*)\.?|[IVX]+\.|[A-Z]\.)\s+\S/;
 
-export function groupLines(items: RawItem[]): Line[] {
+function groupLines(items: RawItem[]): Line[] {
   const lines: Line[] = [];
   let line: Line | null = null;
   for (const item of items) {

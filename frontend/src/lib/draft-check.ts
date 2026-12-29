@@ -3,7 +3,7 @@
 import type { ClaimEvidence, DraftClaim, DraftVerdict } from "./api";
 
 /** In the order to go through them, the most worth a second look first. */
-export const VERDICTS: Array<{ id: DraftVerdict; title: string; short: string; about: string }> = [
+const VERDICTS: Array<{ id: DraftVerdict; title: string; short: string; about: string }> = [
   {
     id: "differs",
     title: "The paper says something different",

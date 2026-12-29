@@ -8,9 +8,11 @@ the draft does not cite.
 import io
 import re
 import zipfile
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
+from operator import itemgetter
 from xml.etree import ElementTree
 
 from app.db.models import Paper
@@ -310,6 +312,7 @@ class _Citations:
     def __init__(self, references: _References, library: Sequence[Record]) -> None:
         self._references = references
         self._library = [record for record in library if record.title.strip()]
+        self._shelf = Shelf(self._library)
         self._keys = {
             key.lower(): record
             for record in reversed(self._library)
@@ -378,7 +381,7 @@ class _Citations:
         return found
 
     def _entry(self, entry: str) -> Record | None:
-        return library_copy(entry, self._library)
+        return self._shelf.copy_of(entry)
 
     def _by_name(self, text: str) -> list[Cite]:
         found: list[Cite] = []
@@ -418,21 +421,36 @@ class _Citations:
         return bool(match["more"]) or ("," in match["gap"] and inside)
 
 
-def library_copy(entry: str, library: Sequence[Record]) -> Record | None:
-    """The library's copy of the work that an entry of a reference list names."""
-    plain = squash(entry)
-    dois = {doi.rstrip(".,;)").lower() for doi in DOI.findall(entry)}
-    arxiv = set(ARXIV.findall(entry))
-    titled: list[Record] = []
-    for record in library:
-        if record.doi and record.doi.lower() in dois:
-            return record
-        if record.arxiv_id and record.arxiv_id.split("v")[0] in arxiv:
-            return record
-        if _titled(record, plain):
-            titled.append(record)
-    # "Layer Normalization" is also in "On Layer Normalization in the Transformer".
-    return max(titled, key=lambda r: len(r.squashed), default=None)
+class Shelf:
+    """The library, laid out to find its copy of a work without going through every paper."""
+
+    def __init__(self, library: Sequence[Record]) -> None:
+        self._by_id: dict[str, tuple[int, Record]] = {}
+        self._by_opening: dict[str, list[Record]] = defaultdict(list)
+        for place, record in enumerate(library):
+            if record.doi:
+                self._by_id.setdefault(record.doi.lower(), (place, record))
+            if record.arxiv_id:
+                self._by_id.setdefault(record.arxiv_id.split("v")[0], (place, record))
+            if len(record.squashed) >= MIN_TITLE:
+                self._by_opening[record.squashed[:MIN_TITLE]].append(record)
+
+    def copy_of(self, entry: str) -> Record | None:
+        """The library's copy of the work that an entry of a reference list names."""
+        ids = [doi.rstrip(".,;)").lower() for doi in DOI.findall(entry)] + ARXIV.findall(entry)
+        named = [self._by_id[name] for name in ids if name in self._by_id]
+        if named:
+            return min(named, key=itemgetter(0))[1]
+        plain = squash(entry)
+        openings = {plain[at : at + MIN_TITLE] for at in range(len(plain) - MIN_TITLE + 1)}
+        titled = [
+            record
+            for opening in openings & self._by_opening.keys()
+            for record in self._by_opening[opening]
+            if _titled(record, plain)
+        ]
+        # "Layer Normalization" is also in "On Layer Normalization in the Transformer".
+        return max(titled, key=lambda r: len(r.squashed), default=None)
 
 
 def _titled(record: Record, squashed: str) -> bool:
