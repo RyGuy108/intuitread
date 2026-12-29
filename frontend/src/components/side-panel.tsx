@@ -58,6 +58,7 @@ import { PaperResources } from "./paper-resources";
 import { PaperCostView } from "./paper-cost";
 import { SuggestedPapers } from "./paper-suggestions";
 import { SharedMark, ShareToggle, TeamPanel } from "./team-notes";
+import { TopicChanged, TopicHeading, TopicHint, useResearchTopic } from "./research-topic";
 import { AddedAt, WhySavedForm } from "./why-saved";
 import { WorkProgress, WriteProgress } from "./work-progress";
 
@@ -404,6 +405,7 @@ export function SidePanel(props: SidePanelProps) {
               paper={props.paper}
               level={props.level}
               onLevel={props.onLevel}
+              onJump={props.onJump}
             />
           )}
           {props.tab === "ask" && props.citation && (
@@ -685,8 +687,7 @@ function OverviewPanel({ paper, level, onTab, onSummary, onWhySaved, onJump, onS
           AI summary
         </h3>
         <StructuredSummaryView
-          paperId={paper.id}
-          pages={pagesOf(paper)}
+          paper={paper}
           level={level}
           onJump={onJump}
           onCopy={(markdown) => setText((current) => (current.trim() ? `${current.trim()}\n\n---\n\n${markdown}` : markdown))}
@@ -1489,11 +1490,17 @@ function MemoryView({ paper, onBack }: { paper: Paper; onBack: () => void }) {
 
 
 const SECTIONS: Array<{ id: SummarySection; title: string }> = [
+  { id: "topic", title: "For your topic" },
   { id: "problem", title: "Problem" },
   { id: "method", title: "Method" },
   { id: "results", title: "Key results" },
   { id: "limitations", title: "Limitations" },
 ];
+
+const NOTHING_CITED: Partial<Record<SummarySection, string>> = {
+  topic: "The AI found nothing it could cite in this paper that bears directly on this topic.",
+  limitations: "The paper states no limitations that could be cited.",
+};
 
 const pagesOf = (paper: Paper) => `${paper.page_count} page${paper.page_count === 1 ? "" : "s"}`;
 
@@ -1525,19 +1532,18 @@ function GoDeeper({ what, onClick }: { what: string; onClick: () => void }) {
 /** Problem, method, key results and limitations: written when the reader asks (one AI call) and
  * saved. Every point carries the paper's own sentences; uncited points never reach the page. */
 function StructuredSummaryView({
-  paperId,
-  pages,
+  paper,
   level,
   onJump,
   onCopy,
 }: {
-  paperId: string;
-  /** "15 pages" */
-  pages: string;
+  paper: Paper;
   level: Level;
   onJump: (page: number, quote?: string, pageEnd?: number | null) => void;
   onCopy: (markdown: string) => void;
 }) {
+  const paperId = paper.id;
+  const topicNow = useResearchTopic(paper);
   const [found, setFound] = useState<StructuredSummary | null>(null);
   const [state, setState] = useState<"loading" | "none" | "working" | "ready" | "error">("loading");
   const [error, setError] = useState<string | null>(null);
@@ -1607,6 +1613,7 @@ function StructuredSummaryView({
           Problem, method, key results and limitations, with every point tied to the paper&apos;s own sentences.
           Written by AI in about 20 seconds, then saved.
         </p>
+        <TopicHint now={topicNow} />
         <button className="button small" onClick={() => void work(level)}>
           Write the summary
         </button>
@@ -1619,7 +1626,7 @@ function StructuredSummaryView({
         paperId={paperId}
         what="summary"
         steps={[
-          { key: "reading", label: `Reading the text of ${pages}`, seconds: 4 },
+          { key: "reading", label: `Reading the text of ${pagesOf(paper)}`, seconds: 4 },
           { key: "writing", label: "Writing the problem, method, results and limitations", seconds: 16 },
           { key: "checking", label: "Checking every point against the paper", seconds: 1 },
         ]}
@@ -1650,15 +1657,19 @@ function StructuredSummaryView({
         </button>
       </div>
       {found.first_draft && <GoDeeper what="summary" onClick={() => void work(found.level, true)} />}
+      <TopicChanged now={topicNow} written={found.topic} onAgain={() => void work(level)} />
       {SECTIONS.map(({ id, title }) => {
         const points = found.points.filter((p) => p.section === id);
+        if (id === "topic" && !found.topic) return null;
         return (
           <div key={id} className="summarySection">
-            <h2 className="panelHeading">{title}</h2>
+            {id === "topic" && found.topic ? (
+              <TopicHeading title={title} topic={found.topic} now={topicNow} />
+            ) : (
+              <h2 className="panelHeading">{title}</h2>
+            )}
             {points.length === 0 ? (
-              <p className="hint">
-                {id === "limitations" ? "The paper states no limitations that could be cited." : "Nothing citable found."}
-              </p>
+              <p className="hint">{NOTHING_CITED[id] ?? "Nothing citable found."}</p>
             ) : (
               <ul className="summaryPoints">
                 {points.map((point, index) => {
@@ -1889,11 +1900,14 @@ function GuidePanel({
   paper,
   level,
   onLevel,
+  onJump,
 }: {
   paper: Paper;
   level: Level;
   onLevel: (level: Level) => void;
+  onJump: (page: number, quote?: string, pageEnd?: number | null) => void;
 }) {
+  const topicNow = useResearchTopic(paper);
   const explain = useConcept();
   const [found, setFound] = useState<Prerequisites | null>(null);
   const needed = found?.papers.filter((paper) => !paper.optional) ?? [];
@@ -1965,6 +1979,7 @@ function GuidePanel({
             The concepts to know before you start, and the papers to read first, for the level picked above. Written by AI in about
             20 seconds, then saved.
           </p>
+          <TopicHint now={topicNow} />
           <button className="button small" onClick={() => void work(level)}>
             Create the Guide
           </button>
@@ -2003,7 +2018,36 @@ function GuidePanel({
             </p>
           )}
           {found.first_draft && <GoDeeper what="Guide" onClick={() => void work(found.level, true)} />}
+          <TopicChanged now={topicNow} written={found.topic} onAgain={() => void work(level)} />
           {found.overview && <TermText text={found.overview} terms={found.concepts} />}
+          {found.topic && (
+            <section className="summarySection" aria-label="Where to look for your topic">
+              <TopicHeading title="Where to look for your topic" topic={found.topic} now={topicNow} />
+              {found.topic_points?.length ? (
+                <ul className="summaryPoints">
+                  {found.topic_points.map((place) => (
+                    <li key={place.text}>
+                      <TermText text={place.text} terms={found.concepts} />
+                      <span className="pointRefs">
+                        {place.citations.map((ref) => (
+                          <button
+                            key={ref.quote}
+                            className="pageRef"
+                            onClick={() => onJump(ref.page_number, ref.quote, ref.page_end)}
+                            title="Go to this place"
+                          >
+                            {pageLabel(ref)}
+                          </button>
+                        ))}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="hint">{NOTHING_CITED.topic}</p>
+              )}
+            </section>
+          )}
           <h3 className="guideSection">
             Key concepts {found.concepts.length > 0 && <span>{found.concepts.length}</span>}
           </h3>

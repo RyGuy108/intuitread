@@ -16,6 +16,7 @@ from app.ai.base import (
     PaperRating,
     PaperSuggestion,
     Relation,
+    ResearchTopic,
     SummaryPoint,
     TakePoint,
     Target,
@@ -46,6 +47,7 @@ class FolderOut(ORM):
     id: str
     name: str
     parent_id: str | None
+    topic: str | None = None
     created_at: datetime
 
 
@@ -58,6 +60,14 @@ class FolderUpdate(BaseModel):
     name: Name | None = None
     parent_id: str | None = None
     move_to_root: bool = False
+    # What its papers are read for. Null goes back to the folder's name; "" is no topic.
+    topic: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] | None = None
+
+
+class PaperTopicOut(BaseModel):
+    """What the Guide and summary would be written for now. Null: no topic."""
+
+    topic: ResearchTopic | None
 
 
 class LinkedPaperOut(BaseModel):
@@ -1050,6 +1060,8 @@ class AssistantGuideIn(BaseModel):
     overview: Text
     concepts: list[KeyTerm] = Field(min_length=1, max_length=20)
     papers: list[PaperSuggestion] = Field(default_factory=list, max_length=12)
+    # The places to read closely for the reader's topic, each with section "topic".
+    points: list[SummaryPoint] = Field(default_factory=list, max_length=8)
 
 
 class AssistantComparisonIn(BaseModel):

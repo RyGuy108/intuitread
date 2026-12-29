@@ -124,8 +124,11 @@ async def test_guide_uses_the_apps_levels(client: Client, fake: FakeWithWriting)
         concepts=[{"term": "Attention", "meaning": "Weighs tokens."}],
         papers=[{"title": "Attention Is All You Need", "reason": "Basis."}],
         level="novice",
+        places=[{"text": "The cost. Is it yours too?", "quote": "cost grows"}],
     )
     assert fake.sent[0][1]["level"] == "high_school"
+    place = {"section": "topic", "text": "The cost. Is it yours too?", "quotes": ["cost grows"]}
+    assert fake.sent[0][1]["points"] == [place]
     assert out["not_found"] == ["Made Up"]
 
 
