@@ -41,8 +41,10 @@ from app.compare_savings import (
     TODAY,
     TODAY_LATER,
     TOGETHER,
+    UNSEEN,
     VISIT,
     Answer,
+    Arm,
     Asked,
     DraftRun,
     RatingRun,
@@ -596,13 +598,10 @@ _CLEARER = {
 }
 
 
-def _clearer_section(results: Results) -> str:
-    """36: whether answers get better at no more cost or time."""
-    pool = results.clearer
-    if not pool:
-        return ""
+def _clearer_tables(pool: Sequence[Asked], arms: Sequence[Arm]) -> str:
+    """Speed, cost and quality of each way, and what went wrong in it."""
     rows, listed = [], []
-    for arm in CLEARER:
+    for arm in arms:
         name, total = arm.name, tally(pool, arm.name)
         followed = [asked.followed[name] for asked in pool if name in asked.followed]
         lost = _average([len(f.unexplained) for f in followed])
@@ -630,15 +629,48 @@ def _clearer_section(results: Results) -> str:
                 items = "".join(f"<li>{note}</li>" for note in notes)
                 listed.append(f"<p>{_CLEARER[name]}: {esc(asked.ask.question)}</p><ul>{items}</ul>")
     return (
-        '<section class="saving" id="clearer"><h2>36, answers that keep to the point</h2>'
-        "<p>Every question, calculations too, asked in each way at the same moment. Better means "
-        "more facts, fewer mistakes and fewer unexplained terms, with no more time or cost.</p>"
-        f"{_speed_table(pool, tuple(_CLEARER.items()))}"
+        f"{_speed_table(pool, [(arm.name, _CLEARER[arm.name]) for arm in arms])}"
         '<div class="wide"><table><tr><th>Answers</th><th>Facts right</th><th>Facts wrong</th>'
         "<th>Mistakes</th><th>Unexplained terms in each (at most 6 are listed)</th>"
         "<th>High schooler follows all</th><th>High schooler follows most or all</th>"
         f"<th>Undergraduate follows all</th></tr>{''.join(rows)}</table></div>"
-        f"{''.join(listed)}</section>"
+        f"{''.join(listed)}"
+    )
+
+
+def _clearer_section(results: Results) -> str:
+    """36: whether answers get better at no more cost or time."""
+    if not results.clearer:
+        return ""
+    return (
+        '<section class="saving" id="clearer"><h2>36, answers that keep to the point</h2>'
+        "<p>Every question, calculations too, asked in each way at the same moment. Better means "
+        "more facts, fewer mistakes and fewer unexplained terms, with no more time or cost.</p>"
+        f"{_clearer_tables(results.clearer, CLEARER)}</section>"
+    )
+
+
+def _unseen_section(results: Results, ids: dict[tuple[int, str], str]) -> str:
+    """36 on papers and questions that came after it."""
+    if not results.unseen:
+        return ""
+    old, new = (arm.name for arm in UNSEEN)
+    pairs = [
+        _pair(
+            ids[id(asked), new],
+            asked.ask.question,
+            f"{asked.subject}, {LEVELS[asked.ask.level]}. {asked.title}",
+            ids[id(asked), old],
+            ids[id(asked), new],
+            _marks(asked, old) != _marks(asked, new),
+        )
+        for asked in results.unseen
+    ]
+    return (
+        '<section class="saving" id="unseen"><h2>36 on new questions</h2>'
+        "<p>These papers and questions were added after 36 was written and tried, so it can't "
+        "have been fitted to them. None needs a calculation.</p>"
+        f"{_clearer_tables(results.unseen, UNSEEN)}{''.join(pairs)}</section>"
     )
 
 
@@ -1134,12 +1166,14 @@ def report(results: Results, spent: float, limit: float, reader: str, strong: st
             *results.visits,
             *results.clearer,
             *results.lists,
+            *results.unseen,
         ]
     ):
         for arm in asked.answers:
             ids[id(asked), arm] = key = f"a{n}-{arm.replace(' ', '-')}"
             blocks[key] = _answer(asked, arm)
     sections = [
+        _unseen_section(results, ids),
         _clearer_section(results),
         _visit_section(results),
         _again_section(results),
@@ -1161,6 +1195,7 @@ def report(results: Results, spent: float, limit: float, reader: str, strong: st
     )
     known = {asked.ask.question for asked in results.asked}
     new_ones = sum(asked.ask.question not in known for asked in results.fresh)
+    new_ones += len(results.unseen)
     problems = "".join(f"<li>{esc(problem)}</li>" for problem in results.problems)
     unfinished = (
         f'<div class="notice"><b>Not finished.</b> Run the same command again to go on; what is '
