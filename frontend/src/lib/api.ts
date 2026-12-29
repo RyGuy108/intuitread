@@ -166,13 +166,34 @@ export interface Account {
 }
 
 /** What someone has used of the AI this month. */
+/** Where the viewer's own credits went this month, most first. */
+export interface UsageHistory {
+  tasks: Array<{ task: string; credits: number }>;
+  papers: Array<{ paper_id: string; title: string; credits: number }>;
+  /** On no single paper, or on papers deleted since. */
+  elsewhere: number;
+  days: Array<{ day: string; credits: number }>;
+  /** This month and those before it, by their first day. */
+  months: Array<{ month: string; credits: number }>;
+  /** Calls whose model has no known price, left out of all this. */
+  uncounted: number;
+  plans: Array<{ label: string; papers: number; credits: number; draft_checks: boolean }>;
+}
+
+/** Credits, this month. */
 export interface Usage {
   papers: number;
+  used: number;
+  /** Null on a hosted copy, where IntuitRead pays for the AI. */
+  usd_per_credit: number | null;
   /** Null where nothing is limited, and so are the rest. */
   plan: string | null;
   papers_included: number | null;
-  /** From 0 to 1. */
-  budget_used: number | null;
+  /** The plan's credits in a month. */
+  included: number | null;
+  /** The viewer's own, on top of the plan's. */
+  extra: number;
+  left: number | null;
   renews_at: string | null;
   /** Whether the plan includes checking drafts. True where nothing is limited. */
   draft_checks: boolean;
@@ -614,13 +635,14 @@ export interface Memory {
 
 /** What the AI calls on a paper cost, in US dollars, from the tokens each really used. */
 export interface PaperCost {
-  cost_usd: number;
+  credits: number;
+  usd_per_credit: number | null;
   calls: number;
   /** Calls left out of the cost, because their model's price is not known. */
   unpriced_calls: number;
-  tasks: Array<{ task: string; model: string; calls: number; cost_usd: number | null; on_plan?: boolean }>;
+  tasks: Array<{ task: string; model: string; calls: number; credits: number | null; on_plan?: boolean }>;
   /** Every paper worked on since costs began to be counted. */
-  library: { papers: number; cost_usd: number };
+  library: { papers: number; credits: number };
 }
 
 /** What is being worked out for a paper now. */
@@ -1088,6 +1110,12 @@ export function whenSignedOut(callback: () => void) {
   onSignedOut = callback;
 }
 
+let onAsked = () => {};
+/** Calls back when the server is asked to do something, which may be work for the AI. */
+export function whenAsked(callback: () => void) {
+  onAsked = callback;
+}
+
 /** Send a request, turning a failure into an ApiError the reader can act on. */
 async function send(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
@@ -1095,6 +1123,7 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
   let response: Response;
   try {
     if (init.method) forgetEarly();
+    if (init.method === "POST") onAsked();
     const early = init.method || init.signal ? null : await takeEarly(path);
     response = early ?? (await fetch(`${api}${path}`, { ...init, headers, credentials: "include" }));
   } catch (caught) {
@@ -1279,6 +1308,8 @@ export const client = {
   invitation: (token: string) => request<Invitation>("/account/invitation", json("POST", { token })),
   forgotPassword: (email: string) => request<void>("/account/forgot", json("POST", { email })),
   usage: () => request<Usage>("/account/usage"),
+  /** `offset` is this clock less UTC, in minutes. */
+  usageHistory: (offset: number) => request<UsageHistory>(`/account/usage/history?offset=${offset}`),
 
   teams: () => request<Team[]>("/teams"),
   createTeam: (name: string) => request<Team>("/teams", json("POST", { name })),

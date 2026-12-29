@@ -173,10 +173,11 @@ async def keep_ready(
 
 
 @router.get("/papers/{paper_id}/cost", response_model=PaperCostOut)
-async def get_cost(paper_id: str, session: SessionDep) -> PaperCostOut:
+async def get_cost(request: Request, paper_id: str, session: SessionDep) -> PaperCostOut:
     """What the AI calls on this paper have cost, from the tokens each really used."""
     await load_paper(session, paper_id)
-    return await paper_cost(session, paper_id)
+    settings: Settings = request.app.state.settings
+    return await paper_cost(session, paper_id, in_dollars=not settings.in_production)
 
 
 @router.post("/papers/{paper_id}/explain", response_model=ExplainOut)

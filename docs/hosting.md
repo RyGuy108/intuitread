@@ -31,15 +31,23 @@ the most, and it runs on your key: a person can cost up to the amount in the tab
 ## Limits
 
 A hosted copy limits the AI by plan. There are no payments yet, so everyone starts on Free and
-`set_plan` changes it. On your own computer nothing is limited.
+`set_plan` changes it. On your own computer nothing is limited. People see their use in credits, never
+in dollars; one credit is one cent of what the AI costs you.
 
-| Plan | New papers a month | Most the AI can cost a month | Check a draft |
-|---|---|---|---|
-| Free | 5 | $0.75 | No |
-| Plus | 30 | $5.25 | Yes |
-| Pro | 66 | $11.55 | Yes |
-| Max | 175 | $30.63 | Yes |
-| Enterprise | 100 | $17.50 | Yes |
+| Plan | New papers a month | Credits a month | Which cost you at most | Check a draft |
+|---|---|---|---|---|
+| Free | 5 | 75 | $0.75 | No |
+| Plus | 30 | 525 | $5.25 | Yes |
+| Pro | 66 | 1,155 | $11.55 | Yes |
+| Max | 175 | 3,063 | $30.63 | Yes |
+| Enterprise | 100 | 1,750 | $17.50 | Yes |
+
+Extra credits are used once the plan's are gone, also for papers beyond the plan's, and stay until they
+are used:
+
+```bash
+docker compose -f docker-compose.production.yml exec backend python -m app.add_credits you@example.org 100
+```
 
 A call already running when the limit is reached is finished, so someone can go a little over. Set a
 monthly spending limit with Anthropic or OpenAI too, as the last safeguard.

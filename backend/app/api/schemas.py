@@ -726,7 +726,7 @@ class TaskCostOut(BaseModel):
     model: str
     calls: int
     # Null when the model's price is not known.
-    cost_usd: float | None
+    credits: float | None
     # Paid for by the reader's ChatGPT plan, so it cost nothing here.
     on_plan: bool = False
 
@@ -735,16 +735,18 @@ class LibraryCostOut(BaseModel):
     """Every paper the AI has worked on since costs began to be counted."""
 
     papers: int
-    cost_usd: float
+    credits: float
 
 
 class PaperCostOut(BaseModel):
-    cost_usd: float
+    credits: float
     calls: int
     # Calls left out of the cost, because their model's price is not known.
     unpriced_calls: int
     tasks: list[TaskCostOut]
     library: LibraryCostOut
+    # Null on a hosted copy, where the reader does not pay the AI's maker.
+    usd_per_credit: float | None = None
 
 
 class AIStatusOut(BaseModel):

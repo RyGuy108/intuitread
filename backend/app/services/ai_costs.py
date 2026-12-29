@@ -9,14 +9,20 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.ai.base import AIUse
 from app.ai.pricing import cost_usd
 from app.api.schemas import LibraryCostOut, PaperCostOut, TaskCostOut
+from app.core.config import Settings
 from app.db.models import AICall
+from app.services.plans import CREDIT_USD, draw_extra, in_credits
 
 logger = logging.getLogger(__name__)
 
 
 class CostLog:
-    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+    def __init__(
+        self, sessions: async_sessionmaker[AsyncSession], settings: Settings | None = None
+    ) -> None:
         self._sessions = sessions
+        # Only a hosted copy has plans, and so credits to take from.
+        self._limited = settings is not None and settings.in_production
 
     async def record(self, use: AIUse) -> None:
         """Save one call. Never fails the answer it belongs to."""
@@ -30,6 +36,7 @@ class CostLog:
 
     async def _save(self, use: AIUse, paper_id: str | None) -> None:
         tokens = use.tokens
+        cost = 0.0 if use.on_plan else cost_usd(use.model, tokens, batch=use.batch)
         async with self._sessions() as session:
             session.add(
                 AICall(
@@ -41,14 +48,19 @@ class CostLog:
                     cache_write_1h_tokens=tokens.cache_write_1h,
                     cache_read_tokens=tokens.cache_read,
                     output_tokens=tokens.output,
-                    cost_usd=0.0 if use.on_plan else cost_usd(use.model, tokens, batch=use.batch),
+                    cost_usd=cost,
                     on_plan=use.on_plan,
                 )
             )
+            if self._limited and cost:
+                await session.flush()
+                await draw_extra(session, cost)
             await session.commit()
 
 
-async def paper_cost(session: AsyncSession, paper_id: str) -> PaperCostOut:
+async def paper_cost(
+    session: AsyncSession, paper_id: str, *, in_dollars: bool = True
+) -> PaperCostOut:
     """What the AI calls on a paper cost, by task, beside the average over all papers."""
     total = func.coalesce(func.sum(AICall.cost_usd), 0.0)
     rows = await session.execute(
@@ -73,7 +85,7 @@ async def paper_cost(session: AsyncSession, paper_id: str) -> PaperCostOut:
                 task=task,
                 model=model,
                 calls=calls,
-                cost_usd=cost if priced else None,
+                credits=in_credits(cost) if priced else None,
                 on_plan=on_plan,
             )
         )
@@ -87,9 +99,10 @@ async def paper_cost(session: AsyncSession, paper_id: str) -> PaperCostOut:
         )
     ).one()
     return PaperCostOut(
-        cost_usd=sum(task.cost_usd or 0.0 for task in tasks),
+        credits=round(sum(task.credits or 0.0 for task in tasks), 2),
         calls=sum(task.calls for task in tasks),
         unpriced_calls=unpriced,
         tasks=tasks,
-        library=LibraryCostOut(papers=papers, cost_usd=spent),
+        library=LibraryCostOut(papers=papers, credits=in_credits(spent)),
+        usd_per_credit=CREDIT_USD if in_dollars else None,
     )

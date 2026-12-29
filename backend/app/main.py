@@ -135,7 +135,7 @@ def create_app(
     application.state.deleted = DeletedItems(resolved.storage_dir)
     hosted = HostedModels(
         resolved,
-        CostLog(application.state.session_factory).record,
+        CostLog(application.state.session_factory, resolved).record,
         PlanLimits(resolved, application.state.session_factory).allow,
         http=hosted_http,
     )

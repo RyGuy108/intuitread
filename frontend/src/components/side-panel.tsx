@@ -25,6 +25,7 @@ import {
   type SummarySection,
   type Term,
 } from "@/lib/api";
+import { TYPICAL } from "@/lib/credit-text";
 import { AttachmentError, MAX_ATTACHMENTS, readAttachment } from "@/lib/attachments";
 import { dropDraft, highlightDraft, keepDraft, marginDraft, readDraft } from "@/lib/drafts";
 import { ENTRY_TYPES, entryType } from "@/lib/citation";
@@ -47,6 +48,7 @@ import { ConnectView } from "./connect-view";
 import { CompareTake } from "./compare-take";
 import { ConceptHelp, LookUpForm, TermList, TermMeaning, TermText, useConcept } from "./concept-help";
 import { FeatureLink } from "./feature-link";
+import { CreditHint } from "./credits";
 import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
 import { MatchingPassages } from "./matching-passages";
@@ -738,7 +740,7 @@ function OverviewPanel({ paper, level, onTab, onSummary, onWhySaved, onJump, onS
         <CiteTools paper={paper} onEdit={onEditDetails} />
       </Fold>
 
-      <Fold title="AI cost" lazy>
+      <Fold title="Credits used" lazy>
         <PaperCostView paperId={paper.id} />
       </Fold>
     </div>
@@ -1618,6 +1620,7 @@ function StructuredSummaryView({
         <button className="button small" onClick={() => void work(level)}>
           Write the summary
         </button>
+        <CreditHint credits={TYPICAL.summary} />
       </div>
     );
   if (state === "working")
@@ -1975,6 +1978,7 @@ function GuidePanel({
           <button className="button small" onClick={() => void work(level)}>
             Create the Guide
           </button>
+          <CreditHint credits={TYPICAL.guide} />
         </div>
       )}
       {state === "working" && (
