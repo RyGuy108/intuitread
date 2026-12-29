@@ -787,6 +787,47 @@ export interface Nearby {
   passages: ConnectedPassage[];
 }
 
+/** What the library knows of a work that a paper cites. */
+export interface KnownReference {
+  paper_id: string | null;
+  reading_status: ReadingStatus | null;
+  saved_note: string;
+  /** How many of the other papers in the library cite it. */
+  cited_by: number;
+}
+
+/** A work that papers cite. */
+export interface WantedWork {
+  title: string;
+  /** As short as a citation: "Bahdanau et al." */
+  byline: string;
+  year: number | null;
+  /** The entry as one of the papers prints it. */
+  reference: string;
+  /** Ids of the papers that cite it. */
+  cited_by: string[];
+}
+
+/** A sentence that cites a work, and the sentences of that work closest to it. */
+export interface CitedPassage {
+  claim: string;
+  title: string;
+  reference: string;
+  /** Null when the library doesn't have it. */
+  paper: { id: string; title: string; authors: string[]; year: number | null; has_text: boolean } | null;
+  passages: Array<{ passage: ConnectedPassage; cites: WantedWork[] }>;
+  /** How the paper begins, when no sentence is close. */
+  opening: string;
+}
+
+export interface OftenCited {
+  papers: number;
+  /** Papers whose reference list could be read. */
+  with_references: number;
+  total: number;
+  works: WantedWork[];
+}
+
 /** A message in the chat of a literature review, a reading map, a folder or the library. */
 export interface ListMessage {
   id: string;
@@ -1506,6 +1547,16 @@ export const client = {
   /** Which of them define, support, contradict or add to it, as the AI judges. */
   connect: (paperId: string, text: string, page_number: number, level: Level) =>
     request<Connection[]>(`/papers/${paperId}/connect`, json("POST", { text, page_number, level })),
+  /** For each entry of a paper's reference list, what the library knows of it. Uses no AI. */
+  knownReferences: (paperId: string, references: string[]) =>
+    request<KnownReference[]>(`/papers/${paperId}/references`, json("POST", { references })),
+  /** What a cited paper says itself, beside the sentence that cites it. Uses no AI. */
+  citedPassage: ({ paperId, ...citation }: { paperId: string; reference: string; context?: string; at?: number; claim?: string }) =>
+    request<CitedPassage>(`/papers/${paperId}/cited-passage`, json("POST", citation)),
+  oftenCited: (folderId: string | null) =>
+    request<OftenCited>(`/often-cited${folderId ? `?folder_id=${encodeURIComponent(folderId)}` : ""}`),
+  /** The record of the work that a reference names, from the paper databases. */
+  findReference: (reference: string) => request<CheckedPaper | null>("/references/find", json("POST", { reference })),
   clearListChat: (path: ListPath) => request<void>(`/${path}/chat`, { method: "DELETE" }),
 
   previewReadingMap,

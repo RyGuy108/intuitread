@@ -24,6 +24,7 @@ from app.services.paper_extras import GuideExtra
 from app.services.paper_prep import PaperPrep
 from app.services.prerequisites import PrereqStore
 from app.services.reading_map import ReadingMapFinder
+from app.services.references import ReferenceLists
 from app.services.storage import PdfStorage
 from app.services.structured_summary import SummaryStore
 from app.services.take_comparison import ComparisonStore
@@ -132,6 +133,11 @@ def get_answers(request: Request) -> AnswerStreams:
     return answers
 
 
+def get_reference_lists(request: Request) -> ReferenceLists:
+    lists: ReferenceLists = request.app.state.reference_lists
+    return lists
+
+
 def get_organizer(request: Request) -> Organizer:
     state = request.app.state
     return Organizer(
@@ -153,6 +159,7 @@ AssistedReviewsDep = Annotated[AssistedReviews, Depends(get_assisted_reviews)]
 GuideDep = Annotated[GuideExtra, Depends(get_guides)]
 MapFinderDep = Annotated[ReadingMapFinder, Depends(get_map_finder)]
 ListSearchDep = Annotated[LiteratureSearch, Depends(get_list_search)]
+ReferenceListsDep = Annotated[ReferenceLists, Depends(get_reference_lists)]
 CheckerDep = Annotated[PaperChecker, Depends(get_checker)]
 PrereqDep = Annotated[PrereqStore, Depends(get_prereqs)]
 SummaryDep = Annotated[SummaryStore, Depends(get_summaries)]

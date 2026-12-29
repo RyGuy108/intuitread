@@ -4,13 +4,14 @@ import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { findQuote, findQuotePart } from "@/lib/anchors";
-import type { Highlight, MarginNote, Rect, SharedNote } from "@/lib/api";
+import type { Highlight, KnownReference, MarginNote, Rect, SharedNote } from "@/lib/api";
 import { afterPagesInView, drawFirst, drawOn } from "@/lib/draw-order";
 import { dropDraft, highlightDraft, keepDraft, keepNewNote, marginDraft, newMarginDraft, readDraft, readNewNote } from "@/lib/drafts";
 import { textInside, toPageRects, type Box, type TextBox } from "@/lib/geometry";
 import type { PaperObject } from "@/lib/objects";
 import type { PageSize } from "@/lib/pdf";
 import { loadPdfJs } from "@/lib/pdf";
+import { knownNote, markOf } from "@/lib/cited-passage";
 import type { LinkTarget, PageLink } from "@/lib/references";
 import { blockAt, inkBlocks, inkGrid } from "@/lib/regions";
 import type { Block } from "@/lib/structure";
@@ -55,6 +56,10 @@ interface PdfPageProps extends PageActions {
   /** Where a link goes, and the reference entry it points at when it is a citation. */
   linkTarget?: (link: PageLink) => Promise<LinkTarget | null>;
   onFollow?: (link: PageLink) => void;
+  /** What the reader's library knows of the works cited. */
+  known?: Map<PageLink, KnownReference>;
+  /** Show what the cited paper says itself. */
+  onCheckCitation?: (link: PageLink) => void;
   /** The pointer rests on words that name a figure, table or equation; null once it leaves them. */
   onObject?: (object: PaperObject | null, words?: DOMRect) => void;
   /** Something on this page to outline, as fractions of the page. */
@@ -94,6 +99,24 @@ export function PdfPage(props: PdfPageProps) {
   const [overLink, setOverLink] = useState<PageLink | null>(null);
   const [preview, setPreview] = useState<{ link: PageLink; target: LinkTarget } | null>(null);
   const linkTarget = props.linkTarget;
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The note under a citation can be clicked, so it stays while the pointer is on its way there. */
+  function pointAt(link: PageLink | null) {
+    if (link === null && overLink && preview?.link === overLink && preview.target.text) {
+      leaveTimer.current ??= setTimeout(() => {
+        leaveTimer.current = null;
+        setOverLink(null);
+      }, 250);
+      return;
+    }
+    keepLink();
+    if (link !== overLink) setOverLink(link);
+  }
+  function keepLink() {
+    if (leaveTimer.current) clearTimeout(leaveTimer.current);
+    leaveTimer.current = null;
+  }
+  useEffect(() => () => void (leaveTimer.current && clearTimeout(leaveTimer.current)), []);
   const onObject = useRef(props.onObject);
   useEffect(() => {
     onObject.current = props.onObject;
@@ -399,12 +422,12 @@ export function PdfPage(props: PdfPageProps) {
           if (theirs !== overTeam) setOverTeam(theirs);
           // Not while a selection is being dragged across a citation.
           const link = event.buttons === 0 ? (linkAt(x, y) ?? null) : null;
-          if (link !== overLink) setOverLink(link);
+          pointAt(link);
         }}
         onMouseLeave={() => {
           showTip(null);
           setOverTeam(null);
-          setOverLink(null);
+          pointAt(null);
         }}
         onMouseDown={(event) => {
           if (mode === "snip" && event.button === 0) {
@@ -509,6 +532,23 @@ export function PdfPage(props: PdfPageProps) {
             />
           </div>
         )}
+        {!!props.known?.size && (
+          <div className="highlightLayer" aria-hidden>
+            {links.map((link, index) => {
+              const mark = markOf(props.known?.get(link));
+              const { x, y, w, h } = link.rect;
+              return (
+                mark && (
+                  <div
+                    key={index}
+                    className={`citeMark ${mark}`}
+                    style={{ left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` }}
+                  />
+                )
+              );
+            })}
+          </div>
+        )}
         {activeLink && (
           <div className="highlightLayer" aria-hidden>
             <div
@@ -527,9 +567,20 @@ export function PdfPage(props: PdfPageProps) {
           <LinkTip
             link={activeLink}
             target={preview?.link === activeLink ? preview.target : null}
+            known={props.known?.get(activeLink)}
             pageNumber={pageNumber}
             width={width}
             height={height}
+            onEnter={keepLink}
+            onLeave={() => pointAt(null)}
+            onCheck={
+              props.onCheckCitation &&
+              (() => {
+                keepLink();
+                setOverLink(null);
+                props.onCheckCitation?.(activeLink);
+              })
+            }
           />
         )}
         {teamTip && (
@@ -599,15 +650,23 @@ const replyCount = ({ replies }: SharedNote) => `${replies.length} ${replies.len
 function LinkTip({
   link,
   target,
+  known,
   pageNumber,
   width,
   height,
+  onEnter,
+  onLeave,
+  onCheck,
 }: {
   link: PageLink;
   target: LinkTarget | null;
+  known?: KnownReference;
   pageNumber: number;
   width: number;
   height: number;
+  onEnter: () => void;
+  onLeave: () => void;
+  onCheck?: () => void;
 }) {
   const tipWidth = Math.min(420, width - 16);
   const left = Math.max(8, Math.min(link.rect.x * width - 12, width - tipWidth - 8));
@@ -621,11 +680,38 @@ function LinkTip({
   else if (target?.text) body = target.text;
   else if (target) body = target.page === pageNumber ? "Elsewhere on this page" : `Page ${target.page}`;
   else return null;
+  // The page underneath would take a pointer on the note for one on its own text.
+  const keepIn = (event: React.MouseEvent) => event.stopPropagation();
+  if (target?.text) {
+    return (
+      <div
+        className="linkTip reference"
+        style={{ left, maxWidth: tipWidth, ...position }}
+        role="tooltip"
+        onMouseEnter={onEnter}
+        onMouseLeave={onLeave}
+        onMouseMove={keepIn}
+        onMouseDown={keepIn}
+        onMouseUp={keepIn}
+        onClick={keepIn}
+      >
+        <p className="linkTipBody">{body}</p>
+        {known && <p className="linkTipKnown">{knownNote(known)}</p>}
+        {known?.saved_note && <p className="linkTipKnown">Why you saved it: {known.saved_note}</p>}
+        {onCheck && (
+          <button type="button" className="textButton" onClick={onCheck}>
+            {known && !known.paper_id ? "Find the cited paper" : "See the cited passage"}
+          </button>
+        )}
+        <p className="linkTipHint">Click the citation to go to the reference list, page {target.page}</p>
+      </div>
+    );
+  }
   return (
-    <div className={`linkTip ${target?.text ? "reference" : ""}`} style={{ left, maxWidth: tipWidth, ...position }} role="tooltip">
+    <div className="linkTip" style={{ left, maxWidth: tipWidth, ...position }} role="tooltip">
       <p className="linkTipBody">{body}</p>
       <p className="linkTipHint">
-        {link.url ? "Click to open in a new tab" : target?.text ? `Click to go to the reference list, page ${target.page}` : "Click to go there"}
+        {link.url ? "Click to open in a new tab" : "Click to go there"}
       </p>
     </div>
   );

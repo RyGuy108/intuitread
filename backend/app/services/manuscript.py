@@ -114,8 +114,8 @@ _AFTER_LIST = re.compile(
     r"(?:appendix|appendices|supplementary|supplemental|acknowledge?ments?)\b"
 )
 _NUMBERED = re.compile(r"(?m)^[ \t]*\[?(\d{1,3})(?:\]|[.)])[ \t]+(?=\S)")
-_DOI = re.compile(r"10\.\d{4,9}/[^\s\"{}<>]+")
-_ARXIV = re.compile(r"\b(\d{4}\.\d{4,5})(?:v\d+)?\b")
+DOI = re.compile(r"10\.\d{4,9}/[^\s\"{}<>]+")
+ARXIV = re.compile(r"\b(\d{4}\.\d{4,5})(?:v\d+)?\b")
 
 _COMMENT = re.compile(r"(?m)(?<!\\)%.*$")
 _LEFT_OUT = re.compile(
@@ -378,20 +378,7 @@ class _Citations:
         return found
 
     def _entry(self, entry: str) -> Record | None:
-        """The library's copy of the work that an entry of the reference list names."""
-        plain = squash(entry)
-        dois = {doi.rstrip(".,;)").lower() for doi in _DOI.findall(entry)}
-        arxiv = set(_ARXIV.findall(entry))
-        titled: list[Record] = []
-        for record in self._library:
-            if record.doi and record.doi.lower() in dois:
-                return record
-            if record.arxiv_id and record.arxiv_id.split("v")[0] in arxiv:
-                return record
-            if _titled(record, plain):
-                titled.append(record)
-        # "Layer Normalization" is also in "On Layer Normalization in the Transformer".
-        return max(titled, key=lambda r: len(r.squashed), default=None)
+        return library_copy(entry, self._library)
 
     def _by_name(self, text: str) -> list[Cite]:
         found: list[Cite] = []
@@ -429,6 +416,23 @@ class _Citations:
         if self._references.squashed:
             return first in self._references.squashed
         return bool(match["more"]) or ("," in match["gap"] and inside)
+
+
+def library_copy(entry: str, library: Sequence[Record]) -> Record | None:
+    """The library's copy of the work that an entry of a reference list names."""
+    plain = squash(entry)
+    dois = {doi.rstrip(".,;)").lower() for doi in DOI.findall(entry)}
+    arxiv = set(ARXIV.findall(entry))
+    titled: list[Record] = []
+    for record in library:
+        if record.doi and record.doi.lower() in dois:
+            return record
+        if record.arxiv_id and record.arxiv_id.split("v")[0] in arxiv:
+            return record
+        if _titled(record, plain):
+            titled.append(record)
+    # "Layer Normalization" is also in "On Layer Normalization in the Transformer".
+    return max(titled, key=lambda r: len(r.squashed), default=None)
 
 
 def _titled(record: Record, squashed: str) -> bool:

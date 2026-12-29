@@ -632,7 +632,12 @@ export async function readLinks(pdf: PDFDocumentProxy, sizes: PageSize[]): Promi
   };
 
   const index: LinkIndex = { pages, entries: [], referencesPage: null };
-  const linked = pages.some((links) => links.some((link) => link.citation));
+  // Some files name places for their links that they don't hold: such links lead nowhere.
+  const cited = pages.flat().filter((link) => link.citation && link.dest);
+  const some = [0, 0.25, 0.5, 0.75, 1].flatMap((part) => cited[Math.round(part * (cited.length - 1))] ?? []);
+  const places = await Promise.all(some.map((link) => resolveDest(pdf, link.dest!, sizes)));
+  const linked = places.some(Boolean);
+  if (!linked) pages.forEach((links, at) => (pages[at] = links.filter((link) => !link.citation)));
   if (!linked) {
     // No citation links in the file: read the list and find the citations in the text.
     const all = await Promise.all(sizes.map((_, at) => linesOf(at + 1)));

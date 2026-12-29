@@ -51,6 +51,7 @@ import {
 } from "./icons";
 import { AccountButton } from "./account-button";
 import { DuplicatePapers } from "./duplicate-papers";
+import { OftenCitedPapers } from "./often-cited";
 import { FeatureLink } from "./feature-link";
 import { InsidePapers, useInsideSearch } from "./inside-papers";
 import { ThemePicker } from "./theme-picker";
@@ -1319,6 +1320,15 @@ export function Library() {
                 await load();
                 void refreshPaperTitles();
               }}
+            />
+          )}
+
+          {(view.kind === "all" || view.kind === "folder") && !query && !adding && (
+            <OftenCitedPapers
+              key={view.kind === "folder" ? view.id : "all"}
+              folderId={view.kind === "folder" ? view.id : null}
+              papers={papers}
+              onAdded={() => void load()}
             />
           )}
 

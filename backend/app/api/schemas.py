@@ -495,6 +495,95 @@ class ConnectionOut(BaseModel):
     passage: ConnectedPassage
 
 
+ReferenceText = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=3_000)
+]
+
+
+class ReferenceTextIn(BaseModel):
+    """An entry of a reference list, as the paper prints it."""
+
+    reference: ReferenceText
+
+
+class ReferencesIn(BaseModel):
+    references: list[ReferenceText] = Field(max_length=1_500)
+
+
+class KnownReferenceOut(BaseModel):
+    """What the library knows of a cited work."""
+
+    # The library's copy of it, how far the reader got, and why they saved it.
+    paper_id: str | None
+    reading_status: ReadingStatus | None
+    saved_note: str
+    # How many of the other papers in the library cite it.
+    cited_by: int
+
+
+class CitedClaimIn(ReferenceTextIn):
+    """A citation: the entry it points at, and where it stands. Either lines of the page around it
+    (``context``, with the citation starting at ``at``), or the sentence itself (``claim``)."""
+
+    context: Annotated[str, StringConstraints(max_length=20_000)] = ""
+    at: int = Field(default=0, ge=0)
+    claim: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2_000)] = ""
+
+    @model_validator(mode="after")
+    def says_where(self) -> "CitedClaimIn":
+        if not self.claim and not self.context.strip():
+            raise ValueError("give the claim or the text around the citation")
+        return self
+
+
+class WantedWorkOut(BaseModel):
+    """A work that papers cite."""
+
+    title: str
+    byline: str
+    year: int | None
+    # The entry as one of them prints it.
+    reference: str
+    cited_by: list[str]
+
+
+class CitedWorkOut(BaseModel):
+    """A passage of the cited paper, and the works it takes its own claim from."""
+
+    passage: ConnectedPassage
+    cites: list[WantedWorkOut]
+
+
+class CitedPaperOut(BaseModel):
+    id: str
+    title: str
+    authors: list[str]
+    year: int | None
+    # False for a scan, which can't be searched.
+    has_text: bool
+
+
+class CitedPassageOut(BaseModel):
+    claim: str
+    # What the reference list calls the work.
+    title: str
+    reference: str
+    # Null when the library does not have it.
+    paper: CitedPaperOut | None = None
+    # The passages closest in wording, best first. Empty when none is close.
+    passages: list[CitedWorkOut] = []
+    # How the paper begins, when none is close.
+    opening: str = ""
+
+
+class OftenCitedOut(BaseModel):
+    papers: int
+    # Papers whose reference list could be read.
+    with_references: int
+    total: int
+    works: list[WantedWorkOut]
+
+
 class ListMessageOut(BaseModel):
     """A message in the chat of a literature review, a reading map or a folder."""
 
