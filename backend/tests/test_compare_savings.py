@@ -1,6 +1,7 @@
 """The comparison of each saving with today's answers, against a stand-in for Claude."""
 
 import asyncio
+import html
 import json
 import re
 from collections.abc import Iterable
@@ -14,15 +15,17 @@ import pytest
 from app.ai.anthropic_explainer import AnthropicExplainer
 from app.ai.base import AIUse, MapCandidate, PaperContext, Task
 from app.ai.pricing import Tokens
-from app.ai.savings import Saving
+from app.ai.savings import ACCEPTED, Saving
 from app.compare_savings import (
     AFTER_BREAK_BEFORE,
     AGAIN,
     AGAIN_LATER,
+    CLEARER,
     DRAFT_RUNS,
     HARD_NEW,
     HARD_TODAY,
     NOW,
+    ON_NOW,
     PLAIN_AGAIN,
     PROVED,
     REASONED,
@@ -53,6 +56,8 @@ from app.savings_questions import DRAFT, LISTS, PAPERS
 from app.savings_report import Tally, prose, report, tally, worse_in
 from tests.test_ai_costs import HAIKU, OPUS, SONNET, _usage
 
+# Those that change how a question about one paper is answered.
+ANSWERS = {Saving.PLAIN_TERMS, Saving.FIVE_MINUTES, Saving.AT_ONCE}
 FILLER = "The committee met on a quiet afternoon and wrote down what it had heard. " * 90
 
 
@@ -279,7 +284,31 @@ def test_the_page_shows_every_pair_and_escapes_what_was_written(tmp_path: Path) 
     page = report(results, kept.spent, kept.limit, SONNET, OPUS)
     assert "<script>decays" not in page
     assert "&lt;script&gt;decays" in page
-    for number in (1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28, 29, 30, 31, 32, 33, 34, 35):
+    for number in (
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        8,
+        9,
+        11,
+        15,
+        16,
+        17,
+        18,
+        22,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+    ):
         assert f"<b>{number}. " in page
     for place in re.findall(r'data-from="([^"]+)"', page):
         assert f'<template id="{place}">' in page
@@ -362,6 +391,22 @@ def test_whole_visits_are_held_against_the_answers_that_are_there(tmp_path: Path
     page = report(results, kept.spent, kept.limit, SONNET, OPUS)
     section = page.split('id="visits"')[1].split("</section>")[0]
     assert "with 35. The goal is $0.13." in section and "3 without a calculation: 35" in section
+
+
+def test_answers_that_keep_to_the_point_are_held_against_what_is_on(tmp_path: Path) -> None:
+    results, kept = compare(Claude(), tmp_path)
+    test = PAPERS[0]
+    assert ON_NOW.on == frozenset(ACCEPTED) & ANSWERS
+    assert [a.ask for a in results.clearer] == [*timed_asks(test), *fresh_asks(test)]
+    for asked in results.clearer:
+        assert set(asked.answers) == set(asked.checked) == {arm.name for arm in CLEARER}
+        assert all(answer.first_word is not None for answer in asked.answers.values())
+    first = results.clearer[0]
+    first.checked[ON_NOW.name].facts[0].verdict = "missing"
+    page = report(results, kept.spent, kept.limit, SONNET, OPUS)
+    section = page.split('id="clearer"')[1].split("</section>")[0]
+    assert "The same 5 questions" in section and "36, with a short list first" in section
+    assert f"<b>Left out or wrong</b> {html.escape(first.ask.facts[0])[:20]}" in section
 
 
 def test_the_small_models_copy_in_a_visit_is_priced_for_an_hour() -> None:

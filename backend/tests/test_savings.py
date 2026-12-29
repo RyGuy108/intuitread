@@ -45,7 +45,7 @@ from app.ai.hosted_explainer import LOW, OUTPUT_SCHEMA, needs_working_out, put_r
 from app.ai.overnight import Overnight, overnight
 from app.ai.paper_view import MARK, split_appendix, view
 from app.ai.pricing import Tokens, cost_usd
-from app.ai.prompts import SHORT_ANSWER, SHORT_SYSTEM_PROMPT, SYSTEM_PROMPT
+from app.ai.prompts import FOCUSED_ANSWER, SHORT_ANSWER, SHORT_SYSTEM_PROMPT, SYSTEM_PROMPT
 from app.ai.savings import ACCEPTED, SAVINGS, Saving, Savings, parse_savings
 from app.services.evidence_validator import validate_quotes
 from app.services.passages import question_pages
@@ -176,7 +176,7 @@ def test_only_what_was_accepted_is_on_until_more_is_chosen(client: TestClient) -
     assert client.get("/api/v1/ai/status").json()["savings"] == list(ACCEPTED)
     settings = client.get("/api/v1/ai/model").json()
     assert [s["number"] for s in settings["savings"]] == [
-        1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28, 29, 30, 31, 32, 33, 34, 35,
+        1, 2, 3, 4, 5, 6, 8, 9, 11, 15, 16, 17, 18, 22, 28, 29, 30, 31, 32, 33, 34, 35, 36,
     ]  # fmt: skip
     assert [s["id"] for s in settings["savings"] if s["on"]] == list(ACCEPTED)
     assert set(SAVINGS) == set(Saving)
@@ -787,6 +787,25 @@ def test_an_answer_that_is_written_at_once() -> None:
         answer
     )
     assert "about 300 words" in sent_text(answer)
+
+
+def test_an_answer_can_be_told_to_keep_to_the_point() -> None:
+    claude = Claude(GOOD, GOOD, GOOD, GOOD)
+    explainer = make(claude, Saving.AT_ONCE, Saving.PLAIN_TERMS, Saving.FOCUSED)
+    argued = replace(ASKED, question="What do the authors argue?")
+    asyncio.run(explainer.chat(LONG, argued))
+    asyncio.run(explainer.chat(LONG, replace(ASKED, question="Derive the loss.")))
+    asyncio.run(explainer.chat(LONG, replace(argued, detail=True)))
+    explainer.plans = True
+    asyncio.run(explainer.chat(LONG, argued))
+    at_once, derived, longer, listed = (str(call["messages"]) for call in claude.calls)
+    # A calculation too; not when the reader asks for more detail.
+    assert FOCUSED_ANSWER[:30] in at_once and FOCUSED_ANSWER[:30] in derived
+    assert FOCUSED_ANSWER[:30] not in longer
+    assert "minimal thinking" in at_once and "minimal thinking" not in listed
+    assert "at most 60 words" in listed
+    # The saved copy of the paper serves them all.
+    assert all(call["system"] == claude.calls[0]["system"] for call in claude.calls)
 
 
 def test_a_visit_keeps_its_passages_and_adds_only_what_is_new() -> None:

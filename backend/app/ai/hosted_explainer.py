@@ -90,6 +90,7 @@ from app.ai.prompts import (
     CLOSEST_ONLY,
     CONCEPT_SYSTEM_PROMPT,
     CONNECT_SYSTEM_PROMPT,
+    FOCUSED_ANSWER,
     FOLDER_SYSTEM_PROMPT,
     KEY_SENTENCES,
     LIBRARY_SYSTEM_PROMPT,
@@ -102,6 +103,7 @@ from app.ai.prompts import (
     PICK_PASSAGES_PROMPT,
     PICK_WORK_OUT,
     PICKED_PASSAGES,
+    PLAN_FIRST,
     READING_MAP_SYSTEM_PROMPT,
     REASONS_GIVEN,
     REVIEW_PLAN_SYSTEM_PROMPT,
@@ -751,6 +753,8 @@ class HostedExplainer(ABC):
     quick_model: str | None = None
     # Whether that model leaves thinking out altogether.
     quick_thinks = False
+    # Whether an answer that starts at once may first list what it rests on (Saving.AT_ONCE).
+    plans = False
     # Whether the sums in an answer are checked (app.ai.sums). Off only to see what that changes.
     checks_sums = True
     # Whether work can be left for the night, at half the price (app.ai.overnight).
@@ -873,6 +877,8 @@ class HostedExplainer(ABC):
         short = may_shorten and Saving.SHORT_ANSWERS in self.savings
         brief = may_shorten and (Saving.PLAIN_BRIEF in self.savings or self._from_picks)
         question = Question(chat_instruction(request, short=short, plain=self._plain, brief=brief))
+        if may_shorten and not request.detail and Saving.FOCUSED in self.savings:
+            question = Question(f"{question.text}\n\n{FOCUSED_ANSWER}")
         if may_shorten and self._from_picks:
             picked = await self._chat_from_picks(paper, request, question)
             if picked is not None:
@@ -889,7 +895,8 @@ class HostedExplainer(ABC):
         light = not request.detail and (at_once or (brief and self._from_picks))
         if light and (at_once or Saving.QUICK in self.savings):
             # After the question, so that the saved copy of the paper stays as it is.
-            told = f"{REASONS_GIVEN}\n\n{NO_THINKING}" if at_once else NO_THINKING
+            pace = PLAN_FIRST if self.plans else NO_THINKING
+            told = f"{REASONS_GIVEN}\n\n{pace}" if at_once else pace
             question = Question(f"{question.text}\n\n{told}")
         out = await self._call(
             paper,
