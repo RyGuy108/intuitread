@@ -19,9 +19,6 @@ from app.ai.base import (
     DigestStage,
     ExplainRequest,
     Level,
-    LibraryChatRequest,
-    LibraryContext,
-    LibraryPaper,
     ListChatRequest,
     ListContext,
     ListedPaper,
@@ -351,8 +348,6 @@ def test_long_lists_are_shortened_to_fit() -> None:
     server = FakeServer("ollama", lambda _: json.dumps({"answer": "A", "papers": []}))
     model = explainer(server)
     text = "abstract " * 200
-    library = LibraryContext([LibraryPaper(str(n), f"T{n}", [], 2020, text) for n in range(80)])
-    asyncio.run(model.library_chat(library, LibraryChatRequest("q", Level.GRAD)))
     listed = ListContext(
         "map", "x", [ListedPaper(str(n), f"T{n}", [], 1, text=text) for n in range(60)]
     )

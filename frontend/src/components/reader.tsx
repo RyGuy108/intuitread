@@ -535,7 +535,7 @@ export function Reader({ paperId }: { paperId: string }) {
   const enqueue = useCallback(
     (
       turn: PendingTurn,
-      run: (onText: (text: string) => void, onStep: (doing: string) => void, onCheck: (text: string) => void) => Promise<void>,
+      run: (onText: (text: string) => void, onStep: (doing: string) => void) => Promise<void>,
     ) => {
       const id = `q${++nextId.current}`;
       jobs.current.push({
@@ -544,7 +544,6 @@ export function Reader({ paperId }: { paperId: string }) {
           run(
             (text) => liveAnswer.set({ id, text }),
             (doing) => liveAnswer.set({ id, text: "", doing }),
-            (text) => liveAnswer.set({ id, text, checking: true }),
           ),
       });
       setChat((current) => ({ ...current, queue: [...current.queue, { ...turn, id }], error: null }));
@@ -589,9 +588,8 @@ export function Reader({ paperId }: { paperId: string }) {
 
   function ask(question: string, options: AskOptions = {}) {
     // An earlier question asked again keeps its own passage, and leaves alone the one waiting to be asked about.
-    const again = options.detail || options.fresh;
-    const focus = again ? (options.focus ? { text: options.focus, image: undefined } : null) : attached;
-    if (!again) setAttached(null);
+    const focus = options.fresh ? (options.focus ? { text: options.focus, image: undefined } : null) : attached;
+    if (!options.fresh) setAttached(null);
     if (focus?.image) {
       // A question about a snipped picture goes with the picture, so the model can see it.
       runExplain(
@@ -601,7 +599,7 @@ export function Reader({ paperId }: { paperId: string }) {
       return;
     }
     const files = options.attachments ?? [];
-    enqueue({ kind: "chat", text: question, focus: focus?.text, attachments: files.map((f) => f.name) }, async (onText, onStep, onCheck) => {
+    enqueue({ kind: "chat", text: question, focus: focus?.text, attachments: files.map((f) => f.name) }, async (onText, onStep) => {
       const added: ChatMessage[] = await client.ask(
         paperId,
         {
@@ -610,13 +608,11 @@ export function Reader({ paperId }: { paperId: string }) {
           focus_text: focus?.text,
           outside: options.outside || undefined,
           hard: options.hard || undefined,
-          detail: options.detail || undefined,
           fresh: options.fresh || undefined,
           attachments: files.length ? files : undefined,
         },
         onText,
         onStep,
-        onCheck,
       );
       setChat((current) => ({ ...current, messages: [...current.messages, ...added] }));
       if (added.some((message) => message.extra.changes?.done.length)) libraryChanged();

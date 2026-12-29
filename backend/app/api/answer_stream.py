@@ -18,8 +18,6 @@ SearchWatcher = Callable[[list[str]], None]
 # Hears what is being done in the library, when the reader asked for changes.
 StepWatcher = Callable[[str], None]
 
-# Hears that the answer is written and being compared with the paper.
-CheckWatcher = Callable[[], None]
 
 logger = logging.getLogger(__name__)
 
@@ -41,22 +39,11 @@ class AnswerStreams:
         self,
         work: Callable[[AnswerWatcher, SearchWatcher, StepWatcher], Awaitable[Result]],
     ) -> StreamingResponse:
-        """See ``respond_checked``, for answers that nothing is done with once they are written."""
-        return self.respond_checked(lambda text, search, step, _: work(text, search, step))
-
-    def respond_checked(
-        self,
-        work: Callable[
-            [AnswerWatcher, SearchWatcher, StepWatcher, CheckWatcher],
-            Awaitable[Result],
-        ],
-    ) -> StreamingResponse:
         """Each line is a JSON object: ``searching`` with searches being run before the answer,
-        ``doing`` with a step of changing the library, ``checking``
-        once the answer is written and being compared with the paper, or ``text`` to add to the
-        answer (or to start it again with, when ``restart`` is set), then as the last line
-        ``result``, or ``error`` with the status the plain request would have failed with, since
-        200 was already sent."""
+        ``doing`` with a step of changing the library, or ``text`` to add to the answer (or to
+        start it again with, when ``restart`` is set), then as the last line ``result``, or
+        ``error`` with the status the plain request would have failed with, since 200 was already
+        sent."""
 
         async def write(send: Callable[[AnswerEvent], None]) -> Result:
             sent = ""
@@ -75,10 +62,7 @@ class AnswerStreams:
             def on_step(step: str) -> None:
                 send(AnswerEvent(doing=step))
 
-            def on_check() -> None:
-                send(AnswerEvent(checking=True))
-
-            return await work(on_text, on_search, on_step, on_check)
+            return await work(on_text, on_search, on_step)
 
         return self.stream(write)
 

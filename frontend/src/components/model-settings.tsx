@@ -16,6 +16,7 @@ import {
 import { CONTEXT_CHOICES, dearer, EFFORTS, MODEL_PRESETS, modelLabel, parseContext, PLAN_USAGE_URL, strongFor, whereTextGoes } from "@/lib/model-choice";
 import { modelName } from "@/lib/paper-cost";
 
+import { Dialog } from "./dialog";
 import { Check, Close } from "./icons";
 import { SavingsToCheck } from "./savings-to-check";
 
@@ -65,12 +66,10 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
   const [check, setCheck] = useState<ModelCheck | null>(null);
   const [busy, setBusy] = useState<"find" | "check" | "save" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const dialog = useRef<HTMLDivElement>(null);
   // Answers to an earlier address or model must not be shown against a later one.
   const asked = useRef(0);
 
   useEffect(() => {
-    dialog.current?.focus();
     client.modelSettings().then(
       (loaded) => {
         setSettings(loaded);
@@ -201,262 +200,235 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
   const failed = check?.trials.filter((trial) => !trial.passed).length ?? 0;
 
   return (
-    <div
-      className="modalBackdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div
-        ref={dialog}
-        tabIndex={-1}
-        className="detailsDialog modelDialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="model-title"
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.stopPropagation();
-            onClose();
-          }
-        }}
-      >
-        <div className="equationHead">
-          <h2 id="model-title">AI model</h2>
-          <button type="button" className="iconButton small" onClick={onClose} aria-label="Close">
-            <Close />
-          </button>
-        </div>
-
-        {settings && (
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void save();
-            }}
-          >
-            <fieldset className="modelPick">
-              <legend className="visuallyHidden">Which AI answers</legend>
-              {settings.hosted.map(({ provider }) => (
-                <label key={provider} className={settings.enabled ? "" : "disabled"}>
-                  <input
-                    type="radio"
-                    name="model-choice"
-                    checked={choice === provider}
-                    disabled={!settings.enabled}
-                    onChange={() => {
-                      changed();
-                      setChoice(provider);
-                    }}
-                  />
-                  <span>
-                    <strong>{PICKS[provider].name}</strong> {provider === "anthropic" && "(recommended)"}
-                    <small>{PICKS[provider].about}</small>
-                  </span>
-                </label>
-              ))}
-              <label className={settings.enabled ? "" : "disabled"}>
+    <Dialog title="AI model" className="modelDialog" onClose={onClose}>
+      {settings && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+        >
+          <fieldset className="modelPick">
+            <legend className="visuallyHidden">Which AI answers</legend>
+            {settings.hosted.map(({ provider }) => (
+              <label key={provider} className={settings.enabled ? "" : "disabled"}>
                 <input
                   type="radio"
                   name="model-choice"
-                  checked={own}
+                  checked={choice === provider}
                   disabled={!settings.enabled}
                   onChange={() => {
                     changed();
-                    setChoice("own");
+                    setChoice(provider);
                   }}
                 />
                 <span>
-                  <strong>Your own model</strong> (experimental)
-                  <small>
-                    {settings.enabled
-                      ? "A model on your computer, such as one in Ollama or LM Studio, or a hosted one you have a key for."
-                      : "Choosing the AI model is turned off on this server."}
-                  </small>
+                  <strong>{PICKS[provider].name}</strong> {provider === "anthropic" && "(recommended)"}
+                  <small>{PICKS[provider].about}</small>
                 </span>
               </label>
-            </fieldset>
-
-            {settings.default_provider === "demo" && !settings.active && (
-              <p className="hint modelNow">Now in demo mode: answers are placeholders until you set one of these up.</p>
-            )}
-
-            {choice === "chatgpt" && (
-              <PlanAccount
-                plan={settings.plan}
-                waiting={signingIn}
-                disabled={!settings.enabled || busy !== null}
-                onSignIn={(newAccount) => void signIn(newAccount)}
-                onCancel={() => setSigningIn(false)}
-                onSignOut={() => void signOut()}
+            ))}
+            <label className={settings.enabled ? "" : "disabled"}>
+              <input
+                type="radio"
+                name="model-choice"
+                checked={own}
+                disabled={!settings.enabled}
+                onChange={() => {
+                  changed();
+                  setChoice("own");
+                }}
               />
-            )}
-            {hosted && edit && (choice !== "chatgpt" || settings.plan.signed_in) && (
-              <HostedFields hosted={hosted} edit={edit} disabled={!settings.enabled} onChange={(next) => changeHosted(hosted.provider, next)} strongFor={strongFor(settings.savings)} />
-            )}
+              <span>
+                <strong>Your own model</strong> (experimental)
+                <small>
+                  {settings.enabled
+                    ? "A model on your computer, such as one in Ollama or LM Studio, or a hosted one you have a key for."
+                    : "Choosing the AI model is turned off on this server."}
+                </small>
+              </span>
+            </label>
+          </fieldset>
 
-            {own && (
-              <div className="detailsForm">
-                <div className="wide modelPresets" role="group" aria-label="Fill in the address for">
-                  {MODEL_PRESETS.map((preset) => (
-                    <button
-                      key={preset.name}
-                      type="button"
-                      className="button small"
-                      aria-pressed={address.trim() === preset.address}
-                      onClick={() => changeAddress(preset.address)}
-                    >
-                      {preset.name}
+          {settings.default_provider === "demo" && !settings.active && (
+            <p className="hint modelNow">Now in demo mode: answers are placeholders until you set one of these up.</p>
+          )}
+
+          {choice === "chatgpt" && (
+            <PlanAccount
+              plan={settings.plan}
+              waiting={signingIn}
+              disabled={!settings.enabled || busy !== null}
+              onSignIn={(newAccount) => void signIn(newAccount)}
+              onCancel={() => setSigningIn(false)}
+              onSignOut={() => void signOut()}
+            />
+          )}
+          {hosted && edit && (choice !== "chatgpt" || settings.plan.signed_in) && (
+            <HostedFields hosted={hosted} edit={edit} disabled={!settings.enabled} onChange={(next) => changeHosted(hosted.provider, next)} strongFor={strongFor(settings.savings)} />
+          )}
+
+          {own && (
+            <div className="detailsForm">
+              <div className="wide modelPresets" role="group" aria-label="Fill in the address for">
+                {MODEL_PRESETS.map((preset) => (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    className="button small"
+                    aria-pressed={address.trim() === preset.address}
+                    onClick={() => changeAddress(preset.address)}
+                  >
+                    {preset.name}
+                  </button>
+                ))}
+              </div>
+              <label className="wide">
+                <span>Address</span>
+                <input
+                  value={address}
+                  onChange={(event) => changeAddress(event.target.value)}
+                  maxLength={500}
+                  spellCheck={false}
+                  placeholder="http://localhost:11434"
+                  required
+                />
+                <small>For a hosted model, the base URL of its OpenAI-compatible API, usually ending in /v1.</small>
+              </label>
+              <label className="wide">
+                <span>API key</span>
+                <input
+                  type="password"
+                  autoComplete="off"
+                  value={apiKey ?? ""}
+                  onChange={(event) => {
+                    changed();
+                    setApiKey(event.target.value);
+                  }}
+                  maxLength={1000}
+                  placeholder={saved?.has_key && apiKey === null ? "Saved. Type to replace it." : "Not needed for a model on your computer"}
+                />
+                {saved?.has_key && apiKey === null && (
+                  <small>
+                    <button type="button" className="textButton" onClick={() => setApiKey("")}>
+                      Remove the saved key
                     </button>
-                  ))}
-                </div>
-                <label className="wide">
-                  <span>Address</span>
+                  </small>
+                )}
+              </label>
+              <div className="wide modelName">
+                <label>
+                  <span>Model</span>
                   <input
-                    value={address}
-                    onChange={(event) => changeAddress(event.target.value)}
-                    maxLength={500}
+                    value={model}
+                    onChange={(event) => {
+                      changed();
+                      setModel(event.target.value);
+                    }}
+                    list="found-models"
+                    maxLength={300}
                     spellCheck={false}
-                    placeholder="http://localhost:11434"
+                    placeholder="qwen3:4b"
                     required
                   />
-                  <small>For a hosted model, the base URL of its OpenAI-compatible API, usually ending in /v1.</small>
                 </label>
-                <label className="wide">
-                  <span>API key</span>
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    value={apiKey ?? ""}
-                    onChange={(event) => {
-                      changed();
-                      setApiKey(event.target.value);
-                    }}
-                    maxLength={1000}
-                    placeholder={saved?.has_key && apiKey === null ? "Saved. Type to replace it." : "Not needed for a model on your computer"}
-                  />
-                  {saved?.has_key && apiKey === null && (
-                    <small>
-                      <button type="button" className="textButton" onClick={() => setApiKey("")}>
-                        Remove the saved key
-                      </button>
-                    </small>
-                  )}
-                </label>
-                <div className="wide modelName">
-                  <label>
-                    <span>Model</span>
-                    <input
-                      value={model}
-                      onChange={(event) => {
-                        changed();
-                        setModel(event.target.value);
-                      }}
-                      list="found-models"
-                      maxLength={300}
-                      spellCheck={false}
-                      placeholder="qwen3:4b"
-                      required
-                    />
-                  </label>
-                  <datalist id="found-models">{found?.models.map((name) => <option key={name} value={name} />)}</datalist>
-                  <button type="button" className="button" disabled={!address.trim() || busy !== null} onClick={() => void find()}>
-                    {busy === "find" ? "Looking…" : "Find models"}
-                  </button>
-                </div>
-                {found && !check && (
-                  <p className="wide lookupFound" role="status">
-                    Found {found.models.length} {found.models.length === 1 ? "model" : "models"}
-                    {found.models.length > 0 && `: ${found.models.slice(0, 6).join(", ")}${found.models.length > 6 ? " and more" : ""}`}.
-                  </p>
-                )}
-                <label className="wide">
-                  <span>Context size</span>
-                  <select
-                    value={context}
-                    onChange={(event) => {
-                      changed();
-                      setContext(event.target.value);
-                    }}
-                  >
-                    <option value="">Automatic{known ? ` (${known.context_used.toLocaleString("en-US")} tokens)` : ""}</option>
-                    {context && !CONTEXT_CHOICES.includes(Number(context)) && <option value={context}>{context} tokens</option>}
-                    {CONTEXT_CHOICES.map((tokens) => (
-                      <option key={tokens} value={tokens}>
-                        {tokens.toLocaleString("en-US")} tokens
-                      </option>
-                    ))}
-                  </select>
-                  <small>
-                    How much the model reads at once. A 15-page paper needs about 16,000 to 32,000. More uses more memory. In LM Studio,
-                    also load the model with this size.
-                  </small>
-                </label>
-                <div className="wide modelTest">
-                  <button type="button" className="button" disabled={!address.trim() || busy !== null} onClick={() => void tryOut()}>
-                    {busy === "check" ? "Testing…" : "Test this model"}
-                  </button>
-                  <p className="hint" role="status">
-                    {busy === "check"
-                      ? "Asking it two questions about a short sample text. The first answer can take a few minutes while the model loads."
-                      : check
-                        ? `${failed ? `${failed} of ${check.trials.length} checks failed` : "Passed all checks"} in ${Math.max(1, Math.round(check.seconds))} s. This is a short, easy text: on a full paper a model is much slower and makes more mistakes.`
-                        : "Asks two questions with known answers about a short sample text."}
-                  </p>
-                  {check && (
-                    <ul>
-                      {check.trials.map((trial) => (
-                        <li key={trial.name} className={trial.passed ? "passed" : "failed"}>
-                          {trial.passed ? <Check /> : <Close />}
-                          <span>
-                            <span className="visuallyHidden">{trial.passed ? "Passed: " : "Failed: "}</span>
-                            {trial.name}
-                            {!trial.passed && trial.detail && <small>{trial.detail}</small>}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-
-                <div className="wide modelLimits">
-                  <h3>Before you switch</h3>
-                  <ul>
-                    <li>{whereTextGoes(location)}</li>
-                    <li>
-                      Smaller models make more mistakes, most of all with equations and long papers. Quotes are still checked against the
-                      paper, but explanations are not.
-                    </li>
-                    {known?.vision === false && <li>This model can&rsquo;t read images, so Snip won&rsquo;t work on figures or equations.</li>}
-                    <li>If your model fails, you see the error. IntuitRead never switches to Claude or ChatGPT on its own.</li>
-                  </ul>
-                </div>
+                <datalist id="found-models">{found?.models.map((name) => <option key={name} value={name} />)}</datalist>
+                <button type="button" className="button" disabled={!address.trim() || busy !== null} onClick={() => void find()}>
+                  {busy === "find" ? "Looking…" : "Find models"}
+                </button>
               </div>
-            )}
+              {found && !check && (
+                <p className="wide lookupFound" role="status">
+                  Found {found.models.length} {found.models.length === 1 ? "model" : "models"}
+                  {found.models.length > 0 && `: ${found.models.slice(0, 6).join(", ")}${found.models.length > 6 ? " and more" : ""}`}.
+                </p>
+              )}
+              <label className="wide">
+                <span>Context size</span>
+                <select
+                  value={context}
+                  onChange={(event) => {
+                    changed();
+                    setContext(event.target.value);
+                  }}
+                >
+                  <option value="">Automatic{known ? ` (${known.context_used.toLocaleString("en-US")} tokens)` : ""}</option>
+                  {context && !CONTEXT_CHOICES.includes(Number(context)) && <option value={context}>{context} tokens</option>}
+                  {CONTEXT_CHOICES.map((tokens) => (
+                    <option key={tokens} value={tokens}>
+                      {tokens.toLocaleString("en-US")} tokens
+                    </option>
+                  ))}
+                </select>
+                <small>
+                  How much the model reads at once. A 15-page paper needs about 16,000 to 32,000. More uses more memory. In LM Studio,
+                  also load the model with this size.
+                </small>
+              </label>
+              <div className="wide modelTest">
+                <button type="button" className="button" disabled={!address.trim() || busy !== null} onClick={() => void tryOut()}>
+                  {busy === "check" ? "Testing…" : "Test this model"}
+                </button>
+                <p className="hint" role="status">
+                  {busy === "check"
+                    ? "Asking it two questions about a short sample text. The first answer can take a few minutes while the model loads."
+                    : check
+                      ? `${failed ? `${failed} of ${check.trials.length} checks failed` : "Passed all checks"} in ${Math.max(1, Math.round(check.seconds))} s. This is a short, easy text: on a full paper a model is much slower and makes more mistakes.`
+                      : "Asks two questions with known answers about a short sample text."}
+                </p>
+                {check && (
+                  <ul>
+                    {check.trials.map((trial) => (
+                      <li key={trial.name} className={trial.passed ? "passed" : "failed"}>
+                        {trial.passed ? <Check /> : <Close />}
+                        <span>
+                          <span className="visuallyHidden">{trial.passed ? "Passed: " : "Failed: "}</span>
+                          {trial.name}
+                          {!trial.passed && trial.detail && <small>{trial.detail}</small>}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
 
-            {error && (
-              <p className="error" role="alert">
-                {error}
-              </p>
-            )}
-            <div className="detailsActions">
-              <button type="button" className="button" onClick={onClose}>
-                Cancel
-              </button>
-              <button type="submit" className="button primary" disabled={busy !== null || !settings.enabled || (own ? !address.trim() || !model.trim() : !edit || !hosted || !hasKey(hosted, edit))}>
-                {busy === "save" ? (own ? "Saving…" : choice === "chatgpt" ? "Checking…" : "Checking the key…") : own ? "Use this model" : `Use ${hosted?.label ?? "it"}`}
-              </button>
+              <div className="wide modelLimits">
+                <h3>Before you switch</h3>
+                <ul>
+                  <li>{whereTextGoes(location)}</li>
+                  <li>
+                    Smaller models make more mistakes, most of all with equations and long papers. Quotes are still checked against the
+                    paper, but explanations are not.
+                  </li>
+                  {known?.vision === false && <li>This model can&rsquo;t read images, so Snip won&rsquo;t work on figures or equations.</li>}
+                  <li>If your model fails, you see the error. IntuitRead never switches to Claude or ChatGPT on its own.</li>
+                </ul>
+              </div>
             </div>
-          </form>
-        )}
-        {settings?.enabled && settings.savings.length > 0 && <SavingsToCheck savings={settings.savings} onChanged={setSettings} />}
-        {!settings && error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-      </div>
-    </div>
+          )}
+
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="detailsActions">
+            <button type="button" className="button" onClick={onClose}>
+              Cancel
+            </button>
+            <button type="submit" className="button primary" disabled={busy !== null || !settings.enabled || (own ? !address.trim() || !model.trim() : !edit || !hosted || !hasKey(hosted, edit))}>
+              {busy === "save" ? (own ? "Saving…" : choice === "chatgpt" ? "Checking…" : "Checking the key…") : own ? "Use this model" : `Use ${hosted?.label ?? "it"}`}
+            </button>
+          </div>
+        </form>
+      )}
+      {settings?.enabled && settings.savings.length > 0 && <SavingsToCheck savings={settings.savings} onChanged={setSettings} />}
+      {!settings && error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </Dialog>
   );
 }
 

@@ -3,8 +3,8 @@
 import type { Review, ReviewPaper } from "./api";
 
 /** Ratings of 7 and up answer the question; 4 to 6 are related; below that is screened out. */
-export const RELEVANT = 7;
-export const RELATED = 4;
+const RELEVANT = 7;
+const RELATED = 4;
 
 export type Band = "relevant" | "related" | "out" | "kept";
 export type Grouping = "relevance" | "theme" | "year";

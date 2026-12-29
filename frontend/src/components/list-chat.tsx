@@ -33,7 +33,7 @@ const paperName = (paper?: ChatPaper) =>
   paper ? authorsAndYear(paper.authors, paper.year) : "A paper no longer in this folder";
 
 /** Said where a chat introduces itself. */
-export const CAN_CHANGE =
+const CAN_CHANGE =
   "You can also tell it what to do: make and sort folders, build and reorder reading maps, find and add papers, delete papers, or mark them read. It does it right away, and you can undo it.";
 
 /** The button in a page's header that opens and closes the chat beside it. */

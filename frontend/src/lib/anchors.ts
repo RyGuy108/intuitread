@@ -13,7 +13,7 @@ export interface Compact {
   map: number[];
 }
 
-export function compact(source: string): Compact {
+function compact(source: string): Compact {
   let text = "";
   const map: number[] = [];
   for (let index = 0; index < source.length; index += 1) {

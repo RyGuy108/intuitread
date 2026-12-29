@@ -16,10 +16,6 @@ class Ask:
     level: Level
     # Each can be right, missing or wrong in an answer.
     facts: tuple[str, ...]
-    # Also asked with "Think harder": derivations, worked numbers and hidden assumptions.
-    hard: bool = False
-    # The answer is in the appendix, or needs it.
-    appendix: bool = False
 
 
 @dataclass(frozen=True)
@@ -27,30 +23,6 @@ class TestPaper:
     arxiv_id: str
     title: str
     subject: str
-    asks: tuple[Ask, ...]
-    # Written later, for the ways that did well on the first ones: asked only in those and as it
-    # is now. Many are about what the thinking helps with: tables, causes and conditions.
-    more: tuple[Ask, ...] = ()
-
-
-@dataclass(frozen=True)
-class DraftLine:
-    """A sentence as from a reader's draft, true to its paper or changed on purpose."""
-
-    arxiv_id: str
-    text: str
-    # What the paper says instead. Empty for a true one.
-    changed: str = ""
-
-
-@dataclass(frozen=True)
-class TestList:
-    """A list of real papers, by their OpenAlex number; the records are fetched when it runs."""
-
-    name: str
-    topic: str
-    subject: str
-    works: tuple[str, ...]
     asks: tuple[Ask, ...]
 
 
@@ -77,7 +49,6 @@ PAPERS = (
                     "The loss is -log sigma(beta log(pi(y_w)/pi_ref(y_w)) - beta log(pi(y_l)/"
                     "pi_ref(y_l))), averaged over the preference data.",
                 ),
-                hard=True,
             ),
             Ask(
                 "Suppose beta = 0.1, and for one pair the log-ratio log(pi/pi_ref) is +2 for the "
@@ -105,10 +76,7 @@ PAPERS = (
                     "A linear warmup over 150 steps.",
                     "TL;DR summarization used beta = 0.5.",
                 ),
-                appendix=True,
             ),
-        ),
-        (
             Ask(
                 "On the out-of-distribution news articles, how do DPO and PPO compare, and how "
                 "does that differ from their results on the Reddit summaries? Is the drop the "
@@ -168,7 +136,6 @@ PAPERS = (
                     "and scores many more sentences as neutral.",
                     "They check the arc by close reading of the passages at its turning points.",
                 ),
-                hard=True,
             ),
             Ask(
                 "They answer the objection that counting sentiment words can't handle literary "
@@ -182,8 +149,6 @@ PAPERS = (
                     "Heavily ironic texts would be a poor choice for the method.",
                 ),
             ),
-        ),
-        (
             Ask(
                 "What did they do to rule out that the arc is just noise, and why did they stay "
                 "with the 10% window instead of 5%?",
@@ -217,7 +182,6 @@ PAPERS = (
                     "Here Ns = 100 and N s exp(-3) is about 5, which is only a little above 1, so "
                     "the formula is borderline rather than safely valid.",
                 ),
-                hard=True,
             ),
             Ask(
                 "Explain the 'coarse-graining' idea: why can many weakly selected mutations be "
@@ -246,8 +210,6 @@ PAPERS = (
                     "beneficial ones.",
                 ),
             ),
-        ),
-        (
             Ask(
                 "What do the authors say causes the distorted patterns of diversity under weak "
                 "selection, and how does that differ from what earlier studies blamed?",
@@ -305,7 +267,6 @@ PAPERS = (
                     "The data are observational, so amplification is consistent with a causal role "
                     "but does not prove one.",
                 ),
-                hard=True,
             ),
             Ask(
                 "The abstract sounds alarming. Do low-credibility articles spread more than "
@@ -319,8 +280,6 @@ PAPERS = (
                     "Most of the retweeting is done by humans.",
                 ),
             ),
-        ),
-        (
             Ask(
                 "They took accounts out of the retweet network to see what happens. Which "
                 "accounts mattered most, and what does that say about bots?",
@@ -366,7 +325,6 @@ PAPERS = (
                     "gcd(23 - 1, 33) = 11 and gcd(23 + 1, 33) = 3.",
                     "It fails when r is odd, or when x^(r/2) is -1 modulo n.",
                 ),
-                hard=True,
             ),
             Ask(
                 "Why does the first register need between n^2 and 2n^2 states? Show how that size "
@@ -394,8 +352,6 @@ PAPERS = (
                     "divisors.",
                 ),
             ),
-        ),
-        (
             Ask(
                 "How likely is a random x to give a factor once its order is known? Give the "
                 "bound for n = 105, and say for which n the method doesn't work and what is done "
@@ -455,7 +411,6 @@ PAPERS = (
                     "whatever the thing is made of.",
                     "The explanation of critical phenomena combines both kinds.",
                 ),
-                hard=True,
             ),
             Ask(
                 "Why should fluids and magnets have anything in common? Explain universality and "
@@ -469,8 +424,6 @@ PAPERS = (
                     "parameter, not on its microscopic make-up.",
                 ),
             ),
-        ),
-        (
             Ask(
                 "The author separates two questions about critical exponents that are easy to mix "
                 "up. What are they, and how are they connected?",
@@ -519,7 +472,6 @@ PAPERS = (
                     "So the bodies were separated by less than twice the sum of their "
                     "Schwarzschild radii, which rules out larger objects.",
                 ),
-                hard=True,
             ),
             Ask(
                 "How is a false alarm rate of one in 203,000 years claimed from 16 days of data? "
@@ -534,8 +486,6 @@ PAPERS = (
                     "The significance is quoted as more than 5.1 sigma.",
                 ),
             ),
-        ),
-        (
             Ask(
                 "How much energy did the merger give off, in joules, and by how much did it "
                 "change the length of a 4 km arm at the peak? Show the numbers.",
@@ -580,7 +530,6 @@ PAPERS = (
                     "the result.",
                     "It is not an experiment, so selection on unobserved traits is not ruled out.",
                 ),
-                hard=True,
             ),
             Ask(
                 "An earlier study of twins found no real effect. How do these authors deal with "
@@ -606,8 +555,6 @@ PAPERS = (
                     "Here each member is matched to two non-members, who can be used again.",
                 ),
             ),
-        ),
-        (
             Ask(
                 "Through what does membership raise pay, according to the paper, and how firm is "
                 "the evidence for those channels?",
@@ -639,7 +586,6 @@ PAPERS = (
                     "The places for a ligand of size m are (1 - c1 - c2)(ff)^(m-1).",
                     "That gives about 0.233 for size 30 and about 0.106 for size 60.",
                 ),
-                hard=True,
             ),
             Ask(
                 "Why does the smaller ligand win? Explain it so that I could tell a friend.",
@@ -663,8 +609,6 @@ PAPERS = (
                     "Cooperativity acts only between nearest neighbours.",
                 ),
             ),
-        ),
-        (
             Ask(
                 "Rank the effects of size, binding affinity and cooperativity in this "
                 "competition. What does it mean for the SSB protein's binding modes, and on what "
@@ -711,7 +655,6 @@ PAPERS = (
                     "over-represents men.",
                     "Many novels have an author whose gender is unknown.",
                 ),
-                hard=True,
             ),
             Ask(
                 "Their model assumes exponential growth with temporary departures from it. What "
@@ -725,8 +668,6 @@ PAPERS = (
                     "model is wrong.",
                 ),
             ),
-        ),
-        (
             Ask(
                 "When did novel publishing grow fastest, and does the paper's yearly rate fit its "
                 "claim that output doubled? How many of these novels can still be bought?",
@@ -760,7 +701,6 @@ PAPERS = (
                     "The state recomputed backwards can differ from the forward one through "
                     "numerical error.",
                 ),
-                hard=True,
             ),
             Ask(
                 "On MNIST, what does the ODE network gain and what does it lose against the "
@@ -788,8 +728,6 @@ PAPERS = (
                     "has a unique solution.",
                 ),
             ),
-        ),
-        (
             Ask(
                 "How many evaluations does the backward pass need compared with the forward pass? "
                 "Is there anything about that number I should know before I quote it?",
@@ -1149,215 +1087,6 @@ NEW_PAPERS = (
                     "The words for outsiders lost their link with Asians steadily, also when "
                     "there was little immigration.",
                     "The study explores and measures; the authors say it does not pin down causes.",
-                ),
-            ),
-        ),
-    ),
-)
-
-
-DRAFT = (
-    DraftLine(
-        "1707.07592",
-        "Likely bots were about 6% of the accounts sampled but posted 31% of the tweets linking to "
-        "low-credibility articles.",
-    ),
-    DraftLine(
-        "1707.07592",
-        "Likely bots were about 16% of the accounts sampled but posted 31% of the tweets linking "
-        "to low-credibility articles.",
-        "6% of the accounts",
-    ),
-    DraftLine(
-        "1707.07592",
-        "People retweet low-credibility articles posted by bots as much as those posted by other "
-        "humans.",
-    ),
-    DraftLine(
-        "1707.07592",
-        "People retweet low-credibility articles posted by bots far less than those posted by "
-        "other humans.",
-        "as much as by other humans",
-    ),
-    DraftLine(
-        "2305.18290",
-        "DPO trains the policy directly on preference data, without fitting a reward model first.",
-    ),
-    DraftLine(
-        "2305.18290",
-        "DPO needs a reward model and samples from the policy during training.",
-        "neither is needed",
-    ),
-    DraftLine(
-        "1602.03837",
-        "The signal swept upwards in frequency from 35 to 250 Hz.",
-    ),
-    DraftLine(
-        "1602.03837",
-        "The signal was seen by the two LIGO detectors with a combined signal-to-noise ratio of "
-        "14.",
-        "24",
-    ),
-    DraftLine(
-        "1602.03837",
-        "About three solar masses were radiated as gravitational waves.",
-    ),
-    DraftLine(
-        "1910.01441",
-        "The authors argue that the emotional arc of To the Lighthouse follows one traditional "
-        "hero.",
-        "it is distributed between characters",
-    ),
-    DraftLine(
-        "1910.01441",
-        "To the Lighthouse has an underlying emotional structure that is distributed between its "
-        "characters.",
-    ),
-    DraftLine(
-        "1808.00382",
-        "Between 40,000 and 63,000 new novels were published in the British Isles between 1789 and "
-        "1919.",
-    ),
-    DraftLine(
-        "1808.00382",
-        "By the end of the 19th century, women's share of new novels had risen to roughly 60%.",
-        "declined to roughly 40%",
-    ),
-    DraftLine(
-        "2007.13549",
-        "Party members earn a little over 20 percent more a month than comparable non-members.",
-    ),
-    DraftLine(
-        "2007.13549",
-        "The wage premium of party members has shrunk over the last three decades.",
-        "it has grown modestly",
-    ),
-    DraftLine(
-        "2405.11631",
-        "Halving the size of a ligand has a larger effect than doubling its binding affinity.",
-    ),
-    DraftLine(
-        "2405.11631",
-        "Larger ligands are more effective than smaller ones in covering the polymer.",
-        "smaller ligands are",
-    ),
-    DraftLine(
-        "1806.07366",
-        "The adjoint method trains the network with a memory cost that is constant in depth.",
-    ),
-    DraftLine(
-        "1806.07366",
-        "Computing the change in log density in a continuous normalizing flow needs the "
-        "determinant of the Jacobian.",
-        "only its trace",
-    ),
-    DraftLine(
-        "1210.4500",
-        "The results hold for populations with any amount of recombination.",
-        "recombination is neglected",
-    ),
-)
-
-# fmt: off
-NOVELS = tuple(
-    """
-    W4385786978 W7113712115 W7251736765 W2469055036 W4392851114 W4414857568
-    W7139955061 W7163701423 W4396221240 W4413077255 W4291609706 W4221143990
-    W3206916942 W4416264717 W2978706084 W7204223655 W2621348741 W3034971292
-    W4414412476 W7225818020 W7154473388 W4403745878 W4414090048 W4417486303
-    W7155103386 W7109096139 W7225009740 W4412147993 W4320341813 W4416055595
-    W4404039744 W4397013351 W7133305135 W7117419774 W7212011107 W7164168210
-    W7223240196 W4409603750 W4414620077 W4416264827
-    """.split()  # noqa: SIM905
-)
-SELECTION = tuple(
-    """
-    W2765098025 W4301606380 W4392983258 W2164056332 W3131376036 W2951448613
-    W3080120877 W2305909328 W91426214 W2124391449 W4404914018 W2497781709
-    W2742141689 W2921522236 W3196034458 W2117638220 W2979013640 W3085478704
-    W2050318259 W2149919440 W7140185767 W3008091198 W2511227404 W4401499338
-    W7119493937 W4401499757 W4377157867 W2971739435 W2058607113 W1969541700
-    W2059201551 W2337081161 W7161940821 W2169601480 W7134130597 W2126285319
-    W2104151972 W2151431914 W2076784919 W2107021548
-    """.split()  # noqa: SIM905
-)# fmt: on
-
-LISTS = (
-    TestList(
-        "novels",
-        "Emotional arcs of novels, measured with sentiment analysis",
-        "digital humanities",
-        NOVELS,
-        (
-            Ask(
-                "Which papers here test whether the course of a story's emotions goes with how "
-                "much readers like it? Do they agree on what matters?",
-                A,
-                (
-                    "'The emotional arcs of stories are dominated by six basic shapes' ties "
-                    "certain arc shapes to more downloads.",
-                    "'Sentiment Dynamics of Success' and 'Fractal Sentiments and Fairy Tales' "
-                    "study Andersen's fairy tales with GoodReads scores.",
-                    "Those two hold that the overall shape is not what predicts liking; the arc's "
-                    "coherence (its Hurst exponent) is.",
-                    "'The Fractality of Sentiment Arcs for Literary Quality Assessment' uses the "
-                    "same idea on Nobel laureates.",
-                    "So they disagree: shape matters in one, and self-similarity rather than shape "
-                    "in the others.",
-                ),
-            ),
-            Ask(
-                "I doubt that sentiment tools can read literature. Which papers would argue with "
-                "me, and which would back me up?",
-                M,
-                (
-                    "'Can Sentiment Analysis Reveal Structure in a Plotless Novel?' finds simple "
-                    "lexicon methods surprisingly effective.",
-                    "'Beyond Plot' argues that common criticisms are misplaced.",
-                    "'Sentiment Analysis in Literary Studies. A Critical Survey' criticises the "
-                    "tools and their gap to literary theory.",
-                    "'Sentiment Analysis for Literary Texts: Hemingway as a Case-study' shows "
-                    "where models miss sentiment that humans see.",
-                ),
-            ),
-        ),
-    ),
-    TestList(
-        "selection",
-        "How background selection shapes genetic diversity",
-        "evolutionary biology",
-        SELECTION,
-        (
-            Ask(
-                "Can the traces of background selection be mistaken for those of a selective "
-                "sweep? The papers here don't seem to agree.",
-                A,
-                (
-                    "'Background Selection Does Not Mimic the Patterns of Genetic Diversity "
-                    "Produced by Selective Sweeps' says no, under realistic arrangements of "
-                    "selected sites.",
-                    "That paper grants a resemblance in simplistic scenarios.",
-                    "'The Effect of Strong Purifying Selection on Genetic Diversity' says its "
-                    "distortions of the site frequency spectrum can mimic positive selection or "
-                    "population growth.",
-                    "'Distinguishing the Hitchhiking and Background Selection Models' offers a way "
-                    "to tell them apart from diversity where recombination is low.",
-                ),
-            ),
-            Ask(
-                "Does purifying selection change the shape of the genealogy or only its size? Who "
-                "says what, and why might they differ?",
-                X,
-                (
-                    "'The Genealogy of a Sequence Subject to Purifying Selection at Multiple "
-                    "Sites' finds the shape of the tree largely unchanged and the mutations on it "
-                    "shifted.",
-                    "'Distortions in Genealogies Due to Purifying Selection' finds distortions, "
-                    "described by an effective size that changes with time.",
-                    "'The Structure of Genealogies in the Presence of Purifying Selection' also "
-                    "finds distorted genealogies.",
-                    "They cover different strengths of selection: weak to moderate in the first, "
-                    "strong in the second.",
                 ),
             ),
         ),

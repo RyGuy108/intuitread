@@ -47,7 +47,7 @@ const PAD_Y = 1;
 const MEANING_LINES = 4;
 
 /** The columns prose is set in: right edges that many wide lines share, with their usual left edge. */
-export function textColumns(pages: TextLine[][], pageWidth: number): Column[] {
+function textColumns(pages: TextLine[][], pageWidth: number): Column[] {
   const wide = pages.flat().filter((line) => line.right - line.left > pageWidth * 0.25 && words(line.text) >= 4);
   const near = (a: number, b: number) => Math.abs(a - b) <= 3;
   const common = (values: number[]) => {

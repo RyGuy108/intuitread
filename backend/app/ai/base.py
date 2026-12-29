@@ -155,12 +155,7 @@ class ChatRequest:
     outside: bool = False
     # Use the strongest model: slower and dearer, for what the usual one gets wrong.
     hard: bool = False
-    # The reader wants the long version, where answers are kept short (Saving.SHORT_ANSWERS and
-    # Saving.PLAIN_BRIEF).
-    detail: bool = False
     on_text: AnswerWatcher | None = None
-    # Hears when the answer is written and being compared with the paper (Saving.ANSWER_CHECK).
-    on_check: Callable[[], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -343,39 +338,6 @@ class ConceptDraft(BaseModel):
 
     answer: str
     builds_on: list[SimplerIdea] = Field(default_factory=list)
-
-
-@dataclass(frozen=True)
-class LibraryPaper:
-    paper_id: str
-    title: str
-    authors: Sequence[str]
-    year: int | None
-    abstract: str
-    # The reader's own summary of the paper and the start of IntuitRead's reading notes.
-    summary: str = ""
-    notes: str = ""
-
-
-@dataclass(frozen=True)
-class LibraryContext:
-    papers: Sequence[LibraryPaper]
-
-
-@dataclass(frozen=True)
-class LibraryChatRequest:
-    question: str
-    level: Level
-    # The library chat's memory file: the reader's notes and the conversation so far.
-    memory: str | None = None
-
-
-class LibraryChatDraft(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    answer: str
-    # A reading list, in the order to read it. Empty when the question asks for none.
-    papers: list[PaperSuggestion] = Field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -837,10 +799,6 @@ class Explainer(Protocol):
     async def prerequisites(self, paper: PaperContext, request: PrereqRequest) -> PrereqDraft: ...
 
     async def teach(self, paper_id: str, request: ConceptRequest) -> ConceptDraft: ...
-
-    async def library_chat(
-        self, library: LibraryContext, request: LibraryChatRequest
-    ) -> LibraryChatDraft: ...
 
     async def list_chat(self, listed: ListContext, request: ListChatRequest) -> ListChatDraft: ...
 

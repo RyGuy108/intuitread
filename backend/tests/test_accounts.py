@@ -283,7 +283,6 @@ def ada_and_bo(client: TestClient) -> Iterator[tuple[TestClient, dict[str, str]]
         "team_review_paper_id": shared_review["papers"][0]["id"],
         "team_map_id": made(f"{in_folder}/maps", {"map_id": ids["map_id"]}),
     }
-    made("/library/chat", {"question": "secret?", "level": "grad"})
     made(f"/papers/{paper}/resources", {"url": "https://github.com/ada/secret"})
     sign_up(client, BO)
     upload(client, "Bo Has Own Work on Attention")

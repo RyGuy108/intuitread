@@ -104,7 +104,7 @@ interface TextPoint {
 }
 
 /** The place in a layer's text nearest to a point on screen: same line first, then sideways. */
-export function nearestText(layer: HTMLElement, x: number, y: number): TextPoint | null {
+function nearestText(layer: HTMLElement, x: number, y: number): TextPoint | null {
   let best: { node: Text; rect: DOMRect; score: number; away: number } | null = null;
   for (const span of layer.querySelectorAll<HTMLElement>("span")) {
     const node = span.firstChild;

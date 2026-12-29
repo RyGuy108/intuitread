@@ -34,7 +34,7 @@ const PAD = 4;
 const MIN_HEIGHT = 24;
 
 /** The page's content area: where its text blocks are. */
-export function contentBox(blocks: Block[], fallback: Box): Box {
+function contentBox(blocks: Block[], fallback: Box): Box {
   if (!blocks.length) return fallback;
   return {
     left: Math.min(...blocks.map((b) => b.box.left)),
@@ -78,7 +78,7 @@ const median = (values: number[]) => {
 };
 
 /** The paper's usual text area, so a page whose top is all picture still gets its full height. */
-export function documentLayout(pages: Block[][], sizes: Array<{ width: number; height: number }>): Layout | null {
+function documentLayout(pages: Block[][], sizes: Array<{ width: number; height: number }>): Layout | null {
   const boxes = pages
     .map((blocks, index) => {
       const size = sizes[index] ?? { width: 612, height: 792 };

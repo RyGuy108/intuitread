@@ -3,7 +3,7 @@ const WIKILINK = /\[\[([^[\]|\n]+?)(?:\|([^[\]\n]+?))?\]\]/g;
 
 export const WIKI_SCHEME = "wiki:";
 
-export function titleKey(title: string): string {
+function titleKey(title: string): string {
   return title.split(/\s+/).filter(Boolean).join(" ").toLowerCase();
 }
 

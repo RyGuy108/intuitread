@@ -5,7 +5,8 @@ import { useState } from "react";
 
 import type { Folder, LinkedPaper, PaperSummary, WebLink } from "@/lib/api";
 import { ownedPaper, shortAddress, siteName } from "@/lib/web-links";
-import { Close, More } from "./icons";
+import { Dialog } from "./dialog";
+import { More } from "./icons";
 import { Menu } from "./menu";
 
 /** Papers listed under a website until the reader asks for the rest. */
@@ -221,8 +222,6 @@ export function WebLinkDialog({
   const [folderName, setFolderName] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Focus goes back to the button that opened this.
-  const [opener] = useState(() => document.activeElement);
   // A folder made just before saving failed is there to pick when trying again.
   const [madeFolder, setMadeFolder] = useState(initial.folderId);
   if (initial.folderId !== madeFolder) {
@@ -231,11 +230,6 @@ export function WebLinkDialog({
   }
   const ready = !!url.trim() && (folder !== NEW_FOLDER || !!folderName.trim());
 
-  function close() {
-    onClose();
-    if (opener instanceof HTMLElement) opener.focus();
-  }
-
   async function save() {
     if (!ready || saving) return;
     setSaving(true);
@@ -243,7 +237,7 @@ export function WebLinkDialog({
     try {
       const making = folder === NEW_FOLDER;
       await onSave({ id: initial.id, url: url.trim(), title, note: note.trim(), folderId: making ? null : folder || null }, making ? folderName.trim() : null);
-      close();
+      onClose();
     } catch (caught) {
       setError((caught as Error).message);
       setSaving(false);
@@ -251,106 +245,83 @@ export function WebLinkDialog({
   }
 
   return (
-    <div
-      className="modalBackdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) close();
-      }}
-    >
-      <div
-        className="detailsDialog folderDialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="web-link-heading"
-        onKeyDown={(event) => {
-          // The list behind has keys of its own, such as Delete for the selected papers.
-          event.stopPropagation();
-          if (event.key === "Escape") close();
+    <Dialog title={editing ? "Edit website" : "Add website"} className="folderDialog" onClose={onClose}>
+      {!editing && (
+        <p className="folderAbout">
+          Keep a page with the papers on its topic. Its title is filled in for you, and any papers it links to are listed so you can
+          add them.
+        </p>
+      )}
+      <form
+        className="detailsForm"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
         }}
       >
-        <div className="equationHead">
-          <h2 id="web-link-heading">{editing ? "Edit website" : "Add website"}</h2>
-          <button type="button" className="iconButton small" onClick={close} aria-label="Close">
-            <Close />
-          </button>
-        </div>
-        {!editing && (
-          <p className="folderAbout">
-            Keep a page with the papers on its topic. Its title is filled in for you, and any papers it links to are listed so you can
-            add them.
+        {editing ? (
+          <label className="wide">
+            Title
+            <input autoFocus value={title} maxLength={300} placeholder={shortAddress(url)} onChange={(event) => setTitle(event.target.value)} />
+          </label>
+        ) : (
+          <label className="wide">
+            Web address
+            <input
+              autoFocus
+              inputMode="url"
+              autoComplete="off"
+              spellCheck={false}
+              value={url}
+              maxLength={2000}
+              placeholder="https://…"
+              onChange={(event) => setUrl(event.target.value)}
+            />
+          </label>
+        )}
+        <label className="wide">
+          Folder
+          <select value={folder} onChange={(event) => setFolder(event.target.value)}>
+            <option value="">Unfiled</option>
+            {options.map(({ folder: option, depth }) => (
+              <option key={option.id} value={option.id}>
+                {"\u2003".repeat(depth)}
+                {option.name}
+              </option>
+            ))}
+            <option value={NEW_FOLDER}>New folder…</option>
+          </select>
+        </label>
+        {folder === NEW_FOLDER && (
+          <label className="wide">
+            New folder’s name
+            <input
+              autoFocus
+              value={folderName}
+              maxLength={120}
+              placeholder="For example, Attention mechanisms"
+              onChange={(event) => setFolderName(event.target.value)}
+            />
+          </label>
+        )}
+        <label className="wide">
+          Note (optional)
+          <textarea rows={3} value={note} maxLength={5000} placeholder="Why it is worth keeping" onChange={(event) => setNote(event.target.value)} />
+        </label>
+        {error && (
+          <p className="error wide" role="alert">
+            {error}
           </p>
         )}
-        <form
-          className="detailsForm"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void save();
-          }}
-        >
-          {editing ? (
-            <label className="wide">
-              Title
-              <input autoFocus value={title} maxLength={300} placeholder={shortAddress(url)} onChange={(event) => setTitle(event.target.value)} />
-            </label>
-          ) : (
-            <label className="wide">
-              Web address
-              <input
-                autoFocus
-                inputMode="url"
-                autoComplete="off"
-                spellCheck={false}
-                value={url}
-                maxLength={2000}
-                placeholder="https://…"
-                onChange={(event) => setUrl(event.target.value)}
-              />
-            </label>
-          )}
-          <label className="wide">
-            Folder
-            <select value={folder} onChange={(event) => setFolder(event.target.value)}>
-              <option value="">Unfiled</option>
-              {options.map(({ folder: option, depth }) => (
-                <option key={option.id} value={option.id}>
-                  {"\u2003".repeat(depth)}
-                  {option.name}
-                </option>
-              ))}
-              <option value={NEW_FOLDER}>New folder…</option>
-            </select>
-          </label>
-          {folder === NEW_FOLDER && (
-            <label className="wide">
-              New folder’s name
-              <input
-                autoFocus
-                value={folderName}
-                maxLength={120}
-                placeholder="For example, Attention mechanisms"
-                onChange={(event) => setFolderName(event.target.value)}
-              />
-            </label>
-          )}
-          <label className="wide">
-            Note (optional)
-            <textarea rows={3} value={note} maxLength={5000} placeholder="Why it is worth keeping" onChange={(event) => setNote(event.target.value)} />
-          </label>
-          {error && (
-            <p className="error wide" role="alert">
-              {error}
-            </p>
-          )}
-          <div className="detailsActions wide">
-            <button type="button" className="button" onClick={close}>
-              Cancel
-            </button>
-            <button type="submit" className="button primary" disabled={saving || !ready}>
-              {editing ? "Save" : "Add website"}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <div className="detailsActions wide">
+          <button type="button" className="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="button primary" disabled={saving || !ready}>
+            {editing ? "Save" : "Add website"}
+          </button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

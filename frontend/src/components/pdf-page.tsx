@@ -24,7 +24,7 @@ import { PersonName } from "./team-notes";
 
 export type Mode = "select" | "snip";
 
-export interface PageActions {
+interface PageActions {
   onSnip: (page: number, imagePng: string, text: string, y: number, label?: string) => void;
   onHighlightNote: (highlight: Highlight, note: string) => void;
   onHighlightDelete: (highlight: Highlight) => void;
@@ -717,7 +717,7 @@ function LinkTip({
   );
 }
 
-export function HighlightTip({
+function HighlightTip({
   highlight,
   top,
   left,
