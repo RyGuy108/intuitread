@@ -270,6 +270,7 @@ ACCEPTED = (
     Saving.MAP_PICKS,
     Saving.OVERNIGHT,
     Saving.PLAIN_TERMS,
+    Saving.AT_ONCE,
 )
 
 

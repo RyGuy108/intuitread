@@ -339,8 +339,9 @@ step is wrong, Claude is asked to put it right before the answer is kept.
 **Savings to check.** Seventeen more ways to spend less are built, each behind a switch, because each
 could change an answer. So are a check of every answer against its paper by the smallest model, two
 versions of a change that makes answers clearer, and two ways to answer from passages that the small
-model picks (a third keeps them saved from one question of a visit to the next). Seven are on, after
-a test on real answers: clearer answers, less thinking for the summary, the paper saved for five minutes at a
+model picks (a third keeps them saved from one question of a visit to the next). Eight are on, after
+a test on real answers: clearer answers, answers that start at once unless they need a calculation,
+less thinking for the summary, the paper saved for five minutes at a
 time, Think harder on the reading model, a cheaper first pass in the draft check, map papers and
 themes picked by the reading model, and overnight reviews. **AI model**, then **Cost savings to
 check**, turns each one on or off and says what to try and what to watch for. `AI_SAVINGS` in `.env`
