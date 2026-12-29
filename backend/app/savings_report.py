@@ -5,10 +5,10 @@ import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
-from app.ai.base import Level
+from app.ai.base import ChatRequest, Level
+from app.ai.hosted_explainer import needs_working_out
 from app.ai.hosted_models import name_of
 from app.compare_savings import ARMS, Arm, Asked, Results
-from app.savings_questions import HARD_PAPERS
 
 LEVELS = {
     Level.HIGH_SCHOOL: "Novice",
@@ -312,16 +312,17 @@ def _section(asked: Sequence[Asked], arm: Arm, ids: dict[tuple[int, str], str]) 
     return f"{heading}{''.join(pairs)}</section>"
 
 
-def _by_difficulty(pool: Sequence[Asked]) -> str:
-    """The same numbers for the hard papers and for the others, when there are both."""
-    titles = {paper.title for paper in HARD_PAPERS}
-    hard = [asked for asked in pool if asked.title in titles]
-    others = [asked for asked in pool if asked.title not in titles]
-    if not hard or not others:
+def _by_kind(pool: Sequence[Asked]) -> str:
+    """The same numbers for calculations and for the other questions, when there are both."""
+    kinds: tuple[list[Asked], list[Asked]] = ([], [])
+    for asked in pool:
+        kinds[needs_working_out(ChatRequest(asked.ask.question, asked.ask.level))].append(asked)
+    others, calculated = kinds
+    if not calculated or not others:
         return ""
     return (
-        f"<h2>The harder papers</h2>{_speed_table(hard, ARMS)}"
-        f"<h2>The other papers</h2>{_speed_table(others, ARMS)}"
+        f"<h2>Calculations and derivations</h2>{_speed_table(calculated, ARMS)}"
+        f"<h2>The other questions</h2>{_speed_table(others, ARMS)}"
     )
 
 
@@ -362,7 +363,7 @@ def report(results: Results, spent: float, limit: float, reader: str, strong: st
 <p>{esc(name_of(strong))} graded the answers without knowing which was which: against the paper and
 facts written down beforehand, and then, without the paper, for whether they can be followed. It is
 an AI too and can be wrong, so the table says where to look and the answers below decide.</p>
-{_tables(results.asked, ARMS)}{_by_difficulty(results.asked)}</section>
+{_tables(results.asked, ARMS)}{_by_kind(results.asked)}</section>
 <p><label><input type="checkbox" id="differ"> Show only pairs where the judge saw a difference or a
 mistake</label></p>
 {"".join(_section(results.asked, arm, ids) for arm in ARMS[1:])}</main>

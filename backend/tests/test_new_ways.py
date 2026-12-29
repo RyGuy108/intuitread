@@ -1,7 +1,7 @@
 """The ways to answer that are being tested, against a stand-in for Claude."""
 
 import asyncio
-import json
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -11,7 +11,6 @@ from app.ai.base import ChatRequest, Level, PaperContext
 from app.ai.prompts import COMPLETE_ANSWER, NO_THINKING
 from app.ai.shorter_paper import shorter
 from app.compare_savings import ARMS, Arm
-from app.new_ways import WORKED_EXAMPLES
 from app.services.evidence_validator import validate_quotes
 from tests.test_ai_costs import HAIKU, OPUS, SONNET
 from tests.test_compare_savings import Claude
@@ -33,7 +32,7 @@ in Neural Information Processing Systems, pages 5998-6008, 2017.
 PAPER = PaperContext("p", "Sparse", ["Ada"], [(1, BODY), (2, LIST), (3, "Appendix\nA. Proofs")])
 
 
-def sent(arm: Arm) -> dict[str, Any]:
+def sent(arm: Arm, question: str) -> dict[str, Any]:
     claude = Claude()
     explainer: AnthropicExplainer = arm.kind(
         claude,  # type: ignore[arg-type]
@@ -44,30 +43,26 @@ def sent(arm: Arm) -> dict[str, Any]:
         max_tokens=16000,
         savings=arm.on,
     )
-    asyncio.run(explainer.chat(PAPER, ChatRequest("How well does it work?", Level.EXPERT)))
+    asyncio.run(explainer.chat(PAPER, ChatRequest(question, Level.EXPERT)))
     (call,) = claude.calls
     return call
 
 
-@pytest.mark.parametrize("arm", ARMS, ids=lambda arm: arm.name)
-def test_what_each_way_sends(arm: Arm) -> None:
-    call, today = sent(arm), sent(ARMS[0])
-    asked = str(call["messages"])
-    assert (COMPLETE_ANSWER.splitlines()[0] in asked) is (arm is not ARMS[0])
-    assert ("made-up papers" in asked) is ("examples" in arm.name)
-    assert WORKED_EXAMPLES.count("<example>") == 2
-    small = "small" in arm.name
-    assert call["model"] == (HAIKU if small else SONNET)
-    # The small model gets its usual thinking; the others answer at once.
-    assert (NO_THINKING[:40] in asked) is not small
-    fields = list(call["output_config"]["format"]["schema"]["properties"])
-    led = "quotes" if "quotes" in arm.name else "answer"
-    assert fields[:2] == ["organize", led]
-    # Only a way that sends the same up to the paper can read the copy that is there.
-    same = (call["model"], call["system"], json.dumps(call["output_config"])) == (
-        (today["model"], today["system"], json.dumps(today["output_config"]))
-    )
-    assert same is not arm.own_copy
+@pytest.mark.parametrize("question", ["How well does it work?", "Derive the loss."])
+def test_the_rules_reach_calculations_only_in_the_test(question: str) -> None:
+    before, tested = (sent(arm, question) for arm in ARMS)
+    app = sent(replace(ARMS[-1], kind=AnthropicExplainer), question)
+    rule = COMPLETE_ANSWER.splitlines()[0]
+    derived = question.startswith("Derive")
+    assert [rule in str(call["messages"]) for call in (before, tested, app)] == [
+        False,
+        True,
+        not derived,
+    ]
+    assert all((NO_THINKING[:40] in str(call["messages"])) is not derived for call in (app, tested))
+    # The app and the test read one copy of the paper, and what was on before another.
+    assert app["system"] == tested["system"] != before["system"]
+    assert (app == tested) is not derived
 
 
 def test_a_paper_in_fewer_tokens_says_the_same() -> None:

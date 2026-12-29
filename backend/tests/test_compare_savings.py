@@ -28,7 +28,7 @@ from app.compare_savings import (
     estimate,
     shuffled,
 )
-from app.savings_questions import HARD_PAPERS, NEW_PAPERS, PAPERS, TESTED
+from app.savings_questions import CALCULATED_PAPERS, HARD_PAPERS, NEW_PAPERS, PAPERS, TESTED
 from app.savings_report import prose, report, tally
 from tests.test_ai_costs import HAIKU, OPUS, SONNET, _usage
 
@@ -153,8 +153,7 @@ def test_every_question_is_answered_every_way_and_graded_blind(tmp_path: Path) -
     claude = Claude()
     results, kept = compare(claude, tmp_path)
     assert results.problems == []
-    (chosen,) = [arm for arm in ARMS if arm.title.startswith("D.")]
-    assert chosen.on == frozenset(ACCEPTED) & ANSWERS and chosen.kind is AnthropicExplainer
+    assert ARMS[-1].on == frozenset(ACCEPTED) & ANSWERS
     assert [asked.ask for asked in results.asked] == list(NEW_PAPERS[0].asks)
     for asked in results.asked:
         names = {arm.name for arm in ARMS}
@@ -236,7 +235,7 @@ def test_letters_are_shuffled_the_same_way_each_time(tmp_path: Path) -> None:
     results, _ = compare(Claude(), tmp_path)
     orders = [list(shuffled(results.asked[0].answers, str(n))[0]) for n in range(20)]
     assert orders == [list(shuffled(results.asked[0].answers, str(n))[0]) for n in range(20)]
-    assert len({tuple(order) for order in orders}) > 10
+    assert len({tuple(order) for order in orders}) == 2
 
 
 def test_formulas_survive_the_formatting() -> None:
@@ -250,10 +249,13 @@ def test_formulas_survive_the_formatting() -> None:
 def test_the_questions_are_varied_and_have_facts() -> None:
     every = (*PAPERS, *NEW_PAPERS, *HARD_PAPERS)
     assert len({paper.arxiv_id for paper in every}) == len(every) == 21
-    assert set(TESTED) < set(every)
+    # The first four are papers of the last test, with new questions.
+    known = {paper.arxiv_id for paper in every}
+    assert [paper.arxiv_id in known for paper in TESTED] == [True] * 4 + [False] * 3
+    every = (*every, *CALCULATED_PAPERS)
     assert len({paper.subject for paper in PAPERS}) == len(PAPERS)
     asks = [ask for paper in every for ask in paper.asks]
-    assert len({ask.question for ask in asks}) == len(asks) == 85
+    assert len({ask.question for ask in asks}) == len(asks) == 98
     assert all(len(ask.facts) >= 3 for ask in asks)
 
 
@@ -263,15 +265,21 @@ def test_the_new_questions_need_no_calculation() -> None:
     assert {ask.level for ask in asks} == set(type(asks[0].level))
 
 
+def test_calculations_are_told_from_the_other_questions() -> None:
+    asks = [ask for paper in CALCULATED_PAPERS for ask in paper.asks]
+    others = [a for a in asks if not needs_working_out(ChatRequest(a.question, a.level))]
+    assert (len(asks), len(others)) == (13, 3)
+
+
 def test_the_estimate_grows_with_the_work() -> None:
-    small, large = (estimate(CHOSEN * n, SONNET, OPUS, HAIKU) for n in (1, 2))
+    small, large = (estimate(CHOSEN * n, SONNET, OPUS) for n in (1, 2))
     assert 0 < small < large
 
 
-def test_the_hard_papers_are_also_counted_apart(tmp_path: Path) -> None:
+def test_calculations_are_also_counted_apart(tmp_path: Path) -> None:
     results, kept = compare(Claude(), tmp_path)
-    assert "The harder papers" not in report(results, kept.spent, kept.limit, SONNET, OPUS)
-    results.asked[0].title = HARD_PAPERS[0].title
+    assert "Calculations and" not in report(results, kept.spent, kept.limit, SONNET, OPUS)
+    results.asked[0].ask = CALCULATED_PAPERS[0].asks[0]
     page = report(results, kept.spent, kept.limit, SONNET, OPUS)
-    assert page.index("The harder papers") < page.index("The other papers")
+    assert page.index("Calculations and derivations") < page.index("The other questions")
     assert "The same 1 questions" in page and "The same 3 questions" in page

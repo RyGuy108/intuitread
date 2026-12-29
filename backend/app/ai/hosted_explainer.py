@@ -643,10 +643,9 @@ class HostedExplainer(ABC):
         # chat answers share one history.
         everyday = not request.hard and not request.attachments
         asked = chat_instruction(request, plain=self._plain)
-        plain_question = everyday and not needs_working_out(request)
-        if plain_question and self.answer_rules:
-            asked += f"\n\n{self.answer_rules}"
-        at_once = plain_question and Saving.AT_ONCE in self.savings
+        if everyday and (rules := self.answer_rules(request)):
+            asked += f"\n\n{rules}"
+        at_once = everyday and Saving.AT_ONCE in self.savings and not needs_working_out(request)
         if at_once:
             # After the question, so that the saved copy of the paper stays as it is.
             asked += f"\n\n{REASONS_GIVEN}\n\n{NO_THINKING}"
@@ -971,10 +970,10 @@ class HostedExplainer(ABC):
         """Whether every term is explained, at every level."""
         return Saving.PLAIN_TERMS in self.savings
 
-    @property
-    def answer_rules(self) -> str:
-        """What a chat answer without a calculation keeps to, besides its level."""
-        return COMPLETE_ANSWER if Saving.COMPLETE in self.savings else ""
+    def answer_rules(self, request: ChatRequest) -> str:
+        """What a chat answer keeps to, besides its level. Not yet tested on calculations."""
+        complete = Saving.COMPLETE in self.savings and not needs_working_out(request)
+        return COMPLETE_ANSWER if complete else ""
 
     @property
     def _everyday_keep(self) -> Keep:
