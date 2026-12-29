@@ -2,7 +2,7 @@
  * Highlights are anchored by their quote, so a highlight made in one view can be found in the
  * other. Matching ignores whitespace and hyphens, which differ between the PDF text layer
  * (line breaks, "hyphen-\nated" words) and the reflowed text view, and "^", which only the text
- * view writes before a power ("10^21").
+ * view writes before a power ("10^21", "2^{k/8}").
  */
 
 const SKIP = /[\s\u00ad\-\u2010\u2011^]/;
@@ -16,9 +16,14 @@ export interface Compact {
 function compact(source: string): Compact {
   let text = "";
   const map: number[] = [];
+  let inPower = false;
   for (let index = 0; index < source.length; index += 1) {
     const char = source[index];
     if (SKIP.test(char)) continue;
+    if (inPower ? char === "}" : char === "{" && source[index - 1] === "^") {
+      inPower = !inPower;
+      continue;
+    }
     text += char.toLowerCase();
     map.push(index);
   }

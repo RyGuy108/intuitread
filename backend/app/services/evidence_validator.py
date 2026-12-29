@@ -20,6 +20,7 @@ from dataclasses import dataclass
 # between digits stays, so "3-5" never matches "35".
 _WORD_HYPHEN = re.compile(r"(?<=\w)-\s*(?=[^\W\d])|(?<=[^\W\d])-\s*(?=\d)")
 _DIGIT_BREAK = re.compile(r"(?<=\d)-\s+(?=\d)")
+_POWER = re.compile(r"\^\{([^{}]*)\}")
 _SPACE = re.compile(r"\s+")
 _QUOTES = str.maketrans(
     {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"'}
@@ -81,8 +82,9 @@ def comparable_text(value: str) -> str:
     """Normalize away PDF artifacts (ligatures, hyphens in words, wrapping) but nothing else."""
     value = unicodedata.normalize("NFKC", value)
     value = value.replace("\u00ad\n", "-\n").replace("\u00ad", "").translate(_QUOTES)
-    # "10^-21" and "10-21" are the same words of the paper (see pdf_text).
-    value = value.replace("^", "")
+    # "10^-21" and "10-21" are the same words of the paper, and so are "2^{k/8}" and "2k/8" (see
+    # pdf_text).
+    value = _POWER.sub(r"\1", value).replace("^", "")
     value = _DIGIT_BREAK.sub("-", _WORD_HYPHEN.sub("", value))
     return _SPACE.sub(" ", value).strip().casefold()
 
