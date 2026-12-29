@@ -99,6 +99,29 @@ def test_a_power_is_told_from_the_number_it_stands_on() -> None:
     assert "O(n^2) steps, for a rate of 12 Gpc^-3 yr^-1 in all" in page
 
 
+def test_a_power_with_letters_in_it_is_told_from_what_follows_it() -> None:
+    lines = [
+        "The threshold went from 2{^k/48} by way of 2{^k} to 2{^k-1} or (1-e){^n} in all.",
+        "Of the 2{^n}strings, e{^4m} are left, and x{^t+1} is next.",
+    ]
+
+    page = " ".join(extract_pdf(make_pdf([lines])).pages[0].split())
+
+    assert "from 2^{k/48} by way of 2^k to 2^{k-1} or (1-e)^n in all" in page
+    assert "Of the 2^{n}strings, e^4m are left, and x^{t+1} is next" in page
+
+
+def test_raised_letters_that_are_no_power_are_left_alone() -> None:
+    lines = [
+        "Jane Good{^a} and others{^b,c} came 1{^st} and 2{^nd} of 10{^th} in 0.91{^d} hours.",
+        "Column (3){^h} and a list 5{^a,b} stay the same.",
+    ]
+
+    page = " ".join(extract_pdf(make_pdf([lines])).pages[0].split())
+
+    assert "^" not in page
+
+
 def test_raised_numbers_that_point_elsewhere_are_left_alone() -> None:
     lines = [
         "Jane Good{^1} and others{^2,3} found this in 1999{^4} and again.{^5}",

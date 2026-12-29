@@ -16,6 +16,13 @@ describe("findQuote", () => {
     expect(hay.slice(found![0], found![1])).toBe("1.0 × 10−21 at");
   });
 
+  it("finds a quote with a power in brackets", () => {
+    const hay = "at most 2k/48 other edges of {a}";
+    const found = findQuote(hay, "2^{k/48} other edges of {a}");
+    expect(hay.slice(found![0], found![1])).toBe("2k/48 other edges of {a}");
+    expect(findQuote("at most 2^{k/48} other", "most 2k/48 other")).toEqual([3, 22]);
+  });
+
   it("returns null when the quote is absent", () => {
     expect(findQuote("abc def", "xyz")).toBeNull();
   });

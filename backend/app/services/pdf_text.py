@@ -6,7 +6,8 @@ quote that spells the word normally no longer matches the paper, so its citation
 ``clean_pages`` mends those words. It is safe to run again on text that is already clean.
 
 A PDF only draws a power higher and smaller, so plain text turns 10 to the power -21 into "10-21"
-and 600 square degrees into "600 deg2". ``_with_powers`` writes those as "10^-21" and "deg^2".
+and 600 square degrees into "600 deg2". ``_with_powers`` writes those as "10^-21" and "deg^2", and
+2 to the power k/48 as "2^{k/48}", which would otherwise look the same as 2^k/48.
 """
 
 import ctypes
@@ -52,6 +53,12 @@ _WORD = re.compile(r"\w+(?:-\w+)+|\w+")
 _ABSTRACT = re.compile(r"(?i)^abstract\b")
 # Where a power may start: a digit, or a sign and a digit, right after a letter, digit or bracket.
 _MAYBE_POWER = re.compile(r"(?<=[^\W_]|[)\]])(?=[-\u2212\u2013+]?\d)")
+# Where one with a letter in it may start: after a single letter, a small whole number or a bracket.
+_MAYBE_LETTERS = re.compile(
+    r"(?:(?<=(?<![\w.,])[^\W_])|(?<=(?<![\w.,])10)|(?<=[)\]]))(?=[-\u2212\u2013+]?[^\W_])"
+)
+# The end of "1st", and letters that point to a note.
+_NOT_LETTERS = frozenset(("st", "nd", "rd", "th", "a", "b", "c"))
 _SIGNS = "-\u2212\u2013+"
 _UNITS = frozenset(
     re.findall(
@@ -181,17 +188,78 @@ def _with_powers(textpage: pdfium.PdfTextPage) -> str:
         chr(pdfium_c.FPDFText_GetUnicode(textpage, index))
         for index in range(textpage.count_chars())
     )
-    marks: list[int] = []
+    marks: list[tuple[int, str]] = []
     for match in _MAYBE_POWER.finditer(chars):
         start = match.start()
         end = _raised_until(textpage, chars, start)
         if end and _is_power(chars[:start][-20:], chars[start:end]):
             found = _same_place(chars, text, start, end)
             if found is not None:
-                marks.append(found)
-    for place in sorted(set(marks), reverse=True):
-        text = f"{text[:place]}^{text[place:]}"
+                marks.append((found, "^"))
+    usual = _usual_height(textpage, chars)
+    for match in _MAYBE_LETTERS.finditer(chars):
+        start = match.start()
+        end = _raised_letters(textpage, chars, start, usual)
+        if end:
+            found = _same_place(chars, text, start, end)
+            if found is not None and text[found : found + end - start] == chars[start:end]:
+                # In brackets, too, when the next word follows without a space.
+                stop = found + end - start
+                alone = text[found:stop].isalnum() and not text[stop : stop + 1].isalnum()
+                marks.append((found, "^" if alone else "^{"))
+                if not alone:
+                    marks.append((stop, "}"))
+    for place, mark in sorted(set(marks), reverse=True):
+        text = f"{text[:place]}{mark}{text[place:]}"
     return text
+
+
+def _usual_height(textpage: pdfium.PdfTextPage, chars: str) -> float:
+    """How tall most of the page's text is, from about a hundred of its letters."""
+    letters = [index for index, char in enumerate(chars) if char.isalpha()]
+    heights = sorted(_char_height(textpage, i) for i in letters[:: max(1, len(letters) // 100)])
+    return heights[len(heights) // 2] if heights else 0.0
+
+
+def _raised_letters(
+    textpage: pdfium.PdfTextPage, chars: str, start: int, usual: float
+) -> int | None:
+    """Where the power that starts here ends, if it is one and has a letter in it."""
+    line, level = _baseline(textpage, start - 1), _baseline(textpage, start)
+    if level - line < 1:  # nearly always, and the rest takes longer
+        return None
+    base = _char_height(textpage, start - 1)
+    # A paragraph may open with one large letter, which the rest of the word stands higher than.
+    if base > 1.3 * usual or not 0.15 * base < level - line < 0.7 * base:
+        return None
+    if abs(pdfium_c.FPDFText_GetCharAngle(textpage, start)) > 0.01:
+        return None
+    end = start
+    while end < len(chars) and not chars[end].isspace():
+        if abs(_baseline(textpage, end) - level) > 0.3:
+            # Something raised or lowered within the power: where it ends can't be told.
+            if abs(_baseline(textpage, end) - line) > 0.3:
+                return None
+            break
+        if _char_height(textpage, end) > 0.85 * base and chars[end].isalnum():
+            return None
+        end += 1
+    after = end
+    while after < len(chars) and chars[after] in " \u00a0":
+        after += 1
+    goes_on = end < after < len(chars) and not chars[after].isspace()
+    if goes_on and abs(_baseline(textpage, after) - level) <= 0.3:  # it has a space in it
+        return None
+    # The heading of a column with a note, such as "(3)" or "(#)".
+    if re.search(r"\([\d#]{1,2}\)$", chars[max(0, start - 4) : start]):
+        return None
+    raised = chars[start:end]
+    if not re.fullmatch(r"[-\u2212\u2013+]?[^\W_]+(?:[-\u2212\u2013+/][^\W_]+)*", raised):
+        return None
+    letters = re.findall(r"[^\W\d_]+", raised)
+    if not letters or len(raised) > 12 or raised in _NOT_LETTERS:
+        return None
+    return end
 
 
 def _raised_until(textpage: pdfium.PdfTextPage, chars: str, start: int) -> int | None:

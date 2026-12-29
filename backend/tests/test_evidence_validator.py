@@ -99,3 +99,6 @@ def test_a_quote_matches_whether_or_not_it_marks_a_power() -> None:
     for pages in (marked, plain):
         for quote in ("The strain reached 1.0 x 10^-21 at", "The strain reached 1.0 x 10-21 at"):
             assert not validate_quotes(pages, [quote]).rejected
+    pages = [(1, "Every edge may touch at most 2^{k/48} other edges.")]
+    for quote in ("touch at most 2^{k/48} other", "touch at most 2k/48 other"):
+        assert not validate_quotes(pages, [quote]).rejected
