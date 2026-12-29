@@ -1395,7 +1395,7 @@ HARD_PAPERS = (
 )
 
 # Way D on what it had not been tried on: calculations, which it was held back from, and papers that
-# no test had used. The sums were worked out from the papers' own formulas before any model was asked.
+# no test had used. The sums were worked out from the papers' formulas before any model was asked.
 CALCULATED_PAPERS = (
     TestPaper(
         "1203.5426",
