@@ -173,15 +173,12 @@ export function TopicChanged({
   );
 }
 
-/** The heading over what is useful for the reader's topic, with the topic it was written for. */
-export function TopicHeading({ title, topic, now }: { title: string; topic: ResearchTopic; now: TopicNow }) {
+/** The topic that what follows was written for. */
+export function TopicLine({ topic, now }: { topic: ResearchTopic; now: TopicNow }) {
   const current = now.topic !== undefined && !otherTopic(topic, now.topic);
   return (
-    <>
-      <h2 className="panelHeading">{title}</h2>
-      <div className="hint topicHint">
-        {topicName(topic)} {current && <ChangeTopic now={now} />}
-      </div>
-    </>
+    <div className="hint topicHint topicLine">
+      {topicName(topic)} {current && <ChangeTopic now={now} />}
+    </div>
   );
 }
