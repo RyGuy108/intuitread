@@ -2378,11 +2378,6 @@ body.resizing {
 
 /* Recommended papers (prerequisites and the library assistant) ------------------------------ */
 
-.panelHeading {
-  margin: 20px 0 8px;
-  font-size: 13px;
-  font-weight: 600;
-}
 .suggestions {
   margin: 8px 0;
 }
@@ -2561,9 +2556,6 @@ a.button {
 .structuredSummary {
   padding-bottom: 8px;
   border-bottom: 1px solid var(--line);
-}
-.summarySection .panelHeading {
-  margin-top: 14px;
 }
 .summaryPoints {
   margin: 0;
@@ -3598,6 +3590,15 @@ a.button {
 }
 .foldTitle {
   flex: 1;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.foldCount {
+  margin-left: 8px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 450;
 }
 .foldChevron {
   color: var(--fg-faint);
@@ -3612,32 +3613,28 @@ a.button {
 .foldBody > :first-child {
   margin-top: 0;
 }
+/* A part of another fold: only its heading, in line with the text around it. */
+.fold.plain {
+  margin: 6px 0;
+  border: 0;
+}
+.fold.plain > summary {
+  margin: 0 -6px;
+  padding: 5px 6px;
+  border-radius: var(--radius);
+}
+.fold.plain .foldTitle {
+  font-size: 13px;
+}
+.fold.plain > .foldBody {
+  padding: 0 0 6px;
+}
 
-.card {
-  margin: 10px 0;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-}
-.cardHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-}
-.cardTitle {
-  margin: 0 0 8px;
-  font-size: 14px;
-  font-weight: 600;
-}
-.cardHead .cardTitle {
-  margin: 0;
-}
-.card .structuredSummary {
+.fold .structuredSummary {
   border-bottom: 0;
   padding-bottom: 0;
 }
-.card .structuredSummary > .chatHead {
+.fold .structuredSummary > .chatHead {
   padding-top: 0;
 }
 .summaryStart .hint {
@@ -3821,16 +3818,6 @@ a.button {
 }
 .guidePanel > .markdown:first-of-type {
   color: var(--fg);
-}
-.guideSection {
-  margin: 28px 0 8px;
-  font-size: 14px;
-  font-weight: 600;
-}
-.guideSection > span {
-  margin-left: 4px;
-  color: var(--fg-faint);
-  font-weight: 450;
 }
 .glossary {
   margin: 0;
@@ -6680,15 +6667,14 @@ kbd {
   font-size: 13px;
   line-height: 1.55;
 }
-.conceptCard h4,
-.termList h4 {
+.conceptCard h4 {
   margin: 0 0 4px;
   font-size: 12px;
   font-weight: 600;
   color: var(--fg-muted);
 }
 .buildsOn ul,
-.termList ul {
+.termList {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 14px;
@@ -6697,7 +6683,6 @@ kbd {
   list-style: none;
 }
 .termList {
-  margin: 14px 0;
   font-size: 13px;
 }
 .conceptActions {
@@ -7552,6 +7537,6 @@ kbd {
   color: var(--fg);
   font-weight: 500;
 }
-.summarySection .topicHint {
-  margin: -4px 0 6px;
+.topicLine {
+  margin: 0 0 6px;
 }

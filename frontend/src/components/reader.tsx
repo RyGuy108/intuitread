@@ -71,6 +71,7 @@ import { Menu } from "./menu";
 import { CreditMeter } from "./credits";
 import { ThemePicker } from "./theme-picker";
 import { ContentsPanel } from "./contents-panel";
+import { FoldsProvider } from "./fold";
 import { FolderTrail } from "./folder-trail";
 import { PdfPage, type Mode } from "./pdf-page";
 import {
@@ -1430,6 +1431,7 @@ export function Reader({ paperId }: { paperId: string }) {
             </div>
           )}
         </div>
+        <FoldsProvider key={paperId}>
         {panelShown && (
         <SharingProvider value={sharing}>
         <SidePanel
@@ -1525,6 +1527,7 @@ export function Reader({ paperId }: { paperId: string }) {
         />
         </SharingProvider>
         )}
+        </FoldsProvider>
       </div>
 
       {preview && doc && !figuresOpen && (
