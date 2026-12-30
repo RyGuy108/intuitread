@@ -32,6 +32,7 @@ from app.api.schemas import (
     ListChatIn,
     ListMessageOut,
     NearbyOut,
+    SourceSearchIn,
 )
 from app.db.models import Folder, ListMessage, Paper
 from app.services.cross_paper import (
@@ -235,9 +236,9 @@ async def clear_folder_chat(folder_id: str, session: SessionDep) -> Response:
 
 
 async def _related(
-    session: AsyncSession, paper_id: str, text: str
+    session: AsyncSession, paper_id: str | None, text: str
 ) -> tuple[list[Found], dict[str, Paper]]:
-    """The passages of all the other papers that share the most with the text."""
+    """The passages of all the papers but ``paper_id`` that share the most with the text."""
     found = await find_passages(
         session, text, Scope(), without=paper_id, max_chars=CONNECT_CHARS, only_close=True
     )
@@ -265,6 +266,24 @@ async def nearby(paper_id: str, payload: ConnectIn, session: SessionDep) -> Near
     """Passages of the other papers that share the most with the selected text. Uses no AI."""
     await load_paper(session, paper_id)
     found, papers = await _related(session, paper_id, payload.text)
+    others = await session.scalar(select(func.count(Paper.id)).where(Paper.id != paper_id))
+    return NearbyOut(searched=others or 0, passages=await _best(session, found, papers))
+
+
+@router.post("/sources/find", response_model=NearbyOut)
+async def find_sources(payload: SourceSearchIn, session: SessionDep) -> NearbyOut:
+    """Passages of all the papers that share the most with a sentence the reader wrote, for them to
+    cite. Their own notes are left out: those are no source. Uses no AI."""
+    found, papers = await _related(session, None, payload.text)
+    found = [f for f in found if f.kind in (PassageKind.TEXT, PassageKind.HIGHLIGHT)]
+    count = await session.scalar(select(func.count(Paper.id)))
+    return NearbyOut(searched=count or 0, passages=await _best(session, found, papers))
+
+
+async def _best(
+    session: AsyncSession, found: Sequence[Found], papers: dict[str, Paper]
+) -> list[ConnectedPassage]:
+    """The closest sentence of each passage, from no paper more than a few times."""
     sources = Sources([listed(paper) for paper in papers.values()])
     taken: dict[str, int] = {}
     best: list[int] = []
@@ -275,9 +294,7 @@ async def nearby(paper_id: str, payload: ConnectIn, session: SessionDep) -> Near
             taken[passage.paper_id] = taken.get(passage.paper_id, 0) + 1
             best.append(sources.add(passage).first + passage.best)
     await sources.check(session, best)
-    others = await session.scalar(select(func.count(Paper.id)).where(Paper.id != paper_id))
-    shown = [cited for number in best if (cited := sources.sentence(number))]
-    return NearbyOut(searched=others or 0, passages=[_passage(c, papers) for c in shown])
+    return [_passage(cited, papers) for number in best if (cited := sources.sentence(number))]
 
 
 @router.post("/papers/{paper_id}/connect", response_model=list[ConnectionOut])

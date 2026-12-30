@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import type { Paper } from "@/lib/api";
 import {
@@ -14,9 +15,13 @@ import {
 } from "@/lib/citation";
 import { loadFormatter, type Formatter } from "@/lib/citation-engine";
 import { setCitePrefs, useCitePrefs } from "@/lib/cite-prefs";
+import { findStyle, useAddedStyles } from "@/lib/cite-styles";
+import { laterComponent } from "@/lib/later";
 import { saveFile } from "@/lib/save-file";
 
 import { Check, Copy, Download, Pencil } from "./icons";
+
+const StylePicker = laterComponent(() => import("./style-picker").then((code) => code.StylePicker));
 
 const SOURCES: Record<string, string> = {
   crossref: "Details from Crossref, the publisher's record.",
@@ -73,16 +78,32 @@ export function useFormatter(style: string): { format: Formatter | null; error: 
   return state.style === style ? state : { format: null, error: null };
 }
 
+/** The choice that opens the search through every style. */
+const MORE = "more";
+
 export function StyleSelect({ id }: { id?: string }) {
   const prefs = useCitePrefs();
+  const added = useAddedStyles();
+  const [picking, setPicking] = useState(false);
   return (
-    <select id={id} aria-label="Citation style" value={prefs.style} onChange={(event) => setCitePrefs({ style: event.target.value })}>
-      {STYLES.map((style) => (
-        <option key={style.id} value={style.id}>
-          {style.label}
-        </option>
-      ))}
-    </select>
+    <>
+      <select
+        id={id}
+        aria-label="Citation style"
+        value={prefs.style}
+        onChange={(event) => (event.target.value === MORE ? setPicking(true) : setCitePrefs({ style: event.target.value }))}
+      >
+        {[...STYLES, ...added].map((style) => (
+          <option key={style.id} value={style.id}>
+            {style.label}
+          </option>
+        ))}
+        <option value={MORE}>Any journal or style…</option>
+      </select>
+      {/* Over the whole page: a panel or a popup this is in would cut it off, and a label would
+          take its clicks. */}
+      {picking && createPortal(<StylePicker onClose={() => setPicking(false)} />, document.body)}
+    </>
   );
 }
 
@@ -136,7 +157,7 @@ export function CiteTools({ paper, onEdit }: { paper: Paper; onEdit: () => void 
   const prefs = useCitePrefs();
   const { format, error } = useFormatter(prefs.style);
   const [copied, copy] = useCopy();
-  const style = STYLES.find((s) => s.id === prefs.style) ?? STYLES[0];
+  const style = findStyle(prefs.style);
   const key = citeKey(paper);
   const out = useMemo(() => {
     if (!format) return null;
@@ -261,7 +282,7 @@ export function SelectionCite({
   const prefs = useCitePrefs();
   const { format, error } = useFormatter(prefs.style);
   const [copied, copy] = useCopy();
-  const style = STYLES.find((s) => s.id === prefs.style) ?? STYLES[0];
+  const style = findStyle(prefs.style);
   const first = useRef<HTMLButtonElement>(null);
   useEffect(() => first.current?.focus(), [format]);
   // Close a moment after a copy, so the "Copied" mark is seen.

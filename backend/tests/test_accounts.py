@@ -399,6 +399,19 @@ def test_an_answer_that_is_streamed_is_kept_for_who_asked(
     assert len(client.get(f"{API}/papers/{mine}/chat").json()) == 2
 
 
+def test_citing_and_finding_sources_stay_in_ones_own_library(
+    ada_and_bo: tuple[TestClient, dict[str, str]],
+) -> None:
+    client, ids = ada_and_bo
+    asked = client.post(f"{API}/papers/to-cite", json={"ids": [ids["paper_id"]]})
+    assert asked.json() == []
+    mine = client.get(f"{API}/papers").json()
+    text = "Attention cost grows quadratically with long inputs"
+    found = client.post(f"{API}/sources/find", json={"text": text}).json()
+    assert found["searched"] == len(mine)
+    assert {p["paper_id"] for p in found["passages"]} <= {p["id"] for p in mine}
+
+
 def test_only_the_person_whose_app_it_is_changes_the_ai(
     ada_and_bo: tuple[TestClient, dict[str, str]],
 ) -> None:

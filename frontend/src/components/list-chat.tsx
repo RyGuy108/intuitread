@@ -2,23 +2,29 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { storedLevel } from "@/lib/ahead";
 import { type ChangesMade, client, type ListMessage, type ListPath, type PassageSource } from "@/lib/api";
 import { isComposing } from "@/lib/composing";
 import { authorsAndYear } from "@/lib/format";
+import { laterComponent } from "@/lib/later";
 import { showable } from "@/lib/live-answer";
 import { usePaperTitles } from "@/lib/paper-titles";
 import { sourceHref } from "@/lib/passage-link";
+import { papersInAnswer } from "@/lib/reference-list";
 import { shownQuote } from "@/lib/quotes";
 import { useOnReturn, withNew } from "@/lib/use-on-return";
 import { ChangesList } from "./changes-made";
-import { ArrowRight, Close, Sparkle } from "./icons";
+import { ArrowRight, Close, QuoteIcon, Sparkle } from "./icons";
 import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
 import { MathText } from "./math-text";
+import type { ReferencesOf } from "./references-dialog";
 import { SOURCE, SuggestedPapers } from "./paper-suggestions";
 import { SourceLink } from "./source-link";
+
+const ReferencesDialog = laterComponent(() => import("./references-dialog").then((code) => code.ReferencesDialog));
 
 export interface ChatPaper {
   id: string;
@@ -105,6 +111,7 @@ export function ListChat({
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState<{ question: string; text: string; searches: string[]; doing: string | null; organizing: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [references, setReferences] = useState<ReferencesOf | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   // Follow the answer as it grows, unless the reader has scrolled up.
@@ -289,6 +296,7 @@ export function ListChat({
                     ))}
                   </ul>
                 )}
+                <AnswerReferences message={message} onShow={setReferences} />
                 {message.extra.changes && (
                   <ChangesList
                     messageId={message.id}
@@ -358,6 +366,7 @@ export function ListChat({
           </p>
         )}
       </div>
+      {references && createPortal(<ReferencesDialog of={references} onChanged={onAdded} onClose={() => setReferences(null)} />, document.body)}
       <form
         className="listChatForm"
         onSubmit={(event) => {
@@ -396,5 +405,18 @@ export function ListChat({
         </div>
       </form>
     </>
+  );
+}
+
+/** Opens the papers behind an answer as a reference list. Left out when it names none, or only
+ * says what it did with them. */
+function AnswerReferences({ message, onShow }: { message: ListMessage; onShow: (references: ReferencesOf) => void }) {
+  const library = usePaperTitles();
+  const ids = papersInAnswer(message.content, message.quotes).filter((id) => library.some((paper) => paper.id === id));
+  if (!ids.length || message.extra.changes) return null;
+  return (
+    <button type="button" className="textButton answerReferences" onClick={() => onShow({ name: "This answer", ids, inOrder: true })}>
+      <QuoteIcon /> {ids.length === 1 ? "Reference for its paper" : `References for its ${ids.length} papers`}
+    </button>
   );
 }

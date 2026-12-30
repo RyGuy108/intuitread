@@ -7102,18 +7102,30 @@ section > .keyList .signInWay:last-child {
   padding: 0;
   list-style: none;
 }
-.referenceEntries.numbered {
-  padding-left: 28px;
-  list-style: decimal;
+.referenceEntries.numbered li {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 10px;
+}
+.referenceNumber {
+  font-family: var(--serif);
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--fg-muted);
+}
+.referenceEntries.numbered .referenceFoot {
+  grid-column: 2;
+}
+.referenceNote {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--warn-fg);
 }
 .referenceEntries li {
   padding: 14px 0 10px;
 }
 .referenceEntries li + li {
   border-top: 1px solid var(--line);
-}
-.referenceEntries li::marker {
-  color: var(--fg-muted);
 }
 .referenceEntries p {
   margin: 0;
@@ -7607,4 +7619,116 @@ section > .keyList .signInWay:last-child {
 }
 .topicLine {
   margin: 0 0 6px;
+}
+
+/* A reference list of the reader's own papers */
+.referencesDialog {
+  width: min(820px, 100%);
+}
+.referencesDialog .teamReferences {
+  padding: 0;
+}
+.referencesDialog .referenceTools select {
+  max-width: 240px;
+}
+.answerReferences {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+/* Choosing any journal's citation style */
+.styleDialog {
+  width: min(560px, 100%);
+}
+.styleDialog .searchField {
+  margin-bottom: 10px;
+}
+.styleDialog .searchField input {
+  width: 100%;
+}
+.styleResults {
+  max-height: 240px;
+  margin: 0 0 10px;
+  padding: 4px;
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.styleResults button {
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.styleResults button:hover,
+.styleResults button[aria-pressed="true"] {
+  background: var(--bg-hover);
+}
+.styleResults .hint {
+  padding: 6px 8px;
+}
+.stylePreview {
+  padding: 12px 14px;
+  background: var(--bg-sidebar);
+  border-radius: var(--radius);
+}
+.stylePreview h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.stylePreview p {
+  margin: 0 0 6px;
+  font-family: var(--serif);
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.styleActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+/* Sources for a sentence in a note */
+.sourceFinder {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.sourceFinder header {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.sourceFinder header p {
+  flex: 1;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--fg-muted);
+}
+.sourceFinder .passages {
+  max-height: 320px;
+  overflow: auto;
+}
+.sourceFinder .passages > li {
+  padding: 4px 0 8px;
+}
+.sourceFinder .passages .textButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 60px;
+  font-size: 12px;
 }

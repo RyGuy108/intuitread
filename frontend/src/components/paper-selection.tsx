@@ -254,6 +254,7 @@ export function SelectionBar({
   onMove,
   onMoveToNew,
   onShare,
+  onCite,
   onStatus,
   onDelete,
 }: {
@@ -265,6 +266,8 @@ export function SelectionBar({
   onMoveToNew: () => void;
   /** Put the selection in a team folder. Left out where there can be no teams. */
   onShare?: () => void;
+  /** Show the selection as a reference list. */
+  onCite: () => void;
   onStatus: (status: ReadingStatus) => void;
   onDelete: () => void;
 }) {
@@ -324,6 +327,9 @@ export function SelectionBar({
               onSelect: () => onStatus(status),
             }))}
           />
+          <button className="button small" onClick={onCite}>
+            Cite
+          </button>
           {onShare && (
             <button className="button small" disabled={disabled} onClick={onShare}>
               Share with team

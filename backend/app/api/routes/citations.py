@@ -19,6 +19,8 @@ from app.api.schemas import (
     ConnectedPassage,
     KnownReferenceOut,
     OftenCitedOut,
+    PaperOut,
+    PapersToCiteIn,
     ReferencesIn,
     ReferenceTextIn,
     WantedWorkOut,
@@ -51,6 +53,18 @@ MAX_WANTED = 50
 async def _library(session: AsyncSession) -> tuple[dict[str, Paper], list[Record]]:
     papers = list(await session.scalars(select(Paper).order_by(Paper.created_at, Paper.id)))
     return {paper.id: paper for paper in papers}, [record_of(paper) for paper in papers]
+
+
+@router.post("/papers/to-cite", response_model=list[PaperOut])
+async def papers_to_cite(payload: PapersToCiteIn, session: SessionDep) -> list[Paper]:
+    """The full details of these papers, in the order asked for, to make a reference list. One that
+    is no longer in the library is left out."""
+    found: dict[str, Paper] = {}
+    # SQLite takes only so many values in one query.
+    for start in range(0, len(payload.ids), 500):
+        ids = payload.ids[start : start + 500]
+        found |= {p.id: p for p in await session.scalars(select(Paper).where(Paper.id.in_(ids)))}
+    return [found[paper_id] for paper_id in dict.fromkeys(payload.ids) if paper_id in found]
 
 
 @router.post("/papers/{paper_id}/references", response_model=list[KnownReferenceOut])

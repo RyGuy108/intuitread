@@ -83,8 +83,9 @@ export function sentenceCase(title: string, abstract?: string | null): string {
 
 /** Styles that print article titles in sentence case, which the CSL files leave to the data. */
 const SENTENCE_CASE = new Set(["apa", "ieee", "nature", "vancouver"]);
-export const titleInStyle = (paper: CitablePaper, style: string): string =>
-  SENTENCE_CASE.has(style) ? sentenceCase(paper.title, paper.abstract) : paper.title;
+/** `base` is the style whose rules this one uses: a journal can follow APA under its own name. */
+export const titleInStyle = (paper: CitablePaper, style: string, base = style): string =>
+  SENTENCE_CASE.has(base) ? sentenceCase(paper.title, paper.abstract) : paper.title;
 
 export interface CslName {
   family?: string;

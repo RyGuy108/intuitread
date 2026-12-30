@@ -1,7 +1,8 @@
 """Obsidian-style [[links]] between notes and papers.
 
 A link names a paper by title (`[[Attention Is All You Need]]`), optionally with display text
-(`[[Attention Is All You Need|the transformer paper]]`), or by id (`[[paper:3f2a...]]`).
+(`[[Attention Is All You Need|the transformer paper]]`), or by id (`[[paper:3f2a...]]`). Either
+can name a page too (`[[Attention Is All You Need#3|(Vaswani et al., 2017, p. 3)]]`).
 """
 
 import re
@@ -25,6 +26,15 @@ def find_links(text: str) -> list[WikiLink]:
     ]
 
 
+# The page at the end of what a link names.
+PAGE = re.compile(r"#\d+\s*$")
+
+
+def paper_id_in(target: str) -> str:
+    """The id in "paper:<id>" or "paper:<id>#<page>"."""
+    return target.removeprefix("paper:").partition("#")[0].strip()
+
+
 def title_key(title: str) -> str:
     return " ".join(title.split()).casefold()
 
@@ -39,9 +49,10 @@ class LinkResolver:
 
     def resolve(self, target: str) -> str | None:
         if target.startswith("paper:"):
-            candidate = target.removeprefix("paper:").strip()
+            candidate = paper_id_in(target)
             return candidate if candidate in self._ids else None
-        return self._by_title.get(title_key(target))
+        named = self._by_title.get(title_key(target))
+        return named or self._by_title.get(title_key(PAGE.sub("", target)))
 
     def links_to(self, text: str, paper_id: str) -> bool:
         return any(self.resolve(link.target) == paper_id for link in find_links(text))
@@ -64,11 +75,11 @@ def rewrite_for_export(text: str, titles: Mapping[str, str]) -> str:
     def replace(match: re.Match[str]) -> str:
         target, label = match.group(1).strip(), match.group(2)
         if target.startswith("paper:"):
-            title = titles.get(target.removeprefix("paper:").strip())
+            title = titles.get(paper_id_in(target))
             if title:
                 target = safe_filename(title)
         else:
-            target = safe_filename(target)
+            target = safe_filename(PAGE.sub("", target))
         return f"[[{target}|{label.strip()}]]" if label else f"[[{target}]]"
 
     return WIKILINK.sub(replace, text)
