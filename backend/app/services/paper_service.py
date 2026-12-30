@@ -5,6 +5,7 @@ from app.domain.paper import PaperMetadata
 from app.domain.search_text import search_text
 from app.services.pdf_text import ExtractedPdf, guess_title, read_pdf
 from app.services.storage import PdfStorage
+from app.services.storage_room import check_room
 
 
 async def create_paper(
@@ -18,8 +19,10 @@ async def create_paper(
     source_url: str | None = None,
     extracted: ExtractedPdf | None = None,
 ) -> Paper:
+    """Raises NoRoomError when the viewer has used up their space."""
     if extracted is None:
         extracted = await read_pdf(data)  # raises InvalidPdfError before anything is stored
+    await check_room(session, storage, len(data))
     key = storage.save(data)
     authors = (extracted.author or "").replace(";", ",").split(",")
     paper = Paper(

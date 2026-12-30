@@ -5,7 +5,7 @@ import asyncio
 import json
 import shutil
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -20,6 +20,7 @@ from app.db.models import Folder, Paper, ReadingMap, WebLink
 
 KEPT_DAYS = 30
 ROWS = "rows.json"
+OWNER = "owner"
 
 Item = Paper | WebLink | ReadingMap | Folder
 
@@ -48,6 +49,17 @@ def _values(table: Table, row: dict[str, Any]) -> dict[str, Any]:
         for name, value in row.items()
         if name in table.c
     }
+
+
+def pdfs_kept(storage_dir: Path, user_id: str) -> Iterator[Path]:
+    """The PDFs still kept of papers this person had the assistant delete."""
+    for owner in (storage_dir / "deleted").glob(f"*/{OWNER}"):
+        try:
+            theirs = owner.read_text(encoding="utf-8") == user_id
+        except FileNotFoundError:  # its 30 days ended just now
+            continue
+        if theirs:
+            yield from (owner.parent / "files").glob("*.pdf")
 
 
 class DeletedItems:
@@ -93,6 +105,7 @@ class DeletedItems:
             copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(file, copy)
         (place / ROWS).write_text(json.dumps(saved), encoding="utf-8")
+        (place / OWNER).write_text(saved["row"].get("user_id") or "", encoding="utf-8")
 
     def _clear_out(self) -> None:
         oldest = time.time() - KEPT_DAYS * 24 * 3600

@@ -7,9 +7,15 @@ from uuid import uuid4
 class PdfStorage:
     """Stores PDFs on local disk. Swap for S3/R2 when the app is hosted."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, per_person: int | None = None) -> None:
+        """``per_person``: the bytes one person can store (app.services.storage_room)."""
         self._root = root
+        self.per_person = per_person
         self._root.mkdir(parents=True, exist_ok=True)
+
+    @property
+    def root(self) -> Path:
+        return self._root
 
     def save(self, data: bytes) -> str:
         key = f"{uuid4().hex}.pdf"

@@ -14,6 +14,7 @@ from app.services.paper_service import create_paper
 from app.services.pdf_fetcher import PdfDownloadError
 from app.services.pdf_text import InvalidPdfError, printed_details, read_pdf
 from app.services.storage import PdfStorage
+from app.services.storage_room import NoRoomError
 
 # What can go wrong, each with a message for the reader.
 ADD_FAILURES = (
@@ -22,6 +23,7 @@ ADD_FAILURES = (
     PaperNotFoundError,
     PdfDownloadError,
     ProviderResponseError,
+    NoRoomError,
 )
 
 
