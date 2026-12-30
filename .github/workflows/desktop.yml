@@ -81,6 +81,9 @@ jobs:
       - name: Make the installer
         working-directory: desktop
         env:
+          # A Mac app has to be signed at least as nobody's, in a pull request too, which has no
+          # certificate to give away.
+          CSC_FOR_PULL_REQUEST: "true"
           # Pull requests never see these. Without them the apps are not signed.
           MAC_CERTIFICATE: ${{ github.event_name != 'pull_request' && secrets.MAC_CERTIFICATE || '' }}
           MAC_CERTIFICATE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.MAC_CERTIFICATE_PASSWORD || '' }}
