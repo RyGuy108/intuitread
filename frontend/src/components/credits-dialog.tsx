@@ -84,16 +84,17 @@ function Balance({ usage }: { usage: Usage }) {
       {limited ? (
         <>
           <p>
-            {team ? `Your team of ${usage.people} shares the ${usage.plan} plan and has` : `You are on the ${usage.plan} plan and have`} used{" "}
+            {usage.trial ? "You are on a free trial of Pro and have" : team ? `Your team of ${usage.people} shares the ${usage.plan} plan and has` : `You are on the ${usage.plan} plan and have`} used{" "}
             {amount(Math.min(usage.used, usage.included ?? 0))} of its {amount(usage.included ?? 0)} credits
-            {usage.renews_at && ` this month. They start again on ${RENEWS.format(new Date(usage.renews_at))}`}.
+            {!usage.trial && usage.renews_at && ` this month. They start again on ${RENEWS.format(new Date(usage.renews_at))}`}.
+            {usage.trial && usage.renews_at && ` The trial ends on ${RENEWS.format(new Date(usage.renews_at))}, and then you are on Free.`}
             {usage.extra > 0 && ` You also have ${amountLeft(usage.extra)} extra, used after the plan’s, which stay until you use them.`}
           </p>
           <p>
-            The AI has worked on {usage.papers} of {usage.papers_included} new papers this month.
+            The AI has worked on {usage.papers} of {usage.papers_included} new papers{usage.trial ? "" : " this month"}.
             {usage.extra > 0 && " Your extra credits also cover papers beyond that."}
           </p>
-          {meter.state === "out" && <p className="creditNotice">The AI is paused until then. Your papers, notes and saved answers stay open to you.</p>}
+          {meter.state === "out" && <p className="creditNotice">{usage.trial ? "The AI is paused, as the trial’s credits are used up." : "The AI is paused until then."} Your papers, notes and saved answers stay open to you.</p>}
           {meter.state === "low" && <p className="creditNotice">Running low: {amountLeft(usage.left ?? 0)} credits left.</p>}
         </>
       ) : (
@@ -246,7 +247,7 @@ function Plans({ history, current }: { history: UsageHistory; current: string })
               <th scope="row">
                 {plan.label}
                 {plan.label === current && <small>Your plan</small>}
-                {plan.label === "Enterprise" && <small>For each person, shared by the team</small>}
+                {plan.label === "Team" && <small>For each person, shared by the team</small>}
               </th>
               <td>{amount(plan.credits)}</td>
               <td>{plan.papers}</td>

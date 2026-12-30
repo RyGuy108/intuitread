@@ -38,9 +38,9 @@ in dollars; one credit is one cent of what the AI costs you.
 | Plan | New papers a month | Credits a month | Which cost you at most |
 |---|---|---|---|
 | Free | 5 | 200 | $2.00 |
-| Pro | 35 | 1,035 | $10.35 |
-| Max | 175 | 4,440 | $44.40 |
-| Enterprise | 100 | 3,810 | $38.10 |
+| Pro | 35 | 1,000 | $10.00 |
+| Max | 175 | 4,800 | $48.00 |
+| Team, for each person | 100 | 3,810 | $38.10 |
 
 Accounts put on Plus before it was dropped keep its 30 papers and 525 credits ($5.25).
 
@@ -55,8 +55,15 @@ On a paid plan the credits and papers start again each month on the day the acco
 the last day of a shorter month. That is also the day to charge on, so nobody gets two months' credits
 for one payment. Changing between paid plans keeps that day and what was used. Put someone who
 cancels on Free only once the month they paid for is over: going from Free to a paid plan starts a new
-month. Free starts again on the 1st, a team on Enterprise on its owner's day, and accounts put on a
+month. Free starts again on the 1st, a team on the Team plan on its owner's day, and accounts put on a
 plan before this was added keep the 1st.
+
+`set_plan` with `trial` gives someone a free month of Pro, with all of its papers and credits, so it can
+cost you $10. After a month they are on Free again by themselves, unless you put them on a paid
+plan, which starts a new month. Each mailbox gets one trial, and none after a paid plan: a
+hash of the address is kept when the account is deleted. Trials don't count towards what Free may
+cost altogether. People can't start one themselves until there are payments: without a card, every
+made-up account would get one.
 
 Every plan has every feature. On Free, the AI stops as soon as the credits run out, even partway
 through an answer, a review or a draft check; what a review or a check had finished by then is kept.

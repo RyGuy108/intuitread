@@ -214,6 +214,8 @@ export interface Usage {
   extra: number;
   left: number | null;
   renews_at: string | null;
+  /** Whether the plan is the free month of Pro, which ends at `renews_at`. */
+  trial: boolean;
   /** How many share the papers included: more than one in a team on a plan of its own. */
   people: number;
 }

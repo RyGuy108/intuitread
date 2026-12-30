@@ -269,7 +269,7 @@ a team of several computers needs IntuitRead on a server ([docs/hosting.md](docs
 - **Owners** manage people and see how many new papers the AI took on for each, never private notes.
 - Someone who leaves takes their shared notes along. Papers they added stay with the team, and
   everyone keeps their own copies.
-- A team whose owner is on the Enterprise plan shares one allowance (see docs/hosting.md).
+- A team whose owner is on the Team plan shares one allowance (see docs/hosting.md).
 
 Websites can't be shared with a team yet.
 

@@ -51,8 +51,11 @@ class User(Base):
     password_hash: Mapped[str | None] = mapped_column(String(200))
     # What they may use of the AI in a month where that is limited (app.services.plans).
     plan: Mapped[str] = mapped_column(String(20), default="free", server_default="free")
-    # When they went from Free to a paid plan; its months are counted from there. None on Free.
+    # When they went from Free to a paid plan or a trial; its months are counted from there. None
+    # on Free.
     plan_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Whether they have had the free month of Pro, or a paid plan: there is no trial after either.
+    trial_used: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Credits on top of the plan's, used once those are gone.
     extra_credits: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
@@ -417,6 +420,16 @@ class UsedAllowance(Base):
     papers: Mapped[int] = mapped_column(Integer)
     usd: Mapped[float] = mapped_column(Float)
     until: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class UsedTrial(Base):
+    """A deleted account had its free month of Pro, or a paid plan, so making it again does not give
+    another."""
+
+    __tablename__ = "used_trials"
+
+    # The same hash as User.mailbox. Nothing else about the person is kept.
+    mailbox: Mapped[str] = mapped_column(String(64), primary_key=True)
 
 
 class LibraryMessage(Owned, Base):

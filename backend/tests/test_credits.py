@@ -17,7 +17,7 @@ from app.ai.pricing import Tokens
 from app.core.viewer import LOCAL_USER_ID, acting_as
 from app.db.models import AICall, User
 from app.services.ai_costs import CostLog
-from app.services.plans import PLANS, PlanLimits, change_plan, month_of
+from app.services.plans import PLANS, PlanLimits, change_plan, month_of, start_trial
 from tests.test_accounts import ADA, API
 from tests.test_ai_costs import PAPER, SONNET, FakeClaude, _paper, _usage
 from tests.test_hosting import on_plan, put_on_plan
@@ -58,9 +58,10 @@ def test_plans_have_the_credits_their_budgets_pay_for() -> None:
     assert {name: plan.credits for name, plan in PLANS.items()} == {
         "free": 200,
         "plus": 525,
-        "pro": 1035,
-        "max": 4440,
-        "enterprise": 3810,
+        "pro": 1000,
+        "max": 4800,
+        "team": 3810,
+        "trial": 1000,  # all of Pro's
     }
     assert PLANS["max"].papers == 5 * PLANS["pro"].papers
 
@@ -74,9 +75,9 @@ def test_plus_is_shown_only_to_those_still_on_it(client: TestClient) -> None:
         return [plan["label"] for plan in found["plans"]]
 
     assert client.get(f"{API}/account/usage", headers=signed).json()["included"] == 525
-    assert shown() == ["Free", "Plus", "Pro", "Max", "Enterprise"]
+    assert shown() == ["Free", "Plus", "Pro", "Max", "Team"]
     put_on_plan(client, user_id, "pro")
-    assert shown() == ["Free", "Pro", "Max", "Enterprise"]
+    assert shown() == ["Free", "Pro", "Max", "Team"]
 
 
 def test_credits_are_counted_without_an_account_or_a_limit(client: TestClient) -> None:
@@ -395,3 +396,80 @@ def test_credits_start_again_a_month_after_the_plan_began_and_not_on_the_1st(
     assert [month["credits"] for month in found["months"][:3]] == [0, pro, 0]
     began = month_of(now, now - timedelta(days=40))[0]
     assert found["months"][0]["month"] == f"{began:%Y-%m-%d}"
+
+
+def _try_pro(client: TestClient, user_id: str, now: datetime) -> bool:
+    async def start() -> bool:
+        async with client.app.state.session_factory() as session:  # type: ignore[attr-defined]
+            started = await start_trial(session, await session.get_one(User, user_id), now)
+            await session.commit()
+            return started
+
+    return asyncio.run(start())
+
+
+def test_a_trial_is_a_month_of_pro_and_then_free_again(client: TestClient) -> None:
+    limits, user_id = on_plan(client, "free")
+    log = CostLog(client.app.state.session_factory)  # type: ignore[attr-defined]
+    signed = _signed(client)
+    now = datetime.now(UTC)
+    pro = PLANS["pro"]
+
+    def usage() -> dict[str, Any]:
+        return dict(client.get(f"{API}/account/usage", headers=signed).json())
+
+    def plans() -> list[str]:
+        found = client.get(f"{API}/account/usage/history", headers=signed).json()["plans"]
+        return [plan["label"] for plan in found]
+
+    assert usage()["trial"] is False
+    began = now - timedelta(days=10)
+    assert _try_pro(client, user_id, began)
+    found = usage()
+    assert (found["plan"], found["trial"]) == ("Pro trial", True)
+    assert (found["included"], found["papers_included"]) == (pro.credits, pro.papers)
+    assert datetime.fromisoformat(found["renews_at"]) == month_of(now, began)[1]
+    assert "Pro trial" in plans()
+
+    async def use_all() -> None:
+        await log.record(_use(pro.credits))
+        with pytest.raises(AILimitError, match="Pro trial, which ends on .* Then you are on Free"):
+            await limits.allow(None)
+
+    _run(user_id, use_all)
+
+    # Over by itself, a month after it began.
+    async def began_long_ago() -> None:
+        async with client.app.state.session_factory() as session:  # type: ignore[attr-defined]
+            await session.execute(update(User).values(plan_since=now - timedelta(days=32)))
+            await session.commit()
+
+    asyncio.run(began_long_ago())
+    found = usage()
+    assert (found["plan"], found["trial"]) == ("Free", False)
+    assert found["included"] == PLANS["free"].credits
+    assert datetime.fromisoformat(found["renews_at"]) == month_of(now)[1]
+    assert "Pro trial" not in plans()
+
+
+def test_there_is_one_trial(client: TestClient) -> None:
+    _, user_id = on_plan(client, "free")
+    now = datetime.now(UTC)
+    assert _try_pro(client, user_id, now - timedelta(days=40))
+    assert not _try_pro(client, user_id, now)
+    _change(client, user_id, "free", now)
+    assert not _try_pro(client, user_id, now)
+
+    # Paying during a trial starts a month of its own.
+    paid = User(plan="trial", plan_since=now - timedelta(days=5), trial_used=True)
+    change_plan(paid, "pro", now)
+    assert (paid.plan, paid.plan_since) == ("pro", now)
+
+
+def test_no_trial_after_a_paid_plan(client: TestClient) -> None:
+    _, user_id = on_plan(client, "free")
+    now = datetime.now(UTC)
+    _change(client, user_id, "max", now)
+    assert not _try_pro(client, user_id, now)
+    _change(client, user_id, "free", now)
+    assert not _try_pro(client, user_id, now)
