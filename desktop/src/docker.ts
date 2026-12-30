@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
 import { libraryFolder, recall, remember } from "./files";
-import { startPython, type Said } from "./servers";
+import { log, startPython, type Said } from "./servers";
 import { currentWindow } from "./window";
 
 /** Apps opened from the Dock or the Start menu do not know where a terminal would find Docker. */
@@ -43,10 +43,22 @@ interface App {
   /** How many papers are in the library that is open. */
   paperCount: () => Promise<number>;
   /** Closes the library, does the work, and opens whichever library is then in its place. */
-  whileClosed: (work: () => void) => Promise<void>;
+  whileClosed: (work: () => Promise<void>) => Promise<void>;
 }
 
 let busy = false;
+
+/** On Windows a virus scanner can hold a new file for a moment. */
+async function move(from: string, to: string): Promise<void> {
+  for (let tried = 0; ; tried++) {
+    try {
+      return renameSync(from, to);
+    } catch (error) {
+      if (tried >= 20) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+}
 
 export async function bringOverFromDocker(host: App): Promise<void> {
   if (busy) return;
@@ -83,13 +95,16 @@ export async function bringOverFromDocker(host: App): Promise<void> {
       await show({ type: "warning", message: "The library could not be brought over", detail: `${done.message}\n\nNothing was changed, here or in the Docker version.` });
       return;
     }
-    let kept = "";
-    await host.whileClosed(() => {
-      if (here) {
-        kept = join(app.getPath("userData"), `library before ${new Date().toISOString().slice(0, 19).replaceAll(":", "")}`);
-        renameSync(libraryFolder(), kept);
-      } else rmSync(libraryFolder(), { recursive: true, force: true });
-      renameSync(copy, libraryFolder());
+    // Kept even when it had no papers: it can have folders, a key, or a paper added a moment ago.
+    const kept = join(app.getPath("userData"), `library before ${new Date().toISOString().slice(0, 19).replaceAll(":", "")}`);
+    await host.whileClosed(async () => {
+      await move(libraryFolder(), kept);
+      try {
+        await move(copy, libraryFolder());
+      } catch (error) {
+        await move(kept, libraryFolder());
+        throw error;
+      }
     });
     const missing = done.missing ?? [];
     await show({
@@ -97,8 +112,15 @@ export async function bringOverFromDocker(host: App): Promise<void> {
       message: `${papers(done.papers!)} brought over`,
       detail:
         (missing.length ? `The PDFs of these were already missing in the Docker version:\n${missing.slice(0, 10).join("\n")}\n\n` : "") +
-        (kept ? `The library that was here is in ${kept}\n\n` : "") +
+        (here ? `The library that was here is in ${kept}\n\n` : "") +
         "You can go on using the Docker version, or stop it. Keep it until you have seen that everything is here.",
+    });
+  } catch (error) {
+    log().write(`${(error as Error).stack}\n`);
+    await show({
+      type: "warning",
+      message: "The library could not be brought over",
+      detail: `${(error as Error).message}\n\nThe library in this app is as it was, and so is the Docker version. Try again in a moment.`,
     });
   } finally {
     rmSync(copy, { recursive: true, force: true });

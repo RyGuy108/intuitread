@@ -60,6 +60,11 @@ function claudeCodeCommand(): string {
 }
 
 export async function offerClaude(): Promise<void> {
+  if (process.platform === "darwin" && app.isPackaged && !app.isInApplicationsFolder()) {
+    // From the disk image or the Downloads folder, the app is in another place the next time.
+    await dialog.showMessageBox({ message: "Move IntuitRead to Applications first", detail: "Claude has to find it in the same place each time. Drag it to your Applications folder, open it there and try again." });
+    return;
+  }
   const files = claudeSettings();
   const buttons = [...(files.length ? ["Set Up Claude Desktop"] : []), "Copy Command for Claude Code", "Cancel"];
   const { response } = await dialog.showMessageBox({

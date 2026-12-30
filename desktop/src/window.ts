@@ -8,6 +8,20 @@ const SIZE = { width: 1360, height: 900 };
 /** What a page may use without asking. Everything else is refused. */
 const PERMISSIONS = new Set(["clipboard-sanitized-write", "fullscreen"]);
 
+/** Tells the page that it is being left, and waits until what it then sends has been answered. */
+const SAVE_NOW = `(async () => {
+  const real = window.fetch;
+  const sent = [];
+  window.fetch = (...args) => {
+    const answer = real(...args);
+    sent.push(answer);
+    return answer;
+  };
+  window.dispatchEvent(new Event("pagehide"));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  await Promise.allSettled(sent);
+})()`;
+
 const finders = new WeakMap<BrowserWindow, Finder>();
 export const finderOf = (window: BrowserWindow) => finders.get(window);
 const closing = new WeakSet<BrowserWindow>();
@@ -85,16 +99,15 @@ export function openWindow(front: Front, path = "/"): BrowserWindow {
     event.preventDefault();
     closing.add(window);
     window.hide();
-    void webContents
-      .executeJavaScript('window.dispatchEvent(new Event("pagehide"))')
-      .then(() => new Promise((resolve) => setTimeout(resolve, 100)))
-      .then(() => front.saved(3_000))
+    // A page that hangs can't save anything, and must not keep the app from quitting.
+    const enough = new Promise((resolve) => setTimeout(resolve, 5_000));
+    void Promise.race([webContents.executeJavaScript(SAVE_NOW).then(() => front.saved(3_000)), enough])
       .catch(() => {})
       .finally(() => {
         // What the page itself remembers is otherwise written some seconds later.
         webContents.session.flushStorageData();
         saved = true;
-        if (!window.isDestroyed()) window.close();
+        if (!window.isDestroyed()) window.destroy();
       });
   });
   void window.loadURL(front.url + path).catch(() => {});

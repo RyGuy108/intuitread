@@ -73,16 +73,21 @@ export class Backend {
 
   start(): Promise<number> {
     this.stopping = false;
+    if (this.child) return this.ready;
     mkdirSync(libraryFolder(), { recursive: true });
     this.ready = new Promise((resolve, reject) => {
       let problem: Error | null = null;
+      let worked = false;
       const child = startPython(
         "app.desktop",
         [],
         libraryFolder(),
         { INTUITREAD_APP_TOKEN: this.token, CORS_ORIGINS: JSON.stringify([this.url()]) },
         (said) => {
-          if (said.event === "ready") resolve(said.port!);
+          if (said.event === "ready") {
+            worked = true;
+            resolve(said.port!);
+          }
           if (said.event === "failed") problem = new LibraryError(said.message);
         },
       );
@@ -91,17 +96,17 @@ export class Backend {
       child.on("close", (code) => {
         reject(problem ?? new Error(`The server stopped (${code}).`));
         if (this.child === child) this.child = null;
-        if (!this.stopping) this.failed(problem ?? new Error(`The server stopped (${code}).`));
+        if (!this.stopping) this.failed(problem ?? new Error(`The server stopped (${code}).`), worked);
       });
     });
     this.ready.catch(() => {});
     return this.ready;
   }
 
-  private failed(error: Error): void {
+  private failed(error: Error, worked: boolean): void {
     const now = Date.now();
     this.failures = [...this.failures.filter((at) => now - at < RESTARTS_WITHIN_MS), now];
-    if (error instanceof LibraryError || this.failures.length > RESTARTS) this.onFailed(error);
+    if (!worked || this.failures.length > RESTARTS) this.onFailed(error);
     else void this.start().catch(() => {});
   }
 
@@ -123,13 +128,16 @@ export class Website {
   private stopping = false;
   ready: Promise<number> = Promise.reject(new Error("not started"));
 
-  constructor() {
+  constructor(private readonly onFailed: (error: Error) => void) {
     this.ready.catch(() => {});
   }
 
   start(): Promise<number> {
     this.ready = this.open();
-    this.ready.catch(() => {});
+    this.ready.catch((error: Error) => {
+      this.child?.kill();
+      if (!this.stopping) this.onFailed(error);
+    });
     return this.ready;
   }
 

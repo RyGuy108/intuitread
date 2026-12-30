@@ -211,7 +211,9 @@ jobs:
           for name in mac-apple-silicon.dmg mac-intel.dmg windows.exe linux-x64.AppImage linux-x64.deb linux-arm64.AppImage linux-arm64.deb; do
             test -f "files/IntuitRead-$name"
           done
-          test -f files/latest.yml && test -f files/latest-linux.yml && test -f files/latest-linux-arm64.yml
+          for name in latest latest-linux latest-linux-arm64; do
+            test -f "files/$name.yml"
+          done
           (cd files && sha256sum IntuitRead-*.dmg IntuitRead-*.exe IntuitRead-*.AppImage IntuitRead-*.deb > SHA256SUMS.txt)
           # A draft until every file is there, so that nobody gets half a release.
           gh release create "v$version" files/* --target "$GITHUB_SHA" --title "IntuitRead $version" --notes-file desktop/RELEASE_NOTES.md --draft

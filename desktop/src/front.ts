@@ -28,6 +28,9 @@ export interface Front {
 }
 
 const agent = new Agent({ keepAlive: true });
+const isVisit = ({ headers }: IncomingMessage) =>
+  // Not a picture or a frame in some website, which could move the reader's window at will.
+  (headers["sec-fetch-dest"] ?? "document") === "document" && (headers["sec-fetch-mode"] ?? "navigate") === "navigate";
 /** Pages that links from Claude or from exported notes lead to. */
 const LINK = /^\/(papers\/[0-9a-f]{32})?(\?[^#]*)?$/;
 
@@ -67,7 +70,7 @@ export async function openFront(behind: Behind): Promise<Front> {
     const failed = () => say(outgoing, 503, "IntuitRead could not start.");
     if (path.startsWith("/auth/callback")) return void pass(incoming, outgoing, behind.backend()).catch(failed);
     if (!fromTheApp(incoming)) {
-      if (incoming.method === "GET" && LINK.test(path)) {
+      if (incoming.method === "GET" && LINK.test(path) && isVisit(incoming)) {
         behind.onLink(path);
         return page(outgoing, "Opened in IntuitRead", "You can close this tab.");
       }

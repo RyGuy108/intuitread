@@ -72,13 +72,21 @@ async function claude(desk: Desk): Promise<void> {
   const python = resources && join(resources, "server/python", process.platform === "win32" ? "python.exe" : "bin/python3.12");
   const [command, args] = python ? [python, ["-P", "-s", "-E", "-B", "-X", "utf8", "-m", "intuitread_mcp"]] : [program, [...extra, "--mcp"]];
   const server = spawn(command, args, { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, INTUITREAD_CONNECTION: join(desk.folder, "data/connection.json") } });
-  const lines = createInterface({ input: server.stdout })[Symbol.asyncIterator]();
+  const lines: AsyncIterator<string> = createInterface({ input: server.stdout })[Symbol.asyncIterator]();
   const send = (message: object) => server.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
   send({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } } });
-  await lines.next();
+  // An AppImage can say something of its own first, which Claude skips as well.
+  const next = async (id: number): Promise<string> => {
+    for (;;) {
+      const { done, value } = await lines.next();
+      if (done) throw new Error("the MCP server stopped");
+      if (value.includes(`"id":${id},`)) return value;
+    }
+  };
+  await next(1);
   send({ method: "notifications/initialized" });
   send({ id: 2, method: "tools/call", params: { name: "search_library", arguments: {} } });
-  expect((await lines.next()).value).toContain(TITLE);
+  expect(await next(2)).toContain(TITLE);
   const gone = new Promise((resolve) => server.once("exit", resolve));
   server.stdin.end();
   await gone;

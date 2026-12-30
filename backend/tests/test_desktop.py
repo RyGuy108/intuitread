@@ -67,10 +67,46 @@ def test_a_failed_update_leaves_the_library_as_it_was(
         raise RuntimeError("the power went out")
 
     monkeypatch.setattr(command, "upgrade", halfway)
-    with pytest.raises(RuntimeError):
+    with pytest.raises(LibraryError, match="left as it was"):
         prepare_library()
+    assert not list(BACKUPS.iterdir())
     assert "users" not in tables(DATABASE)
     assert desktop.revision_of(DATABASE) == "20261224_05"
+
+
+def test_an_update_that_is_cut_off_can_be_done_again(library: Path) -> None:
+    command.upgrade(alembic_config(), "20261224_05")
+    # What a program leaves that is stopped in the middle of it.
+    command.upgrade(alembic_config(desktop.UPDATED), "20261224_10")
+    BACKUPS.mkdir()
+    (BACKUPS / "2026-01-01 000000 daily.tmp").touch()
+    prepare_library()
+    assert "users" in tables(DATABASE)
+    assert not desktop.UPDATED.exists()
+    assert len(list(BACKUPS.iterdir())) == 1
+
+
+def test_a_failed_daily_backup_does_not_keep_the_library_closed(
+    library: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prepare_library()
+
+    def full(*_: Any) -> None:
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(desktop, "_copy", full)
+    prepare_library()
+    assert not list(BACKUPS.iterdir())
+
+
+def test_one_server_at_a_time(library: Path) -> None:
+    first = desktop.only_one()
+    second = sqlite3.connect(desktop.IN_USE, timeout=0)
+    with pytest.raises(sqlite3.OperationalError):
+        second.execute("BEGIN EXCLUSIVE")
+    first.close()
+    second.execute("BEGIN EXCLUSIVE")
+    second.close()
 
 
 def test_a_library_from_a_newer_version_is_left_alone(library: Path) -> None:
@@ -101,7 +137,8 @@ def test_one_backup_a_day_and_only_the_newest_kept(library: Path) -> None:
     first.unlink()
     for day in range(1, 9):
         (BACKUPS / f"2020-01-0{day} 120000 daily.sqlite").touch()
-    desktop.back_up(DATABASE, "daily")
+    desktop.back_up(DATABASE, "before update")
+    desktop._remove_old_backups()
     kept = sorted(f.name[:10] for f in BACKUPS.iterdir())
     assert len(kept) == desktop.KEPT_BACKUPS
     assert kept[0] == "2020-01-05"

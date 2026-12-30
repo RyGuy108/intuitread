@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { get } from "node:http";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -83,9 +84,12 @@ test("only the app itself reaches the library", async () => {
   expect((await fetch(`${url}/api/v1/papers`)).status).toBe(403);
   expect((await fetch(`${url}/api/v1/papers`, { headers: { "X-IntuitRead-App": "0".repeat(64) } })).status).toBe(403);
   expect((await fetch(`${url}/api/v1/papers`, { headers: { "X-IntuitRead-App": token } })).status).toBe(200);
+  // A picture in a website can't move the window.
+  expect((await fetch(url, { headers: { "Sec-Fetch-Dest": "image" } })).status).toBe(403);
   // A link to a page, as Claude gives it, opens in the app.
   await desk.page.goto(url);
-  expect(await (await fetch(paper)).text()).toContain("Opened in IntuitRead");
+  const visit = await new Promise<string>((resolve) => get(paper, (answer) => answer.setEncoding("utf8").once("data", resolve)));
+  expect(visit).toContain("Opened in IntuitRead");
   await desk.page.waitForURL(paper);
 });
 
@@ -139,8 +143,11 @@ test("a library that is damaged is left alone, and the reader is told", async ()
 test("Claude reaches the library through the app", async () => {
   await desk.open([desk.file("paper.pdf", PAPER)]);
   await desk.page.waitForURL(/\/papers\//);
-  const program = await desk.app.evaluate(() => process.execPath);
-  const server = spawn(program, [".", "--no-sandbox", `--user-data-dir=${join(desk.folder, "data")}`, "--mcp"], { stdio: ["pipe", "pipe", "inherit"] });
+  // Only an AppImage is started by Claude itself. Elsewhere it starts the Python in the app, as here on Windows.
+  const program = process.platform === "win32" ? "stage/python/python.exe" : await desk.app.evaluate(() => process.execPath);
+  const args = process.platform === "win32" ? ["-P", "-s", "-E", "-B", "-X", "utf8", "-m", "intuitread_mcp"] : [".", "--no-sandbox", `--user-data-dir=${join(desk.folder, "data")}`, "--mcp"];
+  const env = { ...process.env, INTUITREAD_CONNECTION: join(desk.folder, "data/connection.json") };
+  const server = spawn(program, args, { env, stdio: ["pipe", "pipe", "inherit"] });
   const lines = createInterface({ input: server.stdout })[Symbol.asyncIterator]();
   const send = (message: object) => server.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
   const next = async (id: number) => {

@@ -17,11 +17,13 @@ import { currentWindow, openWindow, setUpSession } from "./window";
 const token = randomBytes(32).toString("hex");
 let front: Front;
 let quitting = false;
+/** The reader asked to quit, and the windows are saving before they close. */
+let leaving = false;
 /** PDFs opened with the app before it was ready for them. */
 const waiting: string[] = [];
 
-const backend = new Backend(token, () => front.url, (error) => void cannotGoOn(error));
-const website = new Website();
+const backend: Backend = new Backend(token, () => front.url, (error) => void cannotGoOn(error, () => backend.start()));
+const website: Website = new Website((error) => void cannotGoOn(error, () => website.start()));
 
 /** The PDFs among what the app was started with. Linux gives them as addresses of files. */
 const pdfsIn = (argv: string[]) =>
@@ -78,14 +80,14 @@ const library = {
     if (!answer.ok) throw new Error("the library did not answer");
     return ((await answer.json()) as unknown[]).length;
   },
-  async whileClosed(work: () => void): Promise<void> {
+  async whileClosed(work: () => Promise<void>): Promise<void> {
     // Leaving the pages saves what was just typed, in the library it belongs to.
     const windows = BrowserWindow.getAllWindows();
     await Promise.all(windows.map((window) => window.loadURL("about:blank").catch(() => {})));
     await front.saved(5_000);
     await backend.stop();
     try {
-      work();
+      await work();
     } finally {
       await backend.start();
       for (const window of windows) {
@@ -118,7 +120,7 @@ function openSettings(): void {
   void shell.openPath(settingsFile());
 }
 
-async function cannotGoOn(error: Error): Promise<void> {
+async function cannotGoOn(error: Error, again: () => Promise<unknown>): Promise<void> {
   if (quitting) return;
   const known = error instanceof LibraryError;
   const { response } = await dialog.showMessageBox({
@@ -131,7 +133,7 @@ async function cannotGoOn(error: Error): Promise<void> {
   });
   if (response === 0) return app.quit();
   if (response === 1) await shell.openPath(libraryFolder());
-  await backend.start().catch(() => {});
+  await again().catch(() => {});
   for (const window of BrowserWindow.getAllWindows()) window.webContents.reload();
 }
 
@@ -156,7 +158,7 @@ async function start(): Promise<void> {
   await app.whenReady();
   if (moveToApplications()) return;
   const started = Date.now();
-  front = await openFront({ token, web: () => website.ready, backend: () => backend.ready, onLink: (path) => showWindow(path) });
+  front = await openFront({ token, web: () => website.ready, backend: () => backend.ready, onLink: (path) => showWindow(currentWindow()?.webContents.getURL() === front.url + path ? undefined : path) });
   setUpSession(front, token);
   Menu.setApplicationMenu(
     buildMenu({
@@ -170,7 +172,7 @@ async function start(): Promise<void> {
     }),
   );
   void backend.start().catch(() => {}); // cannotGoOn is told
-  website.start().catch((error: Error) => void cannotGoOn(error));
+  void website.start().catch(() => {});
   openWindow(front);
   writePrivate(connectionFile(), JSON.stringify({ url: front.url, token }));
   await backend.ready;
@@ -205,9 +207,13 @@ if (process.argv.includes(MCP_SWITCH)) {
     event.preventDefault();
     if (isPdf(path)) openPdfs([path]);
   });
-  app.on("activate", () => front && showWindow());
+  app.on("activate", () => {
+    leaving = false;
+    if (front) showWindow();
+  });
+  app.on("before-quit", () => (leaving = true));
   app.on("window-all-closed", () => {
-    if (process.platform !== "darwin") app.quit();
+    if (leaving || process.platform !== "darwin") app.quit();
   });
   app.on("will-quit", (event) => {
     if (quitting) return;

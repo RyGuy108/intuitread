@@ -54,6 +54,8 @@ module.exports = {
   },
   // For one person, without an administrator's password. Removing the app leaves the library.
   nsis: { oneClick: true, perMachine: false, deleteAppDataOnUninstall: false, include: "build/open-with.nsh" },
+  // The AppImage runtime that needs no extra package; the older one asks for libfuse2.
+  toolsets: { appimage: "1.0.3" },
   linux: {
     icon: "assets/linux",
     syncDesktopName: true,

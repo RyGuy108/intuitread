@@ -12,12 +12,13 @@ that it never outlives the app.
 """
 
 import json
+import logging
 import os
-import shutil
 import socket
 import sqlite3
 import sys
 import threading
+import time
 from datetime import datetime, timedelta
 from hmac import compare_digest
 from pathlib import Path
@@ -28,6 +29,8 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
+
+logger = logging.getLogger(__name__)
 
 DATABASE = Path("library.sqlite")
 FILES = Path("files")
@@ -43,6 +46,9 @@ SETTINGS = {
     # over from there may still have.
     "LOCALHOST_ALIAS": "127.0.0.1",
 }
+# An update is made here, and takes the library's place when it is complete.
+UPDATED = Path("library.new.sqlite")
+IN_USE = Path("in-use.sqlite")
 KEPT_BACKUPS = 5
 BACKUP_EVERY = timedelta(days=1)
 
@@ -60,8 +66,8 @@ def tell(event: str, **details: object) -> None:
     print(json.dumps({"event": event, **details}), flush=True)
 
 
-def alembic_config() -> Config:
-    config = Config()
+def alembic_config(database: Path = DATABASE) -> Config:
+    config = Config(attributes={"url": f"sqlite+aiosqlite:///{database}"})
     place = Path(__file__).resolve().parent.parent / "migrations"
     config.set_main_option("script_location", str(place).replace("%", "%%"))
     config.set_main_option("path_separator", "os")
@@ -100,20 +106,67 @@ def _check(database: Path) -> None:
 
 
 def back_up(database: Path, label: str) -> Path:
-    """A complete copy, also of what SQLite still keeps beside the file."""
     BACKUPS.mkdir(exist_ok=True)
     copy = BACKUPS / f"{datetime.now():%Y-%m-%d %H%M%S} {label}.sqlite"
     partial = copy.with_suffix(".tmp")
-    source, target = sqlite3.connect(database), sqlite3.connect(partial)
     try:
-        source.backup(target)
+        _copy(database, partial)
+        partial.replace(copy)
     finally:
-        target.close()
+        _remove(partial)
+    return copy
+
+
+def _copy(database: Path, target: Path) -> None:
+    """A complete copy, also of what SQLite still keeps beside the file."""
+    source, copy = sqlite3.connect(database), sqlite3.connect(target)
+    try:
+        source.backup(copy)
+    finally:
+        copy.close()
         source.close()
-    partial.replace(copy)
+
+
+def _remove(database: Path) -> None:
+    for more in ("", "-wal", "-shm", "-journal"):
+        database.with_name(database.name + more).unlink(missing_ok=True)
+
+
+def _in_one_file(database: Path) -> None:
+    """Puts into the file what SQLite still keeps beside it, so that it can be moved."""
+    connection = sqlite3.connect(database)
+    try:
+        connection.execute("PRAGMA journal_mode=DELETE")
+    finally:
+        connection.close()
+
+
+def _remove_old_backups() -> None:
     for old in sorted(BACKUPS.glob("*.sqlite"))[:-KEPT_BACKUPS]:
         old.unlink(missing_ok=True)
-    return copy
+
+
+def back_up_daily() -> None:
+    """The library can be opened without it, so a full disk is only noted."""
+    try:
+        if _backup_is_due():
+            back_up(DATABASE, "daily")
+            _remove_old_backups()
+    except (OSError, sqlite3.Error):
+        logger.exception("the daily backup failed")
+
+
+def only_one() -> sqlite3.Connection:
+    """Keeps a second server off the library, such as one left by an app that was just stopped.
+    The system lets go of the lock when this program ends, however it ends."""
+    lock = sqlite3.connect(IN_USE, timeout=20, check_same_thread=False)
+    try:
+        lock.execute("BEGIN EXCLUSIVE")
+    except sqlite3.OperationalError as error:
+        raise LibraryError(
+            "The library is still open in another copy of IntuitRead. Quit that one first."
+        ) from error
+    return lock
 
 
 def _backup_is_due() -> bool:
@@ -124,8 +177,14 @@ def _backup_is_due() -> bool:
 def prepare_library() -> None:
     """Bring the library up to this version of the app, keeping a copy of how it was."""
     FILES.mkdir(exist_ok=True)
+    # Left by a program that was stopped halfway.
+    _remove(UPDATED)
+    for partial in BACKUPS.glob("*.tmp*"):
+        partial.unlink(missing_ok=True)
     if not DATABASE.exists():
-        command.upgrade(alembic_config(), "head")
+        command.upgrade(alembic_config(UPDATED), "head")
+        _in_one_file(UPDATED)
+        UPDATED.replace(DATABASE)
         return
     _check(DATABASE)
     revision = revision_of(DATABASE)
@@ -135,18 +194,27 @@ def prepare_library() -> None:
             "version to open it."
         )
     if revision == ScriptDirectory.from_config(alembic_config()).get_current_head():
-        if _backup_is_due():
-            back_up(DATABASE, "daily")
+        back_up_daily()
         return
     tell("updating")
-    copy = back_up(DATABASE, "before update")
+    copy = None
     try:
-        command.upgrade(alembic_config(), "head")
-    except Exception:
-        for leftover in ("-wal", "-shm"):
-            DATABASE.with_name(DATABASE.name + leftover).unlink(missing_ok=True)
-        shutil.copyfile(copy, DATABASE)
-        raise
+        copy = back_up(DATABASE, "before update")
+        _copy(DATABASE, UPDATED)
+        command.upgrade(alembic_config(UPDATED), "head")
+        _in_one_file(UPDATED)
+        _in_one_file(DATABASE)
+        UPDATED.replace(DATABASE)
+    except Exception as error:
+        logger.exception("the update failed")
+        _remove(UPDATED)
+        if copy:
+            copy.unlink(missing_ok=True)  # the same as the library, which was not changed
+        raise LibraryError(
+            "The library could not be updated for this version of IntuitRead, and was left as it "
+            "was. Check that the disk has free space, then try again."
+        ) from error
+    _remove_old_backups()
 
 
 class OnlyThisApp:
@@ -167,11 +235,23 @@ class OnlyThisApp:
         await self._app(scope, receive, send)
 
 
+_server: uvicorn.Server | None = None
+
+
+def stop_with_the_app() -> None:
+    sys.stdin.buffer.read()
+    if _server:
+        _server.should_exit = True
+    else:
+        os._exit(0)  # still preparing the library, which can be stopped at any moment
+
+
 def serve(token: str) -> None:
     from app.main import app  # reads the settings, so not before they are there
 
     listener = socket.create_server(("127.0.0.1", 0))
-    server = uvicorn.Server(
+    global _server
+    _server = server = uvicorn.Server(
         uvicorn.Config(
             OnlyThisApp(app, token),
             log_config=None,
@@ -180,11 +260,12 @@ def serve(token: str) -> None:
         )
     )
 
-    def stop_with_the_app() -> None:
-        sys.stdin.buffer.read()
-        server.should_exit = True
+    def back_up_every_day() -> None:
+        while True:
+            time.sleep(BACKUP_EVERY.total_seconds() / 24)
+            back_up_daily()
 
-    threading.Thread(target=stop_with_the_app, daemon=True).start()
+    threading.Thread(target=back_up_every_day, daemon=True).start()
     # Connections wait in the queue of the socket until the server takes them.
     tell("ready", port=listener.getsockname()[1])
     server.run(sockets=[listener])
@@ -192,12 +273,15 @@ def serve(token: str) -> None:
 
 def main() -> int:
     os.environ.update(SETTINGS)
+    threading.Thread(target=stop_with_the_app, daemon=True).start()
     try:
+        lock = only_one()
         prepare_library()
         serve(os.environ[TOKEN])
     except LibraryError as error:
         tell("failed", message=str(error))
         return 1
+    lock.close()
     return 0
 
 
