@@ -36,7 +36,8 @@ export interface OpenedPdf {
 /** Have the viewer and its worker running before a paper is opened. */
 export async function startViewer(): Promise<PDFWorker> {
   const pdfjs = await loadPdfJs();
-  return (worker ??= new pdfjs.PDFWorker());
+  // The one that began with the page, if it did. Not kept here, as it may turn out not to run.
+  return window.__pdfWorker ?? (worker ??= new pdfjs.PDFWorker());
 }
 
 export async function startOpening(url: string): Promise<PDFDocumentLoadingTask> {

@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { findQuote, findQuotePart } from "@/lib/anchors";
 import type { Highlight, KnownReference, MarginNote, Rect, SharedNote } from "@/lib/api";
+import { takeFirstPage } from "@/lib/first-page";
 import { afterPagesInView, drawFirst, drawOn } from "@/lib/draw-order";
 import { dropDraft, highlightDraft, keepDraft, keepNewNote, marginDraft, newMarginDraft, readDraft, readNewNote } from "@/lib/drafts";
 import { textInside, toPageRects, type Box, type TextBox } from "@/lib/geometry";
@@ -68,6 +69,8 @@ interface PdfPageProps extends PageActions {
   outlined?: Rect | null;
   /** A highlight to open with its note editor, e.g. right after "Highlight + note". */
   openHighlightId: string | null;
+  /** The paper opens at this page. */
+  opensHere?: boolean;
   onOpenHandled: () => void;
 }
 
@@ -88,7 +91,7 @@ export function PdfPage(props: PdfPageProps) {
   const surface = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textLayerRef = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
+  const [visible, setVisible] = useState(!!props.opensHere);
   const [hovered, setHovered] = useState<string | null>(null);
   const [pinned, setPinned] = useState<string | null>(null);
   const [overTeam, setOverTeam] = useState<string | null>(null);
@@ -180,6 +183,9 @@ export function PdfPage(props: PdfPageProps) {
     };
   }, []);
 
+  // The page a paper opens at is drawn at once, without waiting to be scrolled to.
+  const [opensHere] = useState(props.opensHere);
+  const opening = useRef(true);
   useEffect(() => {
     if (!visible) {
       // Far from view: give the canvas memory back and drop the text layer's DOM.
@@ -200,7 +206,8 @@ export function PdfPage(props: PdfPageProps) {
     };
     let textLayer: { cancel: () => void } | null = null;
     let releaseLayer: (() => void) | null = null;
-    const inView = isInView(wrapper.current);
+    const inView = isInView(wrapper.current) || (!!opensHere && opening.current);
+    opening.current = false;
     const drawn = inView ? drawFirst() : () => {};
     void (async () => {
       if (!inView) await afterPagesInView();
@@ -216,18 +223,25 @@ export function PdfPage(props: PdfPageProps) {
       if (canvas !== shownCanvas) spare = canvas;
       canvas.width = Math.floor(viewport.width * ratio);
       canvas.height = Math.floor(viewport.height * ratio);
-      renderTask = page.render({
-        canvas,
-        viewport,
-        transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
-      });
-      renderTask.onContinue = drawOn;
-      try {
-        await renderTask.promise;
-      } catch {
-        return; // cancelled by a newer render
-      }
+      const first = await takeFirstPage(doc, pageNumber, scale);
       if (cancelled) return;
+      if (first) {
+        canvas.getContext("2d", { alpha: false })?.drawImage(first.picture, 0, 0);
+        first.picture.width = 0; // gives its memory back at once
+      } else {
+        renderTask = page.render({
+          canvas,
+          viewport,
+          transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
+        });
+        renderTask.onContinue = drawOn;
+        try {
+          await renderTask.promise;
+        } catch {
+          return; // cancelled by a newer render
+        }
+        if (cancelled) return;
+      }
       if (canvas !== shownCanvas) {
         shownCanvas.width = canvas.width;
         shownCanvas.height = canvas.height;
@@ -237,7 +251,7 @@ export function PdfPage(props: PdfPageProps) {
       const container = textLayerRef.current;
       container.replaceChildren();
       const layer = new pdfjs.TextLayer({
-        textContentSource: page.streamTextContent(),
+        textContentSource: (await first?.text.catch(() => null)) ?? page.streamTextContent(),
         container,
         viewport,
       });
@@ -250,7 +264,8 @@ export function PdfPage(props: PdfPageProps) {
       if (cancelled) return;
       releaseLayer = enhanceTextLayer(container);
       setTextVersion((version) => version + 1);
-    })().finally(drawn);
+      // Once it is on screen: what waits for it would hold that up.
+    })().finally(() => requestAnimationFrame(() => setTimeout(drawn, 0)));
     return () => {
       cancelled = true;
       drawn();
@@ -259,7 +274,7 @@ export function PdfPage(props: PdfPageProps) {
       textLayer?.cancel();
       releaseLayer?.();
     };
-  }, [doc, pageNumber, scale, visible]);
+  }, [doc, pageNumber, scale, visible, opensHere]);
 
   // Highlights made in the text view only carry their quote: find it in the text layer.
   const quoteOnly = highlights.filter((h) => !h.rects.length);
