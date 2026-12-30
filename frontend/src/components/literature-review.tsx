@@ -28,6 +28,7 @@ import {
   type Band,
   type Grouping,
 } from "@/lib/review";
+import { writtenQuestions, type FolderQuestion } from "@/lib/research-topic";
 import { SOURCE_NAMES, listNames } from "@/lib/search-gaps";
 import { useOnReturn } from "@/lib/use-on-return";
 import { Adding } from "./adding";
@@ -81,9 +82,14 @@ export function ReviewsHome({
   const [error, setError] = useState<string | null>(null);
   const [overnight, setOvernight] = useState(false);
   const [ai, setAi] = useState<AIStatus | null>(null);
+  const [written, setWritten] = useState<FolderQuestion[]>([]);
+  const questionField = useRef<HTMLTextAreaElement>(null);
+  // Offered while the field is empty or holds one of them, so a pick never replaces typed words.
+  const offered = !question.trim() || written.some((own) => own.text === question) ? written : [];
 
   useEffect(() => {
     client.aiStatus().then(setAi, () => undefined);
+    client.folders().then((folders) => setWritten(writtenQuestions(folders)), () => undefined);
     client.reviews().then(setReviews, (caught: Error) => setError(caught.message));
   }, []);
 
@@ -144,6 +150,7 @@ export function ReviewsHome({
           <label className="reviewField">
             <span>Research question</span>
             <textarea
+              ref={questionField}
               autoFocus
               rows={2}
               value={question}
@@ -155,6 +162,28 @@ export function ReviewsHome({
               }}
             />
           </label>
+          {offered.length > 0 && (
+            <div className="ownQuestions" role="group" aria-label="Use one of your research questions">
+              <span className="hint">{offered.length === 1 ? "Use your research question" : "Use one of your research questions"}</span>
+              <ul>
+                {offered.map((own) => (
+                  <li key={own.folder.id}>
+                    <button
+                      type="button"
+                      aria-pressed={own.text === question}
+                      onClick={() => {
+                        setQuestion(own.text);
+                        questionField.current?.focus();
+                      }}
+                    >
+                      {own.text}
+                    </button>
+                    <span className="hint">{own.folder.name}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="reviewOptions">
             <label className="reviewField yearField">
               <span>From year</span>
@@ -452,6 +481,8 @@ export function ReviewDetail({
     const existing = (await client.folders()).find((f) => f.parent_id === null && f.name === name);
     madeFolder.current = !existing;
     folder.current = (existing ?? (await client.createFolder(name, null))).id;
+    // The question stays with its papers. One too long for a folder is left to the folder's name.
+    if (!existing && question.trim().length <= 300) await client.setFolderTopic(folder.current, question.trim()).catch(() => undefined);
     return folder.current;
   }
 

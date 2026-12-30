@@ -7742,6 +7742,115 @@ section > .keyList .signInWay:last-child {
   margin: 0 0 6px;
 }
 
+/* The research question: a quiet line while reading and writing */
+.readerPlace {
+  display: flex;
+  gap: 12px;
+  min-width: 0;
+}
+.readerPlace .folderTrail {
+  min-width: 0;
+}
+.questionToggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  line-height: 15px;
+  cursor: pointer;
+}
+.questionToggle:hover {
+  color: var(--fg);
+}
+.questionToggle svg {
+  width: 12px;
+  height: 12px;
+}
+.questionToggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.questionText {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.questionText > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.questionText > .textButton {
+  flex: none;
+  padding: 0;
+  font-size: 12px;
+}
+/* In line with the paper's title, past the Back button. */
+.reader > .questionText {
+  padding: 6px 16px 6px 48px;
+  border-bottom: 1px solid var(--line);
+}
+.researchQuestion {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+.ownQuestions {
+  margin-top: 8px;
+}
+.ownQuestions > .hint {
+  margin: 0;
+  font-size: 12px;
+}
+.ownQuestions ul {
+  max-height: 168px;
+  margin: 2px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.ownQuestions li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ownQuestions li button {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.ownQuestions li button:hover {
+  text-decoration: underline;
+}
+.ownQuestions li button[aria-pressed="true"] {
+  font-weight: 600;
+}
+.ownQuestions li .hint {
+  flex: 0 1 auto;
+  max-width: 35%;
+  margin: 0;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* A reference list of the reader's own papers */
 .referencesDialog {
   width: min(820px, 100%);
