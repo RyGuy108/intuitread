@@ -58,9 +58,9 @@ def test_plans_have_the_credits_their_budgets_pay_for() -> None:
     assert {name: plan.credits for name, plan in PLANS.items()} == {
         "free": 200,
         "plus": 525,
-        "pro": 1165,
-        "max": 4880,
-        "enterprise": 4170,
+        "pro": 1035,
+        "max": 4440,
+        "enterprise": 3810,
     }
     assert PLANS["max"].papers == 5 * PLANS["pro"].papers
 
@@ -363,13 +363,14 @@ def test_credits_start_again_a_month_after_the_plan_began_and_not_on_the_1st(
     log = CostLog(client.app.state.session_factory)  # type: ignore[attr-defined]
     signed = _signed(client)
     now = datetime.now(UTC)
+    pro = int(PLANS["pro"].credits)
 
     def left() -> float:
         found = client.get(f"{API}/account/usage", headers=signed).json()
         return float(found["left"])
 
     async def use_all() -> None:
-        await log.record(_use(1165))
+        await log.record(_use(pro))
 
     async def refused() -> None:
         with pytest.raises(AILimitError, match="start again on"):
@@ -388,9 +389,9 @@ def test_credits_start_again_a_month_after_the_plan_began_and_not_on_the_1st(
     _change(client, user_id, "free", now)
     _change(client, user_id, "pro", now - timedelta(days=40))
     _calls_were_at(client, now - timedelta(days=39))
-    assert left() == 1165
+    assert left() == pro
     _run(user_id, allowed)
     found = client.get(f"{API}/account/usage/history", headers=signed).json()
-    assert [month["credits"] for month in found["months"][:3]] == [0, 1165, 0]
+    assert [month["credits"] for month in found["months"][:3]] == [0, pro, 0]
     began = month_of(now, now - timedelta(days=40))[0]
     assert found["months"][0]["month"] == f"{began:%Y-%m-%d}"
