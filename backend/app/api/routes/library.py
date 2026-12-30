@@ -346,15 +346,16 @@ async def update_paper(paper_id: str, payload: PaperUpdate, session: SessionDep)
             paper.summary = payload.summary
         else:
             # Checked and saved in one statement, so of two windows saving at once one is told.
-            saved = await session.execute(
+            saved = await session.scalar(
                 update(Paper)
                 .where(
                     Paper.id == paper_id,
                     Paper.summary.in_([*payload.summary_over, payload.summary]),
                 )
                 .values(summary=payload.summary)
+                .returning(Paper.id)
             )
-            if not saved.rowcount:
+            if saved is None:
                 raise HTTPException(409, "This summary was changed in another window.")
     if payload.saved_note is not None:
         paper.saved_note = payload.saved_note
