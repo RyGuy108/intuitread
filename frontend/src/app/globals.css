@@ -1614,6 +1614,28 @@ body.resizing {
   overflow-x: auto;
   overflow-y: hidden;
 }
+.markdown .tableScroll {
+  margin: 0 0 0.75em;
+  overflow-x: auto;
+}
+.markdown table {
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 1.45;
+  /* Words stay whole: a column is never narrower than its longest one. */
+  overflow-wrap: normal;
+}
+.markdown th,
+.markdown td {
+  min-width: 5em;
+  padding: 5px 12px 5px 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+}
+.markdown th {
+  font-weight: 600;
+}
 .wikiLink {
   color: var(--accent-text);
   text-decoration: none;
