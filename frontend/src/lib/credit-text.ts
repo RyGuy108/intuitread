@@ -41,12 +41,19 @@ export function dollars(value: number): string {
 }
 
 export interface Meter {
-  /** The number beside the coin, and what it counts. */
+  /** What is said beside the coin: "64%" and "left", or what was used where nothing limits it. */
   number: string;
   words: string;
-  /** How much of the bar is filled, from 0 to 1: what is left of a plan, or used of a budget. */
+  /** How much is left of the plan or budget, from 0 to 1, or null without either. */
   share: number | null;
   state: "fine" | "low" | "out";
+}
+
+/** The part that is left, as a whole percentage. Rounded down, but never to 0 while some is left. */
+export function percentLeft(share: number): string {
+  if (share > 0 && share < 0.01) return "Under 1%";
+  // The small addition keeps 0.29 * 100 = 28.999999999999996 from becoming 28.
+  return `${Math.floor(share * 100 + 1e-9)}%`;
 }
 
 /** Under a fifth of the plan is low. */
@@ -54,21 +61,17 @@ const LOW = 0.2;
 
 export function meterOf(usage: Usage, budget: number | null): Meter {
   if (usage.included !== null && usage.left !== null) {
-    const share = Math.min(usage.left / (usage.included + usage.extra), 1);
+    const share = Math.min(Math.max(usage.left / (usage.included + usage.extra), 0), 1);
     return {
-      number: amountLeft(usage.left),
-      words: "credits left",
+      number: percentLeft(share),
+      words: "left",
       share,
       state: usage.left <= 0 ? "out" : usage.left < usage.included * LOW ? "low" : "fine",
     };
   }
-  const share = budget === null ? null : Math.min(usage.used / budget, 1);
-  return {
-    number: amount(usage.used),
-    words: budget === null ? "credits used" : `of ${amount(budget)} credits`,
-    share,
-    state: share === null || share < 1 - LOW ? "fine" : share < 1 ? "low" : "out",
-  };
+  if (budget === null) return { number: amount(usage.used), words: "credits used", share: null, state: "fine" };
+  const share = Math.max((budget - usage.used) / budget, 0);
+  return { number: percentLeft(share), words: "left", share, state: share <= 0 ? "out" : share <= LOW ? "low" : "fine" };
 }
 
 const DAY = 86_400_000;

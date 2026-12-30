@@ -665,18 +665,6 @@ export interface Memory {
   reading_notes: string;
 }
 
-/** What the AI calls on a paper cost, in US dollars, from the tokens each really used. */
-export interface PaperCost {
-  credits: number;
-  usd_per_credit: number | null;
-  calls: number;
-  /** Calls left out of the cost, because their model's price is not known. */
-  unpriced_calls: number;
-  tasks: Array<{ task: string; model: string; calls: number; credits: number | null; on_plan?: boolean }>;
-  /** Every paper worked on since costs began to be counted. */
-  library: { papers: number; credits: number };
-}
-
 /** What is being worked out for a paper now. */
 export interface Prep {
   /** What is being written, and how far it has got. */
@@ -1584,7 +1572,6 @@ export const client = {
   prep: (paperId: string) => request<Prep>(`/papers/${paperId}/prep`),
   /** The paper is still open: keeps the AI from forgetting it, which would make the next answer slow and dear. */
   keepReady: (paperId: string) => request<void>(`/papers/${paperId}/keep-ready`, { method: "POST" }),
-  cost: (paperId: string) => request<PaperCost>(`/papers/${paperId}/cost`),
   updateMemory: (paperId: string, notes: string) =>
     request<Memory>(`/papers/${paperId}/memory`, json("PUT", { notes })),
 

@@ -11,7 +11,11 @@ import { CoinIcon } from "./icons";
 
 const CreditsDialog = laterComponent(() => import("./credits-dialog").then((code) => code.CreditsDialog));
 
-/** The credits left this month, or used where nothing limits them. Opens where they went. */
+/**
+ * How much of this month's usage is left, as a percentage. Without a plan or a budget there is
+ * nothing to take a percentage of: the sidebar then says what was used, and the reader's bar
+ * (compact) shows nothing. Opens where the credits went.
+ */
 export function CreditMeter({ compact = false }: { compact?: boolean }) {
   const usage = useCredits();
   const budget = useBudget();
@@ -19,6 +23,8 @@ export function CreditMeter({ compact = false }: { compact?: boolean }) {
   const [open, setOpen] = useState(false);
   if (!usage) return null;
   const meter = meterOf(usage, budget);
+  const limited = meter.share !== null;
+  if (compact && !limited) return null;
   return (
     <>
       <button
@@ -26,18 +32,17 @@ export function CreditMeter({ compact = false }: { compact?: boolean }) {
         className={`${compact ? "barButton" : "navLink"} creditMeter ${meter.state}`}
         onClick={() => setOpen(true)}
         aria-haspopup="dialog"
-        aria-label={`${meter.number} ${meter.words} this month. See where they went.`}
-        title={compact ? `${meter.number} ${meter.words} this month` : undefined}
+        aria-label={limited ? `${meter.number} of this month’s AI usage left. See where it went.` : `${meter.number} ${meter.words} this month. See where they went.`}
+        title={compact ? `${meter.number} of this month’s AI usage left` : undefined}
       >
         <CoinIcon />
         <span className="creditCount">
-          <strong>{meter.number}</strong>
-          {!compact && ` ${meter.words}`}
+          <strong>{meter.number}</strong> {meter.words}
         </span>
-        {gain !== null && (
+        {/* Credits beside a percentage would be two units in one place. */}
+        {gain !== null && !limited && (
           <span className="creditGain" key={gain}>
-            {usage.left === null ? "+" : "−"}
-            {amount(gain)}
+            +{amount(gain)}
           </span>
         )}
         {!compact && meter.share !== null && <CreditBar share={meter.share} />}
