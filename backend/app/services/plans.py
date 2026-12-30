@@ -10,6 +10,9 @@ anything, and stay until they are used. Everyone on Free together has a limit to
 A paid plan's month starts on the day and at the time the plan did, as that is when it is paid for:
 a month from the 1st would let someone use two months' credits on one payment. Free's starts on the
 1st.
+
+A trial is a free month of Pro, once per person, with all that Pro includes. Nothing has to run
+when it ends: from then on its owner counts as being on Free (_plan_now).
 """
 
 import logging
@@ -28,7 +31,7 @@ from sqlalchemy.orm import aliased
 from app.ai.base import AILimitError, Allowance
 from app.core.config import Settings
 from app.core.viewer import viewer_id
-from app.db.models import AICall, Paper, PaperStart, TeamMember, UsedAllowance, User
+from app.db.models import AICall, Paper, PaperStart, TeamMember, UsedAllowance, UsedTrial, User
 from app.services.free_limits import FreeLeft, add_free_use, free_left
 
 logger = logging.getLogger(__name__)
@@ -51,7 +54,8 @@ class Plan:
     budget_usd: float
     # Whether an answer that has begun is finished when the credits run out during it.
     finishes: bool = True
-    # Whether nobody pays us for it, so that it counts towards what Free may cost altogether.
+    # Whether anyone can have it without paying, so that it counts towards what
+    # Free may cost altogether.
     on_us: bool = False
     # Whether people can still get it. Those already on one that isn't offered keep it.
     offered: bool = True
@@ -64,17 +68,19 @@ class Plan:
 PLANS = {
     "free": Plan("Free", 5, 2.00, finishes=False, on_us=True),
     "plus": Plan("Plus", 30, 5.25, offered=False),
-    "pro": Plan("Pro", 35, 10.35),
-    "max": Plan("Max", 175, 44.40),
-    "enterprise": Plan("Enterprise", 100, 38.10),
+    "pro": Plan("Pro", 35, 10.00),
+    "max": Plan("Max", 175, 48.00),
+    "team": Plan("Team", 100, 38.10),
 }
+# The free month of Pro, which nobody pays for. To make it smaller, give it its own budget_usd.
+PLANS["trial"] = replace(PLANS["pro"], label="Pro trial", offered=False)
 
 
 class UsageOut(BaseModel):
     """What is used this month: by the viewer, or by their whole team where it shares a plan."""
 
     papers: int
-    # How many people share the allowance: more than one in a team on Enterprise.
+    # How many people share the allowance: more than one on the Team plan.
     people: int = 1
     used: float
     # Null where nothing is limited, and so are the rest.
@@ -85,6 +91,8 @@ class UsageOut(BaseModel):
     extra: float = 0
     left: float | None = None
     renews_at: datetime | None = None
+    # Whether this is a trial, which ends then instead.
+    trial: bool = False
     # What a credit is worth in dollars, for someone who pays the AI's maker themselves.
     usd_per_credit: float | None = None
 
@@ -149,14 +157,39 @@ def month_of(now: datetime, since: datetime | None = None) -> tuple[datetime, da
     return _months_on(since, months), _months_on(since, months + 1)
 
 
+def _plan_now(user: User, now: datetime) -> tuple[str, datetime | None]:
+    """The plan someone is on, and when it began if its months are counted from there."""
+    if user.plan == "trial" and (user.plan_since is None or _months_on(user.plan_since, 1) <= now):
+        return "free", None
+    return user.plan, user.plan_since
+
+
+async def start_trial(session: AsyncSession, user: User, now: datetime) -> bool:
+    """Gives someone their free month of Pro, unless they have had it or a paid plan, also with an
+    account that they deleted. Does not commit. Only app.set_plan calls this, so trials are not part
+    of what Free may cost altogether. Once there are payments, call it when someone has given
+    a card that no other account had a trial with: without one, every made-up account would get a
+    month."""
+    if user.trial_used or user.plan != "free":
+        return False
+    if user.mailbox and await session.scalar(
+        select(UsedTrial.mailbox).where(UsedTrial.mailbox == user.mailbox)
+    ):
+        return False
+    user.plan, user.plan_since, user.trial_used = "trial", now, True
+    return True
+
+
 def change_plan(user: User, plan: str, now: datetime) -> None:
-    """Puts someone on another plan. Going from Free to a paid one starts a month, with all of its
-    credits. Between paid ones the month goes on and what was used in it still counts, so that
-    nobody gets a second set for one payment."""
+    """Puts someone on another plan, other than the trial (start_trial). Going from Free or a trial
+    to a paid one starts a month, with all of its credits. Between paid ones the month goes on and
+    what was used in it still counts, so that nobody gets a second set for one payment."""
     if plan == "free":
         user.plan_since = None
-    elif user.plan == "free":
-        user.plan_since = now
+    else:
+        if user.plan in ("free", "trial"):
+            user.plan_since = now
+        user.trial_used = True
     user.plan = plan
 
 
@@ -209,23 +242,22 @@ class _Share:
 
 
 async def _share(session: AsyncSession, user: User) -> _Share:
-    """A team whose owner is on Enterprise has one allowance together: so much for each member,
-    whoever uses it, in the months of the owner's plan."""
+    """A team whose owner is on the Team plan has one allowance together: so much for each
+    member, whoever uses it, in the months of the owner's plan."""
     now = datetime.now(UTC)
     owner, me = aliased(TeamMember), aliased(TeamMember)
     found = await session.execute(
         select(me.team_id, User.plan_since)
         .join(owner, owner.team_id == me.team_id)
         .join(User, User.id == owner.user_id)
-        .where(me.user_id == user.id, owner.role == "owner", User.plan == "enterprise")
+        .where(me.user_id == user.id, owner.role == "owner", User.plan == "team")
         .order_by(me.joined_at, me.team_id, owner.joined_at, owner.user_id)
         .limit(1)
     )
     team = found.first()
     if team is None:
-        share = _Share(
-            PLANS[user.plan], [user.id], *month_of(now, user.plan_since), user.plan_since
-        )
+        name, since = _plan_now(user, now)
+        share = _Share(PLANS[name], [user.id], *month_of(now, since), since)
         if share.free and user.mailbox:
             before = await session.scalar(
                 select(UsedAllowance).where(
@@ -241,7 +273,7 @@ async def _share(session: AsyncSession, user: User) -> _Share:
             await session.scalars(select(TeamMember.user_id).where(TeamMember.team_id == team_id))
         ).all()
     )
-    each = PLANS["enterprise"]
+    each = PLANS["team"]
     plan = Plan(each.label, each.papers * len(members), each.budget_usd * len(members))
     return _Share(plan, members, *month_of(now, since), since)
 
@@ -252,12 +284,15 @@ async def _used_of(session: AsyncSession, share: _Share) -> tuple[int, float]:
 
 
 async def remember_use(session: AsyncSession, user: User) -> None:
-    """Before an account is deleted: keep what it used of Free this month. Does not commit."""
+    """Before an account is deleted: keep what it used of Free this month, and
+    for good that it had its trial. Does not commit."""
     await session.execute(
         delete(UsedAllowance).where(UsedAllowance.until <= datetime.now(UTC)),
     )
     if user.mailbox is None:
         return
+    if user.trial_used:
+        await session.merge(UsedTrial(mailbox=user.mailbox))
     share = await _share(session, user)
     papers, spent = await _used_of(session, share)
     if share.free and (papers or spent):
@@ -294,6 +329,7 @@ async def month_so_far(session: AsyncSession, settings: Settings) -> UsageOut:
         extra=round(user.extra_credits, 2),
         left=round(max(plan.credits - used, 0) + user.extra_credits, 2),
         renews_at=share.after,
+        trial=plan is PLANS["trial"],
     )
 
 
@@ -325,7 +361,8 @@ async def history(session: AsyncSession, offset: timedelta) -> HistoryOut:
             papers[paper_id] += cost
         # The month is counted in UTC, so its first hours can be the day before for the viewer.
         days[max((at + offset).date(), start.date())] += cost
-    own_plan = await session.scalar(select(User.plan).where(User.id == viewer_id()))
+    viewer = await session.get(User, viewer_id())
+    own_plan = _plan_now(viewer, datetime.now(UTC))[0] if viewer else None
     titles = {
         paper_id: title
         for paper_id, title in await session.execute(
@@ -406,12 +443,17 @@ class PlanLimits:
             plan = share.plan
             papers, spent = await _used_of(session, share)
             renews = f"{share.after:%B} {share.after.day}"
+            trial = plan is PLANS["trial"]
             extra = user.extra_credits > 0
             if spent >= plan.budget_usd and not extra:
                 whose = "Your team has" if len(share.people) > 1 else "You have"
+                used_up = f"{whose} used all {plan.credits:,} credits of the {plan.label}"
                 raise AILimitError(
-                    f"{whose} used all {plan.credits:,} credits of the {plan.label} plan this "
-                    f"month. They start again on {renews}. Your papers and notes stay open to you."
+                    f"{used_up}, which ends on {renews}. Then you are on Free, whose credits start "
+                    "again on the 1st of each month. Your papers and notes stay open to you."
+                    if trial
+                    else f"{used_up} plan this month. They start again on {renews}. Your papers "
+                    "and notes stay open to you."
                 )
             pool = None
             # Extra credits were given to this person, so they don't wait for the others.
@@ -428,6 +470,12 @@ class PlanLimits:
             ):
                 return allowance
             if papers >= plan.papers and not extra:
+                if trial:
+                    raise AILimitError(
+                        f"The AI has worked on {plan.papers} new papers, as many as your "
+                        f"{plan.label} includes. The trial ends on {renews}, and then you are on "
+                        "Free. Until then the AI still answers about papers it has worked on."
+                    )
                 raise AILimitError(
                     f"The AI has worked on {plan.papers} new papers this month, as many as your "
                     f"{plan.label} plan includes. It can take on new ones from {renews}, and "

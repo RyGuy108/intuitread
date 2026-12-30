@@ -423,17 +423,19 @@ def test_merging_copies_keeps_what_is_shared(client: TestClient, ask: Ask, lab: 
     assert [(n["text"], n["note_id"]) for n in here["notes"]] == [("Bo's take", second)]
 
 
-def test_a_team_on_enterprise_shares_its_allowance(client: TestClient, ask: Ask, lab: Json) -> None:
-    put_on_plan(client, lab["ada"], "enterprise")
+def test_a_team_on_the_team_plan_shares_its_allowance(
+    client: TestClient, ask: Ask, lab: Json
+) -> None:
+    put_on_plan(client, lab["ada"], "team")
     client.app.state.settings.app_env = AppEnvironment.PRODUCTION  # type: ignore[attr-defined]
     token = client.cookies["intuitread_session"]
     usage = client.get(
         f"{API}/account/usage", headers={"Cookie": f"intuitread_session={token}"}
     ).json()
-    assert (usage["plan"], usage["papers_included"], usage["people"]) == ("Enterprise", 200, 2)
+    assert (usage["plan"], usage["papers_included"], usage["people"]) == ("Team", 200, 2)
 
 
-def test_a_team_on_enterprise_has_the_months_of_its_owners_plan(
+def test_a_team_on_the_team_plan_has_the_months_of_its_owners_plan(
     client: TestClient, ask: Ask, lab: Json
 ) -> None:
     state = client.app.state  # type: ignore[attr-defined]
@@ -441,7 +443,7 @@ def test_a_team_on_enterprise_has_the_months_of_its_owners_plan(
 
     async def change() -> None:
         async with state.session_factory() as session:
-            change_plan(await session.get_one(User, lab["ada"]), "enterprise", joined)
+            change_plan(await session.get_one(User, lab["ada"]), "team", joined)
             change_plan(await session.get_one(User, lab["bo"]), "pro", joined - timedelta(days=3))
             await session.commit()
 
