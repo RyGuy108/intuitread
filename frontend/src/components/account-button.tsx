@@ -3,14 +3,14 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 
-import { initials, setAccount, signedOut, useAccount } from "@/lib/account";
+import { initials, noticeRead, setAccount, signedOut, useAccount } from "@/lib/account";
 import { client } from "@/lib/api";
 
 import { AccountDialog } from "./account-dialog";
 import { Dialog } from "./dialog";
 import { PersonIcon } from "./icons";
 import { Menu } from "./menu";
-import { SignUpForm } from "./sign-in";
+import { Notice, SignUpForm } from "./sign-in";
 
 /** Making the first account of this copy of IntuitRead, which takes over the library in it. */
 export function CreateAccountForm({ onCancel, onDone }: { onCancel: () => void; onDone: () => void }) {
@@ -37,8 +37,14 @@ export function CreateAccountForm({ onCancel, onDone }: { onCancel: () => void; 
 /** Who is signed in, at the foot of the sidebar; or making an account, where there is none. */
 export function AccountButton() {
   const account = useAccount();
-  const [open, setOpen] = useState<"create" | "settings" | null>(null);
+  const [chosen, setOpen] = useState<"create" | "settings" | null>(null);
   if (!account || (!account.user && !account.available)) return null;
+  // Back from Google with something to say.
+  const open = chosen ?? (account.notice ? (account.user ? "settings" : "create") : null);
+  const close = () => {
+    setOpen(null);
+    noticeRead();
+  };
 
   return (
     <>
@@ -69,12 +75,13 @@ export function AccountButton() {
       {/* On a narrow window the sidebar slides, and would carry a popup inside it along. */}
       {open === "create" &&
         createPortal(
-          <Dialog title="Create an account" className="folderDialog" onClose={() => setOpen(null)}>
-            <CreateAccountForm onCancel={() => setOpen(null)} onDone={() => setOpen("settings")} />
+          <Dialog title="Create an account" className="folderDialog" onClose={close}>
+            <Notice />
+            <CreateAccountForm onCancel={close} onDone={() => setOpen("settings")} />
           </Dialog>,
           document.body,
         )}
-      {open === "settings" && account.user && createPortal(<AccountDialog account={account} user={account.user} onClose={() => setOpen(null)} />, document.body)}
+      {open === "settings" && account.user && createPortal(<AccountDialog account={account} user={account.user} onClose={close} />, document.body)}
     </>
   );
 }

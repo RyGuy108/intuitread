@@ -24,6 +24,7 @@ HOSTED: dict[str, Any] = {
     "own_model_enabled": False,
     "database_url": "postgresql+asyncpg://intuitread:long-and-random@database/intuitread",
     "cors_origins": ["https://read.example.org"],
+    "sign_ups": SignUps.INVITED,
 }
 
 
@@ -35,6 +36,8 @@ HOSTED: dict[str, Any] = {
         ({"database_url": "postgresql+asyncpg://intuitread:intuitread@db/x"}, "password"),
         ({"cors_origins": ["http://read.example.org"]}, "https"),
         ({"smtp_host": "mail.example.org"}, "MAIL_FROM"),
+        ({"sign_ups": SignUps.OPEN}, "SMTP_HOST"),
+        ({"google_client_id": "app-id"}, "GOOGLE_CLIENT_SECRET"),
     ],
 )
 def test_it_does_not_start_while_unsafe(
@@ -96,7 +99,7 @@ def test_only_invited_people_make_an_account(client: TestClient) -> None:
 
 
 def test_a_forgotten_password(client: TestClient, mail: Sent) -> None:
-    sign_up(client, ADA)
+    sign_up(client, ADA | {"invitation": invite(client, "ada@example.org")})
     client.cookies.clear()
     assert client.get(f"{API}/account").json()["sends_mail"]
     for email in ("ada@example.org", "nobody@example.org"):
@@ -109,7 +112,7 @@ def test_a_forgotten_password(client: TestClient, mail: Sent) -> None:
 
 
 def test_nobody_is_sent_many_emails(client: TestClient, mail: Sent) -> None:
-    sign_up(client, ADA)
+    sign_up(client, ADA | {"invitation": invite(client, "ada@example.org")})
     asked = [
         client.post(f"{API}/account/forgot", json={"email": ADA["email"]}).status_code
         for _ in range(4)

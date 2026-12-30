@@ -39,7 +39,8 @@ export async function loadAccount(): Promise<void> {
 /** Nobody is signed in any more: here, or in another tab. */
 export function signedOut(): void {
   setAccount({
-    ...(current ?? { available: true, invited_only: false, sends_mail: false }),
+    ...(current ?? { available: true, invited_only: false, sends_mail: false, google: false }),
+    notice: null,
     on: true,
     user: null,
     takes_over: false,
@@ -48,6 +49,11 @@ export function signedOut(): void {
   });
 }
 whenSignedOut(signedOut);
+
+/** What Google said has been read. */
+export function noticeRead(): void {
+  if (current?.notice) setAccount({ ...current, notice: null });
+}
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);

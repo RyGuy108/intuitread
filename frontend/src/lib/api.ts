@@ -145,6 +145,17 @@ export interface Person {
   id: string;
   name: string;
   email: string | null;
+  /** False for someone who only signs in with Google. */
+  has_password: boolean;
+  /** The address of the Google account they can sign in with. */
+  google: string | null;
+}
+
+/** Where someone is signed in. */
+export interface OpenBrowser {
+  name: string;
+  last_used: string;
+  this_one: boolean;
 }
 
 export interface Account {
@@ -163,6 +174,12 @@ export interface Account {
   invited_only: boolean;
   /** A link for a forgotten password can be emailed. */
   sends_mail: boolean;
+  /** People can sign in with Google. */
+  google: boolean;
+  /** Set when a code was sent to the address given; goes back with the code. */
+  email_check?: string | null;
+  /** How it went with Google, told once. */
+  notice?: string | null;
 }
 
 /** What someone has used of the AI this month. */
@@ -1370,6 +1387,15 @@ export const client = {
   signUp: (body: { name: string; email: string; password: string; invitation?: string }) =>
     request<Account>("/account/sign-up", json("POST", body)),
   signIn: (body: { email: string; password: string }) => request<Account>("/account/sign-in", json("POST", body)),
+  /** Finish a new account, or a change of address, with the code that was emailed. */
+  checkEmail: (ticket: string, code: string) => request<Account>("/account/email-check", json("POST", { ticket, code })),
+  changeEmail: (email: string, password: string) => request<Account>("/account/email", json("POST", { email, password })),
+  /** Where to send the browser to sign in with Google, and the page to come back to. */
+  startGoogle: (body: { to: string; invitation?: string }) => request<{ url: string }>("/account/google/start", json("POST", body)),
+  connectGoogle: (password: string) => request<{ url: string }>("/account/google/connect", json("POST", { password })),
+  disconnectGoogle: () => request<Account>("/account/google/disconnect", { method: "POST" }),
+  browsers: () => request<OpenBrowser[]>("/account/browsers"),
+  signOutOthers: () => request<void>("/account/sign-out-others", { method: "POST" }),
   signOut: () => request<void>("/account/sign-out", { method: "POST" }),
   resetPassword: (token: string, password: string) =>
     request<Account>("/account/reset", json("POST", { token, password })),
