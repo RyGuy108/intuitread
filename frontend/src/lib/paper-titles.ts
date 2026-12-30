@@ -18,7 +18,9 @@ export function refreshPaperTitles(): Promise<void> {
       titles = papers.map(({ id, title }) => ({ id, title }));
       listeners.forEach((listener) => listener());
     })
-    .catch(() => undefined);
+    .catch(() => {
+      loading = null; // asked again by the next one that needs them
+    });
   return loading;
 }
 
