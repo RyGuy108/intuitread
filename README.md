@@ -99,8 +99,8 @@ Open **AI model** at the bottom of the library's sidebar, or click the model's n
   | --- | --- | --- |
   | Background reading notes | The cheapest | Medium |
   | Guide, summary, Explain, questions, Find, Ask this folder, comparing your summary, changing your library | For reading papers | Medium |
-  | Connect | For reading papers | Low |
   | Check a draft | For reading papers | Low to pick out the claims, medium to check them |
+  | Connect | For reading papers | Low |
   | Rating papers in a literature review | The cheapest, then the one for harder work | Low |
   | Planning a review | For harder work | Medium |
   | Reading maps, the themes of a review | For reading papers | Medium |

@@ -40,11 +40,11 @@ import { useOnReturn } from "@/lib/use-on-return";
 
 import { ArrowRight, BookIcon, Check, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, RouteIcon, Search, Trash } from "./icons";
 import { Answer } from "./answer";
+import { ConnectView } from "./connect-view";
 import { ChangesList } from "./changes-made";
 import { Citations } from "./citations";
 import { CiteTools } from "./cite-tools";
 import { CitedPassageView } from "./cited-passage";
-import { ConnectView } from "./connect-view";
 import { CompareTake } from "./compare-take";
 import { ConceptHelp, LookUpForm, TermList, TermMeaning, TermText, useConcept } from "./concept-help";
 import { FeatureLink } from "./feature-link";
