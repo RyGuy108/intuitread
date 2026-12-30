@@ -4,7 +4,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 
 import { amount, inCredits, meterOf } from "@/lib/credit-text";
-import { useCounted, useCredits, useGain, useBudget } from "@/lib/credits";
+import { useBudget, useCredits, useGain } from "@/lib/credits";
 import { laterComponent } from "@/lib/later";
 
 import { CoinIcon } from "./icons";
@@ -55,21 +55,6 @@ export function CreditBar({ share }: { share: number }) {
   return (
     <span className="creditBar" aria-hidden>
       <span style={{ width: `${share * 100}%` }} />
-    </span>
-  );
-}
-
-/** About what something will use, beside the button that starts it. */
-export function CreditHint({ credits }: { credits: number }) {
-  const usage = useCredits();
-  const counted = useCounted();
-  if (!usage || !counted) return null;
-  const short = usage.left !== null && usage.left < credits;
-  return (
-    <span className={`creditHint ${short ? "short" : ""}`}>
-      <CoinIcon />
-      About {inCredits(credits)}
-      {short && `, and you have ${amount(Math.max(usage.left ?? 0, 0))} left`}
     </span>
   );
 }

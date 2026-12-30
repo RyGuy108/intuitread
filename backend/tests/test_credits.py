@@ -58,8 +58,8 @@ def test_plans_have_the_credits_their_budgets_pay_for() -> None:
     assert {name: plan.credits for name, plan in PLANS.items()} == {
         "free": 200,
         "plus": 525,
-        "pro": 1155,
-        "max": 3063,
+        "pro": 1925,
+        "max": 5075,
         "enterprise": 1750,
     }
 

@@ -21,11 +21,6 @@ const TASKS: Record<string, string> = {
 };
 export const taskName = (task: string): string => TASKS[task] ?? task;
 
-/** About how many credits things use with the recommended models. From runs on real papers: the
- * Guide and summary averaged $0.163 together, and five questions $0.184. The review was timed on
- * real searches with a stand-in for the AI. */
-export const TYPICAL = { guide: 8, summary: 8, question: 4, review: 15 } as const;
-
 const WHOLE = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const TENTHS = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 
