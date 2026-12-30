@@ -1506,26 +1506,38 @@ function MemoryView({ paper, onBack }: { paper: Paper; onBack: () => void }) {
   const [markdown, setMarkdown] = useState<string | null>(null);
   const [readingNotes, setReadingNotes] = useState("");
   const [notes, setNotes] = useState("");
-  const [saved, setSaved] = useState("");
+  // Null until the saved notes are here: before that, saving would replace them unseen.
+  const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Kept in this browser until saved, the way an unsaved summary is.
+  const draft = `${paper.id}.memory`;
 
   useEffect(() => {
     client.memory(paper.id).then(
       (memory) => {
         setMarkdown(memory.markdown);
         setReadingNotes(memory.reading_notes);
-        setNotes(memory.notes);
+        // Something may have been typed while this was loading.
+        setNotes((typed) => bothSummaries(unsavedSummary(draft, memory.notes), typed));
         setSaved(memory.notes);
       },
       (caught: Error) => setError(caught.message),
     );
-  }, [paper.id]);
+  }, [paper.id, draft]);
+
+  useEffect(() => {
+    if (saved !== null) keepSummary(draft, notes, saved);
+  }, [draft, notes, saved]);
 
   function save() {
+    if (saved === null) return;
     client.updateMemory(paper.id, notes).then(
       (memory) => {
+        setError(null);
         setMarkdown(memory.markdown);
         setSaved(memory.notes);
+        // Saved without the blank lines around it; what was typed meanwhile stays.
+        setNotes((now) => (now === notes ? memory.notes : now));
       },
       (caught: Error) => setError(caught.message),
     );
@@ -1556,10 +1568,10 @@ function MemoryView({ paper, onBack }: { paper: Paper; onBack: () => void }) {
         onSubmit={save}
       />
       <div className="panelActions">
-        <button className="button primary" disabled={notes === saved} onClick={save}>
+        <button className="button primary" disabled={saved === null || notes === saved} onClick={save}>
           Save notes
         </button>
-        {notes !== saved && <span className="hint">Unsaved</span>}
+        {saved !== null && notes !== saved && <span className="hint">Not saved yet. Kept in this browser until you save.</span>}
       </div>
       {readingNotes && (
         <details className="memoryFile">
