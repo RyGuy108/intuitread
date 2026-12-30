@@ -27,7 +27,8 @@ import {
 } from "@/lib/api";
 import { TYPICAL } from "@/lib/credit-text";
 import { AttachmentError, MAX_ATTACHMENTS, readAttachment } from "@/lib/attachments";
-import { dropDraft, highlightDraft, keepDraft, marginDraft, readDraft } from "@/lib/drafts";
+import { isComposing } from "@/lib/composing";
+import { dropDraft, highlightDraft, keepDraft, keepSummary, marginDraft, readDraft, unsavedSummary } from "@/lib/drafts";
 import { ENTRY_TYPES, entryType } from "@/lib/citation";
 import type { CitedPlace } from "@/lib/cited-passage";
 import type { Selected } from "@/lib/connect";
@@ -97,11 +98,16 @@ interface QueuedTurn extends PendingTurn {
   id: string;
 }
 
+/** One that got no answer, kept so that the reader need not write it again. */
+export interface FailedTurn extends QueuedTurn {
+  reason: string;
+}
+
 export interface ChatState {
   messages: ChatMessage[];
   /** Requests without an answer yet, in order. The first is being answered; the rest wait. */
   queue: QueuedTurn[];
-  error: string | null;
+  failed: FailedTurn[];
   /** Snipped images by message id, kept for this visit only (they are not stored). */
   images: Record<string, string>;
 }
@@ -139,13 +145,17 @@ interface SidePanelProps {
   onAsk: (question: string, options?: AskOptions) => void;
   /** Cite searches waiting for their sentences. */
   citing: string[];
-  citeError: string | null;
+  /** Searches that failed, with what went wrong. */
+  citeFailed: Array<{ question: string; reason: string }>;
   onCite: (question: string, fresh?: boolean) => void;
+  onCiteDropped: (question: string) => void;
   /** Show the paper's matching passages while a question is typed. */
   passagesFirst: boolean;
   /** Take a Cite answer into a question, attached to the next question or Explain. */
   onFollowUp: (question: string, citations: Citation[]) => void;
   onCancelQueued: (id: string) => void;
+  onRetry: (id: string) => void;
+  onFailedDropped: (id: string) => void;
   /** What the AI changed in the library for a message was taken back. */
   onChangesUndone: (messageId: string, changes: ChangesMade) => void;
   /** How far IntuitRead has read the paper ahead of questions. */
@@ -164,7 +174,7 @@ interface SidePanelProps {
   /** Go to a page, and flash the quoted sentence on it when there is one. */
   onJump: (page: number, quote?: string, pageEnd?: number | null) => void;
   /** Save the reader's summary; resolves to whether the server has it. */
-  onSummary: (summary: string) => Promise<boolean>;
+  onSummary: (summary: string, retrying?: boolean) => Promise<boolean>;
   /** Save why the paper was saved; rejects when it can't be. */
   onWhySaved: (note: string) => Promise<unknown>;
   /** The team folders this paper is in. Without any there is no Team tab. */
@@ -491,11 +501,14 @@ function WhySaved({ paper, onSave }: { paper: Paper; onSave: (note: string) => P
 
 function OverviewPanel({ paper, level, onTab, onSummary, onWhySaved, onJump, onStatus, onEditDetails }: SidePanelProps) {
   const openFolds = useOpenFolds();
-  const [text, setText] = useState(paper.summary);
+  // What was typed here before and never reached the server is saved now.
+  const [text, setText] = useState(() => unsavedSummary(paper.id, paper.summary));
   const [saveState, setSaveState] = useState<"saved" | "editing" | "failed">("saved");
+  // What the server has.
   const saved = useRef(paper.summary);
+  const saving = useRef(false);
 
-  // The newest text and save function, for saving on the way out.
+  // The newest text and save function, for saving later and on the way out.
   const latest = useRef(text);
   const save = useRef(onSummary);
   useEffect(() => {
@@ -503,33 +516,64 @@ function OverviewPanel({ paper, level, onTab, onSummary, onWhySaved, onJump, onS
     save.current = onSummary;
   }, [text, onSummary]);
 
+  /** Sends the newest text, one request at a time, so that an older one never arrives last. */
+  const push = useCallback(
+    async (retrying = false) => {
+      if (saving.current) return;
+      saving.current = true;
+      let ok = true;
+      while (ok && latest.current !== saved.current) {
+        const sent = latest.current;
+        ok = await save.current(sent, retrying);
+        if (ok) {
+          saved.current = sent;
+          keepSummary(paper.id, latest.current, sent);
+        }
+      }
+      saving.current = false;
+      setSaveState(ok ? "saved" : "failed");
+    },
+    [paper.id],
+  );
+
   useEffect(() => {
-    if (text === saved.current) return;
+    // Kept in this browser until the server has it.
+    keepSummary(paper.id, text, saved.current);
+    if (text === saved.current && !saving.current) return setSaveState("saved");
     setSaveState("editing");
-    const timer = setTimeout(() => {
-      saved.current = text;
-      void onSummary(text).then((ok) => {
-        // Typing may have gone on meanwhile; only the latest text decides what is shown.
-        if (saved.current !== text || latest.current !== text) return;
-        setSaveState(ok ? "saved" : "failed");
-      });
-    }, 800);
+    const timer = setTimeout(() => void push(), 800);
     return () => clearTimeout(timer);
-  }, [text, onSummary]);
+  }, [text, paper.id, push]);
+
+  // When the server can't be reached, it is tried again until it can.
+  useEffect(() => {
+    if (saveState !== "failed") return;
+    const retry = () => void push(true);
+    const timer = setInterval(retry, 10_000);
+    window.addEventListener("online", retry);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", retry);
+    };
+  }, [saveState, push]);
 
   // Leaving the tab, the panel or the paper before that moment has passed saves right away.
   useEffect(() => {
     const flush = () => {
-      if (latest.current === saved.current) return;
-      saved.current = latest.current;
-      void save.current(latest.current);
+      const last = latest.current;
+      if (last === saved.current) return;
+      void save.current(last).then((ok) => {
+        if (!ok) return;
+        saved.current = last;
+        keepSummary(paper.id, latest.current, last);
+      });
     };
     window.addEventListener("pagehide", flush);
     return () => {
       window.removeEventListener("pagehide", flush);
       flush();
     };
-  }, []);
+  }, [paper.id]);
 
   const byline = [
     paper.authors.length
@@ -680,7 +724,7 @@ function OverviewPanel({ paper, level, onTab, onSummary, onWhySaved, onJump, onS
                 </>
               ) : null
             ) : saveState === "failed" ? (
-              "Not saved"
+              "Not saved yet. Trying again…"
             ) : (
               "Saving…"
             )}
@@ -891,6 +935,46 @@ function AnswerInProgress({ turn, answer, onGrow }: { turn: QueuedTurn; answer: 
   );
 }
 
+/** What was asked: a question, or a passage or picture to explain. */
+function TurnRequest({ turn, onJump }: { turn: PendingTurn; onJump: (page: number) => void }) {
+  if (turn.kind === "explain")
+    return (
+      <ExplainRequestCard
+        label={turn.label ?? "Passage"}
+        page={turn.page}
+        source={turn.text}
+        image={turn.image}
+        question={turn.question}
+        onJump={onJump}
+      />
+    );
+  return (
+    <>
+      {turn.focus && <blockquote className="sourceText">{clip(turn.focus, 400)}</blockquote>}
+      <p>{turn.text}</p>
+      <AttachmentChips names={turn.attachments ?? []} />
+    </>
+  );
+}
+
+function NoAnswer({ reason, onRetry, onDrop }: { reason: string; onRetry: () => void; onDrop: () => void }) {
+  return (
+    <>
+      <p className="error" role="alert">
+        {reason}
+      </p>
+      <p className="turnStatus">
+        <button type="button" className="textButton" onClick={onRetry}>
+          Try again
+        </button>
+        <button type="button" className="textButton" onClick={onDrop}>
+          Remove
+        </button>
+      </p>
+    </>
+  );
+}
+
 /** How far a marker in the chat is hidden below the question box, which covers the panel's end. */
 function hiddenBelow(marker: Element): number {
   const chat = marker.closest(".chatPanel");
@@ -951,10 +1035,13 @@ function AskPanel({
   onClearAttached,
   onAsk,
   citing,
-  citeError,
+  citeFailed,
   onCite,
+  onCiteDropped,
   onFollowUp,
   onCancelQueued,
+  onRetry,
+  onFailedDropped,
   onChangesUndone,
   onExplainAttached,
   onClearChat,
@@ -985,7 +1072,7 @@ function AskPanel({
   const fileInput = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
-  const { queue, error, images, messages } = chat;
+  const { queue, failed, images, messages } = chat;
   const busy = queue.length > 0;
   const cite = askMode === "cite";
   const hasAttached = attached !== null || attachedImage !== null;
@@ -996,7 +1083,7 @@ function AskPanel({
   useEffect(() => {
     onChange(requests > lastRequests.current);
     lastRequests.current = requests;
-  }, [messages.length, requests, onChange]);
+  }, [messages.length, requests, failed.length, citeFailed.length, onChange]);
 
   useEffect(() => {
     box.current?.focus();
@@ -1079,7 +1166,7 @@ function AskPanel({
         </p>
       )}
       <div className="messages" aria-live="polite">
-        {messages.length === 0 && !busy && citing.length === 0 && (
+        {messages.length === 0 && !busy && citing.length + failed.length + citeFailed.length === 0 && (
           <div className="emptyPanel">
             <h2>Ask about this paper</h2>
             <p>
@@ -1163,22 +1250,7 @@ function AskPanel({
         {queue.map((turn, index) => (
           <Fragment key={turn.id}>
           <div className={`message user ${turn.kind} queued ${index === 0 ? "active" : "waiting"}`}>
-            {turn.kind === "explain" ? (
-              <ExplainRequestCard
-                label={turn.label ?? "Passage"}
-                page={turn.page}
-                source={turn.text}
-                image={turn.image}
-                question={turn.question}
-                onJump={onJump}
-              />
-            ) : (
-              <>
-                {turn.focus && <blockquote className="sourceText">{clip(turn.focus, 400)}</blockquote>}
-                <p>{turn.text}</p>
-                <AttachmentChips names={turn.attachments ?? []} />
-              </>
-            )}
+            <TurnRequest turn={turn} onJump={onJump} />
             {index > 0 && (
               <p className="turnStatus" role="status">
                 <span className="queueBadge">{ordinal(index)} in line</span>
@@ -1199,16 +1271,26 @@ function AskPanel({
             <WorkProgress steps={FIND_STEPS} />
           </div>
         ))}
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        {citeError && (
-          <p className="error" role="alert">
-            {citeError}
-          </p>
-        )}
+        {failed.map((turn) => (
+          <div key={turn.id} className={`message user ${turn.kind} queued`}>
+            <TurnRequest turn={turn} onJump={onJump} />
+            <NoAnswer reason={turn.reason} onRetry={() => onRetry(turn.id)} onDrop={() => onFailedDropped(turn.id)} />
+          </div>
+        ))}
+        {citeFailed.map(({ question: asked, reason }) => (
+          <div key={`failed-${asked}`} className="message user cite queued">
+            <span className="modeTag">Find</span>
+            <p>{asked}</p>
+            <NoAnswer
+              reason={reason}
+              onRetry={() => {
+                onCiteDropped(asked);
+                onCite(asked);
+              }}
+              onDrop={() => onCiteDropped(asked)}
+            />
+          </div>
+        ))}
         <div ref={end} />
       </div>
       <form
@@ -1294,7 +1376,7 @@ function AskPanel({
             }
             onChange={(event) => setQuestion(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
+              if (event.key === "Enter" && !event.shiftKey && !isComposing(event)) {
                 event.preventDefault();
                 send();
               }
@@ -1536,7 +1618,8 @@ function StructuredSummaryView({
       setState("ready");
     } catch (caught) {
       setError((caught as Error).message);
-      setState("error");
+      // What was written before is still there to read.
+      setState(found ? "ready" : "error");
     }
   }
 
@@ -1630,6 +1713,7 @@ function StructuredSummaryView({
           {found.level === level ? "Refresh" : `Redo at ${levelLabel(level)} level`}
         </button>
       </div>
+      {error && <p className="error" role="alert">{error}</p>}
       {found.first_draft && <GoDeeper what="summary" onClick={() => void work(found.level, true)} />}
       <TopicChanged now={topicNow} written={found.topic} onAgain={() => void work(level)} />
       {SECTIONS.map(({ id, title }) => {
@@ -1901,7 +1985,8 @@ function GuidePanel({
       setState("ready");
     } catch (caught) {
       setError((caught as Error).message);
-      setState("error");
+      // What was written before is still there to read.
+      setState(found ? "ready" : "error");
     }
   }
 
@@ -1986,6 +2071,7 @@ function GuidePanel({
       )}
       {state === "ready" && found && (
         <>
+          {error && <p className="error" role="alert">{error}</p>}
           {found.level !== level && (
             <p className="levelNote">
               Written at {levelLabel(found.level)} level.{" "}

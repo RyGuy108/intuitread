@@ -390,6 +390,49 @@ export function PdfPage(props: PdfPageProps) {
     return [event.clientX - rect.left, event.clientY - rect.top];
   }
 
+  /** A box was drawn, or one point clicked, on the page. */
+  function finishSnip(start: [number, number], end: [number, number]) {
+    if (!canvasRef.current) return;
+    let box: Box | null = normalize(start, end);
+    let label: string | undefined;
+    if (box.right - box.left < 12 || box.bottom - box.top < 12) {
+      // A click rather than a drag: take the whole equation, figure or table under it.
+      box = visualBlockAt(end[0], end[1]);
+      if (box) label = box.bottom - box.top > 70 ? "Figure or table" : "Equation";
+    }
+    const png = box && cropCanvas(canvasRef.current, box, width);
+    if (!box || !png) return;
+    setFlash(box);
+    setTimeout(() => setFlash(null), 1200);
+    props.onSnip(pageNumber, png, textInside(textBoxes(), box), box.top / height, label);
+  }
+
+  // The drag is followed over the whole window, as it may end beside the page it began on.
+  const snipStart = snip?.start;
+  const finish = useRef(finishSnip);
+  useEffect(() => {
+    finish.current = finishSnip;
+  });
+  useEffect(() => {
+    if (!snipStart) return;
+    const pointOnPage = (event: MouseEvent): [number, number] => {
+      const page = surface.current!.getBoundingClientRect();
+      const within = (value: number, most: number) => Math.min(most, Math.max(0, value));
+      return [within(event.clientX - page.left, page.width), within(event.clientY - page.top, page.height)];
+    };
+    const onMove = (event: MouseEvent) => setSnip({ start: snipStart, end: pointOnPage(event) });
+    const onUp = (event: MouseEvent) => {
+      setSnip(null);
+      finish.current(snipStart, pointOnPage(event));
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+  }, [snipStart]);
+
   function highlightAt(x: number, y: number): Highlight | undefined {
     const fx = x / width;
     const fy = y / height;
@@ -444,13 +487,10 @@ export function PdfPage(props: PdfPageProps) {
           } as React.CSSProperties
         }
         onMouseMove={(event) => {
-          if (snip) {
-            setSnip({ ...snip, end: localPoint(event) });
-            return;
-          }
           if (mode !== "select") return;
           const [x, y] = localPoint(event);
-          const hit = highlightAt(x, y);
+          // Not while text is being selected: the note would cover the words the drag is on its way to.
+          const hit = event.buttons === 0 ? highlightAt(x, y) : undefined;
           if (hit) showTip(hit.id);
           else if (hovered) showTip(null);
           const theirs = hit || event.buttons !== 0 ? null : (teamNoteAt(x, y)?.id ?? null);
@@ -469,31 +509,7 @@ export function PdfPage(props: PdfPageProps) {
             event.preventDefault();
             const point = localPoint(event);
             setSnip({ start: point, end: point });
-          }
-        }}
-        onMouseUp={() => {
-          if (mode === "snip" && snip) {
-            const box = normalize(snip.start, snip.end);
-            setSnip(null);
-            if (box.right - box.left < 12 || box.bottom - box.top < 12) {
-              // A click rather than a drag: take the whole equation, figure or table under it.
-              const region = visualBlockAt(snip.end[0], snip.end[1]);
-              const png = region && cropCanvas(canvasRef.current!, region, width);
-              if (region && png) {
-                setFlash(region);
-                setTimeout(() => setFlash(null), 1200);
-                const label = region.bottom - region.top > 70 ? "Figure or table" : "Equation";
-                props.onSnip(pageNumber, png, textInside(textBoxes(), region), region.top / height, label);
-              }
-              return;
-            }
-            const png = cropCanvas(canvasRef.current!, box, width);
-            if (png) {
-              setFlash(box);
-              setTimeout(() => setFlash(null), 1200);
-              props.onSnip(pageNumber, png, textInside(textBoxes(), box), box.top / height);
-            }
-          }
+          } else if (hovered) setHovered(null);
         }}
         onClick={(event) => {
           const [x, y] = localPoint(event);
@@ -806,6 +822,7 @@ function HighlightTip({
       // Once the reader is typing, the note stays open wherever the pointer goes.
       onFocus={() => editing && onPin()}
       onClick={(event) => event.stopPropagation()}
+      onMouseDown={(event) => event.stopPropagation()}
       onMouseUp={(event) => event.stopPropagation()}
       role="dialog"
       aria-label="Highlight note"
@@ -906,6 +923,7 @@ function MarginColumn({
   // A note typed here before a reload and never saved comes back open.
   const [draft, setDraftState] = useState(() => readNewNote(newKey));
   const [restored, setRestored] = useState(draft !== null);
+  const saving = useRef(false);
   const setDraft = (next: { y: number; text: string } | null) => {
     if (next) keepNewNote(newKey, next);
     else {
@@ -914,6 +932,19 @@ function MarginColumn({
     }
     setDraftState(next);
   };
+  /** Once, however often Save is pressed. A note that can't be saved stays open; the reader is told. */
+  async function create() {
+    if (!draft?.text.trim() || saving.current) return;
+    saving.current = true;
+    try {
+      await onCreate(pageNumber, draft.y, draft.text);
+      setDraft(null);
+    } catch {
+      // said by the reader, and the note is still here
+    } finally {
+      saving.current = false;
+    }
+  }
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const column = useRef<HTMLDivElement>(null);
   // How far down the pointer is on an empty part of the margin, where a click adds a note.
@@ -1059,9 +1090,7 @@ function MarginColumn({
             autoFocus={!restored}
             rows={4}
             placeholder="Write a note. Markdown and [[links]] work."
-            onSubmit={() => {
-              if (draft.text.trim()) void onCreate(pageNumber, draft.y, draft.text).then(() => setDraft(null));
-            }}
+            onSubmit={() => void create()}
             onCancel={() => setDraft(null)}
           />
           {restored && <p className="hint">You typed this earlier but didn’t save it.</p>}
@@ -1069,7 +1098,7 @@ function MarginColumn({
             <button
               className="button small primary"
               disabled={!draft.text.trim()}
-              onClick={() => void onCreate(pageNumber, draft.y, draft.text).then(() => setDraft(null))}
+              onClick={() => void create()}
             >
               Save
             </button>

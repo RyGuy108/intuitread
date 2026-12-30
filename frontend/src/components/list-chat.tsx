@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { storedLevel } from "@/lib/ahead";
 import { type ChangesMade, client, type ListMessage, type ListPath, type PassageSource } from "@/lib/api";
+import { isComposing } from "@/lib/composing";
 import { authorsAndYear } from "@/lib/format";
 import { showable } from "@/lib/live-answer";
 import { usePaperTitles } from "@/lib/paper-titles";
@@ -374,7 +375,7 @@ export function ListChat({
             placeholder="Ask, or say what to change…"
             onChange={(event) => setQuestion(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              if (event.key === "Enter" && !event.shiftKey && !isComposing(event)) {
                 event.preventDefault();
                 void ask(question);
               }

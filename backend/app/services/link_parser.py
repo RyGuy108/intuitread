@@ -38,7 +38,10 @@ def parse_link(raw: str) -> ParsedLink:
         return ParsedLink(LinkKind.ARXIV, _strip_version(match.group(1)))
     if match := _ARXIV_URL.search(value):
         return ParsedLink(LinkKind.ARXIV, _strip_version(match.group(1)))
-    parsed = urlparse(value)
+    try:
+        parsed = urlparse(value)
+    except ValueError as error:  # such as half an IPv6 address
+        raise UnsupportedLinkError("paste an arXiv link, a DOI, or a link to a PDF") from error
     is_doi_host = parsed.netloc.lower() in {"doi.org", "dx.doi.org", "www.doi.org"}
     if value.lower().startswith("doi:") or is_doi_host or (not parsed.scheme and _DOI.match(value)):
         match = _DOI.search(unquote(value))

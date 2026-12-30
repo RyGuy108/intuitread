@@ -3728,6 +3728,7 @@ a.button {
   padding: 14px 0 6px;
 }
 .overviewHead h2 {
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: 18px;
   font-weight: 650;

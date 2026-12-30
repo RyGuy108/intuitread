@@ -225,7 +225,8 @@ class PaperPrep:
         return task
 
     async def _run_extra(self, paper_id: str, name: str, level: Level, deeper: bool) -> None:
-        cached = self._cached.get(paper_id)
+        # Notes that are waiting for those of other papers are not waited for.
+        cached = self._cached.get(paper_id) if paper_id in self._working else None
         if cached is not None:
             await cached.wait()
         async with self._sessions() as session:

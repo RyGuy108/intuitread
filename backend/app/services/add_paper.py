@@ -12,7 +12,7 @@ from app.services.importer import LinkImporter
 from app.services.link_parser import UnsupportedLinkError
 from app.services.paper_service import create_paper
 from app.services.pdf_fetcher import PdfDownloadError
-from app.services.pdf_text import InvalidPdfError, extract_pdf, printed_details
+from app.services.pdf_text import InvalidPdfError, printed_details, read_pdf
 from app.services.storage import PdfStorage
 
 # What can go wrong, each with a message for the reader.
@@ -49,7 +49,7 @@ async def add_from_link(
         if owned is not None:
             return Added(owned, already=True)
     imported = await importer.fetch(link)
-    extracted = extract_pdf(imported.data)
+    extracted = await read_pdf(imported.data)
     if not allow_duplicate:
         known = imported.metadata or printed_details(extracted)
         owned = await find_copy(session, storage, imported.data, known)

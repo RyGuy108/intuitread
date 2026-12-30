@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Paper, PaperPage
 from app.domain.paper import PaperMetadata
 from app.domain.search_text import search_text
-from app.services.pdf_text import ExtractedPdf, extract_pdf, guess_title
+from app.services.pdf_text import ExtractedPdf, guess_title, read_pdf
 from app.services.storage import PdfStorage
 
 
@@ -19,7 +19,7 @@ async def create_paper(
     extracted: ExtractedPdf | None = None,
 ) -> Paper:
     if extracted is None:
-        extracted = extract_pdf(data)  # raises InvalidPdfError before anything is stored
+        extracted = await read_pdf(data)  # raises InvalidPdfError before anything is stored
     key = storage.save(data)
     authors = (extracted.author or "").replace(";", ",").split(",")
     paper = Paper(

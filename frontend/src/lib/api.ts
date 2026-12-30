@@ -1157,7 +1157,7 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
     response = early ?? (await fetch(`${api}${path}`, { ...init, headers, credentials: "include" }));
   } catch (caught) {
     if (init.signal?.aborted) throw caught;
-    throw new ApiError("Can't reach the IntuitRead server. Is the API running?", 0);
+    throw new ApiError("Can’t reach IntuitRead right now. Check your connection, or try again in a moment.", 0);
   }
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
@@ -1313,9 +1313,11 @@ async function compareTake(
   throw new ApiError("The connection to the IntuitRead server was lost while comparing. Try again.", 0);
 }
 
+/** Half of a character, such as an emoji cut in two, which a server can't take. */
+const HALF = /\\\\|\\ud[89a-f][0-9a-f]{2}/gi;
 const json = (method: string, body: unknown): RequestInit => ({
   method,
-  body: JSON.stringify(body),
+  body: JSON.stringify(body)?.replace(HALF, (found) => (found === "\\\\" ? found : "")),
 });
 
 export const pdfUrl = (paperId: string) => `${api}/papers/${paperId}/pdf`;
