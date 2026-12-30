@@ -62,6 +62,7 @@ import { InlineInput } from "./inline-controls";
 import { FolderTopicDialog } from "./research-topic";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
+import { MySummary } from "./my-summary";
 import { NewFolderDialog } from "./new-folder-dialog";
 import type { TeamPopup } from "./team-dialogs";
 import { TeamFolderView, TeamList } from "./team-folder";
@@ -117,7 +118,7 @@ const FOLDER_STARTERS = [
 const LIBRARY_STARTERS = [
   "Sort my unfiled papers into folders by topic",
   "Make a reading map of the papers I have not started",
-  "Which of my papers should I read next, and why?",
+  "Put my small folders inside broader ones",
 ];
 
 export type View =
@@ -1031,6 +1032,7 @@ export function Library() {
       {showsPapers && (
         <WithListChat
           open={asking}
+          label={view.kind === "folder" ? "Ask this folder" : "AI assistant"}
           chat={
             view.kind === "folder" ? (
               <ListChat
@@ -1057,8 +1059,7 @@ export function Library() {
                 path="assistant"
                 open={asking}
                 papers={papers}
-                intro="Ask about the papers in your library."
-                sees="Sees your papers' abstracts, folders and maps."
+                sees="You can undo what it changes."
                 starters={LIBRARY_STARTERS}
                 onShowPaper={(id) => {
                   const back = new URLSearchParams(viewToQuery(view));
@@ -1174,7 +1175,7 @@ export function Library() {
               />
             )}
             {canAsk && (
-              <AskButton label={view.kind === "folder" ? "Ask this folder" : "Ask AI"} open={asking} onToggle={() => setAsking(!asking)} />
+              <AskButton label={view.kind === "folder" ? "Ask this folder" : "AI assistant"} open={asking} onToggle={() => setAsking(!asking)} />
             )}
             <span data-tour="add-paper">
               <Menu
@@ -1807,6 +1808,7 @@ const PaperRow = memo(function PaperRow({
             </span>
           )
         )}
+        {paper.summary_start && <MySummary paper={paper} />}
       </td>
       <td className="folderCol">
         {mode === "move" ? (

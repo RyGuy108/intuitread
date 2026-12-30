@@ -405,6 +405,8 @@ export interface PaperSummary {
   last_page: number | null;
   /** Why the reader saved it, in their words, or "". */
   saved_note: string;
+  /** How the reader's own summary begins, as Markdown, or "". */
+  summary_start: string;
   created_at: string;
   updated_at: string;
 }

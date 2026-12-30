@@ -66,6 +66,20 @@ def test_search_and_summary_update(client: TestClient, paper_id: str) -> None:
     assert client.get("/api/v1/papers", params={"q": "diffusion"}).json() == []
 
 
+def test_the_list_shows_how_each_summary_begins(client: TestClient, paper_id: str) -> None:
+    url = f"/api/v1/papers/{paper_id}"
+    assert client.get("/api/v1/papers").json()[0]["summary_start"] == ""
+
+    client.patch(url, json={"summary": "\n Local windows. " + "More. " * 100})
+    listed = client.get("/api/v1/papers").json()[0]
+    assert listed["summary_start"].startswith("Local windows. More.")
+    assert len(listed["summary_start"]) == 300
+    assert "summary" not in listed  # only the start: a library can have hundreds
+
+    client.patch(url, json={"summary": "  \n"})
+    assert client.get("/api/v1/papers").json()[0]["summary_start"] == ""
+
+
 def test_page_text_range(client: TestClient, paper_id: str) -> None:
     whole = client.get(f"/api/v1/papers/{paper_id}/text").json()
     assert whole["page_count"] == 2
