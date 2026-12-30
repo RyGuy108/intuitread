@@ -3,6 +3,7 @@
 
 let drawing = 0;
 let waiting: Array<() => void> = [];
+const opened: Array<() => void> = [];
 
 /** Say that a page in view is being drawn. Call what it returns once it is done or given up. */
 export function drawFirst(): () => void {
@@ -13,6 +14,7 @@ export function drawFirst(): () => void {
     done = true;
     drawing -= 1;
     if (drawing) return;
+    opened.splice(0).forEach((go) => go());
     const next = waiting;
     waiting = [];
     next.forEach((go) => go());
@@ -23,6 +25,16 @@ export function drawFirst(): () => void {
 export function afterPagesInView(): Promise<void> {
   // A moment first, as the pages in view may only be about to start.
   return new Promise<void>((go) => setTimeout(go, 0)).then(() => (drawing ? new Promise<void>((go) => waiting.push(go)) : undefined));
+}
+
+const NO_PAGES_MS = 3000;
+
+/** Resolves once the page a paper was just opened at is drawn, or can't be. */
+export function afterFirstPage(): Promise<void> {
+  return new Promise((go) => {
+    opened.push(go);
+    setTimeout(go, NO_PAGES_MS);
+  });
 }
 
 // Leaving a paper while its pages are being drawn: the next page has to wait for each piece of the

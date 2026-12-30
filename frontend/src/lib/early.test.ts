@@ -19,15 +19,18 @@ const paths = () => asked.mock.calls.map(([url]) => url.slice(API.length));
 
 /** What the script in <head> asks for on that page. The PDF is left out: no `import` here. */
 function start(pathname: string) {
-  const link = {} as Record<string, string>;
+  const started: string[] = [];
   const script = earlyScript(API).replaceAll("import(", "load(");
   const load = () => new Promise(() => undefined);
-  new Function("window", "location", "document", "load", script)(
+  new Function("window", "location", "Worker", "load", script)(
     window,
     { pathname },
-    { createElement: () => link, head: { appendChild: () => undefined } },
+    function Worker(this: { file: string }, file: string) {
+      started.push(file);
+    },
     load,
   );
+  return started;
 }
 
 test("the library's page asks for what the library shows", () => {
@@ -36,13 +39,13 @@ test("the library's page asks for what the library shows", () => {
 });
 
 test("a paper's page asks for the paper and starts its PDF", () => {
-  start("/papers/ab-12");
+  expect(start("/papers/ab-12")).toEqual(["/pdf.worker.min.mjs"]);
   expect(paths()).toEqual(["/account", ...["", "/highlights", "/margin-notes", "/backlinks", "/chat"].map((x) => `/papers/ab-12${x}`)]);
   expect(window.__pdf?.paperId).toBe("ab-12");
 });
 
 test("other pages ask for nothing", () => {
-  start("/teams");
+  expect(start("/teams")).toEqual([]);
   expect(paths()).toEqual([]);
 });
 

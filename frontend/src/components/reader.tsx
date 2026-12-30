@@ -32,7 +32,8 @@ import { pageLocator } from "@/lib/citation";
 import { citationContext, citedEntries, type CitedPlace } from "@/lib/cited-passage";
 import { connectionNote, type Selected } from "@/lib/connect";
 import { readPassageTarget } from "@/lib/passage-link";
-import { pauseDrawing } from "@/lib/draw-order";
+import { drawFirstPage } from "@/lib/first-page";
+import { afterFirstPage, pauseDrawing } from "@/lib/draw-order";
 import { dropDraft, highlightDraft, marginDraft, readDraft } from "@/lib/drafts";
 import { answeredBy, hardHint, ownModelNotice } from "@/lib/model-choice";
 import { readPageSelection, snapToWords, type PageSegment } from "@/lib/page-selection";
@@ -324,6 +325,7 @@ export function Reader({ paperId }: { paperId: string }) {
           () => undefined,
         );
         const loaded = await opening;
+        if (!cancelled) drawFirstPage(loaded.doc, Math.min(page, loaded.doc.numPages), startingScale());
         if (!cancelled) setDoc({ pdf: loaded.doc, sizes: loaded.sizes });
       })
       .catch((caught: Error) => !cancelled && setError(caught.message));
@@ -380,6 +382,9 @@ export function Reader({ paperId }: { paperId: string }) {
         (labels) => !cancelled && setPageLabels(labels),
         () => undefined,
       );
+      // Both take the viewer's worker, and the reader is waiting for the page.
+      await afterFirstPage();
+      if (cancelled) return;
       const pages = await readStructure(doc.pdf, doc.sizes).catch(() => [] as Block[][]);
       if (cancelled) return;
       setStructure(pages);
@@ -1359,6 +1364,7 @@ export function Reader({ paperId }: { paperId: string }) {
                   doc={doc.pdf}
                   paperId={paper.id}
                   pageNumber={number}
+                  opensHere={number === (pendingPage ?? 1)}
                   size={size}
                   scale={scale}
                   mode={mode}
