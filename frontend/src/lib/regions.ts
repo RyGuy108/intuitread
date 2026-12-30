@@ -21,6 +21,8 @@ export function inkGrid(
   cellPx: number,
   unitsPerPx: number,
   erase: Box[] = [],
+  /** Anything darker than this is ink. */
+  darkness = 200,
 ): InkGrid {
   const cols = Math.ceil(width / cellPx);
   const rows = Math.ceil(height / cellPx);
@@ -30,7 +32,7 @@ export function inkGrid(
     for (let x = 0; x < width; x += 1) {
       const i = (y * width + x) * 4;
       const luminance = 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
-      if (pixels[i + 3] > 0 && luminance < 200) ink[row + Math.floor(x / cellPx)] = 1;
+      if (pixels[i + 3] > 0 && luminance < darkness) ink[row + Math.floor(x / cellPx)] = 1;
     }
   }
   const cell = cellPx * unitsPerPx;
@@ -42,6 +44,43 @@ export function inkGrid(
     }
   }
   return { cols, rows, cell, ink };
+}
+
+/** Thin horizontal lines at least `length` units long: the rules of a table, the edges of a frame. */
+export function findRules(pixels: Uint8ClampedArray, width: number, height: number, unitsPerPx: number, length: number): Box[] {
+  const shortest = length / unitsPerPx;
+  const thickest = 3 / unitsPerPx;
+  const dark = (x: number, y: number) => {
+    const i = (y * width + x) * 4;
+    return pixels[i + 3] > 0 && 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2] < 225;
+  };
+  // Runs that go on from the row above, by where they start and end.
+  let open: Array<{ x0: number; x1: number; y0: number; y1: number }> = [];
+  const done: typeof open = [];
+  const step = Math.max(1, Math.floor(shortest / 4));
+  for (let y = 0; y < height; y += 1) {
+    const next: typeof open = [];
+    // A run this long always covers one of these, so most rows are passed over quickly.
+    for (let x = step; x < width; x += step) {
+      if (!dark(x, y)) continue;
+      let x0 = x;
+      while (x0 > 0 && dark(x0 - 1, y)) x0 -= 1;
+      let x1 = x;
+      while (x1 < width - 1 && dark(x1 + 1, y)) x1 += 1;
+      x = Math.max(x, x1);
+      if (x1 - x0 < shortest) continue;
+      const above = open.find((run) => Math.abs(run.x0 - x0) < 6 && Math.abs(run.x1 - x1) < 6);
+      if (above) {
+        above.y1 = y;
+        next.push(above);
+      } else next.push({ x0, x1, y0: y, y1: y });
+    }
+    done.push(...open.filter((run) => !next.includes(run)));
+    open = next;
+  }
+  return [...done, ...open]
+    .filter((run) => run.y1 - run.y0 <= thickest)
+    .map((run) => ({ left: run.x0 * unitsPerPx, right: (run.x1 + 1) * unitsPerPx, top: run.y0 * unitsPerPx, bottom: (run.y1 + 1) * unitsPerPx }));
 }
 
 /** Connected groups of ink, joining cells up to `reachX`/`reachY` cells apart. */

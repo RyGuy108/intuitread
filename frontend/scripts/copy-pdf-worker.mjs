@@ -13,6 +13,14 @@ for (const file of ["pdf.min.mjs", "pdf.worker.min.mjs"]) {
   console.log(`copied pdf.js to ${target}`);
 }
 
+// What pdf.js loads only for papers that need it: decoders for JPEG 2000 and JBIG2 pictures, fonts
+// that a PDF names but doesn't hold, and the tables of Asian fonts. Without them such pictures and
+// letters are left out of the page.
+const pdfjs = dirname(dirname(require.resolve("pdfjs-dist/build/pdf.min.mjs")));
+for (const folder of ["wasm", "standard_fonts", "cmaps", "iccs"]) {
+  cpSync(join(pdfjs, folder), join(process.cwd(), "public", "pdfjs", folder), { recursive: true });
+}
+
 const fonts = join(process.cwd(), "node_modules", "mathlive", "fonts");
 const fontsTarget = join(process.cwd(), "public", "mathlive-fonts");
 cpSync(fonts, fontsTarget, { recursive: true });

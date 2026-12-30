@@ -1,6 +1,7 @@
 "use client";
 
 import type { Attachment } from "./api";
+import { PDF_FILES } from "./early";
 import { loadPdfJs } from "./pdf";
 
 /** The most text one attachment sends with a question (the API accepts up to 60,000). */
@@ -31,7 +32,7 @@ export async function readAttachment(file: File): Promise<Attachment> {
   let text: string;
   if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
     const pdfjs = await loadPdfJs();
-    const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+    const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), ...PDF_FILES });
     try {
       const doc = await task.promise;
       const pages: string[] = [];

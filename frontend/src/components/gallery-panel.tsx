@@ -3,17 +3,11 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useEffect, useMemo, useState } from "react";
 
-import { crop, cropObject, type Crop } from "@/lib/crops";
+import { cropFigure, cropObject, type Crop } from "@/lib/crops";
 import { findCaptions, missingLabels, type CaptionEntry } from "@/lib/gallery";
-import type { Box } from "@/lib/geometry";
 import type { PaperObject } from "@/lib/objects";
 import type { PageSize } from "@/lib/pdf";
 import type { Block } from "@/lib/structure";
-
-const EMPTY_BOX: Box = { left: 0, top: 0, right: 0, bottom: 0 };
-
-/** What to cut out for an entry. One without a region gets no crop: the empty box is null at once. */
-const captionCrop = (entry: CaptionEntry): [number, Box, boolean] => [entry.page, entry.box ?? EMPTY_BOX, true];
 
 /**
  * Cut every figure and table out ahead of time, one after the other, in the Figures view's order,
@@ -28,7 +22,7 @@ export async function prepareFigures(
 ): Promise<void> {
   for (const entry of findCaptions(structure, sizes)) {
     if (stopped()) return;
-    await crop(doc, ...captionCrop(entry)).catch(() => null);
+    await cropFigure(doc, entry).catch(() => null);
   }
   for (const object of mentioned.filter((each) => each.kind === "equation").sort((a, b) => a.page - b.page)) {
     if (stopped()) return;
@@ -49,17 +43,16 @@ interface GalleryProps {
   onKeep: (label: string) => void;
 }
 
-/** Load crops in order, a few at a time, and show each as it arrives. */
-function useCrops<T>(doc: PDFDocumentProxy | null, items: T[], toCrop: (item: T) => [number, Box, boolean]) {
+/** Load the pictures in order and show each as it arrives: null for one that could not be cut out. */
+function useCrops(doc: PDFDocumentProxy | null, items: CaptionEntry[]) {
   // Images belong to one list of items; a new list starts empty.
-  const [state, setState] = useState<{ items: T[]; images: Array<Crop | null | undefined> }>({ items, images: [] });
+  const [state, setState] = useState<{ items: CaptionEntry[]; images: Array<Crop | null | undefined> }>({ items, images: [] });
   useEffect(() => {
     if (!doc || !items.length) return;
     let cancelled = false;
     void (async () => {
       for (let index = 0; index < items.length; index += 1) {
-        const [page, box, trim] = toCrop(items[index]);
-        const image = await crop(doc, page, box, trim).catch(() => null);
+        const image = await cropFigure(doc, items[index]).catch(() => null);
         if (cancelled) return;
         setState((current) => {
           const next = current.items === items ? current.images.slice() : [];
@@ -71,8 +64,6 @@ function useCrops<T>(doc: PDFDocumentProxy | null, items: T[], toCrop: (item: T)
     return () => {
       cancelled = true;
     };
-    // toCrop is a pure function of each item.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc, items]);
   return state.items === items ? state.images : [];
 }
@@ -90,9 +81,9 @@ function Reading() {
 export function FiguresView({ doc, sizes, structure, onJump, onExplain, onAsk, onKeep, onBack }: GalleryProps & { onBack: () => void }) {
   const [filter, setFilter] = useState<"all" | "figure" | "table">("all");
   const entries = useMemo(() => (structure ? findCaptions(structure, sizes) : []), [structure, sizes]);
-  const images = useCrops<CaptionEntry>(doc, entries, captionCrop);
+  const images = useCrops(doc, entries);
   const missing = useMemo(() => missingLabels(entries), [entries]);
-  const incomplete = entries.filter((e) => e.source === "mention" || !e.box).length + missing.length;
+  const incomplete = entries.filter((e, index) => e.source === "mention" || images[index] === null).length + missing.length;
   const tables = entries.filter((e) => e.kind === "table").length;
   const figures = entries.length - tables;
   const shown = entries.map((entry, index) => ({ entry, index })).filter(({ entry }) => filter === "all" || entry.kind === filter);
@@ -149,7 +140,7 @@ export function FiguresView({ doc, sizes, structure, onJump, onExplain, onAsk, o
                 {images[index] ? (
                   // eslint-disable-next-line @next/next/no-img-element -- a local data: URL, nothing to optimize
                   <img src={images[index]!.src} alt={entry.label} />
-                ) : images[index] === null || !entry.box ? (
+                ) : images[index] === null ? (
                   <span className="hint">
                     {entry.source === "mention"
                       ? `Its caption couldn't be read. First mentioned on page ${entry.page}.`
@@ -194,8 +185,8 @@ export function FiguresView({ doc, sizes, structure, onJump, onExplain, onAsk, o
   );
 }
 
-/** "Figure 2: (left) Scaled…" under a "Figure 2" label reads as "(left) Scaled…". */
+/** "Figure 2: (left) Scaled…" under a "Figure 2" label reads as "(left) Scaled…". A badly encoded "|" reads as "j". */
 export function withoutLabel(caption: string, label: string): string {
   const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return caption.replace(new RegExp(`^\\s*${escaped}\\s*[:.]?\\s*`, "i"), "") || caption;
+  return caption.replace(new RegExp(`^\\s*${escaped}\\s*(?:[:.|]|j(?=\\s))?\\s*`, "i"), "") || caption;
 }

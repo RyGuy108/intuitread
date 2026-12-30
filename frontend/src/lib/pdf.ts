@@ -2,6 +2,7 @@
 
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFWorker } from "pdfjs-dist";
 
+import { PDF_FILES } from "./early";
 import { structurePage, toRawItems, type Block, type OutlineEntry } from "./structure";
 
 type PdfJs = typeof import("pdfjs-dist");
@@ -42,7 +43,7 @@ export async function startViewer(): Promise<PDFWorker> {
 
 export async function startOpening(url: string): Promise<PDFDocumentLoadingTask> {
   const running = await startViewer();
-  const task = (await loadPdfJs()).getDocument({ url, withCredentials: true, worker: running });
+  const task = (await loadPdfJs()).getDocument({ url, withCredentials: true, worker: running, ...PDF_FILES });
   task.promise.catch(() => undefined); // said where the paper is shown
   return task;
 }
@@ -67,7 +68,7 @@ export async function readStructure(doc: PDFDocumentProxy, sizes: PageSize[]): P
   for (let number = 1; number <= doc.numPages; number += 1) {
     const page = await doc.getPage(number);
     const content = await page.getTextContent();
-    pages.push(structurePage(toRawItems(content.items, sizes[number - 1].height)));
+    pages.push(structurePage(toRawItems(content.items, sizes[number - 1].height, page.getViewport({ scale: 1 }).transform)));
   }
   return pages;
 }
