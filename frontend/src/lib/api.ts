@@ -405,6 +405,8 @@ export interface PaperSummary {
   last_page: number | null;
   /** Why the reader saved it, in their words, or "". */
   saved_note: string;
+  /** How the reader's own summary begins, as Markdown, or "". */
+  summary_start: string;
   created_at: string;
   updated_at: string;
 }
@@ -1593,6 +1595,10 @@ export const client = {
   /** Passages of the other papers that share the most with a passage of this one. Uses no AI. */
   nearby: (paperId: string, text: string, page_number: number) =>
     request<Nearby>(`/papers/${paperId}/connect/nearby`, json("POST", { text, page_number })),
+  /** Passages of all the papers that share the most with a sentence of the reader's. Uses no AI. */
+  findSources: (text: string) => request<Nearby>("/sources/find", json("POST", { text })),
+  /** Papers with all their details, for a reference list. */
+  papersToCite: (ids: string[]) => request<Paper[]>("/papers/to-cite", json("POST", { ids })),
   /** Which of them define, support, contradict or add to it, as the AI judges. */
   connect: (paperId: string, text: string, page_number: number, level: Level) =>
     request<Connection[]>(`/papers/${paperId}/connect`, json("POST", { text, page_number, level })),

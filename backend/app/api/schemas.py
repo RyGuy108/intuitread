@@ -159,6 +159,8 @@ class PaperSummaryOut(ORM):
     last_page: int | None
     # Why the reader saved it, or "".
     saved_note: str
+    # How their own summary begins, or "". The whole of it comes with the paper.
+    summary_start: str
     created_at: datetime
     updated_at: datetime
 
@@ -173,6 +175,10 @@ class PaperSummaryOut(ORM):
 class PaperOut(PaperSummaryOut):
     abstract: str | None
     summary: str
+
+
+class PapersToCiteIn(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=5_000)
 
 
 class AddedPaperOut(PaperOut):
@@ -479,6 +485,12 @@ class ConnectIn(BaseModel):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5_000)]
     page_number: int = Field(ge=1)
     level: Level = Level.UNDERGRAD
+
+
+class SourceSearchIn(BaseModel):
+    """A sentence of the reader's own that needs a source."""
+
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5_000)]
 
 
 class ConnectedPassage(BaseModel):

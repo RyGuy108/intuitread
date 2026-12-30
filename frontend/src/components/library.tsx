@@ -45,6 +45,7 @@ import {
   PeopleIcon,
   Pencil,
   Plus,
+  QuoteIcon,
   RouteIcon,
   Search,
   Stack,
@@ -59,9 +60,11 @@ import { FeatureLink } from "./feature-link";
 import { InsidePapers, useInsideSearch } from "./inside-papers";
 import { ThemePicker } from "./theme-picker";
 import { InlineInput } from "./inline-controls";
+import type { ReferencesOf } from "./references-dialog";
 import { FolderTopicDialog } from "./research-topic";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
+import { MySummary } from "./my-summary";
 import { NewFolderDialog } from "./new-folder-dialog";
 import type { TeamPopup } from "./team-dialogs";
 import { TeamFolderView, TeamList } from "./team-folder";
@@ -82,6 +85,7 @@ const ReviewsHome = laterComponent(() => import("./literature-review").then((cod
 const ReadingMapDetail = laterComponent(() => import("./reading-maps").then((code) => code.ReadingMapDetail));
 const ReadingMapsHome = laterComponent(() => import("./reading-maps").then((code) => code.ReadingMapsHome));
 const ZoteroImport = laterComponent(() => import("./zotero-import").then((code) => code.ZoteroImport));
+const ReferencesDialog = laterComponent(() => import("./references-dialog").then((code) => code.ReferencesDialog));
 const ModelSettingsDialog = laterComponent(() => import("./model-settings").then((code) => code.ModelSettingsDialog));
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -117,7 +121,7 @@ const FOLDER_STARTERS = [
 const LIBRARY_STARTERS = [
   "Sort my unfiled papers into folders by topic",
   "Make a reading map of the papers I have not started",
-  "Which of my papers should I read next, and why?",
+  "Put my small folders inside broader ones",
 ];
 
 export type View =
@@ -255,6 +259,7 @@ export function Library() {
   const [copies, setCopies] = useState<DuplicateGroup[]>([]);
   // On a narrow window the sidebar is a drawer over the page.
   const [drawer, setDrawer] = useState<"menu" | "tour" | null>(null);
+  const [references, setReferences] = useState<ReferencesOf | null>(null);
   const [modelOpen, setModelOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const sidebar = useRef<HTMLElement>(null);
@@ -1031,6 +1036,7 @@ export function Library() {
       {showsPapers && (
         <WithListChat
           open={asking}
+          label={view.kind === "folder" ? "Ask this folder" : "AI assistant"}
           chat={
             view.kind === "folder" ? (
               <ListChat
@@ -1057,8 +1063,7 @@ export function Library() {
                 path="assistant"
                 open={asking}
                 papers={papers}
-                intro="Ask about the papers in your library."
-                sees="Sees your papers' abstracts, folders and maps."
+                sees="You can undo what it changes."
                 starters={LIBRARY_STARTERS}
                 onShowPaper={(id) => {
                   const back = new URLSearchParams(viewToQuery(view));
@@ -1150,23 +1155,31 @@ export function Library() {
             <span className="headerSpacer" />
             {view.kind === "folder" && !renaming && (
               <Menu
-                label="Export notes"
+                label="Export"
                 align="end"
                 disabled={!canExport}
                 title={canExport ? undefined : "This folder is empty"}
                 button={
                   <>
-                    <Download /> Export notes <ChevronDown />
+                    <Download /> Export <ChevronDown />
                   </>
                 }
                 items={[
                   {
-                    label: "For Obsidian",
+                    label: "Reference list",
+                    hint: "In any style, or as BibTeX, RIS or CSV",
+                    icon: <QuoteIcon />,
+                    disabled: !folderPapers.length,
+                    onSelect: () => setReferences({ name: heading, ids: folderPapers.map((p) => p.id) }),
+                  },
+                  "divider",
+                  {
+                    label: "Notes for Obsidian",
                     hint: "A .zip: unzip it into your vault",
                     onSelect: () => void (window.location.href = folderExportUrl(view.id, "obsidian")),
                   },
                   {
-                    label: "For Notion",
+                    label: "Notes for Notion",
                     hint: "A .zip: in Notion, type /zip on a page",
                     onSelect: () => void (window.location.href = folderExportUrl(view.id, "notion")),
                   },
@@ -1174,7 +1187,7 @@ export function Library() {
               />
             )}
             {canAsk && (
-              <AskButton label={view.kind === "folder" ? "Ask this folder" : "Ask AI"} open={asking} onToggle={() => setAsking(!asking)} />
+              <AskButton label={view.kind === "folder" ? "Ask this folder" : "AI assistant"} open={asking} onToggle={() => setAsking(!asking)} />
             )}
             <span data-tour="add-paper">
               <Menu
@@ -1619,6 +1632,7 @@ export function Library() {
             onMove={(folderId) => void movePapers([...selection.ids], folderId)}
             onMoveToNew={() => newFolder(null, [...selection.ids])}
             onShare={canShare ? () => shareWithTeam([...selection.ids]) : undefined}
+            onCite={() => setReferences({ name: paperCount(selection.ids.size), ids: [...selection.ids] })}
             onStatus={(status) =>
               void runForEach([...selection.ids], `Updating ${paperCount(selection.ids.size)}…`, "updated", (id) =>
                 client.updatePaper(id, { reading_status: status }),
@@ -1662,6 +1676,7 @@ export function Library() {
           onClose={() => setLinkDraft(null)}
         />
       )}
+      {references && <ReferencesDialog of={references} onChanged={() => void load()} onClose={() => setReferences(null)} />}
       {modelOpen && <ModelSettingsDialog onClose={() => setModelOpen(false)} />}
       {showsTour && (
         <Tour
@@ -1807,6 +1822,7 @@ const PaperRow = memo(function PaperRow({
             </span>
           )
         )}
+        {paper.summary_start && <MySummary paper={paper} />}
       </td>
       <td className="folderCol">
         {mode === "move" ? (

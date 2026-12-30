@@ -248,9 +248,13 @@ export function Reader({ paperId }: { paperId: string }) {
   const [aiStatus, setAiStatus] = useState<AIStatus | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
   const [openHighlight, setOpenHighlight] = useState<string | null>(null);
-  // On narrow screens the panel covers the paper, so it starts closed there.
+  // Opened from a search result: the passage to show, and the results to go back to.
+  const address = useSearchParams();
+  const [arrival] = useState(() => readPassageTarget(address.toString()));
+  // On narrow screens the panel covers the paper, so it starts closed there,
+  // unless the reader came for their summary, which is in it.
   const [panelOpen, setPanelOpen] = useState(
-    () => typeof window === "undefined" || !window.matchMedia(NARROW).matches,
+    () => arrival.summary || typeof window === "undefined" || !window.matchMedia(NARROW).matches,
   );
   // "auto" opens the first-time guide once the first paper is on screen; the ⋯ menu opens it again.
   const [tour, setTour] = useState<"auto" | "open" | "closed">("auto");
@@ -283,6 +287,8 @@ export function Reader({ paperId }: { paperId: string }) {
   useEffect(() => {
     if (!citeOpen) return;
     const onDown = (event: PointerEvent) => {
+      // The search through every citation style opens over the page, from a choice in the panel.
+      if ((event.target as Element).closest(".modalBackdrop")) return;
       if (!citeRef.current?.contains(event.target as Node)) setCiteOpen(false);
     };
     window.addEventListener("pointerdown", onDown);
@@ -291,9 +297,6 @@ export function Reader({ paperId }: { paperId: string }) {
   // A page to go to once the pages are on screen: where the reader left off last time, or the
   // page a figure is on after the Figures view closes.
   const [pendingPage, setPendingPage] = useState<number | null>(null);
-  // Opened from a search result: the passage to show, and the results to go back to.
-  const address = useSearchParams();
-  const [arrival] = useState(() => readPassageTarget(address.toString()));
   const pendingQuote = useRef(arrival.quote);
 
   const [modelOpen, setModelOpen] = useState(false);
@@ -1483,7 +1486,7 @@ export function Reader({ paperId }: { paperId: string }) {
             </div>
           )}
         </div>
-        <FoldsProvider key={paperId}>
+        <FoldsProvider key={paperId} open={arrival.summary ? "my-summary" : undefined}>
         {panelShown && (
         <SharingProvider value={sharing}>
         <SidePanel

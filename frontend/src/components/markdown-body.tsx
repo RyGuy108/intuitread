@@ -10,7 +10,7 @@ import remarkMath from "remark-math";
 import { markBareMath } from "@/lib/math-text";
 import { usePaperTitles } from "@/lib/paper-titles";
 import { linkTerms, TERM_SCHEME } from "@/lib/terms";
-import { resolveWikiTarget, WIKI_SCHEME, wikilinksToMarkdown } from "@/lib/wikilinks";
+import { resolveWikiTarget, WIKI_SCHEME, wikilinksToMarkdown, wikiPage } from "@/lib/wikilinks";
 
 import type { MarkdownProps } from "./markdown";
 
@@ -59,8 +59,9 @@ export function MarkdownBody({ text, className, renderPaper, renderCitation, ren
             if (href?.startsWith(WIKI_SCHEME)) {
               const target = decodeURIComponent(href.slice(WIKI_SCHEME.length));
               const id = resolveWikiTarget(target, papers);
+              const page = wikiPage(target);
               return id ? (
-                <Link className="wikiLink" href={`/papers/${id}`}>
+                <Link className="wikiLink" href={`/papers/${id}${page ? `?page=${page}` : ""}`}>
                   {children}
                 </Link>
               ) : (

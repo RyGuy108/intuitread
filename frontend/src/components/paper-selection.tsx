@@ -9,7 +9,7 @@ import { Menu } from "./menu";
 
 /** Mouse travel, in pixels, before a press counts as a drag rather than a click. */
 const DRAG_START = 4;
-const INTERACTIVE = "a, button, input, select, textarea, label, [role=menu], .confirm";
+const INTERACTIVE = "a, button, input, select, textarea, label, [role=menu], .confirm, .mySummaryText";
 const TYPING = "input:not([type=checkbox]), textarea, select, [contenteditable=true]";
 
 interface Box {
@@ -254,6 +254,7 @@ export function SelectionBar({
   onMove,
   onMoveToNew,
   onShare,
+  onCite,
   onStatus,
   onDelete,
 }: {
@@ -265,6 +266,8 @@ export function SelectionBar({
   onMoveToNew: () => void;
   /** Put the selection in a team folder. Left out where there can be no teams. */
   onShare?: () => void;
+  /** Show the selection as a reference list. */
+  onCite: () => void;
   onStatus: (status: ReadingStatus) => void;
   onDelete: () => void;
 }) {
@@ -324,6 +327,9 @@ export function SelectionBar({
               onSelect: () => onStatus(status),
             }))}
           />
+          <button className="button small" onClick={onCite}>
+            Cite
+          </button>
           {onShare && (
             <button className="button small" disabled={disabled} onClick={onShare}>
               Share with team

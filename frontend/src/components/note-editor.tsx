@@ -4,12 +4,14 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "re
 
 import { isComposing } from "@/lib/composing";
 import { laterComponent } from "@/lib/later";
+import { claimAt, insertCitation, type NoteClaim } from "@/lib/note-sources";
 import { usePaperTitles } from "@/lib/paper-titles";
 import { openWikiQuery } from "@/lib/wikilinks";
 
-import { ListIcon } from "./icons";
+import { ListIcon, QuoteIcon } from "./icons";
 
 const EquationBuilder = laterComponent(() => import("./equation-builder").then((code) => code.EquationBuilder));
+const SourceFinder = laterComponent(() => import("./source-finder").then((code) => code.SourceFinder));
 
 interface NoteEditorProps {
   value: string;
@@ -20,6 +22,8 @@ interface NoteEditorProps {
   rows?: number;
   autoFocus?: boolean;
   label: string;
+  /** Whether a sentence can be given a source. Not in what is only written for the AI. */
+  sources?: boolean;
 }
 
 /** A Markdown textarea that suggests paper titles after typing [[ . */
@@ -32,12 +36,16 @@ export function NoteEditor({
   rows = 3,
   autoFocus,
   label,
+  sources = true,
 }: NoteEditorProps) {
   const papers = usePaperTitles();
   const ref = useRef<HTMLTextAreaElement>(null);
   const [caret, setCaret] = useState(0);
   const [active, setActive] = useState(0);
   const [equationAt, setEquationAt] = useState<[number, number] | null>(null);
+  /** The sentence a source is looked for, as it was asked and as it stands now. */
+  const [sought, setSought] = useState<{ asked: string; claim: NoteClaim } | null>(null);
+  const [nothingToSource, setNothingToSource] = useState(false);
   const listId = useId();
   // Where the caret goes once a toolbar edit reaches the textarea. Applied after the new value
   // renders, so typing straight after Ctrl+B lands between the markers.
@@ -122,6 +130,20 @@ export function NoteEditor({
     setEquationAt(area ? [area.selectionStart, area.selectionEnd] : [value.length, value.length]);
   }
 
+  function findSource() {
+    const area = ref.current;
+    const claim = area && claimAt(value, area.selectionStart, area.selectionEnd);
+    setNothingToSource(!claim);
+    setSought(claim ? { asked: claim.text, claim } : null);
+  }
+
+  function cite(citation: string) {
+    if (!sought) return;
+    const next = insertCitation(value, sought.claim, citation);
+    onChange(next.value);
+    setSought({ ...sought, claim: next.claim });
+  }
+
   // Selected "$...$" text opens in the builder so it can be edited.
   const selectedMath = (() => {
     if (!equationAt) return "";
@@ -143,6 +165,7 @@ export function NoteEditor({
         placeholder={placeholder ?? "Write in Markdown. Type [[ to link a paper."}
         onChange={(event) => {
           onChange(event.target.value);
+          setNothingToSource(false);
           setCaret(event.target.selectionStart);
           setActive(0);
         }}
@@ -226,7 +249,24 @@ export function NoteEditor({
           </span>
           Equation
         </button>
+        {sources && (
+          <button
+            type="button"
+            className="toolButton"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={findSource}
+            title="Find a passage in your papers to cite for the sentence you select, or the one you are in"
+          >
+            <QuoteIcon /> Find a source
+          </button>
+        )}
       </div>
+      {nothingToSource && (
+        <p className="hint" role="status">
+          Write a sentence first, or select one, then look for its source.
+        </p>
+      )}
+      {sought && <SourceFinder key={sought.asked} claim={sought.asked} onCite={cite} onClose={() => setSought(null)} />}
       {equationAt && (
         <EquationBuilder
           initial={selectedMath}

@@ -331,7 +331,7 @@ async def _update_links(session: AsyncSession, kept: Paper, others: Sequence[Pap
         (f"[[{p.title}{end}", f"[[{kept.title}{end}")
         for p in others
         if title_key(p.title) != title_key(kept.title)
-        for end in ("]]", "|")
+        for end in ("]]", "|", "#")
     ]
 
     def swapped(text: str) -> str:

@@ -1554,6 +1554,7 @@ function MemoryView({ paper, onBack }: { paper: Paper; onBack: () => void }) {
       {error && <p className="error" role="alert">{error}</p>}
       <NoteEditor
         label="Notes for the assistant"
+        sources={false}
         value={notes}
         onChange={setNotes}
         rows={6}
