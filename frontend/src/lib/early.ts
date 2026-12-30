@@ -18,6 +18,14 @@ declare global {
 /** Answers older than this are asked for again, as something may have changed since. */
 const KEPT_MS = 10_000;
 
+/** Where pdf.js finds what only some papers need, copied into /public by scripts/copy-pdf-worker.mjs. */
+export const PDF_FILES = {
+  wasmUrl: "/pdfjs/wasm/",
+  standardFontDataUrl: "/pdfjs/standard_fonts/",
+  cMapUrl: "/pdfjs/cmaps/",
+  iccUrl: "/pdfjs/iccs/",
+};
+
 const ofPaper = (paperId: string) => ["", "/highlights", "/margin-notes", "/backlinks", "/chat"].map((part) => `/papers/${paperId}${part}`);
 
 /**
@@ -39,7 +47,7 @@ b.catch(function(){});
 var o=import("/pdf.min.mjs").then(function(l){
 if(!w)throw new Error("No worker.");
 var k=window.__pdfWorker=new l.PDFWorker({port:w});
-var t=l.getDocument({url:a+"/papers/"+m[1]+"/pdf",withCredentials:true,worker:k});
+var t=l.getDocument(Object.assign({url:a+"/papers/"+m[1]+"/pdf",withCredentials:true,worker:k},${JSON.stringify(PDF_FILES)}));
 Promise.all([t.promise,q]).then(function(d){
 var n=+new URLSearchParams(location.search).get("page")||d[1].last_page||1;
 return d[0].getPage(Math.min(n,d[0].numPages)).then(function(g){return g.getOperatorList();});

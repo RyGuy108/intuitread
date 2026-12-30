@@ -20,5 +20,6 @@ htmlcov/
 storage/
 frontend/public/pdf.min.mjs
 frontend/public/pdf.worker.min.mjs
+frontend/public/pdfjs/
 frontend/public/mathlive-fonts/
 ai-check.md

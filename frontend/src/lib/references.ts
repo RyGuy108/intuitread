@@ -488,7 +488,7 @@ export function offsetX(line: TextLine, offset: number): number {
 async function readLines(pdf: PDFDocumentProxy, pageNumber: number, size: PageSize): Promise<TextLine[]> {
   const page = await pdf.getPage(pageNumber);
   const content = await page.getTextContent();
-  return toLines(toRawItems(content.items, size.height));
+  return toLines(toRawItems(content.items, size.height, page.getViewport({ scale: 1 }).transform));
 }
 
 interface LinkAnnotation {

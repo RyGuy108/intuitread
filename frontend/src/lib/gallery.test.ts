@@ -39,7 +39,7 @@ describe("findCaptions", () => {
 
   it("looks below a figure caption when nothing is above it", () => {
     const top: Block[] = [prose("Figure 1: Overview of the whole pipeline.", 72, 90), prose(LONG, 300, 340)];
-    const box = captionRegion(top, top[0], "figure", PAGE);
+    const box = captionRegion(top[0], "figure", { blocks: top, page: PAGE });
     expect(box?.top).toBeGreaterThan(90);
     expect(box?.bottom).toBeLessThan(300);
   });

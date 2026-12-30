@@ -1,9 +1,10 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 
 import { drawOn } from "./draw-order";
-import { trimToInk, wipeNeighbours } from "./gallery";
+import { trimToInk, wipeNeighbours, type CaptionEntry } from "./gallery";
 import type { Box } from "./geometry";
 import type { PaperObject } from "./objects";
+import { findRules, inkBlocks, inkGrid } from "./regions";
 
 /** Pictures of a paper's figures, tables and equations, cut out of its pages. */
 
@@ -17,6 +18,8 @@ export interface Crop {
 
 /** Crops are rendered at this many pixels per PDF unit: sharp on high-density screens. */
 const CROP_SCALE = 2.5;
+/** The grid that pictures are looked for on, in pixels of a drawn page. */
+const GRID_PX = 5;
 /** How far a bracket or a sum may reach out of the text of its equation, in PDF units. */
 const REACH = 14;
 
@@ -95,7 +98,44 @@ export function crop(doc: PDFDocumentProxy, page: number, box: Box, trim: boolea
   return found;
 }
 
+/** Where a drawn page has ink that is not its body text. */
+function graphicsOn(canvas: HTMLCanvasElement, text: Box[]): Box[] {
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) return [];
+  const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+  const grid = inkGrid(data, canvas.width, canvas.height, GRID_PX, 1 / CROP_SCALE, text, 248);
+  // arXiv's stamp down the side of a first page is not the paper's.
+  const groups = inkBlocks(grid, 2, 2).filter((box) => !(box.right < 42 && box.bottom - box.top > 150));
+  return [...groups, ...findRules(data, canvas.width, canvas.height, 1 / CROP_SCALE, 60)];
+}
+
+const figures = new WeakMap<PDFDocumentProxy, Map<string, Promise<Crop | null>>>();
+
+type Captioned = Pick<CaptionEntry, "label" | "page" | "box" | "refine" | "text">;
+
+/**
+ * A picture of a figure or table. Its page is drawn first, and what is on it says where the figure
+ * is: the text alone can't tell a picture from a gap, or a prompt in a frame from a paragraph.
+ */
+export function cropFigure(doc: PDFDocumentProxy, { label, page, box, refine, text }: Captioned): Promise<Crop | null> {
+  if (!refine) return Promise.resolve(null);
+  let byDoc = figures.get(doc);
+  if (!byDoc) figures.set(doc, (byDoc = new Map()));
+  const key = `${page}:${label}`;
+  let found = byDoc.get(key);
+  if (!found) {
+    found = pageCanvas(doc, page).then(async (canvas) => {
+      const region = refine(graphicsOn(canvas, text ?? []));
+      return (region && (await crop(doc, page, region, true))) ?? (box && (await crop(doc, page, box, true)));
+    });
+    byDoc.set(key, found);
+    found.catch(() => byDoc.delete(key));
+  }
+  return found;
+}
+
 export function cropObject(doc: PDFDocumentProxy, object: PaperObject): Promise<Crop | null> {
+  if (object.kind !== "equation") return cropFigure(doc, object);
   if (!object.box) return Promise.resolve(null);
-  return crop(doc, object.page, object.box, true, object.kind === "equation", object.omit);
+  return crop(doc, object.page, object.box, true, true, object.omit);
 }

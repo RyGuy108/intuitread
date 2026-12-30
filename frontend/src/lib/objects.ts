@@ -1,7 +1,7 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 
 import { findNumberedEquations } from "./equations";
-import { findCaptions } from "./gallery";
+import { findCaptions, type CaptionEntry } from "./gallery";
 import type { Box } from "./geometry";
 import type { PageSize } from "./pdf";
 import { pageText, readLinks, rectsOverlap, type LinkReader, type PageLink, type TextLine } from "./references";
@@ -26,6 +26,9 @@ export interface PaperObject {
   omit?: Box;
   /** All of it on the page, caption included. */
   region: Box;
+  /** For figures and tables: how to find the exact place once the page is drawn. */
+  refine?: CaptionEntry["refine"];
+  text?: Box[];
 }
 
 const NUMBER = String.raw`(?:[A-Z]\.?)?\d{1,3}(?:\.\d{1,3})?`;
@@ -95,8 +98,8 @@ const union = (a: Box, b: Box): Box => ({
 });
 
 function findObjects(structure: Block[][], lines: TextLine[][], sizes: PageSize[]): PaperObject[] {
-  const captioned = findCaptions(structure, sizes).flatMap(({ kind, label, caption, page, box, captionBox }): PaperObject[] =>
-    captionBox ? [{ kind, label, caption, page, box, region: box ? union(box, captionBox) : captionBox }] : [],
+  const captioned = findCaptions(structure, sizes).flatMap(({ kind, label, caption, page, box, captionBox, refine, text }): PaperObject[] =>
+    captionBox ? [{ kind, label, caption, page, box, refine, text, region: box ? union(box, captionBox) : captionBox }] : [],
   );
   const equations = findNumberedEquations(
     lines,
