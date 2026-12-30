@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { keepSummary, unsavedSummary } from "./drafts";
+import { bothSummaries, keepSummary, unsavedSummary } from "./drafts";
 
 describe("an unsaved summary", () => {
   beforeEach(() => {
@@ -31,5 +31,20 @@ describe("an unsaved summary", () => {
     keepSummary("p", "typed here", "old");
     expect(unsavedSummary("p", "typed there")).toBe("typed there\n\n---\n\ntyped here");
     expect(unsavedSummary("p", "typed here")).toBe("typed here");
+  });
+
+  it("is not doubled when the server had an earlier part of it", () => {
+    keepSummary("p", "first word changed", "old", "first word");
+    expect(unsavedSummary("p", "first word")).toBe("first word changed");
+    keepSummary("p", "old", "old", "old and more");
+    expect(unsavedSummary("p", "old and more")).toBe("old");
+  });
+
+  it("is put together with the other version, once", () => {
+    expect(bothSummaries("theirs", "mine")).toBe("theirs\n\n---\n\nmine");
+    expect(bothSummaries("theirs\n\n---\n\nmine", "mine")).toBe("theirs\n\n---\n\nmine");
+    expect(bothSummaries("start", "start and more")).toBe("start and more");
+    expect(bothSummaries("theirs", "")).toBe("theirs");
+    expect(bothSummaries("", "mine")).toBe("mine");
   });
 });

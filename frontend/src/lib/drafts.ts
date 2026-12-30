@@ -11,14 +11,24 @@ export const newMarginDraft = (paperId: string, page: number) => `${PREFIX}.new.
 
 const summaryDraft = (paperId: string) => `${PREFIX}.summary.${paperId}`;
 
-/** Keep the reader's summary until the server has it, with the saved text it was written over. */
-export function keepSummary(paperId: string, text: string, over: string): void {
+/**
+ * Keep the reader's summary until the server has it, with the saved text it was written over and
+ * any `sent` text the server may have by now without having said so.
+ */
+export function keepSummary(paperId: string, text: string, over: string, sent?: string): void {
   try {
-    if (text === over) window.localStorage.removeItem(summaryDraft(paperId));
-    else window.localStorage.setItem(summaryDraft(paperId), JSON.stringify({ text, over }));
+    if (text === over && (sent === undefined || sent === over)) window.localStorage.removeItem(summaryDraft(paperId));
+    else window.localStorage.setItem(summaryDraft(paperId), JSON.stringify({ text, over, sent }));
   } catch {
     // storage is full or blocked: the summary is still on screen
   }
+}
+
+/** Two versions of a summary in one, `theirs` first, unless one already has all of the other. */
+export function bothSummaries(theirs: string, mine: string): string {
+  if (theirs.includes(mine.trim())) return theirs;
+  if (mine.includes(theirs.trim())) return mine;
+  return `${theirs.trimEnd()}\n\n---\n\n${mine}`;
 }
 
 /**
@@ -27,10 +37,14 @@ export function keepSummary(paperId: string, text: string, over: string): void {
  */
 export function unsavedSummary(paperId: string, saved: string): string {
   try {
-    const draft = JSON.parse(readDraft(summaryDraft(paperId)) ?? "null") as { text?: unknown; over?: unknown } | null;
+    const draft = JSON.parse(readDraft(summaryDraft(paperId)) ?? "null") as {
+      text?: unknown;
+      over?: unknown;
+      sent?: unknown;
+    } | null;
     if (typeof draft?.text !== "string" || draft.text === saved) return saved;
-    if (draft.over === saved || !saved.trim()) return draft.text;
-    return draft.text.trim() ? `${saved.trimEnd()}\n\n---\n\n${draft.text}` : saved;
+    if (draft.over === saved || draft.sent === saved) return draft.text;
+    return bothSummaries(saved, draft.text);
   } catch {
     return saved;
   }

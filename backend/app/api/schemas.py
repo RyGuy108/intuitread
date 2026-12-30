@@ -293,6 +293,9 @@ class DetailsUpdate(BaseModel):
 
 class PaperUpdate(DetailsUpdate):
     summary: Annotated[str, StringConstraints(max_length=100_000)] | None = None
+    # What the summary was written over. When none of these is what is saved now, it was changed
+    # elsewhere meanwhile, and the new text is refused rather than put over it.
+    summary_over: Annotated[list[str], Field(max_length=5)] | None = None
     saved_note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = (
         None
     )

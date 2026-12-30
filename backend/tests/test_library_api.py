@@ -279,3 +279,19 @@ def test_upload_uses_the_arxiv_record(
         2026,
         "2608.00001",
     )
+
+
+def test_a_summary_never_replaces_one_written_elsewhere(client: TestClient, paper_id: str) -> None:
+    url = f"/api/v1/papers/{paper_id}"
+
+    def save(text: str, *over: str) -> int:
+        body = {"summary": text, "summary_over": list(over)}
+        return client.patch(url, json=body).status_code
+
+    assert save("From one window.", "") == 200
+    assert save("From another window.", "") == 409
+    assert client.get(url).json()["summary"] == "From one window."
+    # Sent again because the answer got lost: it is already saved.
+    assert save("From one window.", "") == 200
+    assert save("Both.", "", "From one window.") == 200
+    assert client.get(url).json()["summary"] == "Both."

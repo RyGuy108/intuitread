@@ -28,7 +28,7 @@ import {
 import { TYPICAL } from "@/lib/credit-text";
 import { AttachmentError, MAX_ATTACHMENTS, readAttachment } from "@/lib/attachments";
 import { isComposing } from "@/lib/composing";
-import { dropDraft, highlightDraft, keepDraft, keepSummary, marginDraft, readDraft, unsavedSummary } from "@/lib/drafts";
+import { bothSummaries, dropDraft, highlightDraft, keepDraft, keepSummary, marginDraft, readDraft, unsavedSummary } from "@/lib/drafts";
 import { ENTRY_TYPES, entryType } from "@/lib/citation";
 import type { CitedPlace } from "@/lib/cited-passage";
 import type { Selected } from "@/lib/connect";
@@ -174,7 +174,8 @@ interface SidePanelProps {
   /** Go to a page, and flash the quoted sentence on it when there is one. */
   onJump: (page: number, quote?: string, pageEnd?: number | null) => void;
   /** Save the reader's summary; resolves to whether the server has it. */
-  onSummary: (summary: string, retrying?: boolean) => Promise<boolean>;
+  /** Saves the summary written over one of `over`; when something else is saved by now, says what. */
+  onSummary: (summary: string, over: string[], retrying?: boolean) => Promise<"saved" | "failed" | { theirs: string }>;
   /** Save why the paper was saved; rejects when it can't be. */
   onWhySaved: (note: string) => Promise<unknown>;
   /** The team folders this paper is in. Without any there is no Team tab. */
@@ -504,9 +505,11 @@ function OverviewPanel({ paper, level, onTab, onSummary, onWhySaved, onJump, onS
   // What was typed here before and never reached the server is saved now.
   const [text, setText] = useState(() => unsavedSummary(paper.id, paper.summary));
   const [saveState, setSaveState] = useState<"saved" | "editing" | "failed">("saved");
-  // What the server has.
+  // Both this window and another changed it, so both versions are in the box.
+  const [merged, setMerged] = useState(false);
+  // What the server has, and what was sent to it without an answer so far.
   const saved = useRef(paper.summary);
-  const saving = useRef(false);
+  const sending = useRef<string | null>(null);
 
   // The newest text and save function, for saving later and on the way out.
   const latest = useRef(text);
@@ -519,27 +522,51 @@ function OverviewPanel({ paper, level, onTab, onSummary, onWhySaved, onJump, onS
   /** Sends the newest text, one request at a time, so that an older one never arrives last. */
   const push = useCallback(
     async (retrying = false) => {
-      if (saving.current) return;
-      saving.current = true;
+      if (sending.current !== null) return;
       let ok = true;
       while (ok && latest.current !== saved.current) {
         const sent = latest.current;
-        ok = await save.current(sent, retrying);
-        if (ok) {
+        sending.current = sent;
+        const result = await save.current(sent, [saved.current], retrying);
+        if (result === "saved") {
           saved.current = sent;
           keepSummary(paper.id, latest.current, sent);
+        } else if (result === "failed") {
+          ok = false;
+        } else {
+          // Written in another window meanwhile: neither version is thrown away.
+          saved.current = result.theirs;
+          latest.current = bothSummaries(result.theirs, latest.current);
+          keepSummary(paper.id, latest.current, result.theirs);
+          setText(latest.current);
+          setMerged(true);
         }
       }
-      saving.current = false;
+      sending.current = null;
       setSaveState(ok ? "saved" : "failed");
     },
     [paper.id],
   );
 
+  // What was written in another window shows here, unless something is being written here too.
+  const refresh = useCallback(async () => {
+    const before = saved.current;
+    const untouched = () => sending.current === null && saved.current === before && latest.current === before;
+    if (!untouched()) return;
+    const theirs = await client.paper(paper.id).then((found) => found.summary, () => before);
+    if (theirs === before || !untouched()) return;
+    saved.current = theirs;
+    latest.current = theirs;
+    setText(theirs);
+    setMerged(false);
+  }, [paper.id]);
+  useOnReturn(() => void refresh());
+  useEffect(() => void refresh(), [refresh]);
+
   useEffect(() => {
     // Kept in this browser until the server has it.
-    keepSummary(paper.id, text, saved.current);
-    if (text === saved.current && !saving.current) return setSaveState("saved");
+    keepSummary(paper.id, text, saved.current, sending.current ?? undefined);
+    if (text === saved.current && sending.current === null) return setSaveState("saved");
     setSaveState("editing");
     const timer = setTimeout(() => void push(), 800);
     return () => clearTimeout(timer);
@@ -560,20 +587,18 @@ function OverviewPanel({ paper, level, onTab, onSummary, onWhySaved, onJump, onS
   // Leaving the tab, the panel or the paper before that moment has passed saves right away.
   useEffect(() => {
     const flush = () => {
+      if (sending.current === null) return void push();
+      // The page may be gone before the one under way is answered.
       const last = latest.current;
-      if (last === saved.current) return;
-      void save.current(last).then((ok) => {
-        if (!ok) return;
-        saved.current = last;
-        keepSummary(paper.id, latest.current, last);
-      });
+      if (last !== sending.current) void save.current(last, [saved.current, sending.current], true);
     };
     window.addEventListener("pagehide", flush);
     return () => {
       window.removeEventListener("pagehide", flush);
-      flush();
+      // One under way carries on with the newest text by itself.
+      void push();
     };
-  }, [paper.id]);
+  }, [push]);
 
   const byline = [
     paper.authors.length
@@ -734,10 +759,18 @@ function OverviewPanel({ paper, level, onTab, onSummary, onWhySaved, onJump, onS
         <NoteEditor
           label="My summary"
           value={text}
-          onChange={setText}
+          onChange={(next) => {
+            setText(next);
+            setMerged(false);
+          }}
           rows={6}
           placeholder="Summarize the paper in your own words. Markdown, equations and [[links]] to other papers work here."
         />
+        {merged && (
+          <p className="hint" role="status">
+            This summary was also changed in another window. Both versions are above.
+          </p>
+        )}
         {paper.summary.trim() && <ShareToggle kind="summary" noteId={paper.id} />}
         <CompareTake paperId={paper.id} take={text} level={level} onJump={onJump} />
       </Fold>
