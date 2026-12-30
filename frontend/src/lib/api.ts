@@ -365,6 +365,57 @@ export interface PaperResource {
   quote: string;
 }
 
+/** A repository a paper links to, and what was read of it. */
+export interface Repository {
+  url: string;
+  name: string;
+  site: string;
+  role: PaperResource["role"];
+  /** Null until its code is read. */
+  code: {
+    commit: string;
+    read_at: string;
+    /** The start of its README, or "". */
+    about: string;
+    license: string;
+    languages: Array<{ name: string; lines: number }>;
+    files: number;
+    /** So large that some of its code was left out. */
+    partial: boolean;
+  } | null;
+}
+
+/** A function, class or script that shares words with the paper. */
+export interface CodeMatch {
+  url: string;
+  repository: string;
+  path: string;
+  name: string;
+  line: number;
+  end_line: number;
+  /** The words of the paper it has too, those in its name first. */
+  shared: string[];
+  snippet: string;
+  /** The snippet is only its start. */
+  cut: boolean;
+  /** The same lines on the repository's own site. */
+  address: string;
+}
+
+/** A section of a paper and the code that may belong to it. */
+export interface CodePlace {
+  title: string;
+  page: number;
+  matches: CodeMatch[];
+}
+
+/** The repositories of one of several papers. */
+export interface PaperCode {
+  paper_id: string;
+  title: string;
+  repositories: Repository[];
+}
+
 /** A paper that a saved website links to. `link` is what adds it to the library. */
 export interface LinkedPaper {
   label: string;
@@ -1258,6 +1309,8 @@ const json = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body)?.replace(HALF, (found) => (found === "\\\\" ? found : "")),
 });
 
+const inFolder = (folderId: string | null) => (folderId ? `?folder_id=${encodeURIComponent(folderId)}` : "");
+
 export const pdfUrl = (paperId: string) => `${api}/papers/${paperId}/pdf`;
 export const exportUrl = (paperId: string) => `${api}/papers/${paperId}/export.md`;
 /** A folder's papers and notes as a .zip, whose page numbers link back to the app where it is open now. */
@@ -1380,6 +1433,19 @@ export const client = {
   resources: (paperId: string) => request<PaperResource[]>(`/papers/${paperId}/resources`),
   addResource: (paperId: string, url: string) =>
     request<PaperResource[]>(`/papers/${paperId}/resources`, json("POST", { url })),
+  repositories: (paperId: string) => request<Repository[]>(`/papers/${paperId}/code`),
+  /** Downloads the repository, unless that was done before. `again` asks for what changed since. */
+  readCode: (paperId: string, url: string, again = false) =>
+    request<Repository>(`/papers/${paperId}/code/read`, json("POST", { url, again })),
+  codePlaces: (paperId: string, outline: Array<{ title: string; page: number }>) =>
+    request<CodePlace[]>(`/papers/${paperId}/code/places`, json("POST", { outline })),
+  findInPaperCode: (paperId: string, text: string) =>
+    request<CodeMatch[]>(`/papers/${paperId}/code/find`, json("POST", { text })),
+  /** How many papers of a folder, or of the library, name GitHub or GitLab. */
+  papersWithCode: (folderId: string | null) => request<number>(`/code/papers${inFolder(folderId)}`),
+  libraryCode: (folderId: string | null) => request<PaperCode[]>(`/code${inFolder(folderId)}`),
+  findInLibraryCode: (folderId: string | null, text: string) =>
+    request<CodeMatch[]>(`/code/find${inFolder(folderId)}`, json("POST", { text })),
   removeResource: (paperId: string, url: string) =>
     request<PaperResource[]>(`/papers/${paperId}/resources?${new URLSearchParams({ url })}`, { method: "DELETE" }),
   webLinks: () => request<WebLink[]>("/web-links"),
@@ -1548,7 +1614,7 @@ export const client = {
   citedPassage: ({ paperId, ...citation }: { paperId: string; reference: string; context?: string; at?: number; claim?: string }) =>
     request<CitedPassage>(`/papers/${paperId}/cited-passage`, json("POST", citation)),
   oftenCited: (folderId: string | null) =>
-    request<OftenCited>(`/often-cited${folderId ? `?folder_id=${encodeURIComponent(folderId)}` : ""}`),
+    request<OftenCited>(`/often-cited${inFolder(folderId)}`),
   /** The record of the work that a reference names, from the paper databases. */
   findReference: (reference: string) => request<CheckedPaper | null>("/references/find", json("POST", { reference })),
   clearListChat: (path: ListPath) => request<void>(`/${path}/chat`, { method: "DELETE" }),

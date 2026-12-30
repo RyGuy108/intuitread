@@ -3626,7 +3626,8 @@ a.button {
   color: var(--fg-faint);
   transition: transform 0.15s;
 }
-.fold[open] > summary .foldChevron {
+.fold[open] > summary .foldChevron,
+.codeMatch details[open] .foldChevron {
   transform: rotate(180deg);
 }
 .foldBody {
@@ -6365,6 +6366,146 @@ kbd {
 }
 .resourcesNone {
   margin: 0;
+}
+
+/* A paper beside its code ------------------------------------------------------ */
+
+.paperCode,
+.libraryCode {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  min-width: 0;
+}
+.paperCode {
+  scroll-margin-top: 48px;
+}
+.paperCode > *,
+.libraryCode > :not(.button) {
+  width: 100%;
+  min-width: 0;
+}
+.paperCode > .button {
+  width: auto;
+}
+.paperCode p,
+.libraryCode p {
+  margin: 0;
+}
+.libraryCode {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.codeSearch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.codeSearch:focus-within {
+  border-color: var(--accent);
+}
+.codeSearch svg {
+  flex: none;
+  color: var(--fg-muted);
+}
+.codeSearch input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  text-overflow: ellipsis;
+}
+.codeSearch input::-webkit-search-cancel-button {
+  display: none; /* "Clear" does more */
+}
+.codeSection + .codeSection {
+  margin-top: 14px;
+}
+.codeHeading {
+  display: block;
+  margin: 0 0 2px -6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  font: 600 14px/1.4 var(--serif);
+  text-align: left;
+  cursor: pointer;
+}
+.codeHeading:hover {
+  background: var(--bg-row-hover);
+}
+.codeRepository {
+  margin: 0;
+  font-size: 13px;
+}
+.codeMatches {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.codeMatch {
+  padding: 7px 0;
+  font-size: 12px;
+}
+.codeMatch + .codeMatch {
+  border-top: 1px solid var(--line);
+}
+.codeMatch summary {
+  position: relative;
+  display: grid;
+  padding-right: 24px;
+  gap: 1px;
+  cursor: pointer;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.codeMatch summary::-webkit-details-marker {
+  display: none;
+}
+.codeMatch summary:hover .codeName {
+  text-decoration: underline;
+}
+.codeMatch .foldChevron {
+  position: absolute;
+  top: 2px;
+  right: 0;
+}
+.codeName {
+  justify-self: start;
+  padding: 0;
+  background: none;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.codeWhere,
+.codeShared {
+  color: var(--fg-muted);
+}
+.codeSnippet {
+  max-height: 320px;
+  margin: 8px 0 6px;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--code-bg);
+  font: 11.5px/1.5 var(--mono);
+  tab-size: 4;
+}
+.repositoryAbout {
+  margin: 2px 0 4px;
+  font-family: var(--serif);
+  font-size: 14px;
+  line-height: 1.45;
 }
 
 /* Accounts */

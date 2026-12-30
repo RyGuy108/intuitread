@@ -18,6 +18,7 @@ from app.api.routes import (
     list_chat,
     manuscripts,
     own_assistant,
+    paper_code,
     paper_resources,
     reading_maps,
     reviews,
@@ -38,6 +39,7 @@ api_router.include_router(google.router)
 for part in (
     library,
     library_search,
+    paper_code,
     paper_resources,
     web_links,
     duplicates,

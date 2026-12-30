@@ -24,7 +24,7 @@ async def list_resources(
     paper_id: str, session: SessionDep, storage: StorageDep
 ) -> list[PaperResourceOut]:
     """Those the reader added, then those the PDF links to. Uses no AI and asks no website."""
-    return await _listed(session, storage, await load_paper(session, paper_id))
+    return await listed_resources(session, storage, await load_paper(session, paper_id))
 
 
 @router.post("", response_model=list[PaperResourceOut])
@@ -43,7 +43,7 @@ async def add_resource(
     else:
         row.hidden = False
     await session.commit()
-    return await _listed(session, storage, paper)
+    return await listed_resources(session, storage, paper)
 
 
 @router.delete("", response_model=list[PaperResourceOut])
@@ -62,7 +62,7 @@ async def remove_resource(
     elif row is not None:
         await session.delete(row)
     await session.commit()
-    return await _listed(session, storage, paper)
+    return await listed_resources(session, storage, paper)
 
 
 async def _row(session: SessionDep, paper_id: str, url: str) -> PaperResource | None:
@@ -72,7 +72,9 @@ async def _row(session: SessionDep, paper_id: str, url: str) -> PaperResource | 
     return (await session.scalars(query)).first()
 
 
-async def _listed(session: SessionDep, storage: PdfStorage, paper: Paper) -> list[PaperResourceOut]:
+async def listed_resources(
+    session: SessionDep, storage: PdfStorage, paper: Paper
+) -> list[PaperResourceOut]:
     rows = (
         await session.scalars(
             select(PaperResource)

@@ -50,6 +50,7 @@ import { Markdown } from "./markdown";
 import { MatchingPassages } from "./matching-passages";
 import { MathText } from "./math-text";
 import { NoteEditor } from "./note-editor";
+import { PaperCodeView, type CodeProps } from "./paper-code";
 import { PaperResources } from "./paper-resources";
 import { SuggestedPapers } from "./paper-suggestions";
 import { SharedMark, ShareToggle, TeamPanel } from "./team-notes";
@@ -160,6 +161,8 @@ interface SidePanelProps {
   onModel: () => void;
   onExplainAttached: () => void;
   onClearChat: () => void;
+  /** The repositories behind the paper. */
+  code: CodeProps;
   /** Go to a page, and flash the quoted sentence on it when there is one. */
   onJump: (page: number, quote?: string, pageEnd?: number | null) => void;
   /** Save the reader's summary; resolves to whether the server has it. */
@@ -479,7 +482,7 @@ function WhySaved({ paper, onSave }: { paper: Paper; onSave: (note: string) => P
   );
 }
 
-function OverviewPanel({ paper, level, onTab, onSummary, onWhySaved, onJump, onStatus, onEditDetails }: SidePanelProps) {
+function OverviewPanel({ paper, code, level, onTab, onSummary, onWhySaved, onJump, onStatus, onEditDetails }: SidePanelProps) {
   const openFolds = useOpenFolds();
   // What was typed here before and never reached the server is saved now.
   const [text, setText] = useState(() => unsavedSummary(paper.id, paper.summary));
@@ -702,7 +705,9 @@ function OverviewPanel({ paper, level, onTab, onSummary, onWhySaved, onJump, onS
         </button>
       </Fold>
 
-      <PaperResources key={paper.id} paperId={paper.id} onJump={onJump} />
+      <PaperResources key={paper.id} paperId={paper.id} onJump={onJump} onChanged={code.onLinksChanged} />
+
+      <PaperCodeView key={`code ${paper.id}`} paperId={paper.id} onJump={onJump} {...code} />
 
       <Fold id="ai-summary" title="AI summary">
         <StructuredSummaryView

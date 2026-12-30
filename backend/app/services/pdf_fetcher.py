@@ -143,6 +143,10 @@ class PdfFetcher:
         """A web page and the address it ended up at. Only the start of a very long one."""
         return await self._download(url, MAX_PAGE_BYTES, cut=True)
 
+    async def file(self, url: str, max_bytes: int) -> bytes:
+        """Any file, such as a repository's archive."""
+        return (await self._download(url, max_bytes))[1]
+
     async def _download(self, url: str, max_bytes: int, *, cut: bool = False) -> tuple[str, bytes]:
         """The body at ``url`` after redirects, each of which is checked like the first link.
         One over ``max_bytes`` is an error, or with ``cut`` ends there."""

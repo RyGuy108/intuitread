@@ -55,6 +55,7 @@ import {
 import { AccountButton } from "./account-button";
 import { CreditMeter } from "./credits";
 import { DuplicatePapers } from "./duplicate-papers";
+import { LibraryCode } from "./library-code";
 import { OftenCitedPapers } from "./often-cited";
 import { FeatureLink } from "./feature-link";
 import { InsidePapers, useInsideSearch } from "./inside-papers";
@@ -1391,6 +1392,14 @@ export function Library() {
               folderId={view.kind === "folder" ? view.id : null}
               papers={papers}
               onAdded={() => void load()}
+            />
+          )}
+
+          {(view.kind === "all" || view.kind === "folder") && !query && !adding && (
+            <LibraryCode
+              key={`code ${view.kind === "folder" ? view.id : "all"}`}
+              folderId={view.kind === "folder" ? view.id : null}
+              papers={papers}
             />
           )}
 

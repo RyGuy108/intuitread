@@ -26,6 +26,7 @@ import {
   type Paper,
   type PaperInTeam,
   type Rect,
+  type Repository,
   type KnownReference,
 } from "@/lib/api";
 import { pageLocator } from "@/lib/citation";
@@ -413,6 +414,18 @@ export function Reader({ paperId }: { paperId: string }) {
       stopFigures();
     };
   }, [doc]);
+
+  // The repositories the paper links to, once the pages are up: they decide whether selected text
+  // can be looked for in code.
+  const [repositories, setRepositories] = useState<Repository[]>([]);
+  const [codeSearch, setCodeSearch] = useState("");
+  const loadRepositories = useCallback(() => {
+    client.repositories(paperId).then(setRepositories, () => undefined); // the paper reads as well without
+  }, [paperId]);
+  const settled = outline !== null;
+  useEffect(() => {
+    if (settled) loadRepositories();
+  }, [settled, loadRepositories]);
 
   const reportError = (caught: unknown) => setError((caught as Error).message);
 
@@ -1474,6 +1487,7 @@ export function Reader({ paperId }: { paperId: string }) {
           onStatus={setStatus}
           askMode={askMode}
           onAskMode={setAskMode}
+          code={{ repositories, onRepositories: setRepositories, onLinksChanged: loadRepositories, outline, search: codeSearch, onSearch: setCodeSearch }}
           citation={citation}
           onCitationClose={() => setCitation(null)}
           onCitedAdded={() => void markCitations()}
@@ -1632,6 +1646,20 @@ export function Reader({ paperId }: { paperId: string }) {
           >
             Ask in chat
           </button>
+          {repositories.length > 0 && (
+            <button
+              className="menuButton"
+              title="Find the parts of the paper's code that share words with this"
+              onClick={() => {
+                setCodeSearch(selection.text.slice(0, 8000));
+                setSelection(null);
+                setTab("overview");
+                setPanelOpen(true);
+              }}
+            >
+              Find in code
+            </button>
+          )}
           {selectionCite &&
             (() => {
               const locator = pageLocator(
