@@ -54,7 +54,6 @@ export function CreditsDialog({ onClose }: { onClose: () => void }) {
         <>
           {history.tasks.length > 0 && <Days history={history} />}
           <WhereTheyWent history={history} team={usage.people > 1} onClose={onClose} />
-          <WhatThingsUse />
           {usage.plan && <Plans history={history} current={usage.plan} />}
           <Months history={history} />
           <p className="hint">
@@ -227,32 +226,6 @@ function WhereTheyWent({ history, team, onClose }: { history: UsageHistory; team
         )}
       </section>
     </>
-  );
-}
-
-function WhatThingsUse() {
-  const rows = [
-    ["A question or an explanation", `about ${TYPICAL.question}`],
-    ["A Guide", `about ${TYPICAL.guide}`],
-    ["An AI summary", `about ${TYPICAL.summary}`],
-    ["A quick literature review", `about ${TYPICAL.review}`],
-    ["A reading map or a draft check", "depends on its length"],
-  ];
-  return (
-    <details>
-      <summary>What things use</summary>
-      <table className="costTable">
-        <tbody>
-          {rows.map(([what, credits]) => (
-            <tr key={what}>
-              <th scope="row">{what}</th>
-              <td>{credits}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="hint">With the recommended models, on papers of ordinary length. The first question on a paper uses more, as the AI reads all of it; opening a saved answer again uses none.</p>
-    </details>
   );
 }
 
