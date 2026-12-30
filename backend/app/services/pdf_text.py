@@ -14,8 +14,9 @@ import asyncio
 import ctypes
 import re
 import threading
+import time
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import cache
 
@@ -23,6 +24,9 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
 from app.domain.paper import PaperMetadata
+
+# A long book takes about half a minute. A file can be made to take hours.
+MAX_SECONDS = 120.0
 
 
 class InvalidPdfError(ValueError):
@@ -105,23 +109,35 @@ async def read_pdf(data: bytes) -> ExtractedPdf:
     return await asyncio.to_thread(extract_pdf, data)
 
 
+def time_limit(seconds: float) -> Callable[[], None]:
+    """Raises once the time is up. To be called now and then while a file is read."""
+    end = time.monotonic() + seconds
+
+    def check() -> None:
+        if time.monotonic() > end:
+            raise InvalidPdfError("this PDF takes too long to read")
+
+    return check
+
+
 def extract_pdf(data: bytes) -> ExtractedPdf:
     with PDFIUM:
-        return _extract(data)
+        return _extract(data, time_limit(MAX_SECONDS))
 
 
-def _extract(data: bytes) -> ExtractedPdf:
+def _extract(data: bytes, in_time: Callable[[], None]) -> ExtractedPdf:
     document = open_pdf(data)
     heading: str | None = None
     try:
         pages: list[str] = []
         for index in range(len(document)):
+            in_time()
             page = document[index]
             textpage = page.get_textpage()
             try:
-                pages.append(_with_powers(textpage).replace("\r\n", "\n"))
+                pages.append(_with_powers(textpage, in_time).replace("\r\n", "\n"))
                 if index == 0:
-                    heading = _largest_text(textpage, page.get_height())
+                    heading = _largest_text(textpage, page.get_height(), in_time)
             finally:
                 textpage.close()
                 page.close()
@@ -212,7 +228,7 @@ def printed_details(extracted: ExtractedPdf) -> PaperMetadata | None:
     return PaperMetadata(title=title, arxiv_id=extracted.arxiv_id) if title else None
 
 
-def _with_powers(textpage: pdfium.PdfTextPage) -> str:
+def _with_powers(textpage: pdfium.PdfTextPage, in_time: Callable[[], None]) -> str:
     """The page's text, with "^" before each number that is set as a power.
 
     Raised numbers that point to a note or a reference stay as they are, as far as that can be
@@ -225,6 +241,7 @@ def _with_powers(textpage: pdfium.PdfTextPage) -> str:
     )
     marks: list[tuple[int, str]] = []
     for match in _MAYBE_POWER.finditer(chars):
+        in_time()
         start = match.start()
         end = _raised_until(textpage, chars, start)
         if end and _is_power(chars[:start][-20:], chars[start:end]):
@@ -233,6 +250,7 @@ def _with_powers(textpage: pdfium.PdfTextPage) -> str:
                 marks.append((found, "^"))
     usual = _usual_height(textpage, chars)
     for match in _MAYBE_LETTERS.finditer(chars):
+        in_time()
         start = match.start()
         end = _raised_letters(textpage, chars, start, usual)
         if end:
@@ -245,6 +263,7 @@ def _with_powers(textpage: pdfium.PdfTextPage) -> str:
                 if not alone:
                     marks.append((stop, "}"))
     for place, mark in sorted(set(marks), reverse=True):
+        in_time()
         text = f"{text[:place]}{mark}{text[place:]}"
     return text
 
@@ -357,7 +376,9 @@ def _baseline(textpage: pdfium.PdfTextPage, index: int) -> float:
     return y.value
 
 
-def _largest_text(textpage: pdfium.PdfTextPage, page_height: float) -> str | None:
+def _largest_text(
+    textpage: pdfium.PdfTextPage, page_height: float, in_time: Callable[[], None]
+) -> str | None:
     """The lines set in the largest upright type in the top half of the page, joined."""
     lines: list[tuple[float, str]] = []
     text: list[str] = []
@@ -371,6 +392,7 @@ def _largest_text(textpage: pdfium.PdfTextPage, page_height: float) -> str | Non
         sizes.clear()
 
     for index in range(textpage.count_chars()):
+        in_time()
         code = pdfium_c.FPDFText_GetUnicode(textpage, index)
         char = chr(code)
         if char in "\r\n":

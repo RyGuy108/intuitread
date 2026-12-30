@@ -11,7 +11,8 @@ services:
       timeout: 5s
       retries: 5
     ports:
-      - "5432:5432"
+      # Only this computer can reach the app: without accounts, whoever does sees the library.
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
@@ -52,7 +53,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
-      - "${API_PORT:-8000}:8000"
+      - "${LISTEN_ON:-127.0.0.1}:${API_PORT:-8000}:8000"
     volumes:
       - pdf_storage:/data/pdfs
     depends_on:
@@ -70,7 +71,7 @@ services:
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
     ports:
-      - "${WEB_PORT:-3000}:3000"
+      - "${LISTEN_ON:-127.0.0.1}:${WEB_PORT:-3000}:3000"
     depends_on:
       backend:
         condition: service_healthy

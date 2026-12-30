@@ -15,7 +15,7 @@ from urllib.parse import unquote, urlsplit
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
-from app.services.pdf_text import PDFIUM, clean_pages, open_pdf
+from app.services.pdf_text import MAX_SECONDS, PDFIUM, clean_pages, open_pdf, time_limit
 
 MAX_LINKS = 60
 MAX_QUOTE = 300
@@ -150,11 +150,13 @@ def find_links(data: bytes) -> list[PaperLink]:
 
 
 def _find_links(data: bytes) -> list[PaperLink]:
+    in_time = time_limit(MAX_SECONDS)
     document = open_pdf(data)
     found: list[tuple[PaperLink, bool]] = []
     in_references = False
     try:
         for index in range(len(document)):
+            in_time()
             page = document[index]
             textpage = page.get_textpage()
             try:

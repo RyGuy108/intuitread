@@ -43,6 +43,18 @@ export function MarkdownBody({ text, className, renderPaper, renderCitation, ren
             const drawn = renderQuote?.(source.slice(start?.offset ?? 0, end?.offset ?? 0));
             return <>{drawn ?? <blockquote>{children}</blockquote>}</>;
           },
+          // Loading a picture tells its website that this was read, and whatever the address says. A
+          // paper could talk the AI into that, so a picture is a link that the reader may open.
+          img({ src, alt }) {
+            const label = alt || "picture";
+            return typeof src === "string" && src ? (
+              <a href={src} target="_blank" rel="noreferrer">
+                {label}
+              </a>
+            ) : (
+              <>{label}</>
+            );
+          },
           a({ href, children }) {
             if (href?.startsWith(WIKI_SCHEME)) {
               const target = decodeURIComponent(href.slice(WIKI_SCHEME.length));

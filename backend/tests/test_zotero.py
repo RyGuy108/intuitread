@@ -43,6 +43,10 @@ ITEMS = [
 
 
 def zotero_handler(request: httpx.Request) -> httpx.Response:
+    if request.url.host == "storage.example":
+        # Where Zotero keeps files is not Zotero, and has no business with the reader's key.
+        leaked = "Zotero-API-Key" in request.headers
+        return httpx.Response(400 if leaked else 200, content=make_pdf(PAPER_PAGES))
     if request.headers.get("Zotero-API-Key") != KEY:
         return httpx.Response(403, text="Forbidden")
     path = request.url.path
@@ -58,8 +62,6 @@ def zotero_handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=[])
     if path == "/users/42/items/FILE0001/file":
         return httpx.Response(302, headers={"location": "https://storage.example/f.pdf"})
-    if request.url.host == "storage.example":
-        return httpx.Response(200, content=make_pdf(PAPER_PAGES))
     return httpx.Response(404)
 
 

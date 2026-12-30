@@ -11,6 +11,7 @@ from app.providers.base import ProviderResponseError
 from app.services.pdf_text import looks_like_pdf
 
 PDF_LINK_MODES = {"imported_file", "imported_url"}
+MAX_REDIRECTS = 5
 SKIPPED_TYPES = {"note", "attachment", "annotation"}
 # Zotero item types, as the citation styles (CSL) name them.
 ITEM_TYPES = {
@@ -112,21 +113,34 @@ class ZoteroClient:
             raise ProviderResponseError("couldn't download the PDF from Zotero") from error
 
     async def _stream(self, path: str, api_key: str) -> bytes | None:
-        async with self._client.stream(
-            "GET", path, headers=_headers(api_key), follow_redirects=True
-        ) as response:
-            _raise_for_auth(response)
-            if response.status_code == 404:
-                return None  # attachment metadata exists but the file was never synced
-            if response.status_code >= 400:
-                raise ProviderResponseError(f"Zotero file download failed ({response.status_code})")
-            chunks: list[bytes] = []
-            size = 0
-            async for chunk in response.aiter_bytes():
-                size += len(chunk)
-                if size > self._max_bytes:
-                    return None
-                chunks.append(chunk)
+        request = self._client.build_request("GET", path, headers=_headers(api_key))
+        zotero = request.url.host
+        for _ in range(MAX_REDIRECTS):
+            response = await self._client.send(request, stream=True, follow_redirects=False)
+            try:
+                if response.next_request is None:
+                    return await self._pdf(response)
+            finally:
+                await response.aclose()
+            request = response.next_request
+            # The files are kept elsewhere, where nobody has a use for the reader's key.
+            if request.url.host != zotero:
+                request.headers.pop("Zotero-API-Key", None)
+        raise ProviderResponseError("Zotero file download failed (too many redirects)")
+
+    async def _pdf(self, response: httpx.Response) -> bytes | None:
+        _raise_for_auth(response)
+        if response.status_code == 404:
+            return None  # attachment metadata exists but the file was never synced
+        if response.status_code >= 400:
+            raise ProviderResponseError(f"Zotero file download failed ({response.status_code})")
+        chunks: list[bytes] = []
+        size = 0
+        async for chunk in response.aiter_bytes():
+            size += len(chunk)
+            if size > self._max_bytes:
+                return None
+            chunks.append(chunk)
         data = b"".join(chunks)
         return data if looks_like_pdf(data) else None
 

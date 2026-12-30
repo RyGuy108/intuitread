@@ -39,7 +39,7 @@ from app.services.manuscript_check import ManuscriptChecker
 from app.services.paper_check import PaperChecker, TitleSearch
 from app.services.paper_extras import GuideExtra, SummaryExtra
 from app.services.paper_prep import PaperPrep
-from app.services.pdf_fetcher import PdfFetcher
+from app.services.pdf_fetcher import PdfFetcher, link_transport
 from app.services.plans import PlanLimits
 from app.services.prerequisites import PrereqStore
 from app.services.reading_map import ReadingMapFinder
@@ -85,7 +85,11 @@ def create_app(
     datacite_client = httpx.AsyncClient(
         base_url=resolved.datacite_base_url, timeout=timeout, headers=headers
     )
-    pdf_client = httpx.AsyncClient(timeout=timeout, headers=headers)
+    pdf_client = httpx.AsyncClient(
+        timeout=timeout,
+        headers=headers,
+        transport=link_transport(allow_private_hosts=resolved.allow_private_pdf_hosts),
+    )
     zotero_client = httpx.AsyncClient(
         base_url=resolved.zotero_base_url, timeout=timeout, headers=headers
     )

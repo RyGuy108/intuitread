@@ -3,7 +3,8 @@ import asyncio
 import httpx
 import pytest
 
-from app.services.pdf_fetcher import PdfDownloadError, PdfFetcher
+from app.services import pdf_fetcher
+from app.services.pdf_fetcher import PdfDownloadError, PdfFetcher, PublicTransport, is_public
 
 
 def _fetch(handler: httpx.MockTransport, url: str, *, allow_private: bool = True) -> bytes:
@@ -46,4 +47,50 @@ def test_connection_failures_are_download_errors() -> None:
         raise httpx.ConnectError("refused", request=request)
 
     with pytest.raises(PdfDownloadError, match="example.org"):
+        _fetch(httpx.MockTransport(handler), "https://example.org/a")
+
+
+def test_refuses_private_addresses_inside_newer_ones() -> None:
+    for address in ("::ffff:127.0.0.1", "64:ff9b::a00:1", "2002:7f00:1::", "224.0.0.1", "::1"):
+        assert not is_public(address), address
+    for address in ("1.1.1.1", "2606:4700:4700::1111", "::ffff:1.1.1.1", "64:ff9b::101:101"):
+        assert is_public(address), address
+
+
+def test_a_name_that_changes_after_the_check_leads_nowhere(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first answer is on the internet, and the next one is this computer."""
+    reached: list[bool] = []
+
+    async def run() -> None:
+        async def serve(_: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            reached.append(True)
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n%PDF-1.4 ")
+            writer.close()
+
+        server = await asyncio.start_server(serve, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        answers = iter(["93.184.216.34"])
+
+        async def look_up(*_: object, **__: object) -> list[tuple[object, ...]]:
+            return [(0, 0, 0, "", (next(answers, "127.0.0.1"), port))]
+
+        monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", look_up)
+        async with httpx.AsyncClient(transport=PublicTransport()) as client:
+            fetcher = PdfFetcher(client, max_bytes=1000)
+            with pytest.raises(PdfDownloadError, match="could not download"):
+                await fetcher.fetch(f"http://changes.example:{port}/a.pdf")
+        server.close()
+
+    asyncio.run(run())
+    assert not reached
+
+
+def test_a_download_that_never_ends_is_given_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pdf_fetcher, "MAX_SECONDS", 0.05)
+
+    async def handler(_: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(5)
+        return httpx.Response(200, content=b"%PDF")
+
+    with pytest.raises(PdfDownloadError, match="could not download"):
         _fetch(httpx.MockTransport(handler), "https://example.org/a")
