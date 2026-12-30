@@ -30,6 +30,7 @@ from app.services.chat_memory import ChatMemory
 from app.services.concepts import ConceptStore
 from app.services.deleted_items import DeletedItems
 from app.services.details_lookup import DetailsLookup
+from app.services.google_sign_in import GoogleSignIn
 from app.services.importer import LinkImporter
 from app.services.literature_review import ReviewRunner
 from app.services.literature_search import LiteratureSearch
@@ -91,6 +92,7 @@ def create_app(
     scholar_client = httpx.AsyncClient(
         base_url=resolved.semantic_scholar_base_url, timeout=timeout, headers=headers
     )
+    google_client = httpx.AsyncClient(timeout=timeout, headers=headers)
     # The reader's own model. Its address is theirs to choose, so a reply that sends the paper
     # on to somewhere else is not followed.
     model_client = httpx.AsyncClient(headers=headers, follow_redirects=False)
@@ -113,6 +115,7 @@ def create_app(
         await zotero_client.aclose()
         await scholar_client.aclose()
         await model_client.aclose()
+        await google_client.aclose()
         await engine.dispose()
 
     application = FastAPI(
@@ -128,6 +131,7 @@ def create_app(
     application.state.session_factory = create_session_factory(engine)
     application.state.accounts = Accounts(resolved, application.state.session_factory)
     application.state.mailer = Mailer(resolved)
+    application.state.google = GoogleSignIn(resolved, google_client)
     application.state.answers = AnswerStreams()
     application.state.reference_lists = ReferenceLists()
     application.state.storage = PdfStorage(resolved.storage_dir)

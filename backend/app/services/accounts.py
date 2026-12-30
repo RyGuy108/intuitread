@@ -14,6 +14,7 @@ import re
 import secrets
 import time
 from collections import defaultdict, deque
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 
@@ -25,16 +26,31 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import AccountsMode, Settings, SignUps
 from app.core.viewer import LOCAL_USER_ID
-from app.db.models import AccessKey, Invite, PasswordReset, SignIn, TeamMember, User
+from app.db.models import (
+    AccessKey,
+    EmailCheck,
+    GoogleAccount,
+    Invite,
+    PasswordReset,
+    SignIn,
+    TeamMember,
+    User,
+)
+from app.services.google_sign_in import GoogleIdentity
 
 SIGNED_IN_FOR = timedelta(days=60)
 RENEW_AFTER = timedelta(days=1)
 RESET_WITHIN = timedelta(hours=2)
 INVITED_FOR = timedelta(days=14)
+CODE_WITHIN = timedelta(minutes=30)
+CODE_TRIES = 5
+# Someone without a password shows that it is them by having signed in just now.
+JUST_NOW = timedelta(minutes=10)
 KEY_PREFIX = "ir_"
 MAX_KEYS = 20
 MIN_PASSWORD = 10
 
+HAS_ACCOUNT = "There is an account with this email already. Sign in."
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 _hasher = PasswordHasher()
 # Checked when there is no such account, so that the answer takes as long as when there is one.
@@ -53,6 +69,23 @@ class TooManyTriesError(AccountError):
     pass
 
 
+@dataclass(frozen=True)
+class SentCode:
+    """What proves that an address is someone's: the code that goes to it, and the ticket that
+    stays in the browser."""
+
+    email: str
+    ticket: str
+    code: str
+
+
+@dataclass(frozen=True)
+class OpenBrowser:
+    name: str
+    last_used: datetime
+    this_one: bool
+
+
 def tidy_email(email: str) -> str:
     found = email.strip().lower()
     if len(found) > 254 or not _EMAIL.fullmatch(found):
@@ -62,6 +95,10 @@ def tidy_email(email: str) -> str:
 
 def _hashed(token: str) -> str:
     return sha256(token.encode()).hexdigest()
+
+
+def _google_account(google: GoogleIdentity, user: User) -> GoogleAccount:
+    return GoogleAccount(subject=google.subject, user_id=user.id, email=google.email[:254])
 
 
 def _aware(moment: datetime) -> datetime:
@@ -120,6 +157,7 @@ class Accounts:
         self._by_email = Tries(10, 15 * 60)
         self._by_address = Tries(60, 15 * 60)
         self._resets = Tries(3, 60 * 60)
+        self._codes = Tries(5, 60 * 60)
 
     async def on(self) -> bool:
         """Whether people have to sign in."""
@@ -152,11 +190,27 @@ class Accounts:
         password: str,
         address: str,
         invitation: str | None = None,
-    ) -> User:
-        if self._settings.accounts is AccountsMode.OFF:
-            raise AccountError("Accounts are turned off on this server.")
+        *,
+        check_email: bool = False,
+    ) -> User | SentCode:
+        """Make an account, or with ``check_email`` first a code for finish_email_check. An
+        invitation went to the address already."""
         self._by_address.count(address)
         email = tidy_email(email)
+        invite = await self._may_sign_up(session, email, invitation)
+        password_hash = await _hash_password(password, email)
+        if check_email and invite is None:
+            await self._must_be_free(session, email)
+            return await self._send_code(session, email, name=name, password_hash=password_hash)
+        return await self._add_user(
+            session, invite, name=name, email=email, password_hash=password_hash
+        )
+
+    async def _may_sign_up(
+        self, session: AsyncSession, email: str, invitation: str | None
+    ) -> Invite | None:
+        if self._settings.accounts is AccountsMode.OFF:
+            raise AccountError("Accounts are turned off on this server.")
         invite = await self.invite(session, invitation) if invitation else None
         if invitation and invite is None:
             raise AccountError("This invitation is too old or was used. Ask for a new one.")
@@ -164,8 +218,19 @@ class Accounts:
             raise AccountError(f"This invitation is for {invite.email}. Use that address.")
         if invite is None and self._settings.sign_ups is SignUps.INVITED:
             raise AccountError("You need an invitation to make an account here.")
-        password_hash = await _hash_password(password, email)
-        details = {"name": name, "email": email, "password_hash": password_hash}
+        return invite
+
+    async def _must_be_free(self, session: AsyncSession, email: str) -> None:
+        if await session.scalar(select(exists().where(User.email == email))):
+            raise AccountError(HAS_ACCOUNT)
+
+    async def _add_user(
+        self,
+        session: AsyncSession,
+        invite: Invite | None,
+        google: GoogleIdentity | None = None,
+        **details: object,
+    ) -> User:
         try:
             user: User | None = None
             if await self.takes_over(session):
@@ -181,11 +246,167 @@ class Accounts:
             if invite is not None:
                 await session.flush()
                 await self.use_invite(session, invite, user)
+            if google is not None:
+                await session.flush()
+                session.add(_google_account(google, user))
             await session.commit()
         except IntegrityError as error:
-            raise AccountError("There is an account with this email already. Sign in.") from error
+            raise AccountError(HAS_ACCOUNT) from error
         self._any = True
         return user
+
+    # Codes that show an address is someone's
+
+    async def _send_code(
+        self,
+        session: AsyncSession,
+        email: str,
+        *,
+        user_id: str | None = None,
+        name: str = "",
+        password_hash: str | None = None,
+    ) -> SentCode:
+        self._codes.count(email)
+        ticket, code = secrets.token_urlsafe(32), f"{secrets.randbelow(1_000_000):06}"
+        now = datetime.now(UTC)
+        await session.execute(delete(EmailCheck).where(EmailCheck.expires_at < now))
+        session.add(
+            EmailCheck(
+                ticket_hash=_hashed(ticket),
+                code_hash=_hashed(ticket + code),
+                tries_left=CODE_TRIES,
+                email=email,
+                user_id=user_id,
+                name=name,
+                password_hash=password_hash,
+                expires_at=now + CODE_WITHIN,
+            )
+        )
+        await session.commit()
+        return SentCode(email, ticket, code)
+
+    async def finish_email_check(
+        self, session: AsyncSession, ticket: str, code: str, address: str, viewer: User | None
+    ) -> User:
+        """Make the account, or change the address, that the code was for."""
+        self._by_address.count(address)
+        # Counted before the code is looked at, so that many at once get no more tries.
+        found = await session.scalar(
+            update(EmailCheck)
+            .where(EmailCheck.ticket_hash == _hashed(ticket), EmailCheck.tries_left > 0)
+            .values(tries_left=EmailCheck.tries_left - 1)
+            .returning(EmailCheck)
+        )
+        await session.commit()
+        if found is None or _aware(found.expires_at) < datetime.now(UTC):
+            raise AccountError("This code is too old or was tried too often. Ask for a new one.")
+        if not secrets.compare_digest(found.code_hash, _hashed(ticket + code.strip())):
+            raise AccountError("That isn’t the code in the email.")
+        await session.delete(found)
+        if found.user_id is None:
+            return await self._add_user(
+                session,
+                None,
+                name=found.name,
+                email=found.email,
+                password_hash=found.password_hash,
+                email_confirmed=True,
+            )
+        if viewer is None or viewer.id != found.user_id:
+            raise AccountError("Sign in first, then change your email again.")
+        await self._set_email(session, viewer, found.email, confirmed=True)
+        return viewer
+
+    async def change_email(
+        self, session: AsyncSession, user: User, email: str, *, check_email: bool
+    ) -> SentCode | None:
+        """Change someone's address, or with ``check_email`` first a code for
+        finish_email_check."""
+        email = tidy_email(email)
+        if email == user.email:
+            raise AccountError("That is your email address already.")
+        await self._must_be_free(session, email)
+        if check_email:
+            return await self._send_code(session, email, user_id=user.id)
+        await self._set_email(session, user, email, confirmed=False)
+        return None
+
+    async def _set_email(
+        self, session: AsyncSession, user: User, email: str, *, confirmed: bool
+    ) -> None:
+        user.email, user.email_confirmed = email, confirmed
+        # A link for a forgotten password went to the old address.
+        await session.execute(delete(PasswordReset).where(PasswordReset.user_id == user.id))
+        try:
+            await session.commit()
+        except IntegrityError as error:
+            await session.rollback()
+            raise AccountError(HAS_ACCOUNT) from error
+
+    # Google
+
+    async def google_account(self, session: AsyncSession, user: User) -> GoogleAccount | None:
+        found: GoogleAccount | None = await session.scalar(
+            select(GoogleAccount).where(GoogleAccount.user_id == user.id)
+        )
+        return found
+
+    async def google_sign_in(
+        self, session: AsyncSession, google: GoogleIdentity, address: str, invitation: str | None
+    ) -> User:
+        """The account of whoever Google says this is, made now if they had none."""
+        self._by_address.count(address)
+        known = await session.get(GoogleAccount, google.subject)
+        if known and (user := await session.get(User, known.user_id)):
+            return await self._joined(session, user, invitation)
+        email = tidy_email(google.email)
+        user = await session.scalar(select(User).where(User.email == email))
+        if user is None:
+            invite = await self._may_sign_up(session, email, invitation)
+            return await self._add_user(
+                session,
+                invite,
+                google,
+                name=google.name[:120] or email.split("@")[0],
+                email=email,
+                email_confirmed=True,
+            )
+        # Whoever made the account may only have claimed the address, and Google may have checked
+        # it long ago. Letting either in could open one person's library to another.
+        if not (user.email_confirmed and google.runs_the_address):
+            raise AccountError(
+                f"There is an account with {email} already. Sign in with its password, then "
+                "connect Google in Account settings."
+            )
+        await self.connect_google(session, user, google)
+        return await self._joined(session, user, invitation)
+
+    async def _joined(self, session: AsyncSession, user: User, invitation: str | None) -> User:
+        invite = await self.invite(session, invitation) if invitation else None
+        if invite:
+            if invite.email != user.email:
+                raise AccountError(f"This invitation is for {invite.email}. Use that address.")
+            await self.use_invite(session, invite, user)
+            await session.commit()
+        return user
+
+    async def connect_google(
+        self, session: AsyncSession, user: User, google: GoogleIdentity
+    ) -> None:
+        known = await session.get(GoogleAccount, google.subject)
+        if known and known.user_id != user.id:
+            raise AccountError(f"{google.email} is connected to another account here.")
+        if known is None:
+            if await self.google_account(session, user):
+                raise AccountError("Another Google account is connected. Disconnect it first.")
+            session.add(_google_account(google, user))
+            await session.commit()
+
+    async def disconnect_google(self, session: AsyncSession, user: User) -> None:
+        if user.password_hash is None:
+            raise AccountError("Set a password first, or you could not sign in any more.")
+        await session.execute(delete(GoogleAccount).where(GoogleAccount.user_id == user.id))
+        await session.commit()
 
     async def check_password(
         self, session: AsyncSession, email: str, password: str, address: str
@@ -201,13 +422,18 @@ class Accounts:
             user.password_hash = await asyncio.to_thread(_hasher.hash, password)
         return user
 
-    async def start(self, session: AsyncSession, user: User) -> str:
+    async def start(self, session: AsyncSession, user: User, browser: str | None = None) -> str:
         """Sign a browser in. Returns what it has to hold. Commits."""
         token = secrets.token_urlsafe(32)
         now = datetime.now(UTC)
         await session.execute(delete(SignIn).where(SignIn.expires_at < now))
         session.add(
-            SignIn(token_hash=_hashed(token), user_id=user.id, expires_at=now + SIGNED_IN_FOR)
+            SignIn(
+                token_hash=_hashed(token),
+                user_id=user.id,
+                browser=browser,
+                expires_at=now + SIGNED_IN_FOR,
+            )
         )
         await session.commit()
         return token
@@ -234,6 +460,30 @@ class Accounts:
         row.expires_at = now + SIGNED_IN_FOR
         await session.commit()
         return True
+
+    async def browsers(self, session: AsyncSession, user: User, token: str) -> list[OpenBrowser]:
+        """Where someone is signed in: here, then the latest first."""
+        rows = await session.scalars(
+            select(SignIn)
+            .where(SignIn.user_id == user.id, SignIn.expires_at > datetime.now(UTC))
+            .order_by(SignIn.expires_at.desc())
+        )
+        found = [
+            OpenBrowser(
+                name=row.browser or "A browser",
+                # It is renewed when used, at most once a day.
+                last_used=_aware(row.expires_at) - SIGNED_IN_FOR,
+                this_one=row.token_hash == _hashed(token),
+            )
+            for row in rows
+        ]
+        return sorted(found, key=lambda browser: not browser.this_one)
+
+    async def sign_out_others(self, session: AsyncSession, user: User, token: str) -> None:
+        await session.execute(
+            delete(SignIn).where(SignIn.user_id == user.id, SignIn.token_hash != _hashed(token))
+        )
+        await session.commit()
 
     async def sign_out(self, session: AsyncSession, token: str) -> None:
         await session.execute(delete(SignIn).where(SignIn.token_hash == _hashed(token)))
@@ -281,8 +531,19 @@ class Accounts:
 
     # Passwords
 
-    async def confirm(self, user: User, password: str) -> None:
-        """Ask for the password again before something that matters."""
+    async def confirm(
+        self, session: AsyncSession, user: User, password: str, token: str | None
+    ) -> None:
+        """Ask for the password again before something that matters. Someone who has none has to
+        have signed in just now."""
+        if user.password_hash is None:
+            row = await session.get(SignIn, _hashed(token or ""))
+            if row is None or datetime.now(UTC) - _aware(row.created_at) > JUST_NOW:
+                raise WrongPasswordError(
+                    "To show that it’s you, sign out and in again with Google, then do this "
+                    "within ten minutes."
+                )
+            return
         self._by_email.count(user.email or user.id)
         if not await _matches(user.password_hash, password):
             raise WrongPasswordError("That isn’t your password.")
@@ -373,7 +634,8 @@ class Accounts:
 
     async def turn_off(self, session: AsyncSession, user: User) -> None:
         user.email = user.password_hash = None
-        for kept in (SignIn, AccessKey, PasswordReset):
+        user.email_confirmed = False
+        for kept in (SignIn, AccessKey, PasswordReset, EmailCheck, GoogleAccount):
             await session.execute(delete(kept).where(kept.user_id == user.id))
         await session.commit()
         self._any = False

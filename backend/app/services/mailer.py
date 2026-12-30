@@ -1,4 +1,4 @@
-"""Sends the few emails accounts need: invitations and links for forgotten passwords."""
+"""Sends the few emails accounts need: invitations, codes, and links for forgotten passwords."""
 
 import asyncio
 import logging
@@ -60,6 +60,25 @@ def reset_mail(settings: Settings, email: str, token: str) -> tuple[str, str, st
         f"Open this link within two hours to set a new password:\n\n"
         f"{settings.web_url}/reset#{token}\n\n"
         "If you didn’t ask for this, ignore this email. Your password stays as it is.\n",
+    )
+
+
+def code_mail(email: str, code: str) -> tuple[str, str, str]:
+    return (
+        email,
+        f"{code} is your IntuitRead code",
+        f"Enter this code in IntuitRead within 30 minutes to show that this address is yours:\n\n"
+        f"{code}\n\nIf you didn’t ask for this, ignore this email. Nobody can use your address "
+        "without the code.\n",
+    )
+
+
+def email_changed_mail(old: str, new: str) -> tuple[str, str, str]:
+    return (
+        old,
+        "Your IntuitRead email address was changed",
+        f"You now sign in to IntuitRead with {new}.\n\nIf you didn’t change this, someone else "
+        "can use your account. Tell whoever runs this IntuitRead.\n",
     )
 
 
