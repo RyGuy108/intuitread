@@ -1,3 +1,4 @@
+import { countWords, joinLine, type WordCounts } from "./line-ends";
 import type { Box } from "./geometry";
 
 /**
@@ -140,14 +141,8 @@ function bodyHeight(lines: Line[]): number {
   return weighted[Math.floor(weighted.length / 2)] ?? 10;
 }
 
-function joinLines(lines: Line[]): string {
-  let text = "";
-  for (const line of lines) {
-    if (!text) text = line.text;
-    else if (/[a-z]-$/.test(text) && /^[a-z]/.test(line.text)) text = text.slice(0, -1) + line.text;
-    else text += " " + line.text;
-  }
-  return text;
+function joinLines(lines: Line[], words: WordCounts): string {
+  return lines.slice(1).reduce((text, line) => joinLine(text, line.text, words), lines[0]?.text ?? "");
 }
 
 export function mathScore(text: string): number {
@@ -203,8 +198,8 @@ function lineGap(lines: Line[], body: number): number {
   return gaps.length >= 5 ? gaps[Math.floor(gaps.length / 2)] : body * 0.25;
 }
 
-function classify(lines: Line[], body: number, first: boolean): Block {
-  const text = joinLines(lines);
+function classify(lines: Line[], body: number, first: boolean, words: WordCounts): Block {
+  const text = joinLines(lines, words);
   const box = {
     left: Math.min(...lines.map((l) => l.left)),
     right: Math.max(...lines.map((l) => l.right)),
@@ -222,9 +217,9 @@ function classify(lines: Line[], body: number, first: boolean): Block {
     return { kind: "heading", text, box, lines: at, level };
   }
   if (CAPTION_START.test(text)) return { kind: "paragraph", text, box, lines: at };
-  const words = wordCount(text);
+  const count = wordCount(text);
   if (lines.length <= 2 && numberedEquation(text)) return { kind: "equation", text, box, lines: at };
-  if (lines.length <= 4 && text.length <= 400 && (mathScore(text) > 0.1 || words === 0 || (words <= 2 && mathScore(text) > 0))) {
+  if (lines.length <= 4 && text.length <= 400 && (mathScore(text) > 0.1 || count === 0 || (count <= 2 && mathScore(text) > 0))) {
     return { kind: "equation", text, box, lines: at };
   }
   return { kind: "paragraph", text, box, lines: at };
@@ -232,7 +227,17 @@ function classify(lines: Line[], body: number, first: boolean): Block {
 
 /** Group a page's text items into blocks in reading (content stream) order. */
 export function structurePage(items: RawItem[]): Block[] {
-  const lines = groupLines(items);
+  return structurePages([items])[0];
+}
+
+/** The same for a whole paper, whose words show how to mend the ones its lines break in two. */
+export function structurePages(pages: RawItem[][]): Block[][] {
+  const lines = pages.map(groupLines);
+  const words = countWords(lines.flat().map((line) => line.text));
+  return lines.map((page) => blocksOf(page, words));
+}
+
+function blocksOf(lines: Line[], words: WordCounts): Block[] {
   if (!lines.length) return [];
   const body = bodyHeight(lines);
   const usualGap = lineGap(lines, body);
@@ -268,7 +273,7 @@ export function structurePage(items: RawItem[]): Block[] {
   if (current.length) groups.push(current);
   const blocks: Block[] = [];
   groups.forEach((group, index) => {
-    const block = classify(group, body, index === 0);
+    const block = classify(group, body, index === 0, words);
     if (/^\d{1,4}$/.test(block.text)) return; // page numbers
     // A display equation often comes out as several pieces (fractions, sums, its number).
     const prev = blocks[blocks.length - 1];

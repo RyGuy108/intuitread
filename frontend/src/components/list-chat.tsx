@@ -43,6 +43,10 @@ const paperName = (paper?: ChatPaper) =>
 const CAN_CHANGE =
   "You can also tell it what to do: make and sort folders, build and reorder reading maps, find and add papers, delete papers, or mark them read. It does it right away, and you can undo it.";
 
+/** The same for the chat about the whole library, which is there to get things done. */
+const DOES_THINGS =
+  "It does things for you, like making and sorting folders, building and reordering reading maps, finding and adding papers, deleting papers, and marking them read. It does it right away, and you can undo it.";
+
 /** The button in a page's header that opens and closes the chat beside it. */
 export function AskButton({ open, onToggle, label = "Ask AI" }: { open: boolean; onToggle: () => void; label?: string }) {
   return (
@@ -56,14 +60,25 @@ export function AskButton({ open, onToggle, label = "Ask AI" }: { open: boolean;
  * The page with its chat beside it. The chat is made the first time it is opened and then only
  * hidden, so a half-typed question or an answer being written survives closing it.
  */
-export function WithListChat({ open, chat, children }: { open: boolean; chat: React.ReactNode; children: React.ReactNode }) {
+export function WithListChat({
+  open,
+  chat,
+  label = "Ask about these papers",
+  children,
+}: {
+  open: boolean;
+  chat: React.ReactNode;
+  /** What the chat is, for screen readers. */
+  label?: string;
+  children: React.ReactNode;
+}) {
   const [used, setUsed] = useState(open);
   if (open && !used) setUsed(true);
   return (
     <div className={`withChat ${open ? "chatOpen" : ""}`}>
       {children}
       {used && (
-        <aside id="list-chat" className="listChat" aria-label="Ask about these papers" hidden={!open}>
+        <aside id="list-chat" className="listChat" aria-label={label} hidden={!open}>
           {chat}
         </aside>
       )}
@@ -93,7 +108,8 @@ export function ListChat({
   path: ListPath;
   open: boolean;
   papers: ChatPaper[];
-  intro: string;
+  /** What can be asked. Left out for the library's assistant, which says what it does instead. */
+  intro?: string;
   /** What of the papers the AI is given, said under the question box. */
   sees: string;
   starters: string[];
@@ -217,7 +233,7 @@ export function ListChat({
   return (
     <>
       <header className="listChatHead">
-        <h2>{inside ? "Ask this folder" : "Ask AI"}</h2>
+        <h2>{inside ? "Ask this folder" : everything ? "AI assistant" : "Ask AI"}</h2>
         <span className="headerSpacer" />
         {!!messages?.length && !asking && (
           <ConfirmButton
@@ -242,8 +258,8 @@ export function ListChat({
         {messages === null && <p className="hint">Loading…</p>}
         {empty && (
           <>
-            <p className="listChatIntro">{intro}</p>
-            <p className="listChatIntro">{CAN_CHANGE}</p>
+            {intro && <p className="listChatIntro">{intro}</p>}
+            <p className="listChatIntro">{everything ? DOES_THINGS : CAN_CHANGE}</p>
             <ul className="starters" aria-label="Things to start with">
               {starters.map((starter) => (
                 <li key={starter}>
@@ -356,7 +372,9 @@ export function ListChat({
                   ? inside && !asking.organizing
                     ? `Looking in the papers again, for ${asking.searches.join("; ")}…`
                     : `${asking.organizing ? "" : "Not settled by this list. "}Searching for ${asking.searches.join("; ")}…`
-                  : `Looking through ${papers.length === 1 ? "1 paper" : `${papers.length} papers`}…`}
+                  : everything
+                    ? "Working on it…"
+                    : `Looking through ${papers.length === 1 ? "1 paper" : `${papers.length} papers`}…`}
             </p>
           </>
         )}
@@ -377,11 +395,11 @@ export function ListChat({
         <div className="composer">
           <textarea
             ref={box}
-            aria-label="Ask about these papers, or say what to change"
+            aria-label={everything ? "Say what to do" : "Ask about these papers, or say what to change"}
             rows={2}
             value={question}
             maxLength={4000}
-            placeholder="Ask, or say what to change…"
+            placeholder={everything ? "Say what to do…" : "Ask, or say what to change…"}
             onChange={(event) => setQuestion(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey && !isComposing(event)) {

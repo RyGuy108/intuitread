@@ -7269,6 +7269,73 @@ section > .keyList .signInWay:last-child {
   }
 }
 
+/* The reader's own summary, under its paper in the library --------------------- */
+
+.mySummary {
+  margin-top: 3px;
+}
+.mySummaryLine {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 1px 0;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+.mySummaryLine svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--fg-faint);
+  transform: rotate(-90deg);
+  transition: transform 0.15s;
+}
+.mySummary.open .mySummaryLine svg {
+  transform: none;
+}
+.mySummaryLabel {
+  flex: none;
+  color: var(--fg);
+  font-weight: 500;
+}
+.mySummaryStart {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mySummaryLine:hover .mySummaryLabel {
+  text-decoration: underline;
+}
+.mySummaryText {
+  margin: 6px 0 4px 17px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--fg);
+  cursor: auto;
+  overflow-wrap: anywhere;
+}
+.paperTable tr:has(.mySummary.open) td {
+  vertical-align: top;
+}
+.mySummaryText .markdown > :first-child {
+  margin-top: 0;
+}
+.mySummaryText .markdown {
+  max-height: 360px;
+  overflow-y: auto;
+}
+.mySummaryText > .textButton {
+  display: inline-block;
+  margin-top: 6px;
+}
+
 /* Ways to spend less on AI, each to be checked before it is kept */
 .savings {
   margin-top: 16px;

@@ -9,7 +9,7 @@ import { Menu } from "./menu";
 
 /** Mouse travel, in pixels, before a press counts as a drag rather than a click. */
 const DRAG_START = 4;
-const INTERACTIVE = "a, button, input, select, textarea, label, [role=menu], .confirm";
+const INTERACTIVE = "a, button, input, select, textarea, label, [role=menu], .confirm, .mySummaryText";
 const TYPING = "input:not([type=checkbox]), textarea, select, [contenteditable=true]";
 
 interface Box {
