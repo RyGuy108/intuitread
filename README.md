@@ -250,7 +250,8 @@ a team of several computers needs IntuitRead on a server ([docs/hosting.md](docs
 - **Papers.** Select papers and choose **Share with team**, or drag them onto a team folder. Whoever
   opens one gets a copy in their own library. A folder can let members add and remove papers or only
   read, with exceptions for single people.
-- **PDFs.** One from arXiv is passed on. Any other only when the person sharing it says they may;
+- **PDFs.** A teammate's copy of a paper on arXiv is downloaded from arXiv, in the version the team has.
+  Any other PDF is passed on only when the person sharing it says they may;
   without it, teammates see the paper's details and shared notes, and read it with a PDF of their own.
 - **Notes are private until shared.** The people button on a highlight, margin note, your summary or
   an AI answer shows it to the team, and takes it back. A shared note changes along with the original.

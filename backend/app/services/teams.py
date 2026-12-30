@@ -4,8 +4,9 @@ The database shows people only what is theirs (app.db.access). A team's things b
 person, so everything about them goes through here, where it is checked that the viewer is a member.
 
 Members do not read one shared paper. Each reads a copy in their own library, so notes, chats, AI
-work and progress are private without any further rule. What a member chooses to share is listed in
-NoteShare, and only that is read from someone else's library (``shared_notes``).
+work and progress are private without any further rule. Their copy of a paper on arXiv is fetched
+from arXiv, which does not let others hand out its PDFs. What a member chooses to share is listed
+in NoteShare, and only that is read from someone else's library (``shared_notes``).
 """
 
 from collections import defaultdict
@@ -25,6 +26,7 @@ from app.db.models import (
     NoteReply,
     NoteShare,
     Paper,
+    PaperPage,
     Reference,
     TeamCopy,
     TeamFolder,
@@ -34,7 +36,11 @@ from app.db.models import (
 )
 from app.domain.paper import PaperMetadata
 from app.services.duplicates import find_record
+from app.services.importer import LinkImporter
+from app.services.link_parser import arxiv_id_of
 from app.services.paper_service import create_paper
+from app.services.pdf_fetcher import PdfDownloadError
+from app.services.pdf_text import InvalidPdfError, read_pdf
 from app.services.storage import PdfStorage
 
 OWNER, MEMBER = "owner", "member"
@@ -45,6 +51,10 @@ REFERENCE = tuple(name for name in Reference.__annotations__)
 
 class NotSharedError(Exception):
     """The PDF of a team's paper was not shared, and the viewer has no copy of their own."""
+
+
+class ArxivCopyError(Exception):
+    """The viewer's copy could not be fetched from arXiv."""
 
 
 async def membership(session: AsyncSession, team_id: str) -> TeamMember | None:
@@ -91,9 +101,9 @@ async def names(session: AsyncSession, user_ids: set[str]) -> defaultdict[str | 
 # Papers
 
 
-def is_open(paper: Paper) -> bool:
-    """Whether anyone can get this PDF from arXiv, so that passing it on harms no one."""
-    return bool(paper.arxiv_id) and paper.details_source == "arxiv"
+def has_pdf(paper: TeamPaper) -> bool:
+    """Whether members can read it without a PDF of their own: it was shared, or arXiv has it."""
+    return paper.pdf_key is not None or arxiv_id_of(paper.arxiv_id) is not None
 
 
 def reference(paper: Reference) -> dict[str, Any]:
@@ -167,14 +177,15 @@ async def add_papers(
     with_pdf: bool,
 ) -> list[TeamPaper]:
     """Put papers of the viewer's in a team folder. One that is there already is not added again.
-    ``with_pdf``: they may pass the PDFs on; those from arXiv are passed on in any case. Commits."""
+    ``with_pdf``: they may pass the PDFs on. The PDF of a paper on arXiv is never kept for the team:
+    members' copies come from there (``open_copy``). Commits."""
     there = list(
         (await session.scalars(select(TeamPaper).where(TeamPaper.folder_id == folder.id))).all()
     )
     added = []
     for paper in papers:
         file_hash = _file_hash(storage, paper.pdf_key)
-        shares_pdf = bool(file_hash) and (with_pdf or is_open(paper))
+        shares_pdf = bool(file_hash) and with_pdf and arxiv_id_of(paper.arxiv_id) is None
         team_paper = next((p for p in there if _same(p, paper, file_hash)), None)
         if team_paper is None:
             team_paper = TeamPaper(
@@ -209,7 +220,9 @@ async def _link(
     )
 
 
-async def open_copy(session: AsyncSession, storage: PdfStorage, team_paper: TeamPaper) -> str:
+async def open_copy(
+    session: AsyncSession, storage: PdfStorage, importer: LinkImporter, team_paper: TeamPaper
+) -> str:
     """The id of the viewer's own copy, made now if they have none. Commits."""
     copy = await session.get(TeamCopy, (team_paper.id, viewer_id()))
     if copy is not None:
@@ -228,8 +241,9 @@ async def open_copy(session: AsyncSession, storage: PdfStorage, team_paper: Team
     if team_paper.pdf_key is None:
         own = await find_record(session, _metadata(team_paper))
         if own is None:
-            raise NotSharedError
-        await _link(session, team_paper, own, same_file=False)
+            return await _copy_from_arxiv(session, storage, importer, team_paper)
+        same = await _same_text(session, team_paper, own.id)
+        await _link(session, team_paper, own, same_file=same)
         await session.commit()
         return own.id
     data = storage.path(team_paper.pdf_key).read_bytes()
@@ -238,6 +252,80 @@ async def open_copy(session: AsyncSession, storage: PdfStorage, team_paper: Team
     await _link(session, team_paper, paper, same_file=True)
     await session.commit()
     return paper.id
+
+
+async def _copy_from_arxiv(
+    session: AsyncSession, storage: PdfStorage, importer: LinkImporter, team_paper: TeamPaper
+) -> str:
+    arxiv_id = arxiv_id_of(team_paper.arxiv_id)
+    if arxiv_id is None:
+        raise NotSharedError
+    version = await _arxiv_version(session, storage, team_paper, arxiv_id)
+    await session.commit()  # hold no database connection while waiting for arXiv
+    try:
+        data = await importer.arxiv_pdf(arxiv_id, version)
+        extracted = await read_pdf(data)
+    except (PdfDownloadError, InvalidPdfError) as error:
+        raise ArxivCopyError(str(error)) from error
+    # The download takes a while: a second click may have made the copy by now, or someone may have
+    # taken the paper out of the folder.
+    there = await session.get(TeamPaper, team_paper.id, populate_existing=True)
+    if there is None:
+        raise LookupError(team_paper.id)
+    copy = await session.get(TeamCopy, (there.id, viewer_id()), populate_existing=True)
+    if copy is not None:
+        return copy.paper_id
+    paper = await create_paper(
+        session, storage, data, filename=f"{arxiv_id}.pdf", extracted=extracted
+    )
+    _copy_reference(there, paper)
+    await _link(session, there, paper, same_file=await _same_text(session, there, paper.id))
+    await session.commit()
+    return paper.id
+
+
+# These two look at a copy of the paper as the team got it, in the library of whichever member has
+# one, so they read the tables themselves. Nothing of it is shown to anyone.
+
+
+async def _arxiv_version(
+    session: AsyncSession, storage: PdfStorage, team_paper: TeamPaper, arxiv_id: str
+) -> str | None:
+    """The version the team's notes were made on, from arXiv's stamp on it, if it can be told."""
+    papers = _TABLES["summary"]
+    key = await session.scalar(
+        select(papers.c.pdf_key)
+        .join(TeamCopy, TeamCopy.paper_id == papers.c.id)
+        .where(TeamCopy.team_paper_id == team_paper.id, TeamCopy.same_file)
+        .limit(1)
+    )
+    if key is None or not storage.path(key).exists():
+        return None
+    try:
+        extracted = await read_pdf(storage.path(key).read_bytes())
+    except InvalidPdfError:
+        return None
+    return extracted.arxiv_version if extracted.arxiv_id == arxiv_id else None
+
+
+async def _same_text(session: AsyncSession, team_paper: TeamPaper, paper_id: str) -> bool:
+    """Whether a copy reads the same, page by page, as the paper the team got. arXiv may make a PDF
+    anew, so the same version need not be the same file, but notes still fall in the same place."""
+    pages = PaperPage.__table__
+
+    async def text(of: str) -> list[str]:
+        query = select(pages.c.text).where(pages.c.paper_id == of).order_by(pages.c.page_number)
+        return list(await session.scalars(query))
+
+    theirs = await session.scalar(
+        select(TeamCopy.paper_id)
+        .where(TeamCopy.team_paper_id == team_paper.id, TeamCopy.same_file)
+        .limit(1)
+    )
+    if theirs is None:
+        return False
+    ours = await text(paper_id)
+    return any(page.strip() for page in ours) and ours == await text(theirs)
 
 
 async def delete_team_papers(

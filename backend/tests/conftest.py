@@ -52,6 +52,15 @@ class FakeImporter:
         self.queries: list[str] = []
         # Links of recommended papers to download ahead of time.
         self.prefetched: list[str] = []
+        # The PDFs arXiv has, and which were asked for. An error is raised instead.
+        self.on_arxiv: bytes | Exception = make_pdf(PAPER_PAGES)
+        self.from_arxiv: list[str] = []
+
+    async def arxiv_pdf(self, arxiv_id: str, version: str | None = None) -> bytes:
+        self.from_arxiv.append(f"{arxiv_id}{version or ''}")
+        if isinstance(self.on_arxiv, Exception):
+            raise self.on_arxiv
+        return self.on_arxiv
 
     async def lookup(self, query: str) -> PaperMetadata | None:
         self.queries.append(query)

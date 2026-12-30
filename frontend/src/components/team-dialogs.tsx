@@ -488,7 +488,7 @@ function ShareDialog({
             Share the PDFs too. I may pass them on to this team.
             <small>
               Many publishers don’t allow this. Without it, teammates see each paper’s details and shared notes, and read it with a PDF of
-              their own. PDFs from arXiv are always included.
+              their own. Papers on arXiv need no tick: teammates’ copies are downloaded from there.
             </small>
           </span>
         </label>}
