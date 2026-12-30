@@ -12,7 +12,7 @@ import { openFront, TOKEN_HEADER, type Front } from "./front";
 import { buildMenu } from "./menu";
 import { Backend, LibraryError, log, Website } from "./servers";
 import { checkForUpdates, keepUpToDate } from "./updates";
-import { currentWindow, openWindow, setUpSession } from "./window";
+import { ask, currentWindow, openWindow, setUpSession } from "./window";
 
 const token = randomBytes(32).toString("hex");
 let front: Front;
@@ -61,7 +61,7 @@ async function addPdfs(paths: string[]): Promise<void> {
     }
   }
   if (added.length) showWindow(added.length === 1 && !failed.length ? `/papers/${added[0]}` : "/");
-  if (failed.length) await dialog.showMessageBox({ type: "warning", message: "Not every PDF was added", detail: failed.join("\n") });
+  if (failed.length) await ask({ type: "warning", message: "Not every PDF was added", detail: failed.join("\n") });
 }
 
 function openPdfs(paths: string[]): void {
@@ -123,7 +123,7 @@ function openSettings(): void {
 async function cannotGoOn(error: Error, again: () => Promise<unknown>): Promise<void> {
   if (quitting) return;
   const known = error instanceof LibraryError;
-  const { response } = await dialog.showMessageBox({
+  const { response } = await ask({
     type: "error",
     message: known ? "Your library could not be opened" : "IntuitRead could not start",
     detail: known ? error.message : `${error.message}\n\nYour papers and notes are safe on this computer. Restarting it may help.`,

@@ -1,11 +1,12 @@
 // Lets Claude use the library: the MCP server comes with the app, and Claude starts it.
 
-import { app, clipboard, dialog } from "electron";
+import { app, clipboard } from "electron";
 import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { connectionFile, plainEnvironment, PYTHON_ARGS, pythonProgram } from "./files";
+import { ask } from "./window";
 
 const SERVER = [...PYTHON_ARGS, "intuitread_mcp"];
 /** An AppImage is unpacked in another place each time, so there Claude starts the app itself. */
@@ -62,12 +63,12 @@ function claudeCodeCommand(): string {
 export async function offerClaude(): Promise<void> {
   if (process.platform === "darwin" && app.isPackaged && !app.isInApplicationsFolder()) {
     // From the disk image or the Downloads folder, the app is in another place the next time.
-    await dialog.showMessageBox({ message: "Move IntuitRead to Applications first", detail: "Claude has to find it in the same place each time. Drag it to your Applications folder, open it there and try again." });
+    await ask({ message: "Move IntuitRead to Applications first", detail: "Claude has to find it in the same place each time. Drag it to your Applications folder, open it there and try again." });
     return;
   }
   const files = claudeSettings();
   const buttons = [...(files.length ? ["Set Up Claude Desktop"] : []), "Copy Command for Claude Code", "Cancel"];
-  const { response } = await dialog.showMessageBox({
+  const { response } = await ask({
     type: "info",
     message: "Use IntuitRead from Claude",
     detail:
@@ -80,13 +81,13 @@ export async function offerClaude(): Promise<void> {
   });
   if (buttons[response] === "Copy Command for Claude Code") {
     clipboard.writeText(claudeCodeCommand());
-    await dialog.showMessageBox({ message: "Copied", detail: "Paste the command in a terminal and press Enter." });
+    await ask({ message: "Copied", detail: "Paste the command in a terminal and press Enter." });
   } else if (buttons[response] === "Set Up Claude Desktop") {
     try {
       files.forEach(addToClaude);
-      await dialog.showMessageBox({ message: "Claude Desktop is set up", detail: "Quit Claude Desktop fully and open it again. IntuitRead is then among its connectors." });
+      await ask({ message: "Claude Desktop is set up", detail: "Quit Claude Desktop fully and open it again. IntuitRead is then among its connectors." });
     } catch {
-      await dialog.showMessageBox({
+      await ask({
         type: "warning",
         message: "Claude Desktop’s settings could not be changed",
         detail: `They are in ${files.join(" and ")}. Check that the file is correct JSON, then try again.`,

@@ -1,4 +1,4 @@
-import { BrowserWindow, clipboard, Menu, screen, session, shell, type MenuItemConstructorOptions, type WebContents } from "electron";
+import { BrowserWindow, clipboard, dialog, Menu, screen, session, shell, type MenuItemConstructorOptions, type WebContents } from "electron";
 
 import { recall, remember } from "./files";
 import { Finder } from "./find";
@@ -30,6 +30,17 @@ const closing = new WeakSet<BrowserWindow>();
 export function currentWindow(): BrowserWindow | undefined {
   const open = BrowserWindow.getAllWindows().filter((each) => finders.has(each) && !closing.has(each));
   return open.find((each) => each.isFocused()) ?? open[0];
+}
+
+/**
+ * A message with buttons. It belongs to a window where there is one: on a Mac everything else in the
+ * app, its server too, would otherwise stand still until it is answered.
+ */
+export function ask(options: Electron.MessageBoxOptions): Promise<Electron.MessageBoxReturnValue> {
+  const window = currentWindow();
+  if (!window) return dialog.showMessageBox(options);
+  if (!window.isVisible()) window.show();
+  return dialog.showMessageBox(window, options);
 }
 
 /** Before the first window: the app's own pages carry its secret, and get few permissions. */

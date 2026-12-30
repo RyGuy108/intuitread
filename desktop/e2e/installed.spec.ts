@@ -1,7 +1,7 @@
 // The app as people get it, installed: INTUITREAD_APP names its program. What an app may be told to
 // do is locked when it is packaged, so this looks at it from outside, as at any browser.
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -14,7 +14,7 @@ const PORT = 21999;
 
 test.skip(!program, "INTUITREAD_APP does not name an installed app");
 
-async function open(desk: Desk, args: string[] = []): Promise<{ app: ChildProcess; browser: Browser; page: Page; quit: () => Promise<void> }> {
+async function open(desk: Desk, args: string[] = []): Promise<{ app: ChildProcess; page: Page; quit: () => Promise<void> }> {
   const env: Record<string, string | undefined> = { ...process.env, LC_ALL: "C.UTF-8" };
   const app = spawn(program, [...extra, `--remote-debugging-port=${PORT}`, `--user-data-dir=${join(desk.folder, "data")}`, ...args], { stdio: "inherit", env });
   let browser!: Browser;
@@ -25,17 +25,18 @@ async function open(desk: Desk, args: string[] = []): Promise<{ app: ChildProces
   const page = browser.contexts()[0]!.pages()[0]!;
   const gone = new Promise<void>((resolve) => app.once("exit", () => resolve()));
   const quit = async () => {
-    // As the button of the window does. On a Mac the app then stays, and is asked to quit.
     const { url } = JSON.parse(readFileSync(join(desk.folder, "data/connection.json"), "utf8")) as { url: string };
-    await page.evaluate(() => window.close()).catch(() => {});
-    if (process.platform === "darwin") {
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      app.kill("SIGTERM");
-    }
+    // Not window.close() in the page, which leaves out the app's own part. An AppImage can run the
+    // app in a process of its own, so the app is asked for its number.
+    const { processInfo } = await (await browser.newBrowserCDPSession()).send("SystemInfo.getProcessInfo");
+    const pid = processInfo.find((each) => each.type === "browser")!.id;
+    // As the button of the window does on Windows, and as a system that shuts down does elsewhere.
+    if (process.platform === "win32") execFileSync("taskkill", ["/PID", String(pid)]);
+    else process.kill(pid, "SIGTERM");
     await gone;
     await expect.poll(() => fetch(url).then(() => "open", () => "closed")).toBe("closed");
   };
-  return { app, browser, page, quit };
+  return { app, page, quit };
 }
 
 test("the installed app reads a PDF, keeps a note and lets Claude in", async () => {
@@ -46,9 +47,10 @@ test("the installed app reads a PDF, keeps a note and lets Claude in", async () 
     await first.page.waitForURL(/\/papers\/[0-9a-f]{32}$/, { timeout: 120_000 });
     await first.page.getByRole("button", { name: "Skip" }).click();
     await expect(first.page.locator("canvas").first()).toBeVisible();
-    await (await mySummary(first.page)).fill("Kept by the installed app.");
     if (process.env.SCREENSHOT) await first.page.screenshot({ path: process.env.SCREENSHOT });
     await claude(desk);
+    // Closed at once, before the page saves by itself.
+    await (await mySummary(first.page)).fill("Kept by the installed app.");
     await first.quit();
   } finally {
     if (first.app.exitCode === null) first.app.kill("SIGKILL");

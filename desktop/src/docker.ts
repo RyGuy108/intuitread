@@ -2,13 +2,13 @@
 // and takes its place only when it is complete. The Docker version is only read from, and the
 // library that was open is kept in a folder of its own.
 
-import { app, dialog, shell } from "electron";
+import { app, shell } from "electron";
 import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
 import { libraryFolder, recall, remember } from "./files";
 import { log, startPython, type Said } from "./servers";
-import { currentWindow } from "./window";
+import { ask as showMessage, currentWindow } from "./window";
 
 /** Apps opened from the Dock or the Start menu do not know where a terminal would find Docker. */
 function dockerProgram(): string | null {
@@ -64,7 +64,6 @@ export async function bringOverFromDocker(host: App): Promise<void> {
   if (busy) return;
   busy = true;
   const window = currentWindow();
-  const show = (options: Electron.MessageBoxOptions) => (window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options));
   const copy = join(app.getPath("userData"), "library-from-docker");
   try {
     window?.setProgressBar(2);
@@ -72,11 +71,11 @@ export async function bringOverFromDocker(host: App): Promise<void> {
     mkdirSync(copy, { recursive: true });
     const found = await ask(["--look"], copy);
     if (found.event !== "found") {
-      await show({ type: "warning", message: "No library was brought over", detail: found.message });
+      await showMessage({ type: "warning", message: "No library was brought over", detail: found.message });
       return;
     }
     const here = await host.paperCount();
-    const { response } = await show({
+    const { response } = await showMessage({
       type: "question",
       message: `Bring over ${papers(found.papers!)} from the Docker version?`,
       detail:
@@ -92,7 +91,7 @@ export async function bringOverFromDocker(host: App): Promise<void> {
     const done = await ask([], copy, (said) => window?.setTitle(`IntuitRead: ${DOING[said.what!] ?? "Copying…"}`));
     if (title) window?.setTitle(title);
     if (done.event !== "done") {
-      await show({ type: "warning", message: "The library could not be brought over", detail: `${done.message}\n\nNothing was changed, here or in the Docker version.` });
+      await showMessage({ type: "warning", message: "The library could not be brought over", detail: `${done.message}\n\nNothing was changed, here or in the Docker version.` });
       return;
     }
     // Kept even when it had no papers: it can have folders, a key, or a paper added a moment ago.
@@ -107,7 +106,7 @@ export async function bringOverFromDocker(host: App): Promise<void> {
       }
     });
     const missing = done.missing ?? [];
-    await show({
+    await showMessage({
       type: missing.length ? "warning" : "info",
       message: `${papers(done.papers!)} brought over`,
       detail:
@@ -117,7 +116,7 @@ export async function bringOverFromDocker(host: App): Promise<void> {
     });
   } catch (error) {
     log().write(`${(error as Error).stack}\n`);
-    await show({
+    await showMessage({
       type: "warning",
       message: "The library could not be brought over",
       detail: `${(error as Error).message}\n\nThe library in this app is as it was, and so is the Docker version. Try again in a moment.`,
