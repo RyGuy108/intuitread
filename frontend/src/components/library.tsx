@@ -263,7 +263,7 @@ export function Library() {
   const [tour, setTour] = useState<"auto" | "open" | "closed">("auto");
 
   // Kept in the address too, so that coming back from a passage finds the answer still open.
-  const canAsk = view.kind === "folder" || ((view.kind === "all" || view.kind === "unfiled") && papers.length > 0);
+  const canAsk = (view.kind === "folder" && folders.some((f) => f.id === view.id)) || ((view.kind === "all" || view.kind === "unfiled") && papers.length > 0);
   const asking = canAsk && params.get("ask") === "1";
   function setAsking(open: boolean) {
     const address = new URLSearchParams(window.location.search);
@@ -272,7 +272,9 @@ export function Library() {
     window.history.replaceState(null, "", address.size ? `/?${address}` : "/");
   }
 
-  const targetFolder = view.kind === "folder" ? view.id : null;
+  // An old address, or a folder deleted in another tab.
+  const folderGone = view.kind === "folder" && loaded && !loadFailed && !folders.some((f) => f.id === view.id);
+  const targetFolder = view.kind === "folder" && !folderGone ? view.id : null;
   const folderMap = targetFolder ? maps.find((m) => m.folder_id === targetFolder) : undefined;
   const sort: SortKey = pickedSort === "map" && !folderMap ? "opened" : (pickedSort ?? (folderMap ? "map" : "opened"));
 
@@ -636,14 +638,23 @@ export function Library() {
     setJustAdded([]);
     await run(`Adding ${pdfs.length === 1 ? pdfs[0].name : `${pdfs.length} PDFs`}…`, async () => {
       const known: typeof duplicates = [];
+      const failed: string[] = [];
       for (const file of pdfs) {
-        const added = await client.upload(file, targetFolder);
-        fetchPdfAhead(added.id);
-        if (added.details_pending) awaitDetails(added.id);
-        if (added.already_in_library) known.push({ paper: added, addAnyway: () => client.upload(file, targetFolder, { allow_duplicate: true }) });
-        else setJustAdded((all) => [...all, added]);
+        try {
+          const added = await client.upload(file, targetFolder);
+          fetchPdfAhead(added.id);
+          if (added.details_pending) awaitDetails(added.id);
+          if (added.already_in_library) known.push({ paper: added, addAnyway: () => client.upload(file, targetFolder, { allow_duplicate: true }) });
+          else setJustAdded((all) => [...all, added]);
+        } catch (caught) {
+          // One file that can't be read must not keep the others out.
+          failed.push(`${file.name}: ${(caught as Error).message}`);
+        }
       }
       setDuplicates(known);
+      if (!failed.length) return;
+      if (failed.length < pdfs.length) await load();
+      throw new Error(pdfs.length === 1 ? failed[0] : `${failed.length} of ${pdfs.length} PDFs couldn’t be added. ${failed.slice(0, 3).join(" · ")}`);
     });
   }
 
@@ -1548,7 +1559,9 @@ export function Library() {
                     ? `No papers marked ${READING_STATUS[statusFilter].toLowerCase()} here.`
                     : linksHere.length
                       ? "No papers here yet, only websites."
-                      : "This folder is empty. Drag papers onto it in the sidebar, or add papers while it is open."}
+                      : folderGone
+                        ? "This folder is no longer there. Its papers are under All papers."
+                        : "This folder is empty. Drag papers onto it in the sidebar, or add papers while it is open."}
               </p>
             )
           ) : (

@@ -126,7 +126,12 @@ _LEFT_OUT = re.compile(
     re.DOTALL,
 )
 _HEADING = re.compile(
-    r"^\s*(?:#{1,6}\s+(?P<md>.+)|\\(?:chapter|(?:sub)*section|paragraph)\*?\{(?P<tex>[^{}]+)\}.*)$"
+    r"^\s*(?:#{1,6}\s+(?P<md>.+)|\\(?:chapter|(?:sub)*section|(?:sub)?paragraph)\*?\{(?P<tex>[^{}]+)\}.*)$"
+)
+# As in "\paragraph{Models.} We train two": the text goes on in the heading's line.
+_TEX_HEADING_THEN_TEXT = re.compile(
+    r"(?m)^([ \t]*\\(?:chapter|(?:sub)*section|(?:sub)?paragraph)\*?\{[^{}]+\}"
+    r"(?:[ \t]*\\label\{[^{}]*\})?)[ \t]*(?=\S)"
 )
 _NUMBERED_HEADING = re.compile(r"^\s*(?:\d+(?:\.\d+)*\.?|[IVX]+\.)\s+([A-Z][^.?!]{2,70})$")
 _KNOWN_HEADING = re.compile(
@@ -503,6 +508,7 @@ def take_apart(text: str, library: Sequence[Record]) -> Draft:
 
 def _spaced_headings(body: str) -> str:
     """A heading or a line of markup is a block of its own, whatever stands under it."""
+    body = _TEX_HEADING_THEN_TEXT.sub(r"\1\n", body)
     lines = [
         f"\n{line}\n" if _heading(line) or _MARKUP_LINE.match(line) else line
         for line in body.split("\n")

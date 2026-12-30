@@ -194,6 +194,22 @@ def test_headings_and_whole_sentences() -> None:
     ]
 
 
+def test_text_in_the_line_of_a_latex_heading_is_read() -> None:
+    text = (
+        "Some earlier text stands here first.\n"
+        "\\paragraph{Models.} We train the first of two models \\cite{a}. "
+        "It works well in practice.\n"
+        "\\section{Results}\\label{sec:r}\n"
+        "The second model is better by far."
+    )
+    assert [(s.section, s.text) for s in take_apart(text, []).sentences] == [
+        ("", "Some earlier text stands here first."),
+        ("Models.", "We train the first of two models \\cite{a}."),
+        ("Models.", "It works well in practice."),
+        ("Results", "The second model is better by far."),
+    ]
+
+
 def test_the_draft_itself_is_no_source() -> None:
     assert is_own_copy(VASWANI, "Attention Is All\nYou Need\n\nAbstract")
     assert is_own_copy(VASWANI, "Submitted to NIPS\n# Attention is all you need*\nBy us")

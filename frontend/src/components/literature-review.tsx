@@ -349,7 +349,14 @@ export function ReviewDetail({
   const record = useRef<HTMLDetailsElement>(null);
 
   const load = useCallback(
-    () => client.review(reviewId).then(setReview, (caught: Error) => setError(caught.message)),
+    () =>
+      client.review(reviewId).then(
+        (found) => {
+          setReview(found);
+          setError(null);
+        },
+        (caught: Error) => setError(caught.message),
+      ),
     [reviewId],
   );
 

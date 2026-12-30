@@ -89,6 +89,7 @@ export function ReadingMapsHome({
           void generate();
         }}
         onSaved={onSaved}
+        onChanged={onChanged}
       />
     );
   }
@@ -359,11 +360,14 @@ function MapPreviewView({
   onBack,
   onRetry,
   onSaved,
+  onChanged,
 }: {
   preview: ReadingMapPreview;
   onBack: () => void;
   onRetry: () => void;
   onSaved: (id: string) => void | Promise<void>;
+  /** The map was saved after the reader had gone to another page. */
+  onChanged: () => void | Promise<void>;
 }) {
   const canAdd = (paper: CheckedPaper) => !!(paper.library_paper_id || paper.link);
   // The AI's picks, then the papers it left out; everything below names a paper by its place here.
@@ -375,6 +379,15 @@ function MapPreviewView({
   const [added, setAdded] = useState<number[]>([]);
   const [makeFolder, setMakeFolder] = useState(true);
   const [saving, setSaving] = useState<Record<number, SaveState>>({});
+  // Kept for another try, so that it doesn't make the folder twice.
+  const folder = useRef<{ id: string; filed: number } | null>(null);
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -392,8 +405,7 @@ function MapPreviewView({
     setError(null);
     try {
       // The folder is made only once a paper needs it, and removed again if nothing landed in it.
-      let folder: { id: string } | null = null;
-      let filed = 0;
+      let failed = 0;
       const items: Array<{ paper_id: string; reason: string }> = [];
       // One at a time, in order: each add downloads a PDF, and arXiv asks for gentle traffic.
       for (const { paper, index } of picked) {
@@ -402,27 +414,38 @@ function MapPreviewView({
         if (!id && paper.link) {
           setSaving((s) => ({ ...s, [index]: { kind: "adding" } }));
           try {
-            if (makeFolder && !folder) folder = await client.createFolder(preview.topic.slice(0, 120), null);
-            id = (await client.importLink(paper.link, folder?.id ?? null)).id;
-            filed += 1;
+            if (makeFolder && !folder.current) {
+              folder.current = { id: (await client.createFolder(preview.topic.slice(0, 120), null)).id, filed: 0 };
+            }
+            id = (await client.importLink(paper.link, makeFolder ? (folder.current?.id ?? null) : null)).id;
+            if (makeFolder && folder.current) folder.current.filed += 1;
             setSaving((s) => ({ ...s, [index]: { kind: "added", id: id! } }));
           } catch (caught) {
+            failed += 1;
             setSaving((s) => ({ ...s, [index]: { kind: "failed", message: (caught as Error).message } }));
           }
         }
         // Two records can turn out to be one paper; a map lists it once.
         if (id && !items.some((item) => item.paper_id === id)) items.push({ paper_id: id, reason: paper.reason });
       }
-      if (folder && !filed) {
-        await client.deleteFolder(folder.id).catch(() => undefined);
-        folder = null;
+      if (folder.current && !folder.current.filed) {
+        await client.deleteFolder(folder.current.id).catch(() => undefined);
+        folder.current = null;
       }
       if (!items.length) {
         setError("None of the papers could be added, so the map was not saved.");
         return;
       }
-      const saved = await client.createReadingMap({ topic: preview.topic, folder_id: folder?.id ?? null, items });
-      await onSaved(saved.id);
+      // Say so while the reader is here to choose: a map without them would look complete.
+      if (failed && open.current) {
+        setError(
+          `${failed} of ${picked.length} papers couldn’t be added, so the map isn’t saved yet. Save again to retry, or untick ${failed === 1 ? "it" : "them"} to save the rest.`,
+        );
+        return;
+      }
+      const saved = await client.createReadingMap({ topic: preview.topic, folder_id: folder.current?.id ?? null, items });
+      if (open.current) await onSaved(saved.id);
+      else await onChanged();
     } catch (caught) {
       setError((caught as Error).message);
     } finally {
@@ -639,16 +662,21 @@ export function ReadingMapDetail({
   const next = nextPaper(map);
 
   async function setStatus(paperId: string, status: ReadingStatus) {
-    setMap((current) =>
-      current && {
-        ...current,
-        papers: current.papers.map((p) => (p.paper_id === paperId ? { ...p, reading_status: status } : p)),
-      },
-    );
+    const before = map?.papers.find((p) => p.paper_id === paperId)?.reading_status;
+    const show = (shown: ReadingStatus) =>
+      setMap((current) =>
+        current && {
+          ...current,
+          papers: current.papers.map((p) => (p.paper_id === paperId ? { ...p, reading_status: shown } : p)),
+        },
+      );
+    show(status);
     try {
       await client.updatePaper(paperId, { reading_status: status });
+      setError(null);
       onChanged();
     } catch (caught) {
+      if (before) show(before);
       setError((caught as Error).message);
     }
   }

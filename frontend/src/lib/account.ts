@@ -13,7 +13,12 @@ const OPEN_KEY = "intuitread.library-open";
 
 export const mustSignIn = (account: Account) => account.on && !account.user;
 
+/** The last person signed in on this page. */
+let person: string | null = null;
+
 export function setAccount(next: Account): void {
+  const before = person;
+  person = next.user?.id ?? person;
   current = next;
   try {
     if (mustSignIn(next)) window.localStorage.removeItem(OPEN_KEY);
@@ -21,6 +26,8 @@ export function setAccount(next: Account): void {
   } catch {
     // Without storage the page asks first each time.
   }
+  // Titles, credits and opened papers are kept in memory: someone else starts with a fresh page.
+  if (before && person !== before) window.location.replace("/");
   for (const listener of listeners) listener();
 }
 
