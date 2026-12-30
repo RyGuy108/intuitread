@@ -42,8 +42,7 @@ what comes next.
 - Reading map (papers on a topic, in the order to read them): find_reading_map_candidates, then \
 create_reading_map.
 - One paper: read it with get_paper_text, then save_guide ("Before you read"), save_ai_summary, \
-save_summary_comparison (the user's own summary against the paper), save_answer, save_explanation \
-or save_found_quotes.
+save_answer, save_explanation or save_found_quotes.
 - A question across a folder: search_inside_papers, then save_folder_answer.
 - A passage and what other papers say on it: find_related_passages, then add_margin_note or \
 add_highlight with a link to the other paper, [[Paper title]].
@@ -120,13 +119,6 @@ class PlaceToRead(Strict):
         "one question to keep in mind while reading it. Do not answer it."
     )
     quote: str = Field(description="One sentence copied exactly from that place.")
-
-
-class ComparisonPoint(Strict):
-    verdict: Literal["differs", "missed", "supported", "not_in_paper"]
-    claim: str = Field(default="", description="The user's own words, copied. Empty for missed.")
-    text: str = ""
-    quotes: list[str] = []
 
 
 class Citation(Strict):
@@ -375,19 +367,17 @@ def add_writing_tools(
 
     @mcp.tool(title="Read a paper's Guide and AI summary", annotations=READ)
     async def get_guide_and_summary(paper_id: str) -> dict[str, Any]:
-        """Read what is saved for a paper: its Guide, its AI summary, the comparison of the user's
-        own summary with the paper, and that own summary. null for what is not written yet."""
+        """Read what is saved for a paper: its Guide, its AI summary and the user's own summary.
+        null for what is not written yet."""
         guide = await call(api.get(f"/papers/{paper_id}/prerequisites"))
         summary = await call(api.get(f"/papers/{paper_id}/structured-summary"))
-        comparison = await call(api.get(f"/papers/{paper_id}/comparison"))
-        for found in (guide, summary, comparison):
+        for found in (guide, summary):
             if found:
                 found["level"] = LEVEL_NAMES.get(found["level"], found["level"])
         paper = await call(api.get(f"/papers/{paper_id}"))
         return {
             "guide": guide,
             "ai_summary": summary,
-            "comparison": comparison,
             "user_summary": paper["summary"],
         }
 
@@ -457,24 +447,6 @@ def add_writing_tools(
         """
         body = {"level": LEVELS[level], "points": _dump(points), "terms": _dump(terms or [])}
         saved = await call(api.post(f"/own-assistant/papers/{paper_id}/summary", body))
-        return {"points": len(saved["points"]), "reader_url": api.reader_url(paper_id)}
-
-    @mcp.tool(title="Compare the user's summary with a paper", annotations=REPLACE)
-    async def save_summary_comparison(
-        paper_id: str, points: list[ComparisonPoint], level: Level = "intermediate"
-    ) -> dict[str, Any]:
-        """Compare the user's own summary (user_summary in get_paper) with the paper and show the
-        result under it, replacing the last comparison. Cover each statement of theirs once.
-
-        differs: the paper contradicts it, or it claims more than the paper does. text says what
-        the paper says instead. missed: up to 4 things without which the paper is misunderstood,
-        one sentence each. supported: the paper backs it; leave text empty. A fair paraphrase or
-        rounding is supported. not_in_paper: a statement the paper neither backs nor contradicts;
-        no quotes. The others need 1 or 2 quotes from the paper. Speak to the user as "you", with
-        no praise or grade. When unsure whether something differs, do not say that it does.
-        """
-        body = {"level": LEVELS[level], "points": _dump(points)}
-        saved = await call(api.post(f"/own-assistant/papers/{paper_id}/comparison", body))
         return {"points": len(saved["points"]), "reader_url": api.reader_url(paper_id)}
 
     @mcp.tool(title="Save an answer about a paper", annotations=WRITE)
