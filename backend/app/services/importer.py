@@ -36,6 +36,10 @@ MAX_COPIES = 6
 KEEP_AHEAD = 12
 # A preprint and the published version are a few years apart at most.
 MAX_YEARS_APART = 3
+# Copies of a team's papers are fetched from arXiv one at a time, this long apart, as arXiv asks of
+# programs. Someone whose turn does not come in time is asked to try again.
+ARXIV_PAUSE_SECONDS = 3.0
+ARXIV_WAIT_SECONDS = 45.0
 _FAILED = (PaperNotFoundError, ProviderResponseError)
 
 
@@ -67,6 +71,8 @@ class LinkImporter:
         self._arxiv_pdf_base_url = arxiv_pdf_base_url.rstrip("/")
         self._ahead: dict[tuple[LinkKind, str], asyncio.Task[ImportedPdf]] = {}
         self._downloading: tuple[LinkKind, str] | None = None
+        self._arxiv_turn = asyncio.Lock()
+        self._arxiv_free_at = 0.0
 
     async def fetch(self, link: str) -> ImportedPdf:
         """The PDF and its details, from the papers downloaded ahead of time when it is there."""
@@ -80,6 +86,25 @@ class LinkImporter:
             except Exception as error:  # noqa: BLE001 - try again, and report that outcome
                 logger.info("import.prefetch_failed", extra={"reason": str(error)})
         return await self._fetch(link)
+
+    async def arxiv_pdf(self, arxiv_id: str, version: str | None = None) -> bytes:
+        """Only the PDF, straight from arXiv: the latest version unless one is named."""
+        loop = asyncio.get_running_loop()
+        try:
+            async with asyncio.timeout(ARXIV_WAIT_SECONDS):
+                await self._arxiv_turn.acquire()
+        except TimeoutError as error:
+            raise PdfDownloadError("too many papers are being fetched from arXiv") from error
+        try:
+            await asyncio.sleep(max(0.0, self._arxiv_free_at - loop.time()))
+            try:
+                return await self._fetcher.fetch(
+                    f"{self._arxiv_pdf_base_url}/pdf/{arxiv_id}{version or ''}"
+                )
+            finally:
+                self._arxiv_free_at = loop.time() + ARXIV_PAUSE_SECONDS
+        finally:
+            self._arxiv_turn.release()
 
     def prefetch(self, links: Sequence[str]) -> None:
         """Download papers the reader is likely to add next, in the background, one by one."""

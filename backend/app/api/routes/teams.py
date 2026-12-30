@@ -1,5 +1,6 @@
 """Teams, their folders, and the notes members share on the papers there."""
 
+import logging
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -29,10 +30,11 @@ from app.db.models import (
 from app.services import teams
 from app.services.accounts import AccountError, TooManyTriesError
 from app.services.mailer import Mailer, join_link, team_invite_mail
-from app.services.plans import papers_used
-from app.services.teams import Found, NotSharedError, SharedNote
+from app.services.plans import papers_used, this_month
+from app.services.teams import ArxivCopyError, Found, NotSharedError, SharedNote
 
 router = APIRouter(tags=["teams"])
+logger = logging.getLogger(__name__)
 
 Access = Literal["edit", "view"]
 Role = Literal["owner", "member"]
@@ -114,7 +116,8 @@ class TeamFolderUpdate(BaseModel):
 
 class AddPapersIn(BaseModel):
     paper_ids: list[str] = Field(min_length=1, max_length=500)
-    # The viewer says they may pass these PDFs on. Those from arXiv are passed on in any case.
+    # The viewer says they may pass these PDFs on. For those on arXiv it makes no
+    # difference: members get them from there.
     with_pdf: bool = False
 
 
@@ -268,7 +271,10 @@ async def _team_out(session: AsyncSession, team: Team, me: TeamMember) -> TeamOu
             .order_by(TeamMember.joined_at)
         )
     ).all()
-    used = await papers_used(session, [user.id for _, user in rows]) if owner else {}
+    used: dict[str, int] = {}
+    if owner:
+        start, _ = await this_month(session)
+        used = await papers_used(session, [user.id for _, user in rows], start)
     papers = {
         folder_id: count
         for folder_id, count in await session.execute(
@@ -526,7 +532,7 @@ async def papers_out(session: AsyncSession, papers: list[TeamPaper]) -> list[Tea
         TeamPaperOut.model_validate(paper).model_copy(
             update={
                 "added_by_name": names[paper.added_by],
-                "has_pdf": paper.pdf_key is not None,
+                "has_pdf": teams.has_pdf(paper),
                 "paper_id": mine.get(paper.id),
                 "notes": notes.get(paper.id, 0),
             }
@@ -605,12 +611,21 @@ async def look_up_team_paper(
 
 @router.post("/team-papers/{team_paper_id}/open", response_model=OpenedOut)
 async def open_team_paper(
-    team_paper_id: str, session: SessionDep, storage: StorageDep
+    team_paper_id: str, session: SessionDep, storage: StorageDep, importer: ImporterDep
 ) -> OpenedOut:
     """The viewer's own copy, which is added to their library the first time."""
     found = await _team_paper(session, team_paper_id)
     try:
-        return OpenedOut(paper_id=await teams.open_copy(session, storage, found.paper))
+        return OpenedOut(paper_id=await teams.open_copy(session, storage, importer, found.paper))
+    except LookupError as error:
+        raise missing("paper") from error
+    except ArxivCopyError as error:
+        logger.info("teams.arxiv_copy_failed", extra={"reason": str(error)})
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            "This paper could not be downloaded from arXiv. Try again in a minute, or add its PDF "
+            "to your own library and then open it here.",
+        ) from error
     except NotSharedError as error:
         raise HTTPException(
             status.HTTP_409_CONFLICT,

@@ -3,7 +3,7 @@ import asyncio
 import httpx
 import pytest
 
-from app.services import pdf_fetcher
+from app.services import importer, pdf_fetcher
 from app.services.pdf_fetcher import PdfDownloadError, PdfFetcher, PublicTransport, is_public
 
 
@@ -94,3 +94,53 @@ def test_a_download_that_never_ends_is_given_up(monkeypatch: pytest.MonkeyPatch)
 
     with pytest.raises(PdfDownloadError, match="could not download"):
         _fetch(httpx.MockTransport(handler), "https://example.org/a")
+
+
+def test_copies_from_arxiv_are_fetched_one_at_a_time_with_a_pause(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(importer, "ARXIV_PAUSE_SECONDS", 0.05)
+    started: list[tuple[str, float]] = []
+    under_way = 0
+
+    class Fetcher:
+        async def fetch(self, url: str) -> bytes:
+            nonlocal under_way
+            under_way += 1
+            assert under_way == 1
+            started.append((url, asyncio.get_running_loop().time()))
+            await asyncio.sleep(0.01)
+            under_way -= 1
+            if url.endswith("v2"):
+                raise PdfDownloadError("download failed with HTTP 429")
+            return b"%PDF"
+
+    async def run() -> list[bytes | BaseException]:
+        links = importer.LinkImporter(
+            arxiv=None,  # type: ignore[arg-type]
+            openalex=None,
+            fetcher=Fetcher(),  # type: ignore[arg-type]
+            arxiv_pdf_base_url="https://arxiv.test",
+        )
+        got = await asyncio.gather(
+            links.arxiv_pdf("2001.00001", "v2"),
+            links.arxiv_pdf("2001.00001"),
+            links.arxiv_pdf("hep-th/9901001"),
+            return_exceptions=True,
+        )
+        monkeypatch.setattr(importer, "ARXIV_WAIT_SECONDS", 0.01)
+        late = await asyncio.gather(
+            *(links.arxiv_pdf("2001.00003") for _ in range(2)), return_exceptions=True
+        )
+        return [*got, *late]
+
+    failed, first, second, third, late = asyncio.run(run())
+    assert isinstance(failed, PdfDownloadError) and isinstance(late, PdfDownloadError)
+    assert (first, second, third) == (b"%PDF", b"%PDF", b"%PDF")
+    assert [url for url, _ in started][:3] == [
+        "https://arxiv.test/pdf/2001.00001v2",
+        "https://arxiv.test/pdf/2001.00001",
+        "https://arxiv.test/pdf/hep-th/9901001",
+    ]
+    times = [time for _, time in started]
+    assert all(b - a >= 0.05 for a, b in zip(times, times[1:], strict=False))

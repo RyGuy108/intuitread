@@ -190,7 +190,7 @@ export interface UsageHistory {
   /** On no single paper, or on papers deleted since. */
   elsewhere: number;
   days: Array<{ day: string; credits: number }>;
-  /** This month and those before it, by their first day. */
+  /** This month and those before it, by their first day. On a paid plan that is the day it began. */
   months: Array<{ month: string; credits: number }>;
   /** Calls whose model has no known price, left out of all this. */
   uncounted: number;

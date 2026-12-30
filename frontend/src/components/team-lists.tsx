@@ -295,11 +295,17 @@ export function TeamReviewDetail({
     setBulk(done === wanted.length ? null : `Added ${done} of ${wanted.length}. The others show why they failed.`);
   }
 
-  const openPaper = (paper: TeamReviewPaper) =>
-    client.openTeamPaper(paper.team_paper_id!).then(
+  const openPaper = (paper: TeamReviewPaper) => {
+    setError(null);
+    setBulk("Opening…"); // the first time, it may have to come from arXiv
+    return client.openTeamPaper(paper.team_paper_id!).then(
       ({ paper_id }) => router.push(`/papers/${paper_id}?${new URLSearchParams({ back: `team-review=${review.id}` })}`),
-      (caught: Error) => setError(caught.message),
+      (caught: Error) => {
+        setBulk(null);
+        setError(caught.message);
+      },
     );
+  };
   const download = (kind: "bib" | "ris" | "csv", which: "kept" | "all") => {
     window.location.href = teamReviewExportUrl(review.id, kind, which);
   };

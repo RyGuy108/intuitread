@@ -2,14 +2,20 @@
 
 import asyncio
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.config import AppEnvironment
+from app.core.config import AppEnvironment, Settings
+from app.core.viewer import acting_as
+from app.db.models import User
 from app.domain.paper import PaperMetadata
-from tests.conftest import wait_for_details
+from app.services.pdf_fetcher import PdfDownloadError
+from app.services.plans import change_plan, this_month
+from tests.conftest import FakeImporter, wait_for_details
+from tests.pdf_factory import make_pdf
 from tests.test_accounts import ADA, API, BO, sign_in, sign_up, upload
 from tests.test_hosting import put_on_plan
 
@@ -135,6 +141,90 @@ def test_a_pdf_is_only_passed_on_when_its_owner_says_so(
     # Someone with a PDF of their own reads along.
     own = upload(client, "A Paywalled Study of Memory")
     assert ask("POST", f"/team-papers/{added['id']}/open")["paper_id"] == own
+
+
+PREPRINT = ["A Preprint on Memory", "A sentence about attention in the paper."]
+STAMP = "arXiv:2608.00001v2 [cs.CL] 2 Aug 2026"
+
+
+def share_preprint(client: TestClient, ask: Ask, lab: Json) -> tuple[Json, bytes]:
+    """Ada shares version 2 of a paper on arXiv, ticking the PDFs too. Bo is signed in."""
+    sign_in(client, ADA)
+    pdf = make_pdf([[STAMP, *PREPRINT]], title=PREPRINT[0])
+    made = client.post(f"{API}/papers/upload", files={"file": ("a.pdf", pdf, "application/pdf")})
+    paper = made.json()["id"]
+    wait_for_details(client, paper)
+    ask("PATCH", f"/papers/{paper}", {"title": PREPRINT[0], "arxiv_id": "2608.00001"})
+    note = ask(
+        "POST",
+        f"/papers/{paper}/highlights",
+        {"page_number": 1, "rects": [RECT], "quote": "attention", "note": "Look here"},
+    )
+    papers = f"/team-folders/{lab['folder']}/papers"
+    [shared] = ask("POST", papers, {"paper_ids": [paper], "with_pdf": True})
+    ask("POST", f"/team-papers/{shared['id']}/notes", {"kind": "highlight", "note_id": note["id"]})
+    sign_in(client, BO)
+    return shared, pdf
+
+
+def test_a_paper_on_arxiv_comes_from_there(
+    client: TestClient, ask: Ask, lab: Json, importer: FakeImporter, settings: Settings
+) -> None:
+    before = {path for path in settings.storage_dir.rglob("*.pdf")}
+    shared, pdf = share_preprint(client, ask, lab)
+    assert shared["has_pdf"]
+    # Only Ada's own upload was stored, though Ada ticked the box: the team keeps no PDF.
+    assert len({path for path in settings.storage_dir.rglob("*.pdf")} - before) == 1
+
+    # arXiv made the PDF anew: another file, but the same pages.
+    importer.on_arxiv = make_pdf([[STAMP, *PREPRINT]], title="Made anew")
+    assert importer.on_arxiv != pdf
+    mine = ask("POST", f"/team-papers/{shared['id']}/open")["paper_id"]
+    assert importer.from_arxiv == ["2608.00001v2"]
+    assert client.get(f"{API}/papers/{mine}/pdf").content == importer.on_arxiv
+    assert ask("GET", f"/papers/{mine}")["title"] == PREPRINT[0]
+    [note] = ask("GET", f"/team-papers/{shared['id']}")["notes"]
+    assert note["rects"] == [RECT]
+    # The second time it is there.
+    assert ask("POST", f"/team-papers/{shared['id']}/open")["paper_id"] == mine
+    assert len(importer.from_arxiv) == 1
+
+
+def test_notes_are_not_placed_on_another_version(
+    client: TestClient, ask: Ask, lab: Json, importer: FakeImporter
+) -> None:
+    shared, _ = share_preprint(client, ask, lab)
+    importer.on_arxiv = make_pdf([[*PREPRINT, "A sentence that is new."]])
+    ask("POST", f"/team-papers/{shared['id']}/open")
+    [note] = ask("GET", f"/team-papers/{shared['id']}")["notes"]
+    assert note["text"] == "Look here" and note["rects"] == []
+
+
+@pytest.mark.parametrize("answer", [PdfDownloadError("HTTP 429"), b"%PDF-1.4 cut short"])
+def test_a_download_from_arxiv_that_fails_can_be_tried_again(
+    client: TestClient, ask: Ask, lab: Json, importer: FakeImporter, answer: bytes | Exception
+) -> None:
+    shared, pdf = share_preprint(client, ask, lab)
+    importer.on_arxiv = answer
+    failed = ask("POST", f"/team-papers/{shared['id']}/open", status=502)
+    assert "could not be downloaded from arXiv. Try again in a minute" in failed["detail"]
+    assert ask("GET", "/papers") == []
+    importer.on_arxiv = pdf
+    ask("POST", f"/team-papers/{shared['id']}/open")
+
+
+def test_someone_who_has_the_paper_downloads_nothing(
+    client: TestClient, ask: Ask, lab: Json, importer: FakeImporter
+) -> None:
+    shared, _ = share_preprint(client, ask, lab)
+    own = client.post(
+        f"{API}/papers/upload",
+        files={"file": ("b.pdf", make_pdf([PREPRINT]), "application/pdf")},
+    ).json()["id"]
+    wait_for_details(client, own)
+    ask("PATCH", f"/papers/{own}", {"title": PREPRINT[0], "arxiv_id": "2608.00001"})
+    assert ask("POST", f"/team-papers/{shared['id']}/open")["paper_id"] == own
+    assert importer.from_arxiv == []
 
 
 def test_notes_are_private_until_shared(client: TestClient, ask: Ask, lab: Json) -> None:
@@ -341,3 +431,27 @@ def test_a_team_on_enterprise_shares_its_allowance(client: TestClient, ask: Ask,
         f"{API}/account/usage", headers={"Cookie": f"intuitread_session={token}"}
     ).json()
     assert (usage["plan"], usage["papers_included"], usage["people"]) == ("Enterprise", 200, 2)
+
+
+def test_a_team_on_enterprise_has_the_months_of_its_owners_plan(
+    client: TestClient, ask: Ask, lab: Json
+) -> None:
+    state = client.app.state  # type: ignore[attr-defined]
+    joined = datetime.now(UTC) - timedelta(days=10)
+
+    async def change() -> None:
+        async with state.session_factory() as session:
+            change_plan(await session.get_one(User, lab["ada"]), "enterprise", joined)
+            change_plan(await session.get_one(User, lab["bo"]), "pro", joined - timedelta(days=3))
+            await session.commit()
+
+    async def shares() -> list[datetime]:
+        async with state.session_factory() as session:
+            found = []
+            for user_id in (lab["ada"], lab["bo"]):
+                with acting_as(user_id):
+                    found.append((await this_month(session))[0])
+            return found
+
+    asyncio.run(change())
+    assert asyncio.run(shares()) == [joined, joined]

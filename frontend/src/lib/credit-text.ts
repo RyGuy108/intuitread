@@ -88,5 +88,19 @@ export function everyDay(days: Array<{ day: string; credits: number }>, month: s
   return all;
 }
 
+const MONTH = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" });
+const DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+
+/** What to call months given by their first day, newest first: "January", or "Jan 15 to Feb 15" on
+ * a plan whose months start on another day than the 1st. */
+export function monthNames(starts: string[]): string[] {
+  const whole = starts.every((start) => start.endsWith("-01"));
+  return starts.map((start, index) => {
+    if (whole) return MONTH.format(new Date(start));
+    const from = DATE.format(new Date(start));
+    return index ? `${from} to ${DATE.format(new Date(starts[index - 1]))}` : `Since ${from}`;
+  });
+}
+
 /** Today where the reader is, as YYYY-MM-DD. */
 export const localDay = (now: Date): string => new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
