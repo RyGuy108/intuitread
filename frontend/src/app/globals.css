@@ -2456,12 +2456,12 @@ body.resizing {
   margin-top: 1px;
   font-size: 12px;
 }
+/* As wide as "Adding…", so that the text beside it doesn't wrap anew when Add turns into that. */
 .suggestionAction {
+  display: flex;
   flex: none;
-}
-.suggestionAction .status {
-  font-size: 12px;
-  color: var(--fg-muted);
+  justify-content: flex-end;
+  min-width: 72px;
 }
 .suggestionMain .error {
   display: block;
