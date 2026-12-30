@@ -53,9 +53,10 @@ def upgrade() -> None:
     )
     op.add_column("invites", sa.Column("team_id", sa.String(length=32), nullable=True))
     op.create_index("ix_invites_team_id", "invites", ["team_id"])
-    op.create_foreign_key(
-        "fk_invites_team_id_teams", "invites", "teams", ["team_id"], ["id"], ondelete="CASCADE"
-    )
+    with op.batch_alter_table("invites") as batch:
+        batch.create_foreign_key(
+            "fk_invites_team_id_teams", "teams", ["team_id"], ["id"], ondelete="CASCADE"
+        )
     op.create_table(
         "team_folders",
         _id(),

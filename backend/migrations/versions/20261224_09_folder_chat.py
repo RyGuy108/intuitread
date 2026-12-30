@@ -19,14 +19,10 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     op.add_column("list_messages", sa.Column("folder_id", sa.String(length=32), nullable=True))
     op.create_index("ix_list_messages_folder_id", "list_messages", ["folder_id"])
-    op.create_foreign_key(
-        "list_messages_folder_id_fkey",
-        "list_messages",
-        "folders",
-        ["folder_id"],
-        ["id"],
-        ondelete="CASCADE",
-    )
+    with op.batch_alter_table("list_messages") as batch:
+        batch.create_foreign_key(
+            "list_messages_folder_id_fkey", "folders", ["folder_id"], ["id"], ondelete="CASCADE"
+        )
 
 
 def downgrade() -> None:

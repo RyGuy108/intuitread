@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable, Sequence
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.core.config import SETTINGS_FILE
 from app.domain.paper import PaperMetadata
 from app.providers.base import (
     PaperNotFoundError,
@@ -18,14 +19,14 @@ from app.providers.base import (
 ALLOWANCE_USED = "Today's OpenAlex allowance for your key is used up. It refills within a day."
 ALLOWANCE_USED_NO_KEY = (
     "The small daily allowance OpenAlex gives without a key is used up. It refills within a day. "
-    "A free key from openalex.org/settings/api, set as OPENALEX_API_KEY in .env, allows ten times "
-    "as much."
+    f"A free key from openalex.org/settings/api, set as OPENALEX_API_KEY in {SETTINGS_FILE}, "
+    "allows ten times as much."
 )
 NEW_KEY = (
     "OpenAlex lets a new key do only so much every few minutes. Try again in about five minutes."
 )
 KEY_REFUSED = (
-    "OpenAlex refused the key set as OPENALEX_API_KEY in .env. Copy it again from "
+    f"OpenAlex refused the key set as OPENALEX_API_KEY in {SETTINGS_FILE}. Copy it again from "
     "openalex.org/settings/api, and check that the account's email address is confirmed."
 )
 

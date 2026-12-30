@@ -558,7 +558,7 @@ function HostedFields({
           {EFFORTS.map(({ value, label }) => (
             <option key={value} value={value}>
               {label}
-              {value === recommended.effort && value !== "recommended" ? ", set in .env" : ""}
+              {value === recommended.effort && value !== "recommended" ? ", from your settings file" : ""}
             </option>
           ))}
         </select>
@@ -588,11 +588,11 @@ function HostedFields({
             placeholder={
               key !== null || !hosted.key_from
                 ? hosted.env_key
-                  ? "Using the key in your .env file"
+                  ? "Using the key in your settings file"
                   : "Paste your key"
                 : hosted.key_from === "app"
                   ? "Saved. Type to replace it."
-                  : "Using the key in your .env file"
+                  : "Using the key in your settings file"
             }
           />
           <small>

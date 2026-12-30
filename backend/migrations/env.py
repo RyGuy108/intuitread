@@ -2,9 +2,10 @@ import asyncio
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import pool
+from sqlalchemy import Index, pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
+from sqlalchemy.schema import SchemaItem
 
 from app.core.config import get_settings
 from app.db import models  # noqa: F401
@@ -14,8 +15,19 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-config.set_main_option("sqlalchemy.url", get_settings().database_url)
+# The desktop app updates a copy of the library, and names it here.
+url: str = config.attributes.get("url") or get_settings().database_url
+config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
 target_metadata = Base.metadata
+
+
+def meant_for_this_database(
+    item: SchemaItem, _name: str | None, _type: str, _reflected: bool, _other: SchemaItem | None
+) -> bool:
+    """Leaves out the search index only PostgreSQL has when the desktop app's SQLite is compared
+    with the models."""
+    postgres_only = isinstance(item, Index) and "gin" in item.dialect_kwargs.values()
+    return not postgres_only or context.get_context().dialect.name == "postgresql"
 
 
 def run_migrations_offline() -> None:
@@ -31,7 +43,12 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata, compare_type=True)
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        compare_type=True,
+        include_object=meant_for_this_database,
+    )
     with context.begin_transaction():
         context.run_migrations()
 

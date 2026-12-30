@@ -1,3 +1,4 @@
+import os
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
@@ -5,6 +6,9 @@ from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# The desktop app calls it something that opens in any editor.
+SETTINGS_FILE = os.environ.get("INTUITREAD_SETTINGS_FILE", ".env")
 
 
 class AppEnvironment(StrEnum):
@@ -32,7 +36,12 @@ class SignUps(StrEnum):
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        # Notepad may begin a file with a mark that is not part of the text.
+        env_file=SETTINGS_FILE,
+        env_file_encoding="utf-8-sig",
+        extra="ignore",
+    )
 
     app_name: str = "IntuitRead API"
     app_version: str = "0.1.0"

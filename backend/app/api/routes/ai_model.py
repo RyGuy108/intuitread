@@ -33,6 +33,7 @@ from app.api.schemas import (
     SavingsIn,
 )
 from app.api.security import runs_this_app
+from app.core.config import SETTINGS_FILE
 
 router = APIRouter(prefix="/ai/model", tags=["ai"])
 # Where OpenAI's page sends the browser back to. That visit can't carry the write key; the state in
@@ -51,7 +52,7 @@ def _hosted_out(hosted: HostedModels, provider: Provider) -> HostedOut:
         recommended.reader_model,
         recommended.strong_model,
     ):
-        listed.setdefault(model, (model, "set in .env"))
+        listed.setdefault(model, (model, f"set in {SETTINGS_FILE}"))
     on_plan = provider is Provider.CHATGPT
     prices = {model: None if on_plan else PRICES.get(model) for model in listed}
     return HostedOut(

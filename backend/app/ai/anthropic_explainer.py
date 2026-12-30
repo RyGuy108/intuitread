@@ -27,6 +27,7 @@ from app.ai.hosted_explainer import (
 from app.ai.overnight import GIVE_UP_AFTER, Overnight, tonight
 from app.ai.pricing import Tokens
 from app.ai.savings import Saving
+from app.core.config import SETTINGS_FILE
 
 logger = logging.getLogger(__name__)
 
@@ -240,7 +241,7 @@ def _explained(error: anthropic.APIError) -> AIProviderError:
     if isinstance(error, anthropic.AuthenticationError | anthropic.PermissionDeniedError):
         return AIProviderError(
             "Claude did not accept the API key; check it under AI model in the library, or "
-            "ANTHROPIC_API_KEY in .env"
+            f"ANTHROPIC_API_KEY in {SETTINGS_FILE}"
         )
     if isinstance(error, anthropic.APIStatusError):
         if "credit balance" in str(error).lower():

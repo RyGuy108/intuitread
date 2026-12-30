@@ -1,0 +1,223 @@
+name: Desktop
+
+# Makes the apps for Mac, Windows and Linux, installs each as a person would, and uses it. When
+# desktop/package.json on main has a version that is not out yet, it is released. See docs/desktop.md.
+
+on:
+  pull_request:
+    paths:
+      - desktop/**
+      - backend/pyproject.toml
+      - backend/app/desktop.py
+      - backend/app/from_docker.py
+      - backend/app/main.py
+      - backend/app/core/config.py
+      - backend/app/db/session.py
+      - mcp-server/pyproject.toml
+      - mcp-server/intuitread_mcp/api.py
+      - frontend/next.config.ts
+      - .github/workflows/desktop.yml
+  push:
+    branches: [main]
+    paths: [desktop/package.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Mac with Apple silicon, runner: macos-15, artifact: mac-apple-silicon }
+          - { name: Mac with Intel, runner: macos-15-intel, artifact: mac-intel }
+          - { name: Windows, runner: windows-latest, artifact: windows }
+          - { name: Linux, runner: ubuntu-24.04, artifact: linux-x64 }
+          - { name: Linux on ARM, runner: ubuntu-24.04-arm, artifact: linux-arm64 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      SCREENSHOT: ${{ github.workspace }}/desktop/screenshots/${{ matrix.artifact }}.png
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            desktop/package-lock.json
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install uv==0.11.32
+      - run: npm ci
+        working-directory: desktop
+      - run: npm run typecheck
+        working-directory: desktop
+      - name: Put the Python and the website in place
+        run: npm run stage
+        working-directory: desktop
+
+      - name: Test the app before it is packaged
+        if: runner.os != 'Linux'
+        run: npm test
+        working-directory: desktop
+      - name: Test the app before it is packaged, on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm test
+        working-directory: desktop
+
+      - name: Make the installer
+        working-directory: desktop
+        env:
+          # A Mac app has to be signed at least as nobody's, in a pull request too, which has no
+          # certificate to give away.
+          CSC_FOR_PULL_REQUEST: "true"
+          # Pull requests never see these. Without them the apps are not signed.
+          MAC_CERTIFICATE: ${{ github.event_name != 'pull_request' && secrets.MAC_CERTIFICATE || '' }}
+          MAC_CERTIFICATE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.MAC_CERTIFICATE_PASSWORD || '' }}
+          APPLE_KEY: ${{ github.event_name != 'pull_request' && secrets.APPLE_API_KEY || '' }}
+          APPLE_KEY_ID: ${{ github.event_name != 'pull_request' && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_ISSUER: ${{ github.event_name != 'pull_request' && secrets.APPLE_API_ISSUER || '' }}
+          AZURE_CLIENT: ${{ github.event_name != 'pull_request' && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_TENANT: ${{ github.event_name != 'pull_request' && secrets.AZURE_TENANT_ID || '' }}
+          AZURE_SECRET: ${{ github.event_name != 'pull_request' && secrets.AZURE_CLIENT_SECRET || '' }}
+          SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+          SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          SIGNING_PUBLISHER: ${{ vars.AZURE_SIGNING_PUBLISHER }}
+        run: |
+          if [[ $RUNNER_OS == macOS && -n $MAC_CERTIFICATE ]]; then
+            export CSC_LINK=$MAC_CERTIFICATE CSC_KEY_PASSWORD=$MAC_CERTIFICATE_PASSWORD
+            if [[ -n $APPLE_KEY ]]; then
+              printf '%s' "$APPLE_KEY" > "$RUNNER_TEMP/apple.p8"
+              export APPLE_API_KEY=$RUNNER_TEMP/apple.p8 APPLE_API_KEY_ID=$APPLE_KEY_ID APPLE_API_ISSUER=$APPLE_ISSUER
+            fi
+          fi
+          if [[ $RUNNER_OS == Windows && -n $AZURE_SECRET && -n $SIGNING_ACCOUNT ]]; then
+            export AZURE_CLIENT_ID=$AZURE_CLIENT AZURE_TENANT_ID=$AZURE_TENANT AZURE_CLIENT_SECRET=$AZURE_SECRET
+            export AZURE_SIGNING_ACCOUNT=$SIGNING_ACCOUNT AZURE_SIGNING_PROFILE=$SIGNING_PROFILE
+            export AZURE_SIGNING_ENDPOINT=$SIGNING_ENDPOINT AZURE_SIGNING_PUBLISHER=$SIGNING_PUBLISHER
+          fi
+          npm run package
+          ls -la release
+
+      - name: Install it and use it, on a Mac
+        if: runner.os == 'macOS'
+        working-directory: desktop
+        run: |
+          hdiutil attach release/IntuitRead-*.dmg -mountpoint /tmp/intuitread-image -nobrowse
+          cp -R /tmp/intuitread-image/IntuitRead.app /Applications/
+          hdiutil detach /tmp/intuitread-image
+          codesign --verify --deep --strict /Applications/IntuitRead.app
+          codesign -dv /Applications/IntuitRead.app 2>&1 | grep -E "Signature|Authority|TeamIdentifier" || true
+          /usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" /Applications/IntuitRead.app/Contents/Info.plist
+          INTUITREAD_APP=/Applications/IntuitRead.app/Contents/MacOS/IntuitRead npm run test:installed
+
+      - name: Install it, use it and remove it, on Windows
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Start-Process -Wait release\IntuitRead-windows.exe -ArgumentList "/S"
+          $app = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter IntuitRead.exe | Select-Object -First 1
+          if (-not $app) { throw "It was not installed" }
+          $app.FullName
+          $env:INTUITREAD_APP = $app.FullName
+          npm run test:installed
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ItemProperty "HKCU:\Software\Classes\Applications\IntuitRead.exe\SupportedTypes"
+          $remove = Get-ChildItem $app.DirectoryName -Filter "Uninstall*.exe" | Select-Object -First 1
+          Start-Process -Wait $remove.FullName -ArgumentList "/S"
+          for ($i = 0; $i -lt 60 -and (Test-Path $app.FullName); $i++) { Start-Sleep 1 }
+          if (Test-Path $app.FullName) { throw "It was not removed" }
+
+      - name: Install it and use it, on Linux
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq ./release/IntuitRead-linux-*.deb
+          INTUITREAD_APP=/opt/IntuitRead/intuitread xvfb-run -a npm run test:installed
+          sudo apt-get remove -yq intuitread
+          chmod +x release/IntuitRead-linux-*.AppImage
+          INTUITREAD_APP=$(ls "$PWD"/release/IntuitRead-linux-*.AppImage) SCREENSHOT= xvfb-run -a npm run test:installed
+
+      - name: Bring over the library of the Docker version
+        if: matrix.artifact == 'linux-x64'
+        run: |
+          docker compose up -d --build --wait --wait-timeout 300 backend
+          node --experimental-strip-types --input-type=module -e "
+            import { writeFileSync } from 'node:fs';
+            import { makePdf } from './desktop/e2e/pdf.ts';
+            writeFileSync('/tmp/paper.pdf', makePdf(['A Paper From Docker', 'It was read in the Docker version first.']));"
+          curl -fsS -F file=@/tmp/paper.pdf http://localhost:8000/api/v1/papers/upload
+          docker compose stop
+          cd desktop
+          INTUITREAD_DOCKER_PAPER="A Paper From Docker" xvfb-run -a npx playwright test docker
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          if-no-files-found: error
+          path: |
+            desktop/release/IntuitRead-*
+            desktop/release/latest*.yml
+            !desktop/release/latest-mac.yml
+            !desktop/release/*.dmg.blockmap
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: looks-${{ matrix.artifact }}
+          if-no-files-found: ignore
+          path: |
+            desktop/screenshots
+            desktop/test-results
+
+  release:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          pattern: "{mac,windows,linux}*"
+          merge-multiple: true
+      - name: Release this version, unless it is out already
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./desktop/package.json').version")
+          draft=$(gh release view "v$version" --json isDraft --jq .isDraft 2> /dev/null || true)
+          if [[ $draft == false ]]; then
+            echo "v$version is out already"
+            exit 0
+          fi
+          # Left by a run that did not finish.
+          if [[ $draft == true ]]; then gh release delete "v$version" --yes; fi
+          ls -la files
+          for name in mac-apple-silicon.dmg mac-intel.dmg windows.exe linux-x64.AppImage linux-x64.deb linux-arm64.AppImage linux-arm64.deb; do
+            test -f "files/IntuitRead-$name"
+          done
+          for name in latest latest-linux latest-linux-arm64; do
+            test -f "files/$name.yml"
+          done
+          (cd files && sha256sum IntuitRead-*.dmg IntuitRead-*.exe IntuitRead-*.AppImage IntuitRead-*.deb > SHA256SUMS.txt)
+          # A draft until every file is there, so that nobody gets half a release.
+          gh release create "v$version" files/* --target "$GITHUB_SHA" --title "IntuitRead $version" --notes-file desktop/RELEASE_NOTES.md --draft
+          gh release edit "v$version" --draft=false --latest

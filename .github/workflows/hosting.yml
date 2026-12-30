@@ -39,7 +39,8 @@ jobs:
           curl -fsSk -c cookies -H 'Content-Type: application/json' -H 'Origin: https://localhost' "$api/account/sign-up" \
             -d "{\"name\": \"CI\", \"email\": \"ci@example.org\", \"password\": \"a long password\", \"invitation\": \"$(cat token.txt)\"}"
           curl -fsSk -b cookies -H 'Origin: https://localhost' -F file=@paper.pdf "$api/papers/upload" | tee paper.json
-          curl -fsSk https://localhost/ | grep -q IntuitRead
+          # Not grep -q, which stops at the first match while curl may still be writing.
+          curl -fsSk https://localhost/ | grep IntuitRead > /dev/null
           # Nobody else sees it, and only the web server is reachable from outside.
           test "$(curl -sk -o /dev/null -w '%{http_code}' "$api/papers")" = 401
           if curl -s --max-time 3 http://localhost:8000/api/v1/health; then exit 1; fi
@@ -61,3 +62,6 @@ jobs:
           id=$(python3 -c 'import json; print(json.load(open("paper.json"))["id"])')
           curl -fsSk --retry 10 --retry-delay 2 --retry-all-errors -b cookies "https://localhost/api/v1/papers/$id/pdf" -o restored.pdf
           cmp paper.pdf restored.pdf
+      - name: What holds the ports
+        if: failure()
+        run: sudo ss -ltnp

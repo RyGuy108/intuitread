@@ -1,0 +1,66 @@
+# The app for Mac, Windows and Linux
+
+`desktop/` is an Electron app around the same backend and frontend that Docker runs.
+
+| Part | What it does |
+| --- | --- |
+| `scripts/stage.mjs` | Puts a Python with the backend and the MCP server, and the built website, into `stage/`. |
+| `src/servers.ts` | Starts both, and starts them again should they stop. |
+| `src/front.ts` | The one address the pages have, `http://127.0.0.1:21737`. It passes requests on to the two, and refuses those that do not carry the secret of this launch, so no website or other program reaches the library that way. |
+| `src/window.ts` | Windows, links that open in the browser, and saving what was typed when a window is closed. |
+| `src/docker.ts`, `backend/app/from_docker.py` | Bring over the library of the Docker version, which is only read. |
+| `backend/app/desktop.py` | The backend for one person, with SQLite. Checks, backs up and updates the library first. |
+
+The library is a folder: `~/Library/Application Support/IntuitRead/library` on a Mac,
+`%LOCALAPPDATA%\IntuitRead\library` on Windows and `~/.config/IntuitRead/library` on Linux. Beside it,
+`server.log` says what went wrong. `settings.txt` inside it takes the same names as `.env`.
+
+## Work on it
+
+You need Node 22 and [uv](https://docs.astral.sh/uv/).
+
+```bash
+cd desktop
+npm ci
+npm run stage     # again after a change to the backend or the frontend
+npm start
+npm test          # on Linux without a screen: xvfb-run -a npm test
+npm run package   # the installer for this computer, in release/
+```
+
+An app runs only on the kind of computer it was made on. The **Desktop** workflow makes all of them,
+installs each one and uses it.
+
+## Release a version
+
+1. Change `version` in `desktop/package.json` (`npm version 0.2.0 --no-git-tag-version`) and describe
+   what is new in `desktop/RELEASE_NOTES.md`.
+2. Merge it into `main`. The workflow makes and tests the apps, then releases them. A version that is
+   out is never changed.
+
+Installed apps look for a new release once a day. A library that a newer version has opened can't be
+opened by an older one; the copy from before the update is in its `backups` folder.
+
+## Sign the apps
+
+Until these are set, people have to confirm that they want to open the app. They go in the
+repository's **Settings > Secrets and variables > Actions**; the next release uses them.
+
+**Mac**, with an [Apple Developer Program](https://developer.apple.com/programs/enroll/) membership:
+
+| Secret | What it is |
+| --- | --- |
+| `MAC_CERTIFICATE` | A **Developer ID Application** certificate exported as a .p12 file, in base64: `base64 -i certificate.p12` |
+| `MAC_CERTIFICATE_PASSWORD` | The password of that file |
+| `APPLE_API_KEY` | The text of the .p8 key from App Store Connect, **Users and Access > Integrations** |
+| `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | The two ids shown beside it |
+
+**Windows**, with [Azure Artifact Signing](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options):
+
+| Name | Kind | What it is |
+| --- | --- | --- |
+| `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` | Secrets | An app registration that may sign with the account |
+| `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_PROFILE`, `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_PUBLISHER` | Variables | The signing account, its certificate profile, its address, and the name on the certificate |
+
+Signing has not been tried yet, because there are no certificates. With a signed app, Macs could also
+update themselves, which needs a .zip beside each .dmg and a change in `src/updates.ts`.

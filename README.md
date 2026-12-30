@@ -7,9 +7,36 @@ be found word for word in the PDF are dropped.
 
 ![Reader with a hover note on a highlight and a margin note linking to a paper](docs/images/reader-notes.png)
 
-## Open the app on your computer
+## Download the app
 
-You need about 10 minutes and 3 GB of free disk space. These steps work on Mac, Windows and Linux.
+The app has everything in it: no Docker, no terminal, no account. Your papers and notes stay on your
+computer.
+
+| Your computer | Download | The first time you open it |
+| --- | --- | --- |
+| Mac with Apple silicon (M1 or later) | [IntuitRead-mac-apple-silicon.dmg](https://github.com/RyGuy108/intuitread/releases/latest/download/IntuitRead-mac-apple-silicon.dmg) | Drag IntuitRead to Applications and open it. When macOS says it can't check the app, click **Done**, open **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. |
+| Mac with Intel | [IntuitRead-mac-intel.dmg](https://github.com/RyGuy108/intuitread/releases/latest/download/IntuitRead-mac-intel.dmg) | The same. |
+| Windows 10 or 11 | [IntuitRead-windows.exe](https://github.com/RyGuy108/intuitread/releases/latest/download/IntuitRead-windows.exe) | If Windows says it protected your PC, click **More info**, then **Run anyway**. |
+| Ubuntu, Debian, Mint | [IntuitRead-linux-x64.deb](https://github.com/RyGuy108/intuitread/releases/latest/download/IntuitRead-linux-x64.deb) ([ARM](https://github.com/RyGuy108/intuitread/releases/latest/download/IntuitRead-linux-arm64.deb)) | Open it with your software installer, or run `sudo apt install ./IntuitRead-linux-x64.deb`. |
+| Other Linux | [IntuitRead-linux-x64.AppImage](https://github.com/RyGuy108/intuitread/releases/latest/download/IntuitRead-linux-x64.AppImage) ([ARM](https://github.com/RyGuy108/intuitread/releases/latest/download/IntuitRead-linux-arm64.AppImage)) | Allow it to run as a program in its properties, or run `chmod +x` on it, then open it. |
+
+Mac and Windows show those warnings because the app is not signed with a paid certificate yet.
+[Every version](https://github.com/RyGuy108/intuitread/releases) has a list of checksums.
+
+- **New versions:** on Windows and as an AppImage, the app updates itself when you quit it. On a Mac
+  and as a .deb, it tells you when there is a new version to download.
+- **Your library** is in one folder: **File > Show Library Folder**. The app keeps copies of its
+  database in `backups` there, one a day for five days and one before each update.
+- **From the Docker version:** the app offers to bring over your library when you first open it, or
+  choose **File > Bring Over Library from Docker**. The Docker version is not changed, and afterwards
+  the two are separate.
+- **With Claude Desktop or Claude Code:** choose **Help > Use from Claude**.
+- Accounts and teams are only in the hosted version.
+
+## Open the app with Docker
+
+This is the same app in your browser, for developers and for sharing it on a server. You need about
+10 minutes and 3 GB of free disk space. These steps work on Mac, Windows and Linux.
 
 1. **Install Docker Desktop** from https://www.docker.com/products/docker-desktop/ and open it.
    Wait until it says Docker is running.
