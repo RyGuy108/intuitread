@@ -41,6 +41,8 @@ class Plan:
     budget_usd: float
     # Whether an answer that has begun is finished when the credits run out during it.
     finishes: bool = True
+    # Whether people can still get it. Those already on one that isn't offered keep it.
+    offered: bool = True
 
     @property
     def credits(self) -> int:
@@ -49,9 +51,9 @@ class Plan:
 
 PLANS = {
     "free": Plan("Free", 5, 2.00, finishes=False),
-    "plus": Plan("Plus", 30, 5.25),
-    "pro": Plan("Pro", 110, 19.25),
-    "max": Plan("Max", 290, 50.75),
+    "plus": Plan("Plus", 30, 5.25, offered=False),
+    "pro": Plan("Pro", 35, 6.15),
+    "max": Plan("Max", 175, 30.75),
     "enterprise": Plan("Enterprise", 100, 17.50),
 }
 
@@ -226,6 +228,7 @@ async def history(session: AsyncSession, offset: timedelta) -> HistoryOut:
             papers[paper_id] += cost
         # The month is counted in UTC, so its first hours can be the day before for the viewer.
         days[max((at + offset).date(), start.date())] += cost
+    own_plan = await session.scalar(select(User.plan).where(User.id == viewer_id()))
     titles = {
         paper_id: title
         for paper_id, title in await session.execute(
@@ -258,7 +261,8 @@ async def history(session: AsyncSession, offset: timedelta) -> HistoryOut:
                 papers=plan.papers,
                 credits=plan.credits,
             )
-            for plan in PLANS.values()
+            for name, plan in PLANS.items()
+            if plan.offered or name == own_plan
         ],
     )
 

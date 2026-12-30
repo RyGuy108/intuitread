@@ -37,10 +37,11 @@ in dollars; one credit is one cent of what the AI costs you.
 | Plan | New papers a month | Credits a month | Which cost you at most |
 |---|---|---|---|
 | Free | 5 | 200 | $2.00 |
-| Plus | 30 | 525 | $5.25 |
-| Pro | 110 | 1,925 | $19.25 |
-| Max | 290 | 5,075 | $50.75 |
+| Pro | 35 | 615 | $6.15 |
+| Max | 175 | 3,075 | $30.75 |
 | Enterprise | 100 | 1,750 | $17.50 |
+
+Accounts put on Plus before it was dropped keep its 30 papers and 525 credits ($5.25).
 
 Extra credits are used once the plan's are gone, also for papers beyond the plan's, and stay until they
 are used:
