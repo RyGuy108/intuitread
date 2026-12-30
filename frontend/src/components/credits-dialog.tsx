@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import { client, type Usage, type UsageHistory } from "@/lib/api";
 import { parseBudget, saveBudget } from "@/lib/credit-budget";
-import { amount, amountLeft, dollars, everyDay, inCredits, localDay, meterOf, taskName, TYPICAL } from "@/lib/credit-text";
+import { amount, amountLeft, dollars, everyDay, inCredits, localDay, meterOf, taskName } from "@/lib/credit-text";
 import { loadCredits, setBudgetShown, useCredits, useBudget } from "@/lib/credits";
 
 import { CreditBar } from "./credits";
@@ -58,8 +58,7 @@ export function CreditsDialog({ onClose }: { onClose: () => void }) {
           <Months history={history} />
           <p className="hint">
             {usage.usd_per_credit !== null && "One credit is one cent of what the AI models charge. "}
-            Longer papers and harder questions use more. Reading, notes,
-            search, figures and citations use none
+            Reading, notes, search, figures and citations use none
             {!usage.plan && ", nor does anything answered on a ChatGPT plan or by a model of your own"}.
             {history.uncounted > 0 &&
               ` ${history.uncounted} ${history.uncounted === 1 ? "call is" : "calls are"} left out, as the model’s price isn’t known.`}
@@ -96,7 +95,7 @@ function Balance({ usage }: { usage: Usage }) {
             {usage.extra > 0 && " Your extra credits also cover papers beyond that."}
           </p>
           {meter.state === "out" && <p className="creditNotice">The AI is paused until then. Your papers, notes and saved answers stay open to you.</p>}
-          {meter.state === "low" && <p className="creditNotice">Running low: enough for about {Math.floor((usage.left ?? 0) / TYPICAL.question)} more questions.</p>}
+          {meter.state === "low" && <p className="creditNotice">Running low: {amountLeft(usage.left ?? 0)} credits left.</p>}
         </>
       ) : (
         <>
