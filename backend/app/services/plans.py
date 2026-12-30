@@ -52,8 +52,8 @@ class Plan:
 PLANS = {
     "free": Plan("Free", 5, 2.00, finishes=False),
     "plus": Plan("Plus", 30, 5.25, offered=False),
-    "pro": Plan("Pro", 35, 11.20),
-    "max": Plan("Max", 175, 56.00),
+    "pro": Plan("Pro", 35, 9.30),
+    "max": Plan("Max", 175, 46.50),
     "enterprise": Plan("Enterprise", 100, 35.00),
 }
 
