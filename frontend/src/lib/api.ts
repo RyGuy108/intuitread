@@ -1122,7 +1122,7 @@ export interface Attachment {
   text: string;
 }
 
-class ApiError extends Error {
+export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
@@ -1489,6 +1489,8 @@ export const client = {
     id: string,
     patch: Partial<Pick<Paper, "summary" | "saved_note" | "folder_id" | "reading_status" | "cite_key" | "details_source"> & PaperDetails> & {
       move_to_root?: boolean;
+      /** What the summary was written over; refused with a 409 when something else is saved by now. */
+      summary_over?: string[];
     },
   ) => request<Paper>(`/papers/${id}`, json("PATCH", patch)),
   /** Look a paper's record up by DOI, arXiv ID or title; with no query, from its PDF. */

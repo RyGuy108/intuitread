@@ -16,7 +16,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import FileResponse
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import defer
 
 from app.api.deps import (
@@ -342,7 +342,20 @@ async def update_paper(paper_id: str, payload: PaperUpdate, session: SessionDep)
     paper = await load_paper(session, paper_id)
     correct_details(paper, payload)
     if payload.summary is not None:
-        paper.summary = payload.summary
+        if payload.summary_over is None:
+            paper.summary = payload.summary
+        else:
+            # Checked and saved in one statement, so of two windows saving at once one is told.
+            saved = await session.execute(
+                update(Paper)
+                .where(
+                    Paper.id == paper_id,
+                    Paper.summary.in_([*payload.summary_over, payload.summary]),
+                )
+                .values(summary=payload.summary)
+            )
+            if not saved.rowcount:
+                raise HTTPException(409, "This summary was changed in another window.")
     if payload.saved_note is not None:
         paper.saved_note = payload.saved_note
     if payload.reading_status is not None:

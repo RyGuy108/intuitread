@@ -72,6 +72,13 @@ export const READER_TOUR: TourStep[] = [
   },
 ];
 
+/** Where the side panel would cover the paper, it stays closed and its steps point at its button. */
+export const READER_TOUR_NARROW: TourStep[] = READER_TOUR.map((step) =>
+  step.target?.endsWith("-tab")
+    ? { ...step, target: "panel", body: <>{step.body} It is in the side panel, which this button opens.</> }
+    : step,
+);
+
 const RING = 4;
 
 const same = (a: Box | null, b: Box | null) =>

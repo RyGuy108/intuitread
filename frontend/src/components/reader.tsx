@@ -10,6 +10,7 @@ import { keepWhileReading } from "@/lib/keep-while-reading";
 import { laterComponent, loadTheRest } from "@/lib/later";
 import { LiveAnswerStore } from "@/lib/live-answer";
 import {
+  ApiError,
   client,
   exportUrl,
   type AIStatus,
@@ -89,7 +90,7 @@ import {
   type Tab,
 } from "./side-panel";
 import { SharingProvider, type Sharing } from "./team-notes";
-import { READER_TOUR, Tour } from "./tour";
+import { READER_TOUR, READER_TOUR_NARROW, Tour } from "./tour";
 
 // Not on screen when a paper opens, so the paper doesn't wait for their code.
 const PaperDetailsDialog = laterComponent(() => import("./paper-details").then((code) => code.PaperDetailsDialog));
@@ -155,6 +156,9 @@ interface ExplainJob {
   image?: string;
   question?: string;
 }
+
+/** Where the side panel lies over the paper. */
+const NARROW = "(max-width: 960px)";
 
 const SUMMARY_NOT_SAVED = "Your summary is not saved yet, and is kept in this browser until it is.";
 const TEAM_REFRESH_MS = 30_000;
@@ -246,13 +250,15 @@ export function Reader({ paperId }: { paperId: string }) {
   const [openHighlight, setOpenHighlight] = useState<string | null>(null);
   // On narrow screens the panel covers the paper, so it starts closed there.
   const [panelOpen, setPanelOpen] = useState(
-    () => typeof window === "undefined" || !window.matchMedia("(max-width: 960px)").matches,
+    () => typeof window === "undefined" || !window.matchMedia(NARROW).matches,
   );
   // "auto" opens the first-time guide once the first paper is on screen; the ⋯ menu opens it again.
   const [tour, setTour] = useState<"auto" | "open" | "closed">("auto");
   const showsTour = !!doc && (tour === "open" || (tour === "auto" && !tourSeen("reader")));
-  // Two of its steps point into the panel, so the panel shows meanwhile even where it starts closed.
-  const panelShown = panelOpen || showsTour;
+  // On narrow screens the tour points at the button that opens the panel, not into the panel.
+  const [narrow] = useState(() => typeof window !== "undefined" && window.matchMedia(NARROW).matches);
+  // Two of its steps point into the panel, so the panel shows meanwhile even when it is closed.
+  const panelShown = panelOpen || (showsTour && !narrow);
   const [currentPage, setCurrentPage] = useState(1);
   const [layout, setLayoutState] = useState<Layout>(loadLayout);
   const setLayout = (patch: Partial<Layout>) =>
@@ -1056,18 +1062,22 @@ export function Reader({ paperId }: { paperId: string }) {
   }
 
   const saveSummary = useCallback(
-    (summary: string, retrying = false) => {
-      return client.updatePaper(paperId, { summary }).then(
+    (summary: string, over: string[], retrying = false) => {
+      return client.updatePaper(paperId, { summary, summary_over: over }).then(
         () => {
           // Only now: until then the panel has it from what is kept in the browser.
           setPaper((current) => (current ? { ...current, summary } : current));
           setError((current) => (current?.startsWith(SUMMARY_NOT_SAVED) ? null : current));
-          return true;
+          return "saved" as const;
         },
-        (caught: Error) => {
+        async (caught: Error) => {
+          if (caught instanceof ApiError && caught.status === 409) {
+            const now = await client.paper(paperId).catch(() => null);
+            if (now) return { theirs: now.summary };
+          }
           // Said once, not at every try.
           if (!retrying) setError(`${SUMMARY_NOT_SAVED} ${caught.message}`);
-          return false;
+          return "failed" as const;
         },
       );
     },
@@ -1296,6 +1306,7 @@ export function Reader({ paperId }: { paperId: string }) {
         />
         <button
           className={`iconButton ${panelOpen ? "on" : ""}`}
+          data-tour="panel"
           aria-pressed={panelOpen}
           aria-label={panelOpen ? "Hide panel" : "Show panel"}
           onClick={() => setPanelOpen((open) => !open)}
@@ -1712,7 +1723,7 @@ export function Reader({ paperId }: { paperId: string }) {
           onClose={() => setDetailsOpen(false)}
         />
       )}
-      {showsTour && <Tour id="reader" steps={READER_TOUR} onClose={() => setTour("closed")} />}
+      {showsTour && <Tour id="reader" steps={narrow ? READER_TOUR_NARROW : READER_TOUR} onClose={() => setTour("closed")} />}
     </div>
   );
 }
