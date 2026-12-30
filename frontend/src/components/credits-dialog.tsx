@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import { client, type Usage, type UsageHistory } from "@/lib/api";
 import { parseBudget, saveBudget } from "@/lib/credit-budget";
-import { amount, amountLeft, dollars, everyDay, inCredits, localDay, meterOf, taskName } from "@/lib/credit-text";
+import { amount, amountLeft, dollars, everyDay, inCredits, localDay, meterOf, monthNames, taskName } from "@/lib/credit-text";
 import { loadCredits, setBudgetShown, useCredits, useBudget } from "@/lib/credits";
 
 import { CreditBar } from "./credits";
@@ -14,7 +14,6 @@ import { CoinIcon } from "./icons";
 
 // Days and months come as dates without a time.
 const DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-const MONTH = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" });
 const RENEWS = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
 const PAPERS_FIRST = 5;
 
@@ -255,7 +254,7 @@ function Plans({ history, current }: { history: UsageHistory; current: string })
           ))}
         </tbody>
       </table>
-      <p className="hint">Every plan has every feature. On Free, the AI stops as soon as the credits run out, even partway through an answer.</p>
+      <p className="hint">Every plan has every feature. A paid plan’s month starts on the day you joined it, and Free’s on the 1st. On Free, the AI stops as soon as the credits run out, even partway through an answer.</p>
     </details>
   );
 }
@@ -267,7 +266,7 @@ function Months({ history }: { history: UsageHistory }) {
   return (
     <details>
       <summary>Earlier months</summary>
-      <Rows rows={history.months.slice(1, last + 1).map(({ month, credits }) => ({ key: month, label: MONTH.format(new Date(month)), credits }))} />
+      <Rows rows={monthNames(history.months.map((one) => one.month)).slice(1, last + 1).map((label, index) => ({ key: label, label, credits: history.months[index + 1].credits }))} />
     </details>
   );
 }

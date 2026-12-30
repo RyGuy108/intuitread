@@ -47,6 +47,8 @@ class User(Base):
     password_hash: Mapped[str | None] = mapped_column(String(200))
     # What they may use of the AI in a month where that is limited (app.services.plans).
     plan: Mapped[str] = mapped_column(String(20), default="free", server_default="free")
+    # When they went from Free to a paid plan; its months are counted from there. None on Free.
+    plan_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Credits on top of the plan's, used once those are gone.
     extra_credits: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

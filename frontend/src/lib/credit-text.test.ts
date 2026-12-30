@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Usage } from "./api";
 import { parseBudget } from "./credit-budget";
-import { amount, amountLeft, dollars, everyDay, inCredits, meterOf, percentLeft } from "./credit-text";
+import { amount, amountLeft, dollars, everyDay, inCredits, meterOf, monthNames, percentLeft } from "./credit-text";
 import { gained } from "./credits";
 
 const own: Usage = {
@@ -63,5 +63,10 @@ describe("credits", () => {
 
   it("takes a whole number as a budget", () => {
     expect(["300", " 1,500 ", "", "0", "3.5", "many"].map(parseBudget)).toEqual([300, 1500, null, null, null, null]);
+  });
+
+  it("names months by their dates when they do not start on the 1st", () => {
+    expect(monthNames(["2027-02-01", "2027-01-01"])).toEqual(["February", "January"]);
+    expect(monthNames(["2027-02-28", "2027-01-31", "2026-12-31"])).toEqual(["Since Feb 28", "Jan 31 to Feb 28", "Dec 31 to Jan 31"]);
   });
 });
