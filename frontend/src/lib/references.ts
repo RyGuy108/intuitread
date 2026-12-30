@@ -1,6 +1,7 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 
 import type { Rect } from "./api";
+import { joinLine } from "./line-ends";
 import type { PaperObject } from "./objects";
 import type { PageSize } from "./pdf";
 import { toRawItems, type RawItem } from "./structure";
@@ -115,13 +116,7 @@ export function firstSurname(entry: string): string | undefined {
 
 /** Join the lines of one entry, closing up words broken across lines. */
 function joinLines(lines: TextLine[]): string {
-  let text = "";
-  for (const line of lines) {
-    if (!text) text = line.text;
-    else if (/[a-z]-$/.test(text) && /^[a-z]/.test(line.text)) text = text.slice(0, -1) + line.text;
-    else text += ` ${line.text}`;
-  }
-  return text.trim();
+  return lines.slice(1).reduce((text, line) => joinLine(text, line.text), lines[0]?.text ?? "").trim();
 }
 
 function around(lines: TextLine[]): PageBox {
