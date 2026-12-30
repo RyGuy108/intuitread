@@ -13,7 +13,6 @@ import {
   type ChangesMade,
   type ChatMessage,
   type Citation,
-  type Connection,
   type Highlight,
   type Level,
   type MarginNote,
@@ -30,7 +29,6 @@ import { isComposing } from "@/lib/composing";
 import { bothSummaries, dropDraft, highlightDraft, keepDraft, keepSummary, marginDraft, readDraft, unsavedSummary } from "@/lib/drafts";
 import { ENTRY_TYPES, entryType } from "@/lib/citation";
 import type { CitedPlace } from "@/lib/cited-passage";
-import type { Selected } from "@/lib/connect";
 import { mergeTerms } from "@/lib/terms";
 import { showable, type LiveAnswerStore } from "@/lib/live-answer";
 import { shortVersionSoFar } from "@/lib/short-version";
@@ -40,7 +38,6 @@ import { useOnReturn } from "@/lib/use-on-return";
 
 import { ArrowRight, BookIcon, Check, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, RouteIcon, Search, Trash } from "./icons";
 import { Answer } from "./answer";
-import { ConnectView } from "./connect-view";
 import { ChangesList } from "./changes-made";
 import { Citations } from "./citations";
 import { CiteTools } from "./cite-tools";
@@ -123,14 +120,10 @@ interface SidePanelProps {
   /** Ask or Find (kept as "cite" in code and in saved chats), the two modes of the Ask tab's box. */
   askMode: AskMode;
   onAskMode: (mode: AskMode) => void;
-  /** A passage being connected to the reader's other papers, shown in place of the chat. */
-  connecting: Selected | null;
   /** The citation whose cited paper is being looked into. */
   citation: CitedPlace | null;
   onCitationClose: () => void;
   onCitedAdded: () => void;
-  onConnectClose: () => void;
-  onConnectNote: (connection: Connection) => Promise<boolean>;
   /** A passage from the paper attached to the next Explain or question. */
   attached: string | null;
   /** Where the attached passage came from, when not a selection ("Found: …"). */
@@ -419,17 +412,7 @@ export function SidePanel(props: SidePanelProps) {
           {props.tab === "ask" && props.citation && (
             <CitedPassageView key={`${props.citation.at} ${props.citation.context}`} citation={props.citation} onAdded={props.onCitedAdded} onBack={props.onCitationClose} />
           )}
-          {props.tab === "ask" && !props.citation && props.connecting && (
-            <ConnectView
-              paperId={props.paper.id}
-              selected={props.connecting}
-              level={props.level}
-              onJump={props.onJump}
-              onNote={props.onConnectNote}
-              onBack={props.onConnectClose}
-            />
-          )}
-          {props.tab === "ask" && !props.citation && !props.connecting && (
+          {props.tab === "ask" && !props.citation && (
             <AskPanel {...props} question={question} setQuestion={setQuestion} files={files} setFiles={setFiles} />
           )}
           {props.tab === "notes" && <NotesPanel {...props} />}
