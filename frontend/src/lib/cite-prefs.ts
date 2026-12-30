@@ -2,7 +2,8 @@
 
 import { useSyncExternalStore } from "react";
 
-import { LATEX_COMMANDS, STYLES } from "./citation";
+import { LATEX_COMMANDS } from "./citation";
+import { allStyles } from "./cite-styles";
 
 /** How this reader cites: remembered in the browser and shared by every Cite control. */
 export interface CitePrefs {
@@ -25,7 +26,7 @@ function read(): CitePrefs {
     // unreadable settings: use the defaults
   }
   cached = {
-    style: STYLES.some((s) => s.id === saved.style) ? saved.style! : DEFAULTS.style,
+    style: allStyles().some((s) => s.id === saved.style) ? saved.style! : DEFAULTS.style,
     command: LATEX_COMMANDS.some((c) => c.id === saved.command) ? saved.command! : DEFAULTS.command,
     dialect: saved.dialect === "biblatex" ? "biblatex" : "bibtex",
   };

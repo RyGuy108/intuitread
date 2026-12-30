@@ -287,6 +287,8 @@ export function Reader({ paperId }: { paperId: string }) {
   useEffect(() => {
     if (!citeOpen) return;
     const onDown = (event: PointerEvent) => {
+      // The search through every citation style opens over the page, from a choice in the panel.
+      if ((event.target as Element).closest(".modalBackdrop")) return;
       if (!citeRef.current?.contains(event.target as Node)) setCiteOpen(false);
     };
     window.addEventListener("pointerdown", onDown);

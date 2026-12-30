@@ -237,6 +237,22 @@ describe("formatting with Citation.js", () => {
     );
   });
 
+  it("writes a whole list: in the style's order, numbered as it numbers, with two works of a year told apart", () => {
+    const smith = (title: string): CitablePaper => ({ ...deepLearning, title, authors: ["Ann Smith"], cite_key: title.toLowerCase() });
+    const papers = [smith("Zebras"), smith("Apples"), { ...deepLearning, authors: ["Bo Adams"], cite_key: "adams" }];
+    const apa = format.list(papers, "apa");
+    expect(apa.map(({ paper }) => paper.cite_key)).toEqual(["adams", "apples", "zebras"]);
+    expect(apa.map(({ text }) => /\((\d+\w?)\)/.exec(text)?.[1])).toEqual(["2015", "2015a", "2015b"]);
+    expect(apa.every(({ label }) => label === "")).toBe(true);
+    const ieee = format.list(papers, "ieee");
+    expect(ieee.map(({ paper, label }) => [paper.cite_key, label])).toEqual([["zebras", "[1]"], ["apples", "[2]"], ["adams", "[3]"]]);
+    expect(ieee[0].text).toMatch(/^A\. Smith/);
+    expect(ieee[0].html).toMatch(/^A\. Smith/);
+    for (const { id, numeric } of STYLES) {
+      expect(format.list(papers, id).map(({ label }) => label.replace(/\D/g, "")), id).toEqual(numeric ? ["1", "2", "3"] : ["", "", ""]);
+    }
+  });
+
   it("cites a conference paper without a DOI from its proceedings", () => {
     const page = "https://proceedings.neurips.cc/paper_files/paper/2017/hash/3f5ee-Abstract.html";
     const published: CitablePaper = {

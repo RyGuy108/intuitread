@@ -363,6 +363,32 @@ def test_a_list_of_references_is_no_evidence(client: TestClient) -> None:
     assert [p["page_number"] for p in near["passages"]] == [1]
 
 
+def test_finding_a_source_for_a_sentence_of_ones_own(
+    client: TestClient, explainer: ScriptedExplainer
+) -> None:
+    empty = client.post("/api/v1/sources/find", json={"text": FULL}).json()
+    assert empty == {"searched": 0, "passages": []}
+    slow = add(client, SLOW_PAPER, "Slow")
+    fast = add(client, FAST_PAPER, "Fast")
+    add(client, MOSS_PAPER, "Mosses")
+    client.patch(f"/api/v1/papers/{slow}", json={"summary": FULL})
+
+    found = client.post("/api/v1/sources/find", json={"text": FULL}).json()
+    assert found["searched"] == 3
+    # The paper being read can be the source too, but what the reader wrote about it cannot.
+    assert {p["paper_id"] for p in found["passages"]} == {slow, fast}
+    assert {p["kind"] for p in found["passages"]} == {"text"}
+    assert not explainer.connects
+    assert client.post("/api/v1/sources/find", json={"text": "  "}).status_code == 422
+
+
+def test_the_papers_of_a_reference_list(client: TestClient) -> None:
+    slow, fast = add(client, SLOW_PAPER, "Slow"), add(client, FAST_PAPER, "Fast")
+    found = client.post("/api/v1/papers/to-cite", json={"ids": [fast, "gone", slow, fast]}).json()
+    assert [paper["title"] for paper in found] == ["Fast", "Slow"]
+    assert "abstract" in found[0]
+
+
 # What the model is sent
 
 

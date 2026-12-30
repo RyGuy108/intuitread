@@ -177,6 +177,10 @@ class PaperOut(PaperSummaryOut):
     summary: str
 
 
+class PapersToCiteIn(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=5_000)
+
+
 class AddedPaperOut(PaperOut):
     # True when nothing was added because the library had this paper: it is the one returned.
     already_in_library: bool = False
@@ -481,6 +485,12 @@ class ConnectIn(BaseModel):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5_000)]
     page_number: int = Field(ge=1)
     level: Level = Level.UNDERGRAD
+
+
+class SourceSearchIn(BaseModel):
+    """A sentence of the reader's own that needs a source."""
+
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5_000)]
 
 
 class ConnectedPassage(BaseModel):
