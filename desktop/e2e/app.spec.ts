@@ -5,7 +5,7 @@ import { get } from "node:http";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
-import { Desk, PAPER, TITLE } from "./app";
+import { Desk, mySummary, PAPER, TITLE } from "./app";
 import { makePdf } from "./pdf";
 
 let desk: Desk;
@@ -15,8 +15,6 @@ test.beforeEach(() => {
 test.afterEach(async () => {
   await desk.app?.close().catch(() => {});
 });
-
-const summary = () => desk.page.getByRole("textbox", { name: "My summary" });
 
 async function skipTour() {
   await desk.page.getByRole("button", { name: "Skip" }).click();
@@ -29,7 +27,7 @@ test("a PDF opened with the app is read, noted on, and still there the next time
   await skipTour();
   await expect(desk.page.locator("canvas").first()).toBeVisible();
   await expect(desk.page.getByText("reduces memory use").first()).toBeAttached();
-  await summary().fill("Attention is made sparse, so é = mc².");
+  await (await mySummary(desk.page)).fill("Attention is made sparse, so é = mc².");
   // Closed at once, before the page saves by itself.
   await desk.quit();
 
@@ -37,7 +35,7 @@ test("a PDF opened with the app is read, noted on, and still there the next time
   expect(new URL(desk.page.url()).origin).toBe(new URL(paper).origin);
   await skipTour(); // the library has one of its own
   await desk.page.getByText(TITLE).first().click();
-  await expect(summary()).toHaveValue("Attention is made sparse, so é = mc².");
+  await expect(await mySummary(desk.page)).toHaveValue("Attention is made sparse, so é = mc².");
   // The tour was skipped the last time, which the page itself remembers.
   await expect(desk.page.getByRole("button", { name: "Skip" })).toBeHidden();
   expect(existsSync(join(desk.folder, "data/library/library.sqlite"))).toBe(true);

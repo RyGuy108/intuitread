@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 
-import { Desk, PAPER, TITLE } from "./app";
+import { Desk, mySummary, PAPER, TITLE } from "./app";
 
 const program = process.env.INTUITREAD_APP ?? "";
 const extra = (process.env.INTUITREAD_APP_ARGS ?? "").split(" ").filter(Boolean);
@@ -46,7 +46,7 @@ test("the installed app reads a PDF, keeps a note and lets Claude in", async () 
     await first.page.waitForURL(/\/papers\/[0-9a-f]{32}$/, { timeout: 120_000 });
     await first.page.getByRole("button", { name: "Skip" }).click();
     await expect(first.page.locator("canvas").first()).toBeVisible();
-    await first.page.getByRole("textbox", { name: "My summary" }).fill("Kept by the installed app.");
+    await (await mySummary(first.page)).fill("Kept by the installed app.");
     if (process.env.SCREENSHOT) await first.page.screenshot({ path: process.env.SCREENSHOT });
     await claude(desk);
     await first.quit();
@@ -59,7 +59,7 @@ test("the installed app reads a PDF, keeps a note and lets Claude in", async () 
   try {
     await second.page.getByRole("button", { name: "Skip" }).click();
     await second.page.getByText(TITLE).first().click();
-    await expect(second.page.getByRole("textbox", { name: "My summary" })).toHaveValue("Kept by the installed app.");
+    await expect(await mySummary(second.page)).toHaveValue("Kept by the installed app.");
     await second.quit();
   } finally {
     if (second.app.exitCode === null) second.app.kill("SIGKILL");

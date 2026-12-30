@@ -1,4 +1,4 @@
-import { _electron, expect, type ElectronApplication, type Page } from "@playwright/test";
+import { _electron, expect, type ElectronApplication, type Locator, type Page } from "@playwright/test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +7,12 @@ import { makePdf } from "./pdf";
 
 export const TITLE = "Sparse Attention for Long Documents";
 export const PAPER = makePdf([TITLE, "Transformers struggle with long inputs because attention cost grows.", "Our method reduces memory use by a factor of eight."]);
+
+/** "My summary" on a paper's page, unfolded. */
+export async function mySummary(page: Page): Promise<Locator> {
+  await page.locator("summary", { hasText: "My summary" }).click();
+  return page.getByRole("textbox", { name: "My summary" });
+}
 
 export class Desk {
   /** With a space and a letter that is not in ASCII, as in many people's names. */
