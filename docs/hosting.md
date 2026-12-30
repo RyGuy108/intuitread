@@ -37,8 +37,8 @@ in dollars; one credit is one cent of what the AI costs you.
 | Plan | New papers a month | Credits a month | Which cost you at most |
 |---|---|---|---|
 | Free | 5 | 200 | $2.00 |
-| Pro | 35 | 910 | $9.10 |
-| Max | 175 | 4,550 | $45.50 |
+| Pro | 35 | 1,165 | $11.65 |
+| Max | 175 | 5,500 | $55.00 |
 | Enterprise | 100 | 3,500 | $35.00 |
 
 Accounts put on Plus before it was dropped keep its 30 papers and 525 credits ($5.25).
@@ -49,6 +49,13 @@ are used:
 ```bash
 docker compose -f docker-compose.production.yml exec backend python -m app.add_credits you@example.org 100
 ```
+
+On a paid plan the credits and papers start again each month on the day the account left Free, or on
+the last day of a shorter month. That is also the day to charge on, so nobody gets two months' credits
+for one payment. Changing between paid plans keeps that day and what was used. Put someone who
+cancels on Free only once the month they paid for is over: going from Free to a paid plan starts a new
+month. Free starts again on the 1st, a team on Enterprise on its owner's day, and accounts put on a
+plan before this was added keep the 1st.
 
 Every plan has every feature. On Free, the AI stops as soon as the credits run out, even partway
 through an answer, a review or a draft check; what a review or a check had finished by then is kept.

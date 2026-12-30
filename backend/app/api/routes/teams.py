@@ -30,7 +30,7 @@ from app.db.models import (
 from app.services import teams
 from app.services.accounts import AccountError, TooManyTriesError
 from app.services.mailer import Mailer, join_link, team_invite_mail
-from app.services.plans import papers_used
+from app.services.plans import papers_used, this_month
 from app.services.teams import ArxivCopyError, Found, NotSharedError, SharedNote
 
 router = APIRouter(tags=["teams"])
@@ -271,7 +271,10 @@ async def _team_out(session: AsyncSession, team: Team, me: TeamMember) -> TeamOu
             .order_by(TeamMember.joined_at)
         )
     ).all()
-    used = await papers_used(session, [user.id for _, user in rows]) if owner else {}
+    used: dict[str, int] = {}
+    if owner:
+        start, _ = await this_month(session)
+        used = await papers_used(session, [user.id for _, user in rows], start)
     papers = {
         folder_id: count
         for folder_id, count in await session.execute(
