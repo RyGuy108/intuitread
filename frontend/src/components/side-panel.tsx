@@ -25,7 +25,6 @@ import {
   type SummarySection,
   type Term,
 } from "@/lib/api";
-import { TYPICAL } from "@/lib/credit-text";
 import { AttachmentError, MAX_ATTACHMENTS, readAttachment } from "@/lib/attachments";
 import { isComposing } from "@/lib/composing";
 import { bothSummaries, dropDraft, highlightDraft, keepDraft, keepSummary, marginDraft, readDraft, unsavedSummary } from "@/lib/drafts";
@@ -50,7 +49,6 @@ import { CompareTake } from "./compare-take";
 import { ConceptHelp, LookUpForm, TermList, TermMeaning, TermText, useConcept } from "./concept-help";
 import { FeatureLink } from "./feature-link";
 import { Fold, useOpenFolds } from "./fold";
-import { CreditHint } from "./credits";
 import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
 import { MatchingPassages } from "./matching-passages";
@@ -1719,7 +1717,6 @@ function StructuredSummaryView({
         <button className="button small" onClick={() => void work(level)}>
           Write the summary
         </button>
-        <CreditHint credits={TYPICAL.summary} />
       </div>
     );
   if (state === "working")
@@ -2090,7 +2087,6 @@ function GuidePanel({
           <button className="button small" onClick={() => void work(level)}>
             Create the Guide
           </button>
-          <CreditHint credits={TYPICAL.guide} />
         </div>
       )}
       {state === "working" && (

@@ -7431,24 +7431,6 @@ section > .keyList .signInWay:last-child {
 .out > .creditBar > span {
   background: var(--danger);
 }
-.creditHint {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  color: var(--fg-muted);
-}
-.creditHint.short {
-  color: var(--danger-text);
-}
-.creditHint svg {
-  width: 13px;
-  height: 13px;
-}
-.summaryStart .creditHint {
-  margin-left: 10px;
-}
-
 .creditsDialog > section,
 .creditsDialog > details {
   padding: 14px 0;

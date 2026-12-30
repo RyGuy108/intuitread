@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 
-import { client, whenAsked, type AIStatus, type Usage } from "./api";
+import { client, whenAsked, type Usage } from "./api";
 import { readBudget } from "./credit-budget";
 
 // The credits used and left, shared by everything on the page that shows them.
@@ -79,18 +79,4 @@ export function useGain(): number | null {
     return () => window.clearTimeout(timer);
   }, [found]);
   return found && over !== found ? found.amount : null;
-}
-
-/** Whether what the AI does here is counted in credits: not on a ChatGPT plan, a model of the
- * reader's own or the demo. */
-export function useCounted(): boolean {
-  const [status, setStatus] = useState<AIStatus | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    client.aiStatus().then((found) => !cancelled && setStatus(found), () => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-  return status?.provider === "anthropic" || status?.provider === "openai";
 }
