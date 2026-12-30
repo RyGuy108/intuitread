@@ -1137,7 +1137,7 @@ export function Reader({ paperId }: { paperId: string }) {
           {(
             [
               ["select", "Select", "V", Cursor, "Select (V): drag across sentences, even onto the next page"],
-              ["snip", "Snip", "S", Crop, "Snip (S): click an equation or figure, or drag a box around anything"],
+              ["snip", "Snip", "S", Crop, "Snip (S): drag a box around an equation, figure or table"],
             ] as const
           ).map(([value, label, , ToolIcon, hint]) => (
             <button

@@ -78,8 +78,8 @@ function Balance({ usage }: { usage: Usage }) {
     <section className={`creditBalance ${meter.state}`} aria-label="This month">
       <p className="creditTotal">
         <CoinIcon />
-        <strong>{limited ? amountLeft(usage.left ?? 0) : amount(usage.used)}</strong>
-        <span>{limited ? "credits left" : "credits used this month"}</span>
+        <strong>{meter.number}</strong>
+        <span>{meter.share === null ? "credits used this month" : limited ? "of your usage left" : "of your monthly budget left"}</span>
       </p>
       {meter.share !== null && <CreditBar share={meter.share} />}
       {limited ? (
@@ -100,6 +100,7 @@ function Balance({ usage }: { usage: Usage }) {
       ) : (
         <>
           <p>
+            {budget !== null && `You have used ${amount(usage.used)} of the ${inCredits(budget)} you set yourself. `}
             Nothing limits you on your own computer.
             {usage.usd_per_credit !== null && ` These credits are about ${dollars(usage.used * usage.usd_per_credit)} on your AI account.`}
           </p>
@@ -134,7 +135,7 @@ function Budget({ budget }: { budget: number | null }) {
         <input inputMode="numeric" value={text} placeholder="None" maxLength={9} aria-invalid={wrong} onChange={(event) => setText(event.target.value)} />
       </label>
       {changed && <button className="button small">{typed === null ? "Remove" : "Set"}</button>}
-      <span className={wrong ? "error" : "hint"}>{wrong ? "Use a whole number." : "Fills the meter and warns you. It never stops the AI."}</span>
+      <span className={wrong ? "error" : "hint"}>{wrong ? "Use a whole number." : "Shows what is left as a percentage while you read. It never stops the AI."}</span>
     </form>
   );
 }

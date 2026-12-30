@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Usage } from "./api";
 import { parseBudget } from "./credit-budget";
-import { amount, amountLeft, dollars, everyDay, inCredits, meterOf } from "./credit-text";
+import { amount, amountLeft, dollars, everyDay, inCredits, meterOf, percentLeft } from "./credit-text";
 import { gained } from "./credits";
 
 const own: Usage = {
@@ -31,16 +31,20 @@ describe("credits", () => {
   });
 
   it("says how much of a plan is left, and when that is little or nothing", () => {
-    expect(meterOf(plus, null)).toMatchObject({ number: "497", words: "credits left", state: "fine" });
+    expect(meterOf(plus, null)).toMatchObject({ number: "94%", words: "left", state: "fine" });
     expect(meterOf({ ...plus, left: 104 }, null).state).toBe("low");
     expect(meterOf({ ...plus, left: 0 }, null)).toMatchObject({ share: 0, state: "out" });
     expect(meterOf({ ...plus, extra: 525, left: 525 }, null).share).toBe(0.5);
   });
 
-  it("counts up where nothing is limited, toward a budget if there is one", () => {
+  it("rounds the percentage left down, but not to nothing while some is left", () => {
+    expect([1, 0.999, 0.29, 0.01, 0.004, 0].map(percentLeft)).toEqual(["100%", "99%", "29%", "1%", "Under 1%", "0%"]);
+  });
+
+  it("counts up where nothing is limited, or says how much of a budget is left", () => {
     expect(meterOf(own, null)).toEqual({ number: "28", words: "credits used", share: null, state: "fine" });
-    expect(meterOf(own, 100)).toEqual({ number: "28", words: "of 100 credits", share: 0.28, state: "fine" });
-    expect([30, 28, 10].map((budget) => meterOf(own, budget).state)).toEqual(["low", "out", "out"]);
+    expect(meterOf(own, 100)).toEqual({ number: "72%", words: "left", share: 0.72, state: "fine" });
+    expect([35, 28, 10].map((budget) => meterOf(own, budget).state)).toEqual(["low", "out", "out"]);
   });
 
   it("shows what was just used, but not a new month or a teammate's use", () => {

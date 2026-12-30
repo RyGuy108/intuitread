@@ -55,7 +55,6 @@ import { MatchingPassages } from "./matching-passages";
 import { MathText } from "./math-text";
 import { NoteEditor } from "./note-editor";
 import { PaperResources } from "./paper-resources";
-import { PaperCostView } from "./paper-cost";
 import { SuggestedPapers } from "./paper-suggestions";
 import { SharedMark, ShareToggle, TeamPanel } from "./team-notes";
 import { TopicChanged, TopicHint, TopicLine, useResearchTopic } from "./research-topic";
@@ -762,7 +761,7 @@ function OverviewPanel({ paper, level, onTab, onSummary, onWhySaved, onJump, onS
             setMerged(false);
           }}
           rows={6}
-          placeholder="Summarize the paper in your own words. Markdown, equations and [[links]] to other papers work here."
+          placeholder="Summarize the paper in your own words."
         />
         {merged && (
           <p className="hint" role="status">
@@ -786,10 +785,6 @@ function OverviewPanel({ paper, level, onTab, onSummary, onWhySaved, onJump, onS
 
       <Fold id="cite" title="Cite this paper" lazy>
         <CiteTools paper={paper} onEdit={onEditDetails} />
-      </Fold>
-
-      <Fold id="credits" title="Credits used" lazy>
-        <PaperCostView paperId={paper.id} />
       </Fold>
     </div>
   );
@@ -1205,7 +1200,7 @@ function AskPanel({
               <strong>Find</strong> returns only the paper&apos;s own sentences, so you can check a claim yourself.
             </p>
             <p className="hint">
-              Select text in the paper and choose Explain, or press S and click an equation or figure. Attach your own notes or
+              Select text in the paper and choose Explain, or press S and drag a box around an equation or figure. Attach your own notes or
               PDFs to compare them with the paper.
             </p>
             <p className="hint">
@@ -1990,8 +1985,6 @@ function NotesPanel({
   );
 }
 
-const GUIDE_DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
-
 /** The Guide's sections. They open once it has just been written, which the reader asked to see. */
 const GUIDE_FOLDS = ["guide-topic", "guide-concepts", "guide-papers", "guide-optional"];
 
@@ -2200,7 +2193,6 @@ function GuidePanel({
             </Fold>
           )}
           <p className="refreshLine">
-            {found.by_assistant ? "Written by your own assistant" : "AI-written"} from this paper on {GUIDE_DATE.format(new Date(found.created_at))}.{" "}
             <button className="textButton" onClick={() => void work(level)}>
               Write it again
             </button>
