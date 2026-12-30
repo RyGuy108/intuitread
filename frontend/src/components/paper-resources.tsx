@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { client, type PaperResource } from "@/lib/api";
+import { Fold } from "./fold";
 import { InlineInput } from "./inline-controls";
 import { Close, Plus } from "./icons";
 
@@ -51,17 +52,7 @@ export function PaperResources({
   }
 
   return (
-    <section className="card" aria-labelledby="code-and-data">
-      <div className="cardHead">
-        <h3 id="code-and-data" className="cardTitle">
-          Code and data
-        </h3>
-        {!adding && (
-          <button className="textButton" onClick={() => setAdding(true)}>
-            <Plus /> Add link
-          </button>
-        )}
-      </div>
+    <Fold id="code-and-data" title="Code and data" count={links?.length}>
       {adding && (
         <InlineInput
           label="Address of a repository or dataset"
@@ -116,6 +107,11 @@ export function PaperResources({
           {all ? "Show fewer" : `Show all ${links.length}`}
         </button>
       )}
-    </section>
+      {!adding && (
+        <button className="textButton addResource" onClick={() => setAdding(true)}>
+          <Plus /> Add link
+        </button>
+      )}
+    </Fold>
   );
 }

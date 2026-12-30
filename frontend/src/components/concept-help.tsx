@@ -8,6 +8,7 @@ import { showable } from "@/lib/live-answer";
 import { placeCard, type Anchor, type CardPlace } from "@/lib/preview-place";
 import { pickedTerm } from "@/lib/terms";
 
+import { Fold } from "./fold";
 import { ChevronLeft, Close } from "./icons";
 import { Markdown } from "./markdown";
 import { MathText } from "./math-text";
@@ -343,16 +344,15 @@ export function TermList({ terms }: { terms: Term[] }) {
   const sorted = useMemo(() => [...terms].sort((a, b) => a.term.localeCompare(b.term)), [terms]);
   if (!sorted.length) return null;
   return (
-    <div className="termList">
-      <h4>Terms explained</h4>
-      <ul>
+    <Fold id="ai-summary-terms" title="Terms explained" count={sorted.length} plain defaultOpen>
+      <ul className="termList">
         {sorted.map((term) => (
           <li key={term.term}>
             <TermButton term={term} words={<MathText text={term.term} />} onOpen={explain} />
           </li>
         ))}
       </ul>
-    </div>
+    </Fold>
   );
 }
 
