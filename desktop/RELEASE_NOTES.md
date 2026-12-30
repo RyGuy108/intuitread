@@ -1,13 +1,15 @@
 IntuitRead as an app for Mac, Windows and Linux. It has everything in it: no Docker, no terminal and no account.
 
-**New in 0.1.1**
+**New in 0.1.2**
 
-- What you write is kept when the connection drops or the page closes, in notes, summaries and chats.
-- More PDFs can be read, among them sideways pages, and one bad file no longer stops the others in a batch.
-- Reading maps, reviews and draft checks say what they had to leave out.
-- Stricter checks on which websites, links and pictures the app deals with.
+- Paper and code: see which parts of a paper's code may belong to which sections, search the code for a passage, or search the code of a whole folder. GitHub and GitLab, without AI.
+- Citations: more than 10,000 journal and university styles or your own .csl file, a reference list for a folder, selected papers or an answer, and sources for a sentence in your notes.
+- Previews of figures and tables are cut out by what is drawn on the page, so they are whole.
+- Usage is shown as a percentage left.
+- What you write in two windows is kept, and words that a line break splits stay whole when copied.
+- Taken out: Connect on selected text, and Compare with the paper.
 
-If you have 0.1.0: on Windows and as an AppImage, the app gets this version by itself and installs it when you quit. On a Mac or with the .deb, download it and install it over the old one. Your papers and notes stay.
+If you have an older version: on Windows and as an AppImage, the app gets this one by itself and installs it when you quit. On a Mac or with the .deb, download it and install it over the old one. Your papers and notes stay.
 
 **Which file?**
 
