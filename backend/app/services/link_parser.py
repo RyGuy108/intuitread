@@ -52,5 +52,11 @@ def parse_link(raw: str) -> ParsedLink:
     raise UnsupportedLinkError("paste an arXiv link, a DOI, or a link to a PDF")
 
 
+def arxiv_id_of(raw: str | None) -> str | None:
+    """The arXiv ID that ``raw`` is, without its version, or None when it is anything else."""
+    match = _ARXIV_ID.match((raw or "").strip())
+    return _strip_version(match.group(1)) if match else None
+
+
 def _strip_version(arxiv_id: str) -> str:
     return re.sub(r"v\d+$", "", arxiv_id)

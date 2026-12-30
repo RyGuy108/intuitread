@@ -70,13 +70,15 @@ class ExtractedPdf:
     heading: str | None = None
     # From the stamp arXiv prints in the margin of page one, not from the references.
     arxiv_id: str | None = None
+    # Which version of it the stamp names, such as "v7".
+    arxiv_version: str | None = None
     # DOIs printed on page one or kept in the file's own details, most likely the paper's first.
     dois: tuple[str, ...] = ()
 
 
 # "arXiv:1706.03762v7 [cs.CL] 2 Aug 2023", alone on its line.
 _ARXIV_STAMP = re.compile(
-    r"^[ \t]*arXiv:(\d{4}\.\d{4,5}|[a-z\-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d+)?[ \t]+"
+    r"^[ \t]*arXiv:(\d{4}\.\d{4,5}|[a-z\-]+(?:\.[A-Z]{2})?/\d{7})(v\d+)?[ \t]+"
     r"(?:\[[\w.\-]+\][ \t]+)?\d{1,2}[ \t]+[A-Z][a-z]{2}[ \t]+\d{4}[ \t]*$",
     re.MULTILINE,
 )
@@ -153,6 +155,7 @@ def _extract(data: bytes, in_time: Callable[[], None]) -> ExtractedPdf:
         author=_clean(metadata.get("Author")),
         heading=heading,
         arxiv_id=stamp.group(1) if stamp else None,
+        arxiv_version=stamp.group(2) if stamp else None,
         dois=find_dois(
             " ".join(str(metadata.get(key) or "") for key in ("Subject", "Keywords", "Title")),
             pages[0] if pages else "",
