@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import type { Folder, LinkedPaper, PaperSummary, WebLink } from "@/lib/api";
 import { ownedPaper, shortAddress, siteName } from "@/lib/web-links";
+import { Adding } from "./adding";
 import { Dialog } from "./dialog";
 import { More } from "./icons";
 import { Menu } from "./menu";
@@ -180,15 +181,19 @@ function LinkedPapers({
                   </span>
                 )}
               </span>
-              {owned ? (
-                <Link className="button small" href={`/papers/${owned}`} aria-label={`Read ${paper.label}`}>
-                  Read
-                </Link>
-              ) : (
-                <button className="button small" disabled={state.busy} aria-label={`Add ${paper.label}`} onClick={() => void add(paper)}>
-                  {state.busy ? "Adding…" : "Add"}
-                </button>
-              )}
+              <span className="suggestionAction">
+                {owned ? (
+                  <Link className="button small" href={`/papers/${owned}`} aria-label={`Read ${paper.label}`}>
+                    Read
+                  </Link>
+                ) : state.busy ? (
+                  <Adding asButton />
+                ) : (
+                  <button className="button small" aria-label={`Add ${paper.label}`} onClick={() => void add(paper)}>
+                    Add
+                  </button>
+                )}
+              </span>
             </li>
           );
         })}

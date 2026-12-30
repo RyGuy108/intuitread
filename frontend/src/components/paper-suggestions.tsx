@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { client, type CheckedPaper } from "@/lib/api";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 
+import { Adding } from "./adding";
 import { MathText } from "./math-text";
 import { Byline, RecordTitle } from "./paper-record";
 
@@ -115,9 +116,7 @@ export function SuggestedPapers({
                       Open
                     </Link>
                   ) : current?.kind === "adding" ? (
-                    <span className="status" role="status">
-                      <span className="spinner" aria-hidden /> Adding…
-                    </span>
+                    <Adding asButton />
                   ) : paper.link ? (
                     <button
                       type="button"
