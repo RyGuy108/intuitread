@@ -38,8 +38,8 @@ in dollars; one credit is one cent of what the AI costs you.
 |---|---|---|---|
 | Free | 5 | 200 | $2.00 |
 | Plus | 30 | 525 | $5.25 |
-| Pro | 66 | 1,155 | $11.55 |
-| Max | 175 | 3,063 | $30.63 |
+| Pro | 110 | 1,925 | $19.25 |
+| Max | 290 | 5,075 | $50.75 |
 | Enterprise | 100 | 1,750 | $17.50 |
 
 Extra credits are used once the plan's are gone, also for papers beyond the plan's, and stay until they
