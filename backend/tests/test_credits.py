@@ -20,7 +20,7 @@ from app.services.ai_costs import CostLog
 from app.services.plans import PLANS, PlanLimits
 from tests.test_accounts import ADA, API
 from tests.test_ai_costs import PAPER, SONNET, FakeClaude, _paper, _usage
-from tests.test_hosting import on_plan
+from tests.test_hosting import on_plan, put_on_plan
 
 # A thousand tokens written by Sonnet cost one cent, which is one credit.
 ONE = 1_000
@@ -58,10 +58,26 @@ def test_plans_have_the_credits_their_budgets_pay_for() -> None:
     assert {name: plan.credits for name, plan in PLANS.items()} == {
         "free": 200,
         "plus": 525,
-        "pro": 1155,
-        "max": 3063,
+        "pro": 615,
+        "max": 3075,
         "enterprise": 1750,
     }
+    assert PLANS["max"].credits == 5 * PLANS["pro"].credits
+    assert PLANS["max"].papers == 5 * PLANS["pro"].papers
+
+
+def test_plus_is_shown_only_to_those_still_on_it(client: TestClient) -> None:
+    _, user_id = on_plan(client, "plus")
+    signed = _signed(client)
+
+    def shown() -> list[str]:
+        found = client.get(f"{API}/account/usage/history", headers=signed).json()
+        return [plan["label"] for plan in found["plans"]]
+
+    assert client.get(f"{API}/account/usage", headers=signed).json()["included"] == 525
+    assert shown() == ["Free", "Plus", "Pro", "Max", "Enterprise"]
+    put_on_plan(client, user_id, "pro")
+    assert shown() == ["Free", "Pro", "Max", "Enterprise"]
 
 
 def test_credits_are_counted_without_an_account_or_a_limit(client: TestClient) -> None:

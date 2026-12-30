@@ -37,6 +37,7 @@ async def main(email: str, plan: str) -> int:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[2] not in PLANS:
-        sys.exit(f"Usage: python -m app.set_plan <email> <{'|'.join(PLANS)}>")
+    offered = [name for name, plan in PLANS.items() if plan.offered]
+    if len(sys.argv) != 3 or sys.argv[2] not in offered:
+        sys.exit(f"Usage: python -m app.set_plan <email> <{'|'.join(offered)}>")
     sys.exit(asyncio.run(main(sys.argv[1], sys.argv[2])))
