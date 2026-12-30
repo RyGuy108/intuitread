@@ -18,6 +18,7 @@ from app.services.paper_service import create_paper
 from app.services.pdf_fetcher import PdfDownloadError
 from app.services.pdf_text import InvalidPdfError
 from app.services.storage import PdfStorage
+from app.services.storage_room import NoRoomError
 
 
 @dataclass
@@ -42,10 +43,14 @@ async def import_zotero(
     items = await zotero.items(user_id, api_key, collection_key=collection_key, limit=limit)
     folder = await _folder(session, collection_name or "Zotero")
     result = ZoteroImportResult(folder_id=folder.id)
+    full = ""
     for item in items:
         title = item.metadata.title
         if await find_record(session, item.metadata) is not None:
             result.skipped.append((title, "already in your library"))
+            continue
+        if full:  # download nothing more
+            result.skipped.append((title, full))
             continue
         try:
             data = await zotero.pdf(user_id, api_key, item.key)
@@ -66,6 +71,10 @@ async def import_zotero(
                 folder_id=folder.id,
                 source_url=source,
             )
+        except NoRoomError as error:
+            full = str(error)
+            result.skipped.append((title, full))
+            continue
         except (
             InvalidPdfError,
             PdfDownloadError,

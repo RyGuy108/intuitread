@@ -199,6 +199,14 @@ TURNSTILE_SECRET_KEY=
 Someone who owns a domain can still make as many mailboxes as they like, slowly. The monthly limit is
 what stops them.
 
+## Room for papers
+
+On a hosted copy one person can store 5 GB of papers, about 2,500 of the usual size. Past that they
+are asked to delete some. PDFs they passed on to a team count for them too, and so do papers the
+assistant deleted, until their 30 days for Undo are over. Whatever anyone has left, nobody can add
+papers once the disk has less than 2 GB free, so that the database can go on. Change the limit in
+`.env` with `STORAGE_PER_PERSON_GB`, then `prod up -d`. Only PDFs are counted, not text such as notes.
+
 ## Backups
 
 `scripts/backup.sh /backups` saves the database and the PDFs. The install script runs it every night
@@ -216,6 +224,5 @@ prod restart backend
 - Payments, and plans that follow from them.
 - Terms of use and a privacy policy, including what is sent to the AI provider, and a way to report
   papers that shouldn't be there.
-- A limit on how much disk one person can fill.
 - Moving a library from your own computer to the hosted copy.
 - ChatGPT plan sign-in works only on people's own computers, under OpenAI's rules.

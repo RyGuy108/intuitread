@@ -87,6 +87,8 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://intuitread:intuitread@localhost:5432/intuitread"
     storage_dir: Path = Path("storage")
     max_pdf_bytes: int = Field(default=50 * 1024 * 1024, ge=1024)
+    # The papers one person can store on a hosted copy, in GB: about 2,500 of 2 MB each.
+    storage_per_person_gb: float = Field(default=5.0, gt=0)
 
     # AI, until something else is chosen in the app. "auto" uses Claude when ANTHROPIC_API_KEY is
     # set, else ChatGPT when OPENAI_API_KEY is, and the offline demo explainer otherwise.

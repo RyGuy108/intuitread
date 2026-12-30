@@ -3,10 +3,10 @@ from contextlib import asynccontextmanager
 
 import httpx
 import httpx2
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
-from starlette.responses import Response
+from starlette.responses import JSONResponse, Response
 
 from app.ai.base import Explainer
 from app.ai.factory import build_choice
@@ -47,6 +47,7 @@ from app.services.prerequisites import PrereqStore
 from app.services.reading_map import ReadingMapFinder
 from app.services.references import ReferenceLists
 from app.services.storage import PdfStorage
+from app.services.storage_room import GB, NoRoomError
 from app.services.structured_summary import SummaryStore
 from app.services.take_comparison import ComparisonStore
 from app.services.web_page import WebPageReader
@@ -144,7 +145,10 @@ def create_app(
     application.state.bot_check = BotCheck(resolved, turnstile_client)
     application.state.answers = AnswerStreams()
     application.state.reference_lists = ReferenceLists()
-    application.state.storage = PdfStorage(resolved.storage_dir)
+    application.state.storage = PdfStorage(
+        resolved.storage_dir,
+        per_person=int(resolved.storage_per_person_gb * GB) if resolved.in_production else None,
+    )
     application.state.memory = ChatMemory(resolved.storage_dir)
     application.state.deleted = DeletedItems(resolved.storage_dir)
     hosted = HostedModels(
@@ -257,6 +261,10 @@ def create_app(
     )
     application.include_router(api_router, prefix=resolved.api_prefix)
     application.include_router(ai_model.callback_router)
+
+    @application.exception_handler(NoRoomError)
+    async def no_room(_: Request, error: NoRoomError) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, status.HTTP_413_CONTENT_TOO_LARGE)
 
     @application.get("/")
     async def root() -> dict[str, str]:
