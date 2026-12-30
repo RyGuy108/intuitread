@@ -1,6 +1,7 @@
 """Making an account, signing in and out, and keys for other programs."""
 
 from datetime import datetime, timedelta
+from ipaddress import ip_network
 from typing import Annotated
 from urllib.parse import unquote
 
@@ -176,7 +177,9 @@ def failed(error: AccountError) -> HTTPException:
 
 
 def visitor(request: Request) -> str:
-    return request.client.host if request.client else ""
+    address = request.client.host if request.client else ""
+    # One visitor has a whole /64 of IPv6 addresses to choose from.
+    return str(ip_network(f"{address}/64", strict=False)) if ":" in address else address
 
 
 async def let_in(

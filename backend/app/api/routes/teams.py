@@ -27,7 +27,7 @@ from app.db.models import (
     User,
 )
 from app.services import teams
-from app.services.accounts import AccountError
+from app.services.accounts import AccountError, TooManyTriesError
 from app.services.mailer import Mailer, join_link, team_invite_mail
 from app.services.plans import papers_used
 from app.services.teams import Found, NotSharedError, SharedNote
@@ -378,7 +378,10 @@ async def invite_member(
     ):
         raise HTTPException(status.HTTP_409_CONFLICT, f"{email} is in the team already.")
     try:
+        accounts.count_invite(viewer_id(), email)
         token = await accounts.make_invite(session, email, team_id)
+    except TooManyTriesError as error:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, str(error)) from error
     except AccountError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     settings: Settings = request.app.state.settings

@@ -1,6 +1,7 @@
 """Works out whose request it is, and turns away those that are nobody's."""
 
 from hmac import compare_digest
+from ipaddress import ip_address
 from typing import Annotated
 from urllib.parse import urlsplit
 
@@ -29,9 +30,26 @@ AccountsDep = Annotated[Accounts, Depends(get_accounts)]
 ApiKey = Annotated[str | None, Header(alias="X-API-Key")]
 
 
+def check_host(request: Request) -> None:
+    """Any website can point a name of its own at this computer. The browser then takes the app for
+    part of that website, which could read the whole library. The name still gives it away: the app
+    is reached by its own address, by a number, or by a name without a dot, which nobody can own."""
+    host = request.url.hostname or ""
+    settings: Settings = request.app.state.settings
+    if "." not in host or host in {urlsplit(origin).hostname for origin in settings.cors_origins}:
+        return
+    try:
+        ip_address(host)
+    except ValueError:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "IntuitRead does not know this address. Add it to CORS_ORIGINS if it is yours.",
+        ) from None
+
+
 def check_origin(request: Request) -> None:
-    """A browser sends the cookie along whichever site asks it to, and says which site that was.
-    Only IntuitRead's own pages may make changes with it."""
+    """A browser sends requests, and the cookie along, for whichever site asks it to, and says
+    which site that was. Only IntuitRead's own pages may make changes."""
     origin = request.headers.get("origin")
     if request.method in READ_METHODS or origin is None:
         return
@@ -52,6 +70,7 @@ async def require_viewer(
 ) -> None:
     """Everything after this sees the library of whoever is asking (app.db.access)."""
     if not await accounts.on():
+        check_origin(request)
         _check_write_key(request, api_key)
         set_viewer(LOCAL_USER_ID)
         return

@@ -59,7 +59,7 @@ from app.services.link_parser import UnsupportedLinkError
 from app.services.markdown_export import paper_markdown
 from app.services.paper_service import create_paper
 from app.services.pdf_fetcher import PdfDownloadError
-from app.services.pdf_text import InvalidPdfError, clean_pages, extract_pdf, printed_details
+from app.services.pdf_text import InvalidPdfError, clean_pages, printed_details, read_pdf
 from app.services.research_topic import load_topic
 from app.services.wikilinks import (
     LinkResolver,
@@ -243,7 +243,7 @@ async def upload_paper(
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "PDF is larger than the limit")
     await _check_folder(session, folder_id)
     try:
-        extracted = extract_pdf(data)
+        extracted = await read_pdf(data)
         if not allow_duplicate:
             owned = await find_copy(session, storage, data, printed_details(extracted))
             if owned is not None:

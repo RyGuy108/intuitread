@@ -51,7 +51,8 @@ MAX_KEYS = 20
 MIN_PASSWORD = 10
 
 HAS_ACCOUNT = "There is an account with this email already. Sign in."
-_EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+# Without the marks that separate or wrap addresses in an email's header.
+_EMAIL = re.compile(r"[^@\s,;:<>()\[\]\"\\]+@[^@\s,;:<>()\[\]\"\\]+\.[^@\s,;:<>()\[\]\"\\]+")
 _hasher = PasswordHasher()
 # Checked when there is no such account, so that the answer takes as long as when there is one.
 _NOBODY = _hasher.hash(secrets.token_urlsafe(16))
@@ -158,6 +159,8 @@ class Accounts:
         self._by_address = Tries(60, 15 * 60)
         self._resets = Tries(3, 60 * 60)
         self._codes = Tries(5, 60 * 60)
+        self._invites = Tries(60, 60 * 60)
+        self._invited = Tries(10, 60 * 60)
 
     async def on(self) -> bool:
         """Whether people have to sign in."""
@@ -577,6 +580,11 @@ class Accounts:
         )
         await session.commit()
         return user, token
+
+    def count_invite(self, inviter: str, email: str) -> None:
+        """An invitation is an email to anyone, in the inviter's words."""
+        self._invites.count(inviter)
+        self._invited.count(email)
 
     def count_reset(self, email: str, address: str) -> None:
         """Keeps someone from having many emails sent."""

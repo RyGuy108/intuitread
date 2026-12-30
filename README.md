@@ -76,6 +76,9 @@ To stop the app, press `Ctrl+C` in the terminal. To start it again later, run
 If something goes wrong: make sure Docker Desktop is open, and that nothing else is using ports
 3000, 8000 or 5432 (a database already installed on your computer often uses 5432; quit it first).
 
+Only your own computer can open the app. To let others on your network reach it, see `LISTEN_ON` in
+`.env.example`, and make an account first: without one, whoever reaches the app sees your library.
+
 ## Choose the AI: Claude or ChatGPT, model and effort
 
 Open **AI model** at the bottom of the library's sidebar, or click the model's name above a chat.

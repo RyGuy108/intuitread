@@ -232,7 +232,12 @@ def test_saying_no_changes_nothing(tmp_path: Path) -> None:
 
 
 def test_not_offered_away_from_the_readers_own_computer(tmp_path: Path) -> None:
-    client = _client(tmp_path, FakeSignIn(), host="intuitread.example.org")
+    client = _client(
+        tmp_path,
+        FakeSignIn(),
+        host="intuitread.example.org",
+        cors_origins=["https://intuitread.example.org"],
+    )
     assert client.get(URL).json()["plan"]["available"] is False
     refused = client.post(f"{URL}/chatgpt/sign-in", json={})
     assert refused.status_code == 403 and "computer IntuitRead runs on" in refused.json()["detail"]

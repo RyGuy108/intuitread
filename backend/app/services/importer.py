@@ -17,7 +17,7 @@ from app.providers.openalex import OpenAlexProvider
 from app.services.link_parser import LinkKind, UnsupportedLinkError, parse_link
 from app.services.paper_check import normalize_title, title_match
 from app.services.pdf_fetcher import PdfDownloadError, PdfFetcher
-from app.services.pdf_text import ExtractedPdf, InvalidPdfError, extract_pdf, guess_title
+from app.services.pdf_text import ExtractedPdf, InvalidPdfError, guess_title, read_pdf
 
 logger = logging.getLogger(__name__)
 
@@ -126,7 +126,7 @@ class LinkImporter:
             )
             return ImportedPdf(
                 data,
-                _completed(_with_printed_venue(published, data), proceedings),
+                _completed(await _with_printed_venue(published, data), proceedings),
                 metadata.landing_page_url or pdf_url,
                 f"{parsed.value}.pdf",
             )
@@ -208,7 +208,7 @@ class LinkImporter:
         only when its title is on page one, so a DOI or stamp that belongs to another paper
         (one it cites, say) is never taken for this one.
         """
-        extracted = data if isinstance(data, ExtractedPdf) else extract_pdf(data)
+        extracted = data if isinstance(data, ExtractedPdf) else await read_pdf(data)
         try:
             async with asyncio.timeout(IDENTIFY_SECONDS):
                 found = await self._identify(extracted)
@@ -408,9 +408,9 @@ def _same_work(ours: PaperMetadata, theirs: PaperMetadata) -> bool:
     return bool(first) and first in {normalize_title(a) for a in theirs.authors}
 
 
-def _with_printed_venue(record: PaperMetadata, data: bytes) -> PaperMetadata:
+async def _with_printed_venue(record: PaperMetadata, data: bytes) -> PaperMetadata:
     try:
-        return with_printed_venue(record, extract_pdf(data).pages[0])
+        return with_printed_venue(record, (await read_pdf(data)).pages[0])
     except (InvalidPdfError, IndexError):
         return record  # saving the paper reports an unreadable file
 

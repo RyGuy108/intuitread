@@ -1,5 +1,6 @@
 """The code, datasets and models that go with a paper."""
 
+import asyncio
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -52,7 +53,7 @@ async def remove_resource(
     """Take a link off the list. One found in the PDF stays off."""
     paper = await load_paper(session, paper_id)
     row = await _row(session, paper_id, url)
-    in_pdf = any(link.resource.url.lower() == url.lower() for link in _found(storage, paper))
+    in_pdf = any(link.resource.url.lower() == url.lower() for link in await _found(storage, paper))
     if in_pdf:
         if row is None:
             session.add(PaperResource(paper_id=paper_id, url=url[:1000], hidden=True))
@@ -80,7 +81,7 @@ async def _listed(session: SessionDep, storage: PdfStorage, paper: Paper) -> lis
         )
     ).all()
     hidden = {row.url.lower() for row in rows if row.hidden}
-    found = _found(storage, paper)
+    found = await _found(storage, paper)
     in_pdf = {link.resource.url.lower() for link in found}
     added = [_named(r.url) for r in rows if not r.hidden and r.url.lower() not in in_pdf]
     return [
@@ -113,9 +114,9 @@ def _named(url: str) -> Resource:
     return Resource(url, f"{site}{parsed.path.rstrip('/')}", Kind.OTHER, site)
 
 
-def _found(storage: PdfStorage, paper: Paper) -> tuple[PaperLink, ...]:
+async def _found(storage: PdfStorage, paper: Paper) -> tuple[PaperLink, ...]:
     path = storage.path(paper.pdf_key)
-    return _read(path) if path.exists() else ()
+    return await asyncio.to_thread(_read, path) if path.exists() else ()
 
 
 @lru_cache(maxsize=64)

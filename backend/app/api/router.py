@@ -27,9 +27,9 @@ from app.api.routes import (
     web_links,
     zotero,
 )
-from app.api.security import only_for_its_owner, require_viewer
+from app.api.security import check_host, only_for_its_owner, require_viewer
 
-api_router = APIRouter()
+api_router = APIRouter(dependencies=[Depends(check_host)])
 api_router.include_router(health.router)
 api_router.include_router(accounts.router)
 api_router.include_router(google.router)
