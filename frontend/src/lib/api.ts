@@ -63,7 +63,7 @@ export type EffortLevel = "low" | "medium" | "high" | "xhigh" | "max";
 export type Effort = "recommended" | EffortLevel;
 
 export interface HostedTuning {
-  /** Everything about one paper: the Guide, summary, explanations and answers. */
+  /** Everything about one paper: the Guide, explanations and answers. */
   reader_model: string;
   /** The hardest work: which tasks depends on the savings that are on. */
   strong_model: string;
@@ -580,7 +580,7 @@ export interface Citation {
   page_end?: number | null;
 }
 
-/** A term or idea explained by the Guide or the summary. */
+/** A term or idea explained by the Guide. */
 export interface Term {
   term: string;
   meaning: string;
@@ -674,23 +674,6 @@ export interface CitedPoint {
   citations: Citation[];
 }
 
-/** The paper's problem, method, key results and limitations; every point cited. */
-export interface StructuredSummary {
-  level: Level;
-  points: CitedPoint[];
-  /** What the reader was researching when it was written, for its points on that topic. */
-  topic?: ResearchTopic | null;
-  /** The terms and ideas the points rest on. */
-  terms: Term[];
-  /** Written by the cheaper model for first drafts, so a deeper version can be asked for. */
-  first_draft?: boolean;
-  /** Written by the reader's own assistant, through the MCP server. */
-  by_assistant?: boolean;
-  /** Points left out because their quotes could not be found in the paper. */
-  dropped: number;
-  created_at: string;
-}
-
 /** How something in the reader's own summary stands against the paper. */
 export interface Memory {
   markdown: string;
@@ -747,12 +730,13 @@ export interface Prerequisites {
   not_found: string[];
   /** Titles that could not be checked because the lookup services were unreachable. */
   unchecked: string[];
-  /** As in StructuredSummary. */
+  /** What the reader was researching when it was written, for its points on that topic. */
   topic?: ResearchTopic | null;
   /** The places to read closely for that topic. */
   topic_points?: CitedPoint[];
-  /** Both as in StructuredSummary. */
+  /** Written by the cheaper model for first drafts, so a deeper version can be asked for. */
   first_draft?: boolean;
+  /** Written by the reader's own assistant, through the MCP server. */
   by_assistant?: boolean;
   created_at: string;
 }
@@ -1569,13 +1553,6 @@ export const client = {
   /** The paper's passages that share the most with a question. Uses no AI. */
   passages: (paperId: string, question: string) =>
     request<PaperPassage[]>(`/papers/${paperId}/passages?q=${encodeURIComponent(question)}`),
-  structuredSummary: (paperId: string) =>
-    request<StructuredSummary | null>(`/papers/${paperId}/structured-summary`),
-  /** The summary once the write of it that is under way ends; null when none is. */
-  awaitStructuredSummary: (paperId: string) =>
-    request<StructuredSummary | null>(`/papers/${paperId}/structured-summary?wait=true`),
-  writeStructuredSummary: (paperId: string, level: Level, deeper: boolean) =>
-    request<StructuredSummary>(`/papers/${paperId}/structured-summary`, json("POST", { level, deeper })),
   /** Teach a term step by step (one short AI call the first time), hearing it as it is written. */
   teach: (
     paperId: string,

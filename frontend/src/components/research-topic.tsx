@@ -39,8 +39,8 @@ export function FolderTopicDialog({
   return (
     <Dialog title="Research topic" className="folderDialog" onClose={onClose}>
       <p className="folderAbout">
-        The Guide and AI summary of each paper in “{folder.name}” also point out what is useful for this topic. The rest of
-        them stays the same.
+        The Guide of each paper in “{folder.name}” also points out what is useful for this topic. The rest of it
+        stays the same.
       </p>
       <form
         className="detailsForm"
@@ -124,7 +124,7 @@ function ChangeTopic({ now }: { now: TopicNow }) {
   );
 }
 
-/** Before the Guide or summary is written: the topic it will look at, and where to change it. */
+/** Before the Guide is written: the topic it will look at, and where to change it. */
 export function TopicHint({ now }: { now: TopicNow }) {
   if (now.topic === undefined) return null;
   return (

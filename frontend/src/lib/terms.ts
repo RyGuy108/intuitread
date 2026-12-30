@@ -85,18 +85,6 @@ export function linkTerms(terms: Term[]) {
   };
 }
 
-/** Two lists as one, each term once; the first list's explanation is kept. */
-export function mergeTerms(first: Term[], second: Term[]): Term[] {
-  const seen = new Set<string>();
-  return [...first, ...second].filter(({ term }) => {
-    const names = namesOf(term).map((name) => name.toLowerCase());
-    if (!names.length) names.push(term.toLowerCase());
-    if (names.some((name) => seen.has(name))) return false;
-    names.forEach((name) => seen.add(name));
-    return true;
-  });
-}
-
 const LONGEST = 100;
 const MOST_WORDS = 10;
 

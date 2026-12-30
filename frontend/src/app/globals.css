@@ -2574,11 +2574,7 @@ a.button {
   box-shadow: 0 0 0 1px var(--line);
 }
 
-/* Structured summary */
-.structuredSummary {
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--line);
-}
+/* Cited points */
 .summaryPoints {
   margin: 0;
   padding-left: 18px;
@@ -3653,13 +3649,6 @@ a.button {
   padding: 0 0 6px;
 }
 
-.fold .structuredSummary {
-  border-bottom: 0;
-  padding-bottom: 0;
-}
-.fold .structuredSummary > .chatHead {
-  padding-top: 0;
-}
 .summaryStart .hint {
   margin: 0 0 10px;
 }
@@ -6811,17 +6800,13 @@ section > .keyList .signInWay:last-child {
   font-weight: 600;
   color: var(--fg-muted);
 }
-.buildsOn ul,
-.termList {
+.buildsOn ul {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 14px;
   margin: 0;
   padding: 0;
   list-style: none;
-}
-.termList {
-  font-size: 13px;
 }
 .conceptActions {
   display: flex;

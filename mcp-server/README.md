@@ -38,8 +38,8 @@ it. None of them uses the app's AI key.
 | `find_reading_map_candidates` | Search the paper databases for papers that could go on a reading map. |
 | `create_reading_map` | Save a reading map, adding its papers to the library first. |
 | `list_reading_maps`, `save_reading_map_answer` | Read saved maps, and save an answer in a map's chat. |
-| `get_guide_and_summary` | Read a paper's Guide, AI summary and the reader's own summary. |
-| `save_guide`, `save_ai_summary` | Write them. A saved one is replaced. |
+| `get_guide_and_summary` | Read a paper's Guide and the reader's own summary. |
+| `save_guide` | Write the Guide. A saved one is replaced. |
 | `save_answer`, `save_explanation`, `save_found_quotes` | Save an answer, an explained passage or found quotes in the reader. |
 | `search_inside_papers`, `find_related_passages` | Search the text of every paper, or find passages like a given one. |
 | `save_folder_answer` | Save an answer in a folder's chat, with quotes from its papers. |
