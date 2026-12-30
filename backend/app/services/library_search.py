@@ -5,6 +5,7 @@ that fit best are then cut from those pages, as whole sentences where the page a
 sentence that says what the term means is put first, as that is what someone new to it needs.
 """
 
+import asyncio
 import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
@@ -177,10 +178,13 @@ async def search_library(session: AsyncSession, search: ParsedSearch, scope: Sco
     ):
         texts[row.paper_id].append(Page(row.page_number, row.text, row.hit))
 
-    passages = {
-        paper_id: [*mine, *_not_highlighted(finder.in_pages(texts[paper_id]), mine)]
-        for paper_id, mine in ((paper_id, own.get(paper_id, [])) for paper_id in ids)
-    }
+    # Seconds of work for a common word in long books, which must not hold up everyone else.
+    passages = await asyncio.to_thread(
+        lambda: {
+            paper_id: [*mine, *_not_highlighted(finder.in_pages(texts[paper_id]), mine)]
+            for paper_id, mine in ((paper_id, own.get(paper_id, [])) for paper_id in ids)
+        }
+    )
     # When some sentences have every term, those with only a part of them are beside the point.
     # So is Zhe Gan when others write GAN.
     passages = _if_any(passages, lambda p: p.own or p.terms == len(search.terms))

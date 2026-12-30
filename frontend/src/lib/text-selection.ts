@@ -135,6 +135,13 @@ function nearestText(layer: HTMLElement, x: number, y: number): TextPoint | null
   return { node, offset: low, away };
 }
 
+/** Whether a piece of text runs another way, as on a page that is stored on its side. */
+function turned(span: Element, layer: HTMLElement): boolean {
+  if ((layer.dataset.mainRotation ?? "0") !== "0") return true;
+  const { width, height } = span.getBoundingClientRect();
+  return (span.textContent ?? "").trim().length > 2 && height > width * 1.5;
+}
+
 /** Scroll the pages when a drag we follow is held this close (px) to their top or bottom edge. */
 const EDGE = 28;
 
@@ -147,6 +154,8 @@ const EDGE = 28;
 function startBesideText(event: MouseEvent, layer: HTMLElement) {
   if (event.button !== 0 || event.shiftKey || event.detail > 1) return;
   if (layer.closest(".mode-snip")) return;
+  // The places below are worked out for lines that run from left to right.
+  if (event.target instanceof Element && event.target !== layer && turned(event.target, layer)) return;
   const from = nearestText(layer, event.clientX, event.clientY);
   if (!from || from.away > 1.2) return;
   // Inside a line the browser's own selection works, and is left to it.
