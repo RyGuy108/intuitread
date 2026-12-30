@@ -1,7 +1,8 @@
 name: Desktop
 
-# Makes the apps for Mac, Windows and Linux, installs each as a person would, and uses it. When
-# desktop/package.json on main has a version that is not out yet, it is released. See docs/desktop.md.
+# Makes the apps for Mac, Windows and Linux, installs each as a person would, uses it, and updates the
+# version that is out to it. When desktop/package.json on main has a version that is not out yet, it is
+# released. See docs/desktop.md.
 
 on:
   pull_request:
@@ -33,7 +34,7 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -153,6 +154,55 @@ jobs:
           sudo apt-get remove -yq intuitread
           chmod +x release/IntuitRead-linux-*.AppImage
           INTUITREAD_APP=$(ls "$PWD"/release/IntuitRead-linux-*.AppImage) SCREENSHOT= xvfb-run -a npm run test:installed
+
+      # The version that is out is installed and has a paper and a note. Then it becomes this one: by
+      # itself on Windows and as an AppImage, and by installing over it elsewhere.
+      - name: Update from the version that is out
+        working-directory: desktop
+        env:
+          OUT: https://github.com/RyGuy108/intuitread/releases/latest
+          INTUITREAD_RELEASE: ${{ github.workspace }}/desktop/release
+        run: |
+          out=$(basename "$(curl -fsSL -o /dev/null -w '%{url_effective}' "$OUT")")
+          if [[ $out == "v$(node -p "require('./package.json').version")" ]]; then
+            echo "$out is out already"
+            exit 0
+          fi
+          echo "From $out"
+          old=$RUNNER_TEMP/old
+          mkdir "$old"
+          get() { curl -fsSL --retry 3 -o "$old/$1" "$OUT/download/$1"; }
+          case $RUNNER_OS in
+            macOS)
+              name=IntuitRead-${{ matrix.artifact }}.dmg
+              get "$name"
+              put() {
+                hdiutil attach "$1" -mountpoint /tmp/intuitread-image -nobrowse
+                rm -rf /Applications/IntuitRead.app
+                cp -R /tmp/intuitread-image/IntuitRead.app /Applications/
+                hdiutil detach /tmp/intuitread-image
+              }
+              put "$old/$name"
+              export -f put
+              INTUITREAD_APP=/Applications/IntuitRead.app/Contents/MacOS/IntuitRead INTUITREAD_INSTALL="bash -ec 'put release/$name'" npm run test:update
+              ;;
+            Windows)
+              get IntuitRead-windows.exe
+              powershell -Command "Start-Process -Wait '$(cygpath -w "$old/IntuitRead-windows.exe")' -ArgumentList '/S'"
+              app=$(find "$(cygpath "$LOCALAPPDATA")/Programs" -name IntuitRead.exe | head -1)
+              INTUITREAD_APP=$(cygpath -w "$app") npm run test:update
+              ;;
+            Linux)
+              name=IntuitRead-${{ matrix.artifact }}
+              get "$name.deb"
+              get "$name.AppImage"
+              sudo apt-get install -yq "$old/$name.deb"
+              INTUITREAD_APP=/opt/IntuitRead/intuitread INTUITREAD_INSTALL="sudo apt-get install -yq ./release/$name.deb" xvfb-run -a npm run test:update
+              sudo apt-get remove -yq intuitread
+              chmod +x "$old/$name.AppImage"
+              INTUITREAD_APP=$old/$name.AppImage xvfb-run -a npm run test:update
+              ;;
+          esac
 
       - name: Bring over the library of the Docker version
         if: matrix.artifact == 'linux-x64'

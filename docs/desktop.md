@@ -29,7 +29,8 @@ npm run package   # the installer for this computer, in release/
 ```
 
 An app runs only on the kind of computer it was made on. The **Desktop** workflow makes all of them,
-installs each one and uses it.
+installs each one, uses it, and updates the version that is out to it, with a paper and a note in the
+library (`e2e/update.spec.ts`).
 
 ## Release a version
 

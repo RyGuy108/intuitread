@@ -2,7 +2,7 @@
   "name": "intuitread",
   "productName": "IntuitRead",
   "desktopName": "intuitread.desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A focused workspace for understanding research papers",
   "homepage": "https://github.com/RyGuy108/intuitread",
   "author": "IntuitRead",
@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit",
     "test": "npm run compile && playwright test app",
     "test:installed": "playwright test installed",
+    "test:update": "playwright test update",
     "package": "npm run compile && electron-builder --config electron-builder.config.cjs --publish never"
   },
   "devDependencies": {
