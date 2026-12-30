@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { isComposing } from "@/lib/composing";
 import { laterComponent } from "@/lib/later";
 import { usePaperTitles } from "@/lib/paper-titles";
 import { openWikiQuery } from "@/lib/wikilinks";
@@ -147,6 +148,7 @@ export function NoteEditor({
         }}
         onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
         onKeyDown={(event) => {
+          if (isComposing(event)) return;
           if (suggestions.length) {
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault();

@@ -245,6 +245,8 @@ async def _explain(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "this PDF has no text layer (it may be a scan); use the snip tool instead",
         )
+    remembered = await _prompt_memory(session, memory, context, settings.chat_history_limit)
+    await session.commit()  # hold no database connection while the AI answers
     try:
         draft = await explainer.explain(
             context,
@@ -254,7 +256,7 @@ async def _explain(
                 page_number=payload.page_number,
                 text=payload.text,
                 image_png=image,
-                memory=await _prompt_memory(session, memory, context, settings.chat_history_limit),
+                memory=remembered,
                 question=payload.question,
                 hard=payload.hard,
                 on_text=on_text,
@@ -463,6 +465,7 @@ async def _chat(
             session, memory, paper_id, _question(paper_id, payload), _again(earlier)
         )
     remembered = await _prompt_memory(session, memory, context, settings.chat_history_limit)
+    await session.commit()  # hold no database connection while the AI answers
     try:
         draft = await explainer.chat(
             context,
@@ -620,6 +623,7 @@ async def cite(
             paper_id=paper_id, role="user", kind="cite", content=payload.question, citations=[]
         )
         return await _save_turn(session, memory, paper_id, asked, _again(earlier))
+    await session.commit()  # hold no database connection while the AI answers
     try:
         draft = await explainer.cite(context, CiteRequest(question=payload.question))
     except AIRefusedError as error:

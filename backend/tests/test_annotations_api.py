@@ -78,3 +78,11 @@ def test_backlinks_find_notes_that_link_to_a_paper(client: TestClient, paper_id:
     assert sorted(link["kind"] for link in links) == ["highlight", "margin_note"]
     assert all(link["source_paper_title"] == "Follow-up Study" for link in links)
     assert any("Contrast with" in link["excerpt"] for link in links)
+
+
+def test_a_null_character_does_not_lose_a_note(client: TestClient, paper_id: str) -> None:
+    # Text copied out of a PDF can have one, and PostgreSQL refuses it.
+    note = {"page_number": 1, "y": 0.5, "text": "before\x00 after"}
+    saved = client.post(f"/api/v1/papers/{paper_id}/margin-notes", json=note)
+    assert saved.status_code == 201
+    assert saved.json()["text"] == "before after"

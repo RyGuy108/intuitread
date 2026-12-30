@@ -22,7 +22,9 @@ def test_parse_link(raw: str, kind: LinkKind, value: str) -> None:
     assert (parsed.kind, parsed.value) == (kind, value)
 
 
-@pytest.mark.parametrize("raw", ["", "attention is all you need", "ftp://x.org/a.pdf"])
+@pytest.mark.parametrize(
+    "raw", ["", "attention is all you need", "ftp://x.org/a.pdf", "http://[::1"]
+)
 def test_rejects_unknown(raw: str) -> None:
     with pytest.raises(UnsupportedLinkError):
         parse_link(raw)

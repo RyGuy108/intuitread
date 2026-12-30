@@ -9,6 +9,33 @@ export const marginDraft = (id: string) => `${PREFIX}.margin.${id}`;
 /** A margin note that has not been saved once yet: one per page of a paper. */
 export const newMarginDraft = (paperId: string, page: number) => `${PREFIX}.new.${paperId}.${page}`;
 
+const summaryDraft = (paperId: string) => `${PREFIX}.summary.${paperId}`;
+
+/** Keep the reader's summary until the server has it, with the saved text it was written over. */
+export function keepSummary(paperId: string, text: string, over: string): void {
+  try {
+    if (text === over) window.localStorage.removeItem(summaryDraft(paperId));
+    else window.localStorage.setItem(summaryDraft(paperId), JSON.stringify({ text, over }));
+  } catch {
+    // storage is full or blocked: the summary is still on screen
+  }
+}
+
+/**
+ * The summary to open with: what was typed here and never reached the server, or else what is
+ * saved. When both have changed since, on another computer for example, neither is thrown away.
+ */
+export function unsavedSummary(paperId: string, saved: string): string {
+  try {
+    const draft = JSON.parse(readDraft(summaryDraft(paperId)) ?? "null") as { text?: unknown; over?: unknown } | null;
+    if (typeof draft?.text !== "string" || draft.text === saved) return saved;
+    if (draft.over === saved || !saved.trim()) return draft.text;
+    return draft.text.trim() ? `${saved.trimEnd()}\n\n---\n\n${draft.text}` : saved;
+  } catch {
+    return saved;
+  }
+}
+
 export function readDraft(key: string): string | null {
   try {
     return window.localStorage.getItem(key);
