@@ -1,10 +1,11 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import (
     JSON,
     Boolean,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -42,6 +43,9 @@ class User(Base):
     email: Mapped[str | None] = mapped_column(String(254), unique=True)
     # Whether they have shown that this address is theirs, with a code sent to it or by Google.
     email_confirmed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # A hash of the mailbox the account was made with (app.services.mailboxes), on a hosted copy.
+    # It stays when the address is changed, so that one mailbox gets one Free allowance.
+    mailbox: Mapped[str | None] = mapped_column(String(64), unique=True)
     name: Mapped[str] = mapped_column(String(120), default="", server_default="")
     # None for someone who only signs in with Google.
     password_hash: Mapped[str | None] = mapped_column(String(200))
@@ -95,6 +99,8 @@ class EmailCheck(Base):
     )
     name: Mapped[str] = mapped_column(String(120), default="")
     password_hash: Mapped[str | None] = mapped_column(String(200))
+    # The team's invitation the new account uses.
+    invite_id: Mapped[str | None] = mapped_column(ForeignKey("invites.id", ondelete="CASCADE"))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
@@ -388,6 +394,29 @@ class PaperStart(Owned, Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
     paper_id: Mapped[str] = mapped_column(String(32))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class FreeUse(Base):
+    """What the AI cost on a day for everyone on Free together. Counted apart from the calls, which
+    go when the account they belong to is deleted."""
+
+    __tablename__ = "free_use"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    usd: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class UsedAllowance(Base):
+    """What a deleted account had used of Free, until its month ends, so that making it again does
+    not give a second allowance."""
+
+    __tablename__ = "used_allowances"
+
+    # The same hash as User.mailbox. Nothing else about the person is kept.
+    mailbox: Mapped[str] = mapped_column(String(64), primary_key=True)
+    papers: Mapped[int] = mapped_column(Integer)
+    usd: Mapped[float] = mapped_column(Float)
+    until: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class LibraryMessage(Owned, Base):

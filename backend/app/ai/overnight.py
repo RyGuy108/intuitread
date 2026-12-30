@@ -41,6 +41,11 @@ class Overnight:
         self._sent[mark] = batch_id
         self._save()
 
+    @property
+    def dropped(self) -> bool:
+        """Something was sent, and nobody will come for it any more."""
+        return bool(self._sent) and not self._path.exists()
+
     def forget(self, mark: str) -> None:
         """Its answer was of no use, so the same question may be sent again."""
         if self._sent.pop(mark, None) is not None:

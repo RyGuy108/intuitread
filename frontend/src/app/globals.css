@@ -6537,6 +6537,9 @@ kbd {
 .signInCard input {
   height: 34px;
 }
+.botCheck {
+  margin-top: 14px;
+}
 .signInSwitch {
   margin: 16px 0 0;
   font-size: 13px;

@@ -7,6 +7,8 @@ from typing import Literal
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.ai.pricing import PRICES
+
 # The desktop app calls it something that opens in any editor.
 SETTINGS_FILE = os.environ.get("INTUITREAD_SETTINGS_FILE", ".env")
 
@@ -52,6 +54,18 @@ class Settings(BaseSettings):
     accounts: AccountsMode = AccountsMode.AUTO
     # Who can make an account: anyone who reaches the app, or people with an invitation.
     sign_ups: SignUps = SignUps.OPEN
+    # What the AI may cost in a month, and in a day of it, for everyone on Free together. This holds
+    # whatever anyone does to get around the limits for one person. Paid plans are not touched by
+    # it. Only a hosted copy has it, as it has plans (app.services.free_limits).
+    free_monthly_budget_usd: float = Field(default=100.0, ge=0)
+    free_daily_budget_usd: float = Field(default=20.0, ge=0)
+    # New accounts from one network in a day, on a hosted copy. A whole campus can share one.
+    sign_ups_per_network: int = Field(default=30, ge=1)
+    # Turns on Cloudflare Turnstile, a check for bots where people make an account. Both come from
+    # the Cloudflare dashboard (docs/hosting.md).
+    turnstile_site_key: str | None = None
+    turnstile_secret_key: SecretStr | None = None
+    turnstile_url: str = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
     # Asked for with every change while accounts are off.
     write_api_key: SecretStr | None = None
 
@@ -161,6 +175,8 @@ class Settings(BaseSettings):
         "mail_from",
         "google_client_id",
         "google_client_secret",
+        "turnstile_site_key",
+        "turnstile_secret_key",
         "localhost_alias",
         "anthropic_draft_model",
         mode="before",
@@ -199,7 +215,35 @@ class Settings(BaseSettings):
             found.append("SIGN_UPS must be invited without SMTP_HOST, as addresses go unchecked")
         if bool(self.google_client_id) != bool(self.google_client_secret):
             found.append("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET go together")
+        if bool(self.turnstile_site_key) != bool(self.turnstile_secret_key):
+            found.append("TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY go together")
+        if unpriced := [model for model in self._models_in_use if model not in PRICES]:
+            found.append(
+                f"the price of {', '.join(unpriced)} is not in app/ai/pricing.py, so what it costs "
+                "would not count towards any limit"
+            )
         return found
+
+    @property
+    def _models_in_use(self) -> list[str]:
+        if self.resolved_ai_provider is AIProviderName.ANTHROPIC:
+            names = [
+                self.anthropic_model,
+                self.anthropic_reader_model,
+                self.anthropic_notes_model,
+                self.anthropic_screen_model,
+                self.anthropic_draft_model or self.anthropic_reader_model,
+            ]
+        elif self.resolved_ai_provider is AIProviderName.OPENAI:
+            names = [
+                self.openai_model,
+                self.openai_reader_model,
+                self.openai_notes_model,
+                self.openai_screen_model,
+            ]
+        else:
+            names = []
+        return sorted(set(names))
 
     @property
     def resolved_ai_provider(self) -> AIProviderName:

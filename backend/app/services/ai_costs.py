@@ -11,7 +11,8 @@ from app.ai.pricing import cost_usd
 from app.api.schemas import LibraryCostOut, PaperCostOut, TaskCostOut
 from app.core.config import Settings
 from app.db.models import AICall
-from app.services.plans import CREDIT_USD, draw_extra, in_credits
+from app.services.free_limits import add_free_use
+from app.services.plans import CREDIT_USD, in_credits, settle
 
 logger = logging.getLogger(__name__)
 
@@ -30,9 +31,19 @@ class CostLog:
             try:
                 await self._save(use, use.paper_id)
             except IntegrityError:  # the paper was deleted while the call ran
-                await self._save(use, None)
+                try:
+                    await self._save(use, None)
+                except IntegrityError:  # and so was the account
+                    await self._count_only(use)
         except SQLAlchemyError:
             logger.warning("ai_costs.not_saved", extra={"task": use.task.value}, exc_info=True)
+
+    async def _count_only(self, use: AIUse) -> None:
+        cost = 0.0 if use.on_plan else cost_usd(use.model, use.tokens, batch=use.batch)
+        if self._limited and cost:
+            async with self._sessions() as session:
+                await add_free_use(session, cost)
+                await session.commit()
 
     async def _save(self, use: AIUse, paper_id: str | None) -> None:
         tokens = use.tokens
@@ -54,7 +65,7 @@ class CostLog:
             )
             if self._limited and cost:
                 await session.flush()
-                await draw_extra(session, cost)
+                await settle(session, cost)
             await session.commit()
 
 

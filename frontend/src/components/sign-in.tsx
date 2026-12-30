@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { setAccount, useAccount } from "@/lib/account";
 import { client, type Account, type Invitation } from "@/lib/api";
 
+import { BotCheck } from "./bot-check";
 import { GoogleMark } from "./icons";
 import { ThemePicker } from "./theme-picker";
 
@@ -183,14 +184,31 @@ export function SignUpForm({
   const [email, setEmail] = useState(invitation?.email ?? "");
   const [password, setPassword] = useState("");
   const [ticket, setTicket] = useState<string | null>(null);
+  const siteKey = useAccount()?.bot_check;
+  const [botCheck, setBotCheck] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
   const send = async () => {
-    const made = await client.signUp({ name, email, password, invitation: invitation?.token });
-    if (made.email_check) setTicket(made.email_check);
-    else onDone(made);
+    if (siteKey && !botCheck) throw new Error("Wait for the check below to finish, then try again.");
+    try {
+      const made = await client.signUp({ name, email, password, invitation: invitation?.token, bot_check: botCheck ?? undefined });
+      if (made.email_check) setTicket(made.email_check);
+      else onDone(made);
+    } finally {
+      setTries((count) => count + 1);
+    }
   };
   const { saving, error, submit } = useSubmit(send);
+  // Under both steps, as sending another code takes another check.
+  const check = siteKey && <BotCheck key={tries} siteKey={siteKey} onToken={setBotCheck} />;
 
-  if (ticket) return <CodeForm email={email} ticket={ticket} submitLabel="Create account" onAgain={send} onBack={() => setTicket(null)} onDone={onDone} />;
+  if (ticket) {
+    return (
+      <>
+        <CodeForm email={email} ticket={ticket} submitLabel="Create account" onAgain={send} onBack={() => setTicket(null)} onDone={onDone} />
+        {check}
+      </>
+    );
+  }
   return (
     <>
       <GoogleButton invitation={invitation?.token} />
@@ -215,6 +233,7 @@ export function SignUpForm({
           </button>
         </FormFoot>
       </form>
+      {check}
     </>
   );
 }

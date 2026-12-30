@@ -37,6 +37,7 @@ from app.db.models import (
     User,
 )
 from app.services.google_sign_in import GoogleIdentity
+from app.services.mailboxes import is_throwaway, mailbox_of
 
 SIGNED_IN_FOR = timedelta(days=60)
 RENEW_AFTER = timedelta(days=1)
@@ -50,6 +51,14 @@ KEY_PREFIX = "ir_"
 MAX_KEYS = 20
 MIN_PASSWORD = 10
 
+SAME_MAILBOX = (
+    "An account was made with this mailbox already. Sign in to that one, or use another address."
+)
+THROWAWAY = "Use an address you keep. This one is from a service for throwaway email."
+MANY_FROM_HERE = (
+    "Many accounts were made from your network today. Continue with Google if you can, or try "
+    "again tomorrow."
+)
 HAS_ACCOUNT = "There is an account with this email already. Sign in."
 # Without the marks that separate or wrap addresses in an email's header.
 _EMAIL = re.compile(r"[^@\s,;:<>()\[\]\"\\]+@[^@\s,;:<>()\[\]\"\\]+\.[^@\s,;:<>()\[\]\"\\]+")
@@ -127,12 +136,23 @@ async def _matches(password_hash: str | None, password: str) -> bool:
 class Tries:
     """Slows down guessing: so many tries for one name in a while. Kept in memory."""
 
-    def __init__(self, limit: int, within_seconds: float) -> None:
+    def __init__(
+        self,
+        limit: int,
+        within_seconds: float,
+        message: str = "Too many tries. Wait a few minutes and try again.",
+    ) -> None:
+        self._message = message
         self._limit = limit
         self._within = within_seconds
         self._made: defaultdict[str, deque[float]] = defaultdict(deque)
 
     def count(self, name: str) -> None:
+        self.check(name)
+        self._made[name].append(time.monotonic())
+
+    def check(self, name: str) -> None:
+        """Whether one more would be too many, without counting one."""
         now = time.monotonic()
         if len(self._made) > 10_000:
             self._made = defaultdict(
@@ -142,8 +162,7 @@ class Tries:
         while made and made[0] < now - self._within:
             made.popleft()
         if len(made) >= self._limit:
-            raise TooManyTriesError("Too many tries. Wait a few minutes and try again.")
-        made.append(now)
+            raise TooManyTriesError(self._message)
 
     def forget(self, name: str) -> None:
         self._made.pop(name, None)
@@ -161,6 +180,7 @@ class Accounts:
         self._codes = Tries(5, 60 * 60)
         self._invites = Tries(60, 60 * 60)
         self._invited = Tries(10, 60 * 60)
+        self._made_from = Tries(settings.sign_ups_per_network, 24 * 60 * 60, MANY_FROM_HERE)
 
     async def on(self) -> bool:
         """Whether people have to sign in."""
@@ -197,17 +217,44 @@ class Accounts:
         check_email: bool = False,
     ) -> User | SentCode:
         """Make an account, or with ``check_email`` first a code for finish_email_check. An
-        invitation went to the address already."""
+        invitation went to the address already, but someone who makes one for a team is shown its
+        link too, so on a hosted copy that alone doesn't show whose address it is."""
         self._by_address.count(address)
         email = tidy_email(email)
         invite = await self._may_sign_up(session, email, invitation)
+        mailbox = await self._new_mailbox(session, email, invite, address)
         password_hash = await _hash_password(password, email)
-        if check_email and invite is None:
+        if check_email and (invite is None or mailbox):
             await self._must_be_free(session, email)
-            return await self._send_code(session, email, name=name, password_hash=password_hash)
+            return await self._send_code(
+                session, email, name=name, password_hash=password_hash, invite=invite
+            )
         return await self._add_user(
-            session, invite, name=name, email=email, password_hash=password_hash
+            session,
+            invite,
+            address,
+            name=name,
+            email=email,
+            password_hash=password_hash,
+            mailbox=mailbox,
         )
+
+    async def _new_mailbox(
+        self, session: AsyncSession, email: str, invite: Invite | None, address: str
+    ) -> str | None:
+        """Keeps one person from making many accounts on a hosted copy, where each new one costs
+        money. The mailbox to make this one with, or None where that doesn't matter: on someone's
+        own computer, and for those whom whoever runs the copy invited (app.invite)."""
+        if not self._settings.in_production or (invite and invite.team_id is None):
+            return None
+        if is_throwaway(email):
+            raise AccountError(THROWAWAY)
+        mailbox = mailbox_of(email)
+        await self._must_be_free(session, email)
+        if await session.scalar(select(exists().where(User.mailbox == mailbox))):
+            raise AccountError(SAME_MAILBOX)
+        self._made_from.check(address)
+        return mailbox
 
     async def _may_sign_up(
         self, session: AsyncSession, email: str, invitation: str | None
@@ -231,9 +278,14 @@ class Accounts:
         self,
         session: AsyncSession,
         invite: Invite | None,
+        address: str,
         google: GoogleIdentity | None = None,
+        *,
+        mailbox: str | None,
         **details: object,
     ) -> User:
+        if mailbox:
+            self._made_from.count(address)
         try:
             user: User | None = None
             if await self.takes_over(session):
@@ -244,7 +296,7 @@ class Accounts:
                     .returning(User)
                 )
             if user is None:
-                user = User(**details)
+                user = User(mailbox=mailbox, **details)
                 session.add(user)
             if invite is not None:
                 await session.flush()
@@ -268,8 +320,10 @@ class Accounts:
         user_id: str | None = None,
         name: str = "",
         password_hash: str | None = None,
+        invite: Invite | None = None,
     ) -> SentCode:
-        self._codes.count(email)
+        # By mailbox, or ada+1, ada+2 and so on would each get as many.
+        self._codes.count(mailbox_of(email))
         ticket, code = secrets.token_urlsafe(32), f"{secrets.randbelow(1_000_000):06}"
         now = datetime.now(UTC)
         await session.execute(delete(EmailCheck).where(EmailCheck.expires_at < now))
@@ -282,6 +336,7 @@ class Accounts:
                 user_id=user_id,
                 name=name,
                 password_hash=password_hash,
+                invite_id=invite.id if invite else None,
                 expires_at=now + CODE_WITHIN,
             )
         )
@@ -305,11 +360,15 @@ class Accounts:
             raise AccountError("This code is too old or was tried too often. Ask for a new one.")
         if not secrets.compare_digest(found.code_hash, _hashed(ticket + code.strip())):
             raise AccountError("That isn’t the code in the email.")
-        await session.delete(found)
         if found.user_id is None:
+            invite = await session.get(Invite, found.invite_id) if found.invite_id else None
+            mailbox = await self._new_mailbox(session, found.email, invite, address)
+            await session.delete(found)
             return await self._add_user(
                 session,
-                None,
+                invite,
+                address,
+                mailbox=mailbox,
                 name=found.name,
                 email=found.email,
                 password_hash=found.password_hash,
@@ -317,6 +376,7 @@ class Accounts:
             )
         if viewer is None or viewer.id != found.user_id:
             raise AccountError("Sign in first, then change your email again.")
+        await session.delete(found)
         await self._set_email(session, viewer, found.email, confirmed=True)
         return viewer
 
@@ -366,10 +426,13 @@ class Accounts:
         user = await session.scalar(select(User).where(User.email == email))
         if user is None:
             invite = await self._may_sign_up(session, email, invitation)
+            mailbox = await self._new_mailbox(session, email, invite, address)
             return await self._add_user(
                 session,
                 invite,
+                address,
                 google,
+                mailbox=mailbox,
                 name=google.name[:120] or email.split("@")[0],
                 email=email,
                 email_confirmed=True,

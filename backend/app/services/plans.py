@@ -4,21 +4,23 @@ Only a hosted copy is limited: there IntuitRead pays for the AI, while on someon
 they do. A plan counts papers, meaning papers the AI works on for the first time. Everything else
 (more questions, reviews, maps) uses credits, of which a plan has so many a month, so that no one
 person can run up a bill. Extra credits (app.add_credits) are used once the plan's are gone, for
-anything, and stay until they are used.
+anything, and stay until they are used. Everyone on Free together has a limit too
+(app.services.free_limits).
 
 A paid plan's month starts on the day and at the time the plan did, as that is when it is paid for:
 a month from the 1st would let someone use two months' credits on one payment. Free's starts on the
 1st.
 """
 
+import logging
 from calendar import monthrange
 from collections import defaultdict
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 
 from pydantic import BaseModel
-from sqlalchemy import Table, func, select
+from sqlalchemy import Table, delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
@@ -26,7 +28,10 @@ from sqlalchemy.orm import aliased
 from app.ai.base import AILimitError, Allowance
 from app.core.config import Settings
 from app.core.viewer import viewer_id
-from app.db.models import AICall, Paper, PaperStart, TeamMember, User
+from app.db.models import AICall, Paper, PaperStart, TeamMember, UsedAllowance, User
+from app.services.free_limits import FreeLeft, add_free_use, free_left
+
+logger = logging.getLogger(__name__)
 
 # What the AI is counted in: one credit is a cent of what the models charge.
 CREDIT_USD = 0.01
@@ -46,6 +51,8 @@ class Plan:
     budget_usd: float
     # Whether an answer that has begun is finished when the credits run out during it.
     finishes: bool = True
+    # Whether nobody pays us for it, so that it counts towards what Free may cost altogether.
+    on_us: bool = False
     # Whether people can still get it. Those already on one that isn't offered keep it.
     offered: bool = True
 
@@ -55,7 +62,7 @@ class Plan:
 
 
 PLANS = {
-    "free": Plan("Free", 5, 2.00, finishes=False),
+    "free": Plan("Free", 5, 2.00, finishes=False, on_us=True),
     "plus": Plan("Plus", 30, 5.25, offered=False),
     "pro": Plan("Pro", 35, 10.35),
     "max": Plan("Max", 175, 44.40),
@@ -192,6 +199,13 @@ class _Share:
     after: datetime
     # When the plan began, which its months are counted from. None for those from the 1st.
     since: datetime | None
+    # Used by an account that was deleted this month and made again with the same mailbox.
+    papers_before: int = 0
+    usd_before: float = 0.0
+
+    @property
+    def free(self) -> bool:
+        return self.plan is PLANS["free"]
 
 
 async def _share(session: AsyncSession, user: User) -> _Share:
@@ -209,7 +223,18 @@ async def _share(session: AsyncSession, user: User) -> _Share:
     )
     team = found.first()
     if team is None:
-        return _Share(PLANS[user.plan], [user.id], *month_of(now, user.plan_since), user.plan_since)
+        share = _Share(
+            PLANS[user.plan], [user.id], *month_of(now, user.plan_since), user.plan_since
+        )
+        if share.free and user.mailbox:
+            before = await session.scalar(
+                select(UsedAllowance).where(
+                    UsedAllowance.mailbox == user.mailbox, UsedAllowance.until > now
+                )
+            )
+            if before is not None:
+                return replace(share, papers_before=before.papers, usd_before=before.usd)
+        return share
     team_id, since = team
     members = list(
         (
@@ -219,6 +244,26 @@ async def _share(session: AsyncSession, user: User) -> _Share:
     each = PLANS["enterprise"]
     plan = Plan(each.label, each.papers * len(members), each.budget_usd * len(members))
     return _Share(plan, members, *month_of(now, since), since)
+
+
+async def _used_of(session: AsyncSession, share: _Share) -> tuple[int, float]:
+    papers, spent = await _used(session, share.people, share.start)
+    return papers + share.papers_before, spent + share.usd_before
+
+
+async def remember_use(session: AsyncSession, user: User) -> None:
+    """Before an account is deleted: keep what it used of Free this month. Does not commit."""
+    await session.execute(
+        delete(UsedAllowance).where(UsedAllowance.until <= datetime.now(UTC)),
+    )
+    if user.mailbox is None:
+        return
+    share = await _share(session, user)
+    papers, spent = await _used_of(session, share)
+    if share.free and (papers or spent):
+        await session.merge(
+            UsedAllowance(mailbox=user.mailbox, papers=papers, usd=spent, until=share.after)
+        )
 
 
 async def this_month(session: AsyncSession) -> tuple[datetime, datetime | None]:
@@ -237,7 +282,7 @@ async def month_so_far(session: AsyncSession, settings: Settings) -> UsageOut:
     user = await session.get_one(User, viewer_id())
     share = await _share(session, user)
     plan = share.plan
-    papers, spent = await _used(session, share.people, share.start)
+    papers, spent = await _used_of(session, share)
     used = in_credits(spent)
     return UsageOut(
         people=len(share.people),
@@ -319,23 +364,28 @@ async def history(session: AsyncSession, offset: timedelta) -> HistoryOut:
     )
 
 
-async def draw_extra(session: AsyncSession, cost: float) -> None:
+async def settle(session: AsyncSession, cost: float) -> None:
     """Takes from the viewer's extra credits what a call, already added to this session, cost
-    beyond the plan. Two calls that end together wait for each other here, so that each counts
-    only its own part."""
+    beyond the plan, and counts the rest towards what Free may cost where nobody pays for it. Two
+    calls that end together wait for each other here, so that each counts only its own part."""
     user = await session.scalar(
         select(User)
         .where(User.id == viewer_id())
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if user is None or user.extra_credits <= 0:
+    if user is None:
         return
     share = await _share(session, user)
-    _, spent = await _used(session, share.people, share.start)
-    beyond = min(cost, spent - share.plan.budget_usd)
-    if beyond > 0:
-        user.extra_credits = max(user.extra_credits - beyond / CREDIT_USD, 0.0)
+    drawn = 0.0
+    if user.extra_credits > 0:
+        _, spent = await _used_of(session, share)
+        beyond = min(cost, spent - share.plan.budget_usd)
+        if beyond > 0:
+            drawn = min(beyond, user.extra_credits * CREDIT_USD)
+            user.extra_credits = max(user.extra_credits - beyond / CREDIT_USD, 0.0)
+    if share.plan.on_us and cost > drawn:
+        await add_free_use(session, cost - drawn)
 
 
 class PlanLimits:
@@ -344,6 +394,7 @@ class PlanLimits:
         self._sessions = sessions
         # Dollars set aside for calls still running, by person: a review makes several at once.
         self._held: defaultdict[str, float] = defaultdict(float)
+        self._paused_on: date | None = None
 
     async def allow(self, paper_id: str | None) -> Allowance | None:
         """Called before each AI call. Raises AILimitError when the plan is used up."""
@@ -353,7 +404,7 @@ class PlanLimits:
             user = await session.get_one(User, viewer_id())
             share = await _share(session, user)
             plan = share.plan
-            papers, spent = await _used(session, share.people, share.start)
+            papers, spent = await _used_of(session, share)
             renews = f"{share.after:%B} {share.after.day}"
             extra = user.extra_credits > 0
             if spent >= plan.budget_usd and not extra:
@@ -362,7 +413,16 @@ class PlanLimits:
                     f"{whose} used all {plan.credits:,} credits of the {plan.label} plan this "
                     f"month. They start again on {renews}. Your papers and notes stay open to you."
                 )
-            allowance = None if plan.finishes else self._allowance(user, plan, spent, renews)
+            pool = None
+            # Extra credits were given to this person, so they don't wait for the others.
+            if plan.on_us and not extra:
+                pool = await free_left(session, self._settings)
+                if pool.usd <= sum(self._held.values()):
+                    if self._paused_on != (today := datetime.now(UTC).date()):
+                        self._paused_on = today  # said once, not for everyone who asks
+                        logger.warning("free_plan.paused until %s", pool.again)
+                    raise AILimitError(pool.paused)
+            allowance = None if plan.finishes else self._allowance(user, plan, spent, renews, pool)
             if paper_id is None or await session.scalar(
                 select(PaperStart.id).where(PaperStart.paper_id == paper_id)
             ):
@@ -380,7 +440,9 @@ class PlanLimits:
                 await session.rollback()
         return allowance
 
-    def _allowance(self, user: User, plan: Plan, spent: float, renews: str) -> Allowance:
+    def _allowance(
+        self, user: User, plan: Plan, spent: float, renews: str, pool: FreeLeft | None
+    ) -> Allowance:
         left = max(plan.budget_usd - spent, 0.0) + user.extra_credits * CREDIT_USD
         user_id = user.id
         again = (
@@ -393,8 +455,15 @@ class PlanLimits:
             if self._held[user_id] < 1e-9:
                 del self._held[user_id]
 
+        def left_now() -> float:
+            own = left - self._held.get(user_id, 0.0)
+            # Only calls on Free are held.
+            return own if pool is None else min(own, pool.usd - sum(self._held.values()))
+
+        if pool is not None and pool.usd < left:
+            return Allowance(left_now, hold, stopped=pool.paused, too_few=pool.paused)
         return Allowance(
-            left=lambda: left - self._held.get(user_id, 0.0),
+            left=left_now,
             hold=hold,
             stopped=f"You ran out of credits partway, so the AI stopped here. {again}",
             too_few=f"You have too few credits left for this. {again}",

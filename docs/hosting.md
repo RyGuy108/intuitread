@@ -26,7 +26,8 @@ the app.
 
 On top of that: a domain (about $10 to $20 a year), an email service for invitations and forgotten
 passwords (many have a free tier; without one you pass links on by hand), and the AI. The AI costs
-the most, and it runs on your key: a person can cost up to the amount in the table below.
+the most, and it runs on your key: a person can cost up to the amount in the table below, and everyone
+on Free together up to $100 a month (see [Bots and the Free plan](#bots-and-the-free-plan)).
 
 ## Limits
 
@@ -148,6 +149,48 @@ the address was checked and Google runs it, as with Gmail; then Google opens it 
 With a mail server set (`SMTP_HOST`), a new account starts with a 6-digit code sent to its address, and
 so does a change of address. An invitation needs no code, as it was sent to the address already. The API
 doesn't start with `SIGN_UPS=open` and no mail server.
+
+## Bots and the Free plan
+
+One Free account can cost $2 a month, so the danger is someone with a thousand of them. On a hosted
+copy:
+
+- **All of Free together can cost $100 a month, and $20 of it in a day.** Then the AI stops for Free
+  until the next day or month, and paid plans go on. This holds however the accounts were made. Answers
+  being written at that moment are finished, so it can go a little over. The days are in UTC.
+- **One mailbox makes one Free account.** `ada+2@` and Gmail's `a.d.a@` count as `ada@`, throwaway
+  addresses are refused, and an account that is deleted and made again keeps what it had used.
+- **One network makes 30 new accounts a day.** A campus can share one address, so this is not lower.
+  It starts again when the API restarts.
+- An answer that someone starts and leaves is counted too, by an estimate.
+- The API doesn't start with a model whose price it doesn't know, as its cost would not count.
+
+People you invite with `app.invite` skip the mailbox and network limits. Change the numbers in `.env`
+(`0` pauses the AI on Free), then `prod up -d`:
+
+```bash
+FREE_MONTHLY_BUDGET_USD=100
+FREE_DAILY_BUDGET_USD=20
+SIGN_UPS_PER_NETWORK=30
+```
+
+To see what Free has cost and how many accounts are new:
+
+```bash
+prod exec backend python -m app.free_use
+```
+
+**A check for bots**, Cloudflare Turnstile, is off until it has its keys. Turn it on before setting
+`SIGN_UPS=open`. In the [Cloudflare dashboard](https://dash.cloudflare.com/?to=/:account/turnstile), add a
+widget of the type Managed with your domain as its hostname, and put its two keys in `.env`:
+
+```bash
+TURNSTILE_SITE_KEY=
+TURNSTILE_SECRET_KEY=
+```
+
+Someone who owns a domain can still make as many mailboxes as they like, slowly. The monthly limit is
+what stops them.
 
 ## Backups
 
