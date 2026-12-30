@@ -59,7 +59,7 @@ PLANS = {
     "plus": Plan("Plus", 30, 5.25, offered=False),
     "pro": Plan("Pro", 35, 11.65),
     "max": Plan("Max", 175, 55.00),
-    "enterprise": Plan("Enterprise", 100, 44.30),
+    "enterprise": Plan("Enterprise", 100, 41.70),
 }
 
 
