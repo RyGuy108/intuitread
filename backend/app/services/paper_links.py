@@ -15,13 +15,7 @@ from urllib.parse import unquote, urlsplit
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
-from app.services.pdf_text import (
-    MAX_SECONDS,
-    PDFIUM,
-    InvalidPdfError,
-    clean_pages,
-    time_limit,
-)
+from app.services.pdf_text import MAX_SECONDS, PDFIUM, clean_pages, open_pdf, time_limit
 
 MAX_LINKS = 60
 MAX_QUOTE = 300
@@ -152,15 +146,12 @@ def resource_at(url: str) -> Resource | None:
 def find_links(data: bytes) -> list[PaperLink]:
     """What a PDF links to: the authors' own first, then in page order, the references last."""
     with PDFIUM:
-        return _links(data)
+        return _find_links(data)
 
 
-def _links(data: bytes) -> list[PaperLink]:
+def _find_links(data: bytes) -> list[PaperLink]:
     in_time = time_limit(MAX_SECONDS)
-    try:
-        document = pdfium.PdfDocument(data)
-    except pdfium.PdfiumError as error:
-        raise InvalidPdfError("PDF could not be opened") from error
+    document = open_pdf(data)
     found: list[tuple[PaperLink, bool]] = []
     in_references = False
     try:

@@ -116,6 +116,19 @@ def test_a_click_writes_that_one_thing_at_the_readers_level(
     assert explainer.calls == ["guide", "summary"]
 
 
+def test_a_guide_does_not_wait_for_the_notes_of_other_papers(
+    client: TestClient, explainer: HeldExplainer
+) -> None:
+    explainer.hold_begin = True
+    papers = [_upload(client, number) for number in range(3)]
+    for paper in papers:  # each starts its notes, and only two are written at a time
+        client.post(f"/api/v1/papers/{paper}/chat", json={"question": "What is new?"})
+    _until(lambda: explainer.calls.count("map") == 2)
+    client.post(f"/api/v1/papers/{papers[2]}/prerequisites", json={})
+    assert "guide" in explainer.calls
+    explainer.hold_begin = False
+
+
 def test_the_step_a_write_has_reached_is_told(client: TestClient, explainer: HeldExplainer) -> None:
     paper_id = _upload(client)
     seen: list[str] = []

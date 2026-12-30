@@ -1,12 +1,14 @@
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
+import pytest
 
 from app.providers.arxiv import ArxivProvider
 from app.services.evidence_validator import validate_quotes
 from app.services.importer import LinkImporter
 from app.services.pdf_fetcher import PdfFetcher
-from app.services.pdf_text import clean_pages, extract_pdf, guess_title
+from app.services.pdf_text import InvalidPdfError, clean_pages, extract_pdf, guess_title
 from tests.pdf_factory import make_pdf
 
 STAMP = "arXiv:2608.00001v2 [cs.CL] 3 Aug 2026"
@@ -140,3 +142,19 @@ def test_the_same_words_with_and_without_a_power_mark_the_right_place() -> None:
     )
 
     assert "A code of 105 is not 10^5 and a code of 105." in page
+
+
+def test_a_pdf_with_stray_bytes_before_it_is_read() -> None:
+    assert extract_pdf(b"\r\n" + make_pdf([["A paper about reading"]])).pages
+
+
+def test_a_damaged_pdf_is_named_as_such() -> None:
+    with pytest.raises(InvalidPdfError, match="damaged"):
+        extract_pdf(b"%PDF-1.4\n")
+
+
+def test_pdfs_can_be_read_at_the_same_time() -> None:
+    data = make_pdf([[f"Line {n} of a page about reading"] * 20 for n in range(20)])
+    with ThreadPoolExecutor(4) as pool:
+        read = list(pool.map(extract_pdf, [data] * 12))
+    assert all(each == read[0] for each in read)

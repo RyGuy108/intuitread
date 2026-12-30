@@ -8,6 +8,7 @@ import httpx
 
 from app.domain.paper import PaperMetadata
 from app.providers.base import ProviderResponseError
+from app.services.pdf_text import looks_like_pdf
 
 PDF_LINK_MODES = {"imported_file", "imported_url"}
 MAX_REDIRECTS = 5
@@ -141,7 +142,7 @@ class ZoteroClient:
                 return None
             chunks.append(chunk)
         data = b"".join(chunks)
-        return data if data.startswith(b"%PDF") else None
+        return data if looks_like_pdf(data) else None
 
 
 def item_metadata(data: dict[str, Any]) -> PaperMetadata:

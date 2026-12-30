@@ -33,6 +33,7 @@ import { citationContext, citedEntries, type CitedPlace } from "@/lib/cited-pass
 import { connectionNote, type Selected } from "@/lib/connect";
 import { readPassageTarget } from "@/lib/passage-link";
 import { drawFirstPage } from "@/lib/first-page";
+import { isComposing } from "@/lib/composing";
 import { afterFirstPage, pauseDrawing } from "@/lib/draw-order";
 import { dropDraft, highlightDraft, marginDraft, readDraft } from "@/lib/drafts";
 import { answeredBy, hardHint, ownModelNotice } from "@/lib/model-choice";
@@ -82,6 +83,7 @@ import {
   type AskMode,
   type AskOptions,
   type ChatState,
+  type FailedTurn,
   type Dock,
   type PendingTurn,
   type Tab,
@@ -154,6 +156,7 @@ interface ExplainJob {
   question?: string;
 }
 
+const SUMMARY_NOT_SAVED = "Your summary is not saved yet, and is kept in this browser until it is.";
 const TEAM_REFRESH_MS = 30_000;
 
 /** 120%, or on a narrow window the largest size at which a Letter page (612 pt) fits its width. */
@@ -179,7 +182,7 @@ export function Reader({ paperId }: { paperId: string }) {
   const [tab, setTab] = useState<Tab>("overview");
   const [askMode, setAskMode] = useState<AskMode>("ask");
   const [figuresOpen, setFiguresOpen] = useState(false);
-  const [chat, setChat] = useState<ChatState>({ messages: [], queue: [], error: null, images: {} });
+  const [chat, setChat] = useState<ChatState>({ messages: [], queue: [], failed: [], images: {} });
   const [attached, setAttached] = useState<Attached | null>(null);
   const [snipChoice, setSnipChoice] = useState<SnipChoice | null>(null);
   // Where the pointer was let go, so the snip menu opens next to the box just drawn.
@@ -237,7 +240,7 @@ export function Reader({ paperId }: { paperId: string }) {
   const [connecting, setConnecting] = useState<(Selected & { segments: PageSegment[] }) | null>(null);
   const connectNote = useRef<{ of: Selected; highlight: Highlight } | null>(null);
   const [citing, setCiting] = useState<string[]>([]);
-  const [citeError, setCiteError] = useState<string | null>(null);
+  const [citeFailed, setCiteFailed] = useState<Array<{ question: string; reason: string }>>([]);
   const [aiStatus, setAiStatus] = useState<AIStatus | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
   const [openHighlight, setOpenHighlight] = useState<string | null>(null);
@@ -316,7 +319,7 @@ export function Reader({ paperId }: { paperId: string }) {
         const unsaved = highlightData.find((h) => readDraft(highlightDraft(h.id)) !== null);
         if (unsaved) setOpenHighlight(unsaved.id);
         setBacklinks(backlinkData);
-        setChat({ messages: chatData, queue: [], error: null, images: {} });
+        setChat({ messages: chatData, queue: [], failed: [], images: {} });
         // Mark it opened (In progress, for Continue reading) at the page it was left on.
         const page = Math.min(arrival.page ?? paperData.last_page ?? 1, Math.max(1, paperData.page_count));
         if (page > 1 || arrival.quote) setPendingPage(page);
@@ -519,6 +522,8 @@ export function Reader({ paperId }: { paperId: string }) {
   // Markdown memory file. They run one at a time, in order: anything sent while an answer is on
   // its way waits in a queue that the chat shows, and can be cancelled until it starts.
   const jobs = useRef<Array<{ id: string; run: () => Promise<void> }>>([]);
+  // Those that got no answer, to be tried again.
+  const failedJobs = useRef(new Map<string, () => Promise<void>>());
   const draining = useRef(false);
   const nextId = useRef(0);
   const [liveAnswer] = useState(() => new LiveAnswerStore());
@@ -531,7 +536,12 @@ export function Reader({ paperId }: { paperId: string }) {
       try {
         await job.run();
       } catch (caught) {
-        setChat((current) => ({ ...current, error: (caught as Error).message }));
+        failedJobs.current.set(job.id, job.run);
+        const reason = (caught as Error).message;
+        setChat((current) => {
+          const turn = current.queue.find((each) => each.id === job.id);
+          return turn ? { ...current, failed: [...current.failed, { ...turn, reason }] } : current;
+        });
       }
       jobs.current.shift();
       setChat((current) => ({ ...current, queue: current.queue.filter((turn) => turn.id !== job.id) }));
@@ -553,11 +563,29 @@ export function Reader({ paperId }: { paperId: string }) {
             (doing) => liveAnswer.set({ id, text: "", doing }),
           ),
       });
-      setChat((current) => ({ ...current, queue: [...current.queue, { ...turn, id }], error: null }));
+      setChat((current) => ({ ...current, queue: [...current.queue, { ...turn, id }] }));
       void drain();
     },
     [drain, liveAnswer],
   );
+
+  function dropFailed(id: string) {
+    failedJobs.current.delete(id);
+    setChat((current) => ({ ...current, failed: current.failed.filter((turn) => turn.id !== id) }));
+  }
+
+  function retryFailed(id: string) {
+    const run = failedJobs.current.get(id);
+    if (!run) return;
+    failedJobs.current.delete(id);
+    jobs.current.push({ id, run });
+    setChat((current) => ({
+      ...current,
+      queue: [...current.queue, ...current.failed.filter((turn): turn is FailedTurn => turn.id === id)],
+      failed: current.failed.filter((turn) => turn.id !== id),
+    }));
+    void drain();
+  }
 
   function cancelQueued(id: string) {
     // The first job is already on its way to the server; only waiting ones can be cancelled.
@@ -682,15 +710,19 @@ export function Reader({ paperId }: { paperId: string }) {
   // shortly before the model would forget it, so the next question is still quick and cheap.
   useEffect(() => keepWhileReading(() => void client.keepReady(paperId).catch(() => undefined)), [paperId]);
 
+  const dropCite = (question: string) => setCiteFailed((all) => all.filter((each) => each.question !== question));
+
   // Cite searches run side by side with the chat: they are quick and read nothing but the paper.
   function cite(question: string, fresh = false) {
-    setCiteError(null);
     setCiting((current) => [...current, question]);
     client
       .cite(paperId, question, fresh)
       .then(
         (added) => setChat((current) => ({ ...current, messages: [...current.messages, ...added] })),
-        (caught: Error) => setCiteError(caught.message),
+        (caught: Error) => {
+          dropCite(question);
+          setCiteFailed((all) => [...all, { question, reason: caught.message }]);
+        },
       )
       .finally(() =>
         setCiting((current) => {
@@ -1024,14 +1056,17 @@ export function Reader({ paperId }: { paperId: string }) {
   }
 
   const saveSummary = useCallback(
-    (summary: string) => {
-      // Keep it here at once: the panel reads it back when its tab is opened again, which can be
-      // before the server has answered.
-      setPaper((current) => (current ? { ...current, summary } : current));
+    (summary: string, retrying = false) => {
       return client.updatePaper(paperId, { summary }).then(
-        () => true,
+        () => {
+          // Only now: until then the panel has it from what is kept in the browser.
+          setPaper((current) => (current ? { ...current, summary } : current));
+          setError((current) => (current?.startsWith(SUMMARY_NOT_SAVED) ? null : current));
+          return true;
+        },
         (caught: Error) => {
-          setError(`Your summary was not saved: ${caught.message}`);
+          // Said once, not at every try.
+          if (!retrying) setError(`${SUMMARY_NOT_SAVED} ${caught.message}`);
           return false;
         },
       );
@@ -1078,7 +1113,7 @@ export function Reader({ paperId }: { paperId: string }) {
                 }
               }}
               onKeyDown={(event) => {
-                if (event.key === "Enter") event.currentTarget.blur();
+                if (event.key === "Enter" && !isComposing(event)) event.currentTarget.blur();
                 if (event.key === "Escape") setEditingTitle(false);
               }}
             />
@@ -1477,11 +1512,14 @@ export function Reader({ paperId }: { paperId: string }) {
           attachedImage={attached?.image ?? null}
           onClearAttached={() => setAttached(null)}
           citing={citing}
-          citeError={citeError}
+          citeFailed={citeFailed}
           onCite={cite}
+          onCiteDropped={dropCite}
           onFollowUp={followUp}
           onAsk={ask}
           onCancelQueued={cancelQueued}
+          onRetry={retryFailed}
+          onFailedDropped={dropFailed}
           onChangesUndone={changesUndone}
           ownModel={!!ownModel}
           answeredBy={answeredBy(aiStatus)}
@@ -1503,7 +1541,7 @@ export function Reader({ paperId }: { paperId: string }) {
               setChat((current) => ({
                 messages: [],
                 queue: current.queue.slice(0, 1),
-                error: null,
+                failed: [],
                 images: {},
               }));
             }, reportError)
@@ -1553,7 +1591,7 @@ export function Reader({ paperId }: { paperId: string }) {
         />
       )}
 
-      {snipChoice && (
+      {snipChoice && !figuresOpen && (
         <SnipMenu
           choice={snipChoice}
           onExplain={() => {

@@ -13,26 +13,52 @@ and 600 square degrees into "600 deg2". ``_with_powers`` writes those as "10^-21
 import asyncio
 import ctypes
 import re
+import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import cache
-from threading import Lock
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
 from app.domain.paper import PaperMetadata
 
-# pdfium keeps state that all its files share, so only one thread may be in it at a time.
-PDFIUM = Lock()
 # A long book takes about half a minute. A file can be made to take hours.
 MAX_SECONDS = 120.0
 
 
 class InvalidPdfError(ValueError):
     """Raised when uploaded bytes are not a readable PDF."""
+
+
+# pdfium can only be used by one thread at a time.
+PDFIUM = threading.Lock()
+
+
+def looks_like_pdf(data: bytes) -> bool:
+    """Whether a file is meant to be a PDF. Some have a few stray bytes before the first line, which
+    every PDF viewer passes over."""
+    return b"%PDF" in data[:1024]
+
+
+def open_pdf(data: bytes) -> pdfium.PdfDocument:
+    """Opens a PDF, saying in the reader's terms why it can't be. Hold ``PDFIUM`` meanwhile."""
+    if not looks_like_pdf(data):
+        raise InvalidPdfError("file is not a PDF")
+    try:
+        return pdfium.PdfDocument(data)
+    except pdfium.PdfiumError as error:
+        # The code alone can be that of an earlier file.
+        if error.err_code == pdfium_c.FPDF_ERR_PASSWORD and b"/Encrypt" in data:
+            raise InvalidPdfError(
+                "This PDF is locked with a password. Open it in a PDF viewer, print or export it "
+                "to a new PDF without one, and add that."
+            ) from error
+        raise InvalidPdfError(
+            "This PDF could not be opened. It may be damaged or only partly downloaded."
+        ) from error
 
 
 @dataclass(frozen=True)
@@ -79,7 +105,7 @@ _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\ufffe\uffff]")
 
 
 async def read_pdf(data: bytes) -> ExtractedPdf:
-    """``extract_pdf`` for the server, which goes on answering everything else meanwhile."""
+    """``extract_pdf`` in a thread: a long PDF takes seconds, and other requests go on meanwhile."""
     return await asyncio.to_thread(extract_pdf, data)
 
 
@@ -100,12 +126,7 @@ def extract_pdf(data: bytes) -> ExtractedPdf:
 
 
 def _extract(data: bytes, in_time: Callable[[], None]) -> ExtractedPdf:
-    if not data.startswith(b"%PDF"):
-        raise InvalidPdfError("file is not a PDF")
-    try:
-        document = pdfium.PdfDocument(data)
-    except pdfium.PdfiumError as error:
-        raise InvalidPdfError("PDF could not be opened") from error
+    document = open_pdf(data)
     heading: str | None = None
     try:
         pages: list[str] = []

@@ -9,6 +9,8 @@ from urllib.request import getproxies
 import httpcore
 import httpx
 
+from app.services.pdf_text import looks_like_pdf
+
 # doi.org, the publisher's resolver, a cookie check and a login check are common on the way.
 MAX_REDIRECTS = 8
 MAX_PAGE_BYTES = 3_000_000
@@ -123,7 +125,7 @@ class PdfFetcher:
 
     async def fetch(self, url: str) -> bytes:
         _, data = await self._download(url, self._max_bytes)
-        if not data.startswith(b"%PDF"):
+        if not looks_like_pdf(data):
             raise PdfDownloadError(
                 "that link did not return a PDF; download it and upload the file instead"
             )
