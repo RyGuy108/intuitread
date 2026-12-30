@@ -59,8 +59,8 @@ def test_plans_have_the_credits_their_budgets_pay_for() -> None:
         "free": 200,
         "plus": 525,
         "pro": 1165,
-        "max": 5500,
-        "enterprise": 3500,
+        "max": 4880,
+        "enterprise": 4170,
     }
     assert PLANS["max"].papers == 5 * PLANS["pro"].papers
 
