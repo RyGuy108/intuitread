@@ -239,7 +239,9 @@ _server: uvicorn.Server | None = None
 
 
 def stop_with_the_app() -> None:
-    sys.stdin.buffer.read()
+    # Not through sys.stdin, whose lock would crash Python if it ends while this waits.
+    while os.read(0, 1024):
+        pass
     if _server:
         _server.should_exit = True
     else:
