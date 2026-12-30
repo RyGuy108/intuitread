@@ -3,7 +3,7 @@
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFWorker } from "pdfjs-dist";
 
 import { PDF_FILES } from "./early";
-import { structurePage, toRawItems, type Block, type OutlineEntry } from "./structure";
+import { structurePages, toRawItems, type Block, type OutlineEntry, type RawItem } from "./structure";
 
 type PdfJs = typeof import("pdfjs-dist");
 
@@ -64,13 +64,13 @@ export async function opened(task: PDFDocumentLoadingTask): Promise<OpenedPdf> {
 
 /** Every page's text, grouped into reading blocks. */
 export async function readStructure(doc: PDFDocumentProxy, sizes: PageSize[]): Promise<Block[][]> {
-  const pages: Block[][] = [];
+  const pages: RawItem[][] = [];
   for (let number = 1; number <= doc.numPages; number += 1) {
     const page = await doc.getPage(number);
     const content = await page.getTextContent();
-    pages.push(structurePage(toRawItems(content.items, sizes[number - 1].height, page.getViewport({ scale: 1 }).transform)));
+    pages.push(toRawItems(content.items, sizes[number - 1].height, page.getViewport({ scale: 1 }).transform));
   }
-  return pages;
+  return structurePages(pages);
 }
 
 interface PdfOutlineNode {

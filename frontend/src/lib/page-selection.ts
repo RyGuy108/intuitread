@@ -2,6 +2,7 @@
 
 import type { Rect } from "./api";
 import { toPageRects } from "./geometry";
+import { joinLine } from "./line-ends";
 
 export interface PageSegment {
   page: number;
@@ -19,7 +20,8 @@ export interface PageSelection {
 /** Clean up text copied out of a PDF: rejoin hyphenated line breaks and collapse whitespace. */
 export function cleanText(text: string): string {
   return text
-    .replace(/-\n(\w)/g, "$1")
+    .split("\n")
+    .reduce((before, line) => joinLine(before, line))
     .replace(/\s+/g, " ")
     .trim();
 }
