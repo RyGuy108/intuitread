@@ -5,8 +5,13 @@ they do. A plan counts papers, meaning papers the AI works on for the first time
 (more questions, reviews, maps) uses credits, of which a plan has so many a month, so that no one
 person can run up a bill. Extra credits (app.add_credits) are used once the plan's are gone, for
 anything, and stay until they are used.
+
+A paid plan's month starts on the day and at the time the plan did, as that is when it is paid for:
+a month from the 1st would let someone use two months' credits on one payment. Free's starts on the
+1st.
 """
 
+from calendar import monthrange
 from collections import defaultdict
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
@@ -52,8 +57,8 @@ class Plan:
 PLANS = {
     "free": Plan("Free", 5, 2.00, finishes=False),
     "plus": Plan("Plus", 30, 5.25, offered=False),
-    "pro": Plan("Pro", 35, 9.10),
-    "max": Plan("Max", 175, 45.50),
+    "pro": Plan("Pro", 35, 11.65),
+    "max": Plan("Max", 175, 55.00),
     "enterprise": Plan("Enterprise", 100, 35.00),
 }
 
@@ -94,7 +99,7 @@ class DayUse(BaseModel):
 
 
 class MonthUse(BaseModel):
-    month: date  # its first day
+    month: date  # its first day, which is not the 1st on every plan
     credits: float
 
 
@@ -118,10 +123,34 @@ class HistoryOut(BaseModel):
     plans: list[PlanOut]
 
 
-def _month(now: datetime) -> tuple[datetime, datetime]:
-    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    after = start.replace(year=start.year + start.month // 12, month=start.month % 12 + 1)
-    return start, after
+def _months_on(since: datetime, months: int) -> datetime:
+    """So many months after this moment (or before it), on the same day, or on the last one of a
+    month that is too short for it."""
+    years, month = divmod(since.month - 1 + months, 12)
+    year = since.year + years
+    day = min(since.day, monthrange(year, month + 1)[1])
+    return since.replace(year=year, month=month + 1, day=day)
+
+
+def month_of(now: datetime, since: datetime | None = None) -> tuple[datetime, datetime]:
+    """When the month that now is in began and ends, for a plan that began at ``since``. Each is
+    counted from there, so that a plan from the 31st is back on the 31st after a short month."""
+    since = since or now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    months = (now.year - since.year) * 12 + now.month - since.month
+    if _months_on(since, months) > now:
+        months -= 1
+    return _months_on(since, months), _months_on(since, months + 1)
+
+
+def change_plan(user: User, plan: str, now: datetime) -> None:
+    """Puts someone on another plan. Going from Free to a paid one starts a month, with all of its
+    credits. Between paid ones the month goes on and what was used in it still counts, so that
+    nobody gets a second set for one payment."""
+    if plan == "free":
+        user.plan_since = None
+    elif user.plan == "free":
+        user.plan_since = now
+    user.plan = plan
 
 
 # The tables themselves, as a team's use is more than the viewer's own (app.db.access).
@@ -130,10 +159,9 @@ _CALLS: Table = AICall.__table__  # type: ignore[assignment]
 
 
 async def papers_used(
-    session: AsyncSession, user_ids: Collection[str], since: datetime | None = None
+    session: AsyncSession, user_ids: Collection[str], since: datetime
 ) -> dict[str, int]:
-    """How many papers the AI took on for each of these people, this month."""
-    since = since or _month(datetime.now(UTC))[0]
+    """How many papers the AI took on for each of these people since then."""
     rows = await session.execute(
         select(_STARTS.c.user_id, func.count())
         .where(_STARTS.c.user_id.in_(user_ids), _STARTS.c.created_at >= since)
@@ -154,40 +182,65 @@ async def _used(
     return sum(papers.values()), spent or 0.0
 
 
-async def _allowance(session: AsyncSession, user: User) -> tuple[Plan, list[str]]:
-    """What someone may use, and with whom they share it. A team whose owner is on Enterprise
-    has one allowance together: so much for each member, whoever uses it."""
+@dataclass(frozen=True)
+class _Share:
+    """What someone may use this month, and with whom they share it."""
+
+    plan: Plan
+    people: list[str]
+    start: datetime
+    after: datetime
+    # When the plan began, which its months are counted from. None for those from the 1st.
+    since: datetime | None
+
+
+async def _share(session: AsyncSession, user: User) -> _Share:
+    """A team whose owner is on Enterprise has one allowance together: so much for each member,
+    whoever uses it, in the months of the owner's plan."""
+    now = datetime.now(UTC)
     owner, me = aliased(TeamMember), aliased(TeamMember)
-    team_id = await session.scalar(
-        select(me.team_id)
+    found = await session.execute(
+        select(me.team_id, User.plan_since)
         .join(owner, owner.team_id == me.team_id)
         .join(User, User.id == owner.user_id)
         .where(me.user_id == user.id, owner.role == "owner", User.plan == "enterprise")
-        .order_by(me.joined_at, me.team_id)
+        .order_by(me.joined_at, me.team_id, owner.joined_at, owner.user_id)
         .limit(1)
     )
-    if team_id is None:
-        return PLANS[user.plan], [user.id]
+    team = found.first()
+    if team is None:
+        return _Share(PLANS[user.plan], [user.id], *month_of(now, user.plan_since), user.plan_since)
+    team_id, since = team
     members = list(
         (
             await session.scalars(select(TeamMember.user_id).where(TeamMember.team_id == team_id))
         ).all()
     )
     each = PLANS["enterprise"]
-    return Plan(each.label, each.papers * len(members), each.budget_usd * len(members)), members
+    plan = Plan(each.label, each.papers * len(members), each.budget_usd * len(members))
+    return _Share(plan, members, *month_of(now, since), since)
+
+
+async def this_month(session: AsyncSession) -> tuple[datetime, datetime | None]:
+    """When the viewer's month began, and the plan that it is counted from."""
+    user = await session.get(User, viewer_id())
+    if user is None:
+        return month_of(datetime.now(UTC))[0], None
+    share = await _share(session, user)
+    return share.start, share.since
 
 
 async def month_so_far(session: AsyncSession, settings: Settings) -> UsageOut:
-    start, after = _month(datetime.now(UTC))
     if not settings.in_production:
-        papers, spent = await _used(session, [viewer_id()], start)
+        papers, spent = await _used(session, [viewer_id()], (await this_month(session))[0])
         return UsageOut(papers=papers, used=in_credits(spent), usd_per_credit=CREDIT_USD)
     user = await session.get_one(User, viewer_id())
-    plan, together = await _allowance(session, user)
-    papers, spent = await _used(session, together, start)
+    share = await _share(session, user)
+    plan = share.plan
+    papers, spent = await _used(session, share.people, share.start)
     used = in_credits(spent)
     return UsageOut(
-        people=len(together),
+        people=len(share.people),
         papers=papers,
         used=used,
         plan=plan.label,
@@ -195,7 +248,7 @@ async def month_so_far(session: AsyncSession, settings: Settings) -> UsageOut:
         included=plan.credits,
         extra=round(user.extra_credits, 2),
         left=round(max(plan.credits - used, 0) + user.extra_credits, 2),
-        renews_at=after,
+        renews_at=share.after,
     )
 
 
@@ -205,8 +258,7 @@ def _most_first[K](spent: Mapping[K, float]) -> list[tuple[K, float]]:
 
 async def history(session: AsyncSession, offset: timedelta) -> HistoryOut:
     """``offset`` is how far the viewer's clock is from UTC, so that a day is a day of theirs."""
-    now = datetime.now(UTC)
-    start, _ = _month(now)
+    start, since = await this_month(session)
     calls = await session.execute(
         select(AICall.task, AICall.paper_id, AICall.created_at, AICall.cost_usd).where(
             AICall.created_at >= start
@@ -238,7 +290,7 @@ async def history(session: AsyncSession, offset: timedelta) -> HistoryOut:
     months = [MonthUse(month=start.date(), credits=in_credits(sum(tasks.values())))]
     before = start
     for _ in range(MONTHS - 1):
-        until, before = before, _month(before - timedelta(days=1))[0]
+        until, before = before, month_of(before - timedelta(microseconds=1), since)[0]
         spent = await session.scalar(
             select(func.sum(AICall.cost_usd)).where(
                 AICall.created_at >= before, AICall.created_at < until
@@ -279,9 +331,9 @@ async def draw_extra(session: AsyncSession, cost: float) -> None:
     )
     if user is None or user.extra_credits <= 0:
         return
-    plan, together = await _allowance(session, user)
-    _, spent = await _used(session, together, _month(datetime.now(UTC))[0])
-    beyond = min(cost, spent - plan.budget_usd)
+    share = await _share(session, user)
+    _, spent = await _used(session, share.people, share.start)
+    beyond = min(cost, spent - share.plan.budget_usd)
     if beyond > 0:
         user.extra_credits = max(user.extra_credits - beyond / CREDIT_USD, 0.0)
 
@@ -299,13 +351,13 @@ class PlanLimits:
             return None
         async with self._sessions() as session:
             user = await session.get_one(User, viewer_id())
-            plan, together = await _allowance(session, user)
-            start, after = _month(datetime.now(UTC))
-            papers, spent = await _used(session, together, start)
-            renews = f"{after:%B} {after.day}"
+            share = await _share(session, user)
+            plan = share.plan
+            papers, spent = await _used(session, share.people, share.start)
+            renews = f"{share.after:%B} {share.after.day}"
             extra = user.extra_credits > 0
             if spent >= plan.budget_usd and not extra:
-                whose = "Your team has" if len(together) > 1 else "You have"
+                whose = "Your team has" if len(share.people) > 1 else "You have"
                 raise AILimitError(
                     f"{whose} used all {plan.credits:,} credits of the {plan.label} plan this "
                     f"month. They start again on {renews}. Your papers and notes stay open to you."

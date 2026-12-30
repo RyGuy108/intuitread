@@ -2,13 +2,17 @@
 
 import asyncio
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import AppEnvironment
+from app.core.viewer import acting_as
+from app.db.models import User
 from app.domain.paper import PaperMetadata
+from app.services.plans import change_plan, this_month
 from tests.conftest import wait_for_details
 from tests.test_accounts import ADA, API, BO, sign_in, sign_up, upload
 from tests.test_hosting import put_on_plan
@@ -341,3 +345,27 @@ def test_a_team_on_enterprise_shares_its_allowance(client: TestClient, ask: Ask,
         f"{API}/account/usage", headers={"Cookie": f"intuitread_session={token}"}
     ).json()
     assert (usage["plan"], usage["papers_included"], usage["people"]) == ("Enterprise", 200, 2)
+
+
+def test_a_team_on_enterprise_has_the_months_of_its_owners_plan(
+    client: TestClient, ask: Ask, lab: Json
+) -> None:
+    state = client.app.state  # type: ignore[attr-defined]
+    joined = datetime.now(UTC) - timedelta(days=10)
+
+    async def change() -> None:
+        async with state.session_factory() as session:
+            change_plan(await session.get_one(User, lab["ada"]), "enterprise", joined)
+            change_plan(await session.get_one(User, lab["bo"]), "pro", joined - timedelta(days=3))
+            await session.commit()
+
+    async def shares() -> list[datetime]:
+        async with state.session_factory() as session:
+            found = []
+            for user_id in (lab["ada"], lab["bo"]):
+                with acting_as(user_id):
+                    found.append((await this_month(session))[0])
+            return found
+
+    asyncio.run(change())
+    assert asyncio.run(shares()) == [joined, joined]

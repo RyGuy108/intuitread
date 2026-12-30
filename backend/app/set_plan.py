@@ -5,33 +5,35 @@ docker compose exec backend python -m app.set_plan you@example.com pro
 
 import asyncio
 import sys
+from datetime import UTC, datetime
 
-from sqlalchemy import update
+from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.db.models import User
 from app.db.session import create_engine, create_session_factory
-from app.services.plans import PLANS
+from app.services.plans import PLANS, change_plan, month_of
 
 
 async def main(email: str, plan: str) -> int:
     engine = create_engine(get_settings().database_url)
     async with create_session_factory(engine)() as session:
-        found = await session.scalar(
-            update(User)
-            .where(User.email == email.strip().lower())
-            .values(plan=plan)
-            .returning(User.id)
+        now = datetime.now(UTC)
+        user = await session.scalar(
+            select(User).where(User.email == email.strip().lower()).with_for_update()
         )
-        await session.commit()
+        if user is not None:
+            change_plan(user, plan, now)
+            renews = month_of(now, user.plan_since)[1]
+            await session.commit()
     await engine.dispose()
-    if found is None:
+    if user is None:
         print(f"There is no account with the email {email}.", file=sys.stderr)
         return 1
     chosen = PLANS[plan]
     print(
         f"{email} is on {chosen.label}: {chosen.papers} papers and {chosen.credits:,} credits "
-        "a month."
+        f"a month, which start again on {renews:%B} {renews.day}."
     )
     return 0
 

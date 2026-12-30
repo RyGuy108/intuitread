@@ -17,7 +17,7 @@ from app.ai.pricing import Tokens
 from app.core.viewer import LOCAL_USER_ID, acting_as
 from app.db.models import AICall, User
 from app.services.ai_costs import CostLog
-from app.services.plans import PLANS, PlanLimits
+from app.services.plans import PLANS, PlanLimits, change_plan, month_of
 from tests.test_accounts import ADA, API
 from tests.test_ai_costs import PAPER, SONNET, FakeClaude, _paper, _usage
 from tests.test_hosting import on_plan, put_on_plan
@@ -58,11 +58,10 @@ def test_plans_have_the_credits_their_budgets_pay_for() -> None:
     assert {name: plan.credits for name, plan in PLANS.items()} == {
         "free": 200,
         "plus": 525,
-        "pro": 910,
-        "max": 4550,
+        "pro": 1165,
+        "max": 5500,
         "enterprise": 3500,
     }
-    assert PLANS["max"].credits == 5 * PLANS["pro"].credits
     assert PLANS["max"].papers == 5 * PLANS["pro"].papers
 
 
@@ -275,3 +274,123 @@ def test_free_cannot_leave_more_for_the_night_than_it_can_pay_for(
         assert not claude.calls
 
     _run(user_id, work)
+
+
+def _day(text: str) -> datetime:
+    return datetime.fromisoformat(text).replace(tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("since", "now", "start", "after"),
+    [
+        (None, "2027-02-10T08:00", "2027-02-01", "2027-03-01"),
+        (None, "2026-12-31T23:59", "2026-12-01", "2027-01-01"),
+        # Up to the minute it was paid for, it is still the month before.
+        ("2027-01-15T10:30", "2027-02-15T10:29", "2027-01-15T10:30", "2027-02-15T10:30"),
+        ("2027-01-15T10:30", "2027-02-15T10:30", "2027-02-15T10:30", "2027-03-15T10:30"),
+        # From the 31st: the last day of a short month, and the 31st again after it.
+        ("2027-01-31", "2027-02-27", "2027-01-31", "2027-02-28"),
+        ("2027-01-31", "2027-02-28", "2027-02-28", "2027-03-31"),
+        ("2027-01-31", "2027-04-02", "2027-03-31", "2027-04-30"),
+        ("2027-10-31", "2028-02-29", "2028-02-29", "2028-03-31"),
+        # A yearly plan has months too.
+        ("2027-06-20", "2028-05-25", "2028-05-20", "2028-06-20"),
+    ],
+)
+def test_a_month_is_counted_from_the_day_the_plan_began(
+    since: str | None, now: str, start: str, after: str
+) -> None:
+    assert month_of(_day(now), since and _day(since)) == (_day(start), _day(after))
+
+
+def _change(client: TestClient, user_id: str, plan: str, now: datetime) -> None:
+    async def change() -> None:
+        async with client.app.state.session_factory() as session:  # type: ignore[attr-defined]
+            change_plan(await session.get_one(User, user_id), plan, now)
+            await session.commit()
+
+    asyncio.run(change())
+
+
+def _calls_were_at(client: TestClient, moment: datetime) -> None:
+    async def move() -> None:
+        async with client.app.state.session_factory() as session:  # type: ignore[attr-defined]
+            await session.execute(update(AICall).values(created_at=moment))
+            await session.commit()
+
+    asyncio.run(move())
+
+
+def test_one_payment_gives_one_set_of_credits(client: TestClient) -> None:
+    limits, user_id = on_plan(client, "free")
+    log = CostLog(client.app.state.session_factory)  # type: ignore[attr-defined]
+    signed = _signed(client)
+    now = datetime.now(UTC)
+
+    def usage() -> dict[str, Any]:
+        found = client.get(f"{API}/account/usage", headers=signed).json()
+        return {key: found[key] for key in ("plan", "used", "papers")} | {
+            "renews": datetime.fromisoformat(found["renews_at"])
+        }
+
+    async def use() -> None:
+        await limits.allow("paper")
+        await log.record(_use(150))
+
+    # Free's use is not taken from the plan that is paid for.
+    _run(user_id, use)
+    _calls_were_at(client, now - timedelta(minutes=1))
+    joined = now - timedelta(seconds=30)
+    _change(client, user_id, "pro", joined)
+    assert usage()["used"] == 0
+    assert usage()["renews"] == month_of(now, joined)[1]
+
+    # Another paid plan goes on with the same month and what was used in it.
+    _run(user_id, use)
+    _change(client, user_id, "max", now)
+    assert usage() == {"plan": "Max", "used": 150, "papers": 1, "renews": month_of(now, joined)[1]}
+    _change(client, user_id, "max", now)
+    assert usage()["used"] == 150
+    # Back on Free, what was used this month counts there too.
+    _change(client, user_id, "free", now)
+    assert usage()["renews"] == month_of(now)[1]
+
+
+def test_credits_start_again_a_month_after_the_plan_began_and_not_on_the_1st(
+    client: TestClient,
+) -> None:
+    limits, user_id = on_plan(client, "free")
+    log = CostLog(client.app.state.session_factory)  # type: ignore[attr-defined]
+    signed = _signed(client)
+    now = datetime.now(UTC)
+
+    def left() -> float:
+        found = client.get(f"{API}/account/usage", headers=signed).json()
+        return float(found["left"])
+
+    async def use_all() -> None:
+        await log.record(_use(1165))
+
+    async def refused() -> None:
+        with pytest.raises(AILimitError, match="start again on"):
+            await limits.allow("paper")
+
+    async def allowed() -> None:
+        await limits.allow("paper")
+
+    # Joined 20 days ago: whatever the calendar says, it is still the month that was paid for.
+    _change(client, user_id, "pro", now - timedelta(days=20))
+    _run(user_id, use_all)
+    _calls_were_at(client, now - timedelta(days=19))
+    assert left() == 0
+    _run(user_id, refused)
+    # Once a month has passed there is a new set.
+    _change(client, user_id, "free", now)
+    _change(client, user_id, "pro", now - timedelta(days=40))
+    _calls_were_at(client, now - timedelta(days=39))
+    assert left() == 1165
+    _run(user_id, allowed)
+    found = client.get(f"{API}/account/usage/history", headers=signed).json()
+    assert [month["credits"] for month in found["months"][:3]] == [0, 1165, 0]
+    began = month_of(now, now - timedelta(days=40))[0]
+    assert found["months"][0]["month"] == f"{began:%Y-%m-%d}"
