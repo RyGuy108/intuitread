@@ -39,7 +39,7 @@ in dollars; one credit is one cent of what the AI costs you.
 | Free | 5 | 200 | $2.00 |
 | Pro | 35 | 1,165 | $11.65 |
 | Max | 175 | 5,500 | $55.00 |
-| Enterprise | 100 | 3,500 | $35.00 |
+| Enterprise | 100 | 3,760 | $37.60 |
 
 Accounts put on Plus before it was dropped keep its 30 papers and 525 credits ($5.25).
 
