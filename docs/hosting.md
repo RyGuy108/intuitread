@@ -107,6 +107,40 @@ OpenAI too, as the last safeguard.
 The API refuses to start when a setting would leave it open, and says which one. To update: `git
 pull`, then `prod up -d --build`. The database is brought up to date when the API starts.
 
+## Sign in with Google
+
+"Continue with Google" appears once IntuitRead has the two keys Google gives an app. It is free. In the
+[Google Auth Platform](https://console.cloud.google.com/auth/overview):
+
+1. Press **Get started**: the name IntuitRead, your email address, and **External** as the audience, so
+   that any Google account can sign in.
+2. Under **Clients**, create a client of the type **Web application**. Under **Authorized redirect
+   URIs** add the address of your copy, exactly:
+
+   - on a server: `https://read.example.org/api/v1/account/google/answer`, with your domain
+   - on your own computer: `http://localhost:8000/api/v1/account/google/answer`
+
+3. Put the client ID and the client secret in `.env`, next to `docker-compose.yml` on your computer or
+   in `/opt/intuitread` on the server. They never go into the repository or a chat.
+
+   ```bash
+   GOOGLE_CLIENT_ID=
+   GOOGLE_CLIENT_SECRET=
+   ```
+
+4. Start IntuitRead again: `docker compose up -d`, or `prod up -d` on the server.
+5. Under **Audience**, press **Publish app**. Until then only the test users listed there can sign in.
+
+IntuitRead asks Google only for a name and an email address, and keeps no access to the account. Someone
+who has an account with the same address and a password connects Google in Account settings, unless
+the address was checked and Google runs it, as with Gmail; then Google opens it directly.
+
+## Checking email addresses
+
+With a mail server set (`SMTP_HOST`), a new account starts with a 6-digit code sent to its address, and
+so does a change of address. An invitation needs no code, as it was sent to the address already. The API
+doesn't start with `SIGN_UPS=open` and no mail server.
+
 ## Backups
 
 `scripts/backup.sh /backups` saves the database and the PDFs. The install script runs it every night
@@ -124,8 +158,6 @@ prod restart backend
 - Payments, and plans that follow from them.
 - Terms of use and a privacy policy, including what is sent to the AI provider, and a way to report
   papers that shouldn't be there.
-- Checking that an email address belongs to whoever signs up with it. Keep `SIGN_UPS=invited` until
-  then: an invitation reaches only its address.
 - A limit on how much disk one person can fill.
 - Moving a library from your own computer to the hosted copy.
 - ChatGPT plan sign-in works only on people's own computers, under OpenAI's rules.

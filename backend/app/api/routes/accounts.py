@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta
 from typing import Annotated
+from urllib.parse import unquote
 
 from fastapi import (
     APIRouter,
@@ -20,6 +21,7 @@ from app.api.deps import SessionDep
 from app.api.discard import discard_account
 from app.api.schemas import ORM, Name
 from app.api.security import (
+    NOTICE_COOKIE,
     SESSION_COOKIE,
     AccountsDep,
     PersonDep,
@@ -34,10 +36,13 @@ from app.services.accounts import (
     SIGNED_IN_FOR,
     AccountError,
     Accounts,
+    OpenBrowser,
+    SentCode,
     TooManyTriesError,
     WrongPasswordError,
 )
-from app.services.mailer import Mailer, reset_mail
+from app.services.browser_name import browser_name
+from app.services.mailer import Mailer, code_mail, email_changed_mail, reset_mail
 from app.services.plans import HistoryOut, UsageOut, history, month_so_far
 from app.services.teams import is_last_owner
 
@@ -52,6 +57,10 @@ class PersonOut(ORM):
     id: str
     name: str
     email: str | None
+    # False for someone who only signs in with Google.
+    has_password: bool = True
+    # The address of the Google account they can sign in with.
+    google: str | None = None
 
 
 class AccountOut(BaseModel):
@@ -70,6 +79,12 @@ class AccountOut(BaseModel):
     invited_only: bool = False
     # A link for a forgotten password can be emailed.
     sends_mail: bool = False
+    # People can sign in with Google.
+    google: bool = False
+    # A code was sent to the address given. Goes back with it to /account/email-check.
+    email_check: str | None = None
+    # How it went with Google, told once to the page that opens after.
+    notice: str | None = None
 
 
 class SignUpIn(BaseModel):
@@ -90,12 +105,28 @@ class NameIn(BaseModel):
 
 
 class PasswordIn(BaseModel):
-    current: Password
+    current: Password = ""
     new: Password
 
 
 class ConfirmIn(BaseModel):
-    password: Password
+    # Empty from someone who has none.
+    password: Password = ""
+
+
+class EmailIn(ConfirmIn):
+    email: Email
+
+
+class CodeIn(BaseModel):
+    ticket: Annotated[str, Field(max_length=200)]
+    code: Annotated[str, Field(max_length=20)]
+
+
+class BrowserOut(ORM):
+    name: str
+    last_used: datetime
+    this_one: bool
 
 
 class ResetIn(BaseModel):
@@ -135,7 +166,7 @@ class NewKeyOut(KeyOut):
     secret: str
 
 
-def _failed(error: AccountError) -> HTTPException:
+def failed(error: AccountError) -> HTTPException:
     code = status.HTTP_422_UNPROCESSABLE_CONTENT
     if isinstance(error, TooManyTriesError):
         code = status.HTTP_429_TOO_MANY_REQUESTS
@@ -144,8 +175,25 @@ def _failed(error: AccountError) -> HTTPException:
     return HTTPException(code, str(error))
 
 
-def _address(request: Request) -> str:
+def visitor(request: Request) -> str:
     return request.client.host if request.client else ""
+
+
+async def let_in(
+    request: Request, response: Response, session: SessionDep, accounts: Accounts, user: User
+) -> None:
+    """Sign this browser in."""
+    token = await accounts.start(session, user, browser_name(request.headers.get("user-agent")))
+    _remember(request, response, token)
+
+
+async def _send_code(request: Request, sent: SentCode) -> None:
+    mailer: Mailer = request.app.state.mailer
+    if not await mailer.send(*code_mail(sent.email, sent.code)):
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "The email with your code could not be sent. Try again in a while.",
+        )
 
 
 def _remember(request: Request, response: Response, token: str) -> None:
@@ -160,19 +208,30 @@ def _remember(request: Request, response: Response, token: str) -> None:
     )
 
 
-async def _state(
+async def account_state(
     request: Request, session: SessionDep, accounts: Accounts, user: User | None
 ) -> AccountOut:
     settings: Settings = request.app.state.settings
     on = await accounts.on()
+    person = None
+    if user:
+        google = await accounts.google_account(session, user)
+        person = PersonOut(
+            id=user.id,
+            name=user.name,
+            email=user.email,
+            has_password=user.password_hash is not None,
+            google=google.email if google else None,
+        )
     return AccountOut(
         on=on,
         owner=not on or (user is not None and user.id == LOCAL_USER_ID),
-        user=PersonOut.model_validate(user) if user else None,
+        user=person,
         available=settings.accounts is not AccountsMode.OFF,
         takes_over=user is None and await accounts.takes_over(session),
         invited_only=settings.sign_ups is SignUps.INVITED,
         sends_mail=request.app.state.mailer.on,
+        google=request.app.state.google.on,
         can_turn_off=user is not None and await accounts.can_turn_off(session, user),
     )
 
@@ -187,7 +246,11 @@ async def account(
     token = request.cookies.get(SESSION_COOKIE)
     if user and token and await accounts.renew(session, token):
         _remember(request, response, token)
-    return await _state(request, session, accounts, user)
+    state = await account_state(request, session, accounts, user)
+    if notice := request.cookies.get(NOTICE_COOKIE):
+        state.notice = unquote(notice)
+        response.delete_cookie(NOTICE_COOKIE)
+    return state
 
 
 @router.post("/sign-up", response_model=AccountOut, status_code=status.HTTP_201_CREATED)
@@ -199,21 +262,93 @@ async def sign_up(
     accounts: AccountsDep,
 ) -> AccountOut:
     """Make an account and sign in with it. On someone's own computer, the first account made
-    gets the library that is there, and from then on people have to sign in."""
+    gets the library that is there, and from then on people have to sign in. Where email can be
+    sent, a code goes to the address first (/email-check)."""
     check_origin(request)
     try:
-        user = await accounts.sign_up(
+        made = await accounts.sign_up(
             session,
             payload.name,
             payload.email,
             payload.password,
-            _address(request),
+            visitor(request),
             payload.invitation,
+            check_email=request.app.state.mailer.on,
         )
     except AccountError as error:
-        raise _failed(error) from error
-    _remember(request, response, await accounts.start(session, user))
-    return await _state(request, session, accounts, user)
+        raise failed(error) from error
+    if isinstance(made, SentCode):
+        await _send_code(request, made)
+        response.status_code = status.HTTP_202_ACCEPTED
+        state = await account_state(request, session, accounts, None)
+        return state.model_copy(update={"email_check": made.ticket})
+    await let_in(request, response, session, accounts, made)
+    return await account_state(request, session, accounts, made)
+
+
+@router.post("/email-check", response_model=AccountOut)
+async def check_email(
+    payload: CodeIn,
+    request: Request,
+    response: Response,
+    later: BackgroundTasks,
+    session: SessionDep,
+    accounts: AccountsDep,
+) -> AccountOut:
+    """Make the account, or change the address, that a code was sent for."""
+    check_origin(request)
+    viewer = await browser_user(request, accounts, session)
+    old = viewer.email if viewer else None
+    try:
+        user = await accounts.finish_email_check(
+            session, payload.ticket, payload.code, visitor(request), viewer
+        )
+    except AccountError as error:
+        raise failed(error) from error
+    if viewer is None or user.id != viewer.id:
+        await let_in(request, response, session, accounts, user)
+    elif old and user.email:
+        later.add_task(request.app.state.mailer.send, *email_changed_mail(old, user.email))
+    return await account_state(request, session, accounts, user)
+
+
+@router.post("/email", response_model=AccountOut)
+async def change_email(
+    payload: EmailIn,
+    request: Request,
+    session: SessionDep,
+    accounts: AccountsDep,
+    user: PersonDep,
+) -> AccountOut:
+    """Change the address someone signs in with. Where email can be sent, a code goes to the new
+    one first (/email-check)."""
+    try:
+        await accounts.confirm(session, user, payload.password, request.cookies.get(SESSION_COOKIE))
+        sent = await accounts.change_email(
+            session, user, payload.email, check_email=request.app.state.mailer.on
+        )
+    except AccountError as error:
+        raise failed(error) from error
+    if sent:
+        await _send_code(request, sent)
+    state = await account_state(request, session, accounts, user)
+    return state.model_copy(update={"email_check": sent.ticket if sent else None})
+
+
+@router.get("/browsers", response_model=list[BrowserOut])
+async def browsers(
+    request: Request, session: SessionDep, accounts: AccountsDep, user: PersonDep
+) -> list[OpenBrowser]:
+    """Where someone is signed in."""
+    return await accounts.browsers(session, user, request.cookies[SESSION_COOKIE])
+
+
+@router.post("/sign-out-others", status_code=status.HTTP_204_NO_CONTENT)
+async def sign_out_others(
+    request: Request, session: SessionDep, accounts: AccountsDep, user: PersonDep
+) -> Response:
+    await accounts.sign_out_others(session, user, request.cookies[SESSION_COOKIE])
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/sign-in", response_model=AccountOut)
@@ -227,12 +362,12 @@ async def sign_in(
     check_origin(request)
     try:
         user = await accounts.check_password(
-            session, payload.email, payload.password, _address(request)
+            session, payload.email, payload.password, visitor(request)
         )
     except AccountError as error:
-        raise _failed(error) from error
-    _remember(request, response, await accounts.start(session, user))
-    return await _state(request, session, accounts, user)
+        raise failed(error) from error
+    await let_in(request, response, session, accounts, user)
+    return await account_state(request, session, accounts, user)
 
 
 @router.post("/sign-out", status_code=status.HTTP_204_NO_CONTENT)
@@ -277,9 +412,9 @@ async def forgot_password(
     if not mailer.on:
         raise HTTPException(status.HTTP_409_CONFLICT, "this server sends no email")
     try:
-        accounts.count_reset(payload.email, _address(request))
+        accounts.count_reset(payload.email, visitor(request))
     except AccountError as error:
-        raise _failed(error) from error
+        raise failed(error) from error
     made = await accounts.start_reset(session, payload.email)
     if made and made[0].email:
         settings: Settings = request.app.state.settings
@@ -315,9 +450,9 @@ async def reset_password(
     try:
         user = await accounts.finish_reset(session, payload.token, payload.password)
     except AccountError as error:
-        raise _failed(error) from error
-    _remember(request, response, await accounts.start(session, user))
-    return await _state(request, session, accounts, user)
+        raise failed(error) from error
+    await let_in(request, response, session, accounts, user)
+    return await account_state(request, session, accounts, user)
 
 
 @router.patch("", response_model=AccountOut)
@@ -326,7 +461,7 @@ async def rename(
 ) -> AccountOut:
     user.name = payload.name
     await session.commit()
-    return await _state(request, session, accounts, user)
+    return await account_state(request, session, accounts, user)
 
 
 @router.post("/password", status_code=status.HTTP_204_NO_CONTENT)
@@ -339,26 +474,30 @@ async def change_password(
 ) -> Response:
     """Set a new password. Signs out every other browser."""
     try:
-        await accounts.confirm(user, payload.current)
+        await accounts.confirm(session, user, payload.current, request.cookies.get(SESSION_COOKIE))
         await accounts.set_password(
             session, user, payload.new, keep=request.cookies.get(SESSION_COOKIE)
         )
     except AccountError as error:
-        raise _failed(error) from error
+        raise failed(error) from error
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/turn-off", status_code=status.HTTP_204_NO_CONTENT)
 async def turn_off(
-    payload: ConfirmIn, session: SessionDep, accounts: AccountsDep, user: PersonDep
+    payload: ConfirmIn,
+    request: Request,
+    session: SessionDep,
+    accounts: AccountsDep,
+    user: PersonDep,
 ) -> Response:
     """Go back to using the app on one's own computer without an account. The library stays."""
     if not await accounts.can_turn_off(session, user):
         raise HTTPException(status.HTTP_409_CONFLICT, "other people have accounts here")
     try:
-        await accounts.confirm(user, payload.password)
+        await accounts.confirm(session, user, payload.password, request.cookies.get(SESSION_COOKIE))
     except AccountError as error:
-        raise _failed(error) from error
+        raise failed(error) from error
     await accounts.turn_off(session, user)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     response.delete_cookie(SESSION_COOKIE)
@@ -386,9 +525,9 @@ async def delete_account(
                 "You are the only owner of a team. Make someone else an owner, or delete the team.",
             )
     try:
-        await accounts.confirm(user, payload.password)
+        await accounts.confirm(session, user, payload.password, request.cookies.get(SESSION_COOKIE))
     except AccountError as error:
-        raise _failed(error) from error
+        raise failed(error) from error
     await discard_account(request.app.state, session, user)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     response.delete_cookie(SESSION_COOKIE)
@@ -411,7 +550,7 @@ async def make_key(
     try:
         key, secret = await accounts.make_key(session, user, payload.name)
     except AccountError as error:
-        raise _failed(error) from error
+        raise failed(error) from error
     return NewKeyOut(**KeyOut.model_validate(key).model_dump(), secret=secret)
 
 

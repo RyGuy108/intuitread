@@ -47,6 +47,8 @@ services:
       WRITE_API_KEY: ${WRITE_API_KEY:-}
       ACCOUNTS: ${ACCOUNTS:-auto}
       SIGN_UPS: ${SIGN_UPS:-open}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

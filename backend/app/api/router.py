@@ -11,6 +11,7 @@ from app.api.routes import (
     cross_paper,
     discover,
     duplicates,
+    google,
     health,
     library,
     library_search,
@@ -31,6 +32,7 @@ from app.api.security import only_for_its_owner, require_viewer
 api_router = APIRouter()
 api_router.include_router(health.router)
 api_router.include_router(accounts.router)
+api_router.include_router(google.router)
 
 # Everything else is someone's library.
 for part in (

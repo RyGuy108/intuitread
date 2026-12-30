@@ -40,7 +40,10 @@ class User(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
     # In lower case, as people sign in with it.
     email: Mapped[str | None] = mapped_column(String(254), unique=True)
+    # Whether they have shown that this address is theirs, with a code sent to it or by Google.
+    email_confirmed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     name: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    # None for someone who only signs in with Google.
     password_hash: Mapped[str | None] = mapped_column(String(200))
     # What they may use of the AI in a month where that is limited (app.services.plans).
     plan: Mapped[str] = mapped_column(String(20), default="free", server_default="free")
@@ -56,7 +59,40 @@ class SignIn(Base):
 
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # Such as "Chrome on Mac", so that people can tell them apart.
+    browser: Mapped[str | None] = mapped_column(String(80))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class GoogleAccount(Base):
+    """A Google account someone signs in with."""
+
+    __tablename__ = "google_accounts"
+
+    # Google's own number for it. The address can change; this never does.
+    subject: Mapped[str] = mapped_column(String(255), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    email: Mapped[str] = mapped_column(String(254))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class EmailCheck(Base):
+    """A code sent to an address, for a new account or a new address of an old one."""
+
+    __tablename__ = "email_checks"
+
+    # Of what the browser that asked holds. The code works only together with that.
+    ticket_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    code_hash: Mapped[str] = mapped_column(String(64))
+    tries_left: Mapped[int] = mapped_column(Integer)
+    email: Mapped[str] = mapped_column(String(254))
+    # Whose address it becomes, or else the account to make.
+    user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(120), default="")
+    password_hash: Mapped[str | None] = mapped_column(String(200))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 

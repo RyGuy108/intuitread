@@ -201,6 +201,11 @@ people to sign in from then on. Anyone else who makes an account gets an empty l
 People see only what is theirs, in the app and through the API.
 
 - To use IntuitRead from Claude with an account, make a key in **Account settings** (see above).
+- **Account settings**, under your name in the sidebar, changes your email address and password, and
+  shows the browsers you are signed in on, with a button to sign out everywhere else.
+- **Continue with Google** appears once you have made keys for it
+  ([how](docs/hosting.md#sign-in-with-google)). It makes an account, signs in to one, or is connected
+  to one in Account settings.
 - Forgot a password? `docker compose exec backend python -m app.reset_password you@example.com`
   prints a link that sets a new one. It works once, for two hours.
 - **Stop using an account**, in Account settings, goes back to opening without signing in and keeps
@@ -373,7 +378,7 @@ ChatGPT has the same four jobs: `OPENAI_NOTES_MODEL` and `OPENAI_SCREEN_MODEL` (
 `OPENAI_READER_MODEL` (GPT-6.2 Sol) and `OPENAI_MODEL` (GPT-6.3 Astra, at twice the price of Opus).
 OpenAI forgets a paper 30 minutes after its last use.
 
-Out of scope for now: two-way Zotero sync, the mind-map view, accounts.
+Out of scope for now: two-way Zotero sync, the mind-map view.
 
 ## How it works
 

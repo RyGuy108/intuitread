@@ -55,6 +55,12 @@ class Settings(BaseSettings):
     smtp_password: SecretStr | None = None
     mail_from: str | None = None
 
+    # Turns on "Continue with Google". Both come from the Google Cloud console (docs/hosting.md).
+    google_client_id: str | None = None
+    google_client_secret: SecretStr | None = None
+    google_sign_in_url: str = "https://accounts.google.com/o/oauth2/v2/auth"
+    google_token_url: str = "https://oauth2.googleapis.com/token"
+
     database_url: str = "postgresql+asyncpg://intuitread:intuitread@localhost:5432/intuitread"
     storage_dir: Path = Path("storage")
     max_pdf_bytes: int = Field(default=50 * 1024 * 1024, ge=1024)
@@ -144,6 +150,8 @@ class Settings(BaseSettings):
         "smtp_username",
         "smtp_password",
         "mail_from",
+        "google_client_id",
+        "google_client_secret",
         "localhost_alias",
         "anthropic_draft_model",
         mode="before",
@@ -178,6 +186,10 @@ class Settings(BaseSettings):
             found.append("ALLOW_PRIVATE_PDF_HOSTS must be false")
         if bool(self.smtp_host) != bool(self.mail_from):
             found.append("SMTP_HOST and MAIL_FROM go together")
+        if self.sign_ups is SignUps.OPEN and not self.smtp_host:
+            found.append("SIGN_UPS must be invited without SMTP_HOST, as addresses go unchecked")
+        if bool(self.google_client_id) != bool(self.google_client_secret):
+            found.append("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET go together")
         return found
 
     @property

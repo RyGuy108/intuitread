@@ -15,6 +15,8 @@ from app.services.accounts import KEY_PREFIX, Accounts
 
 READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 SESSION_COOKIE = "intuitread_session"
+# How it went with Google, for the page that opens after.
+NOTICE_COOKIE = "intuitread_notice"
 SIGN_IN_FIRST = "Sign in to use IntuitRead."
 
 
