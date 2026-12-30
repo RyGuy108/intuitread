@@ -788,16 +788,7 @@ export interface ConnectedPassage extends PassageSource {
   year: number | null;
 }
 
-export type Relation = "defines" | "agrees" | "contradicts" | "adds";
-
-/** What the AI says a passage of another paper has to do with the one selected. */
-export interface Connection {
-  relation: Relation;
-  note: string;
-  passage: ConnectedPassage;
-}
-
-/** Passages of the other papers with the same words. `searched` is how many papers there are. */
+/** Passages of the papers with the same words. `searched` is how many papers there are. */
 export interface Nearby {
   searched: number;
   passages: ConnectedPassage[];
@@ -1546,16 +1537,10 @@ export const client = {
   ) => streamAnswer<ListMessage[]>(`/${path}/chat/stream`, { question, level }, onText, onSearch, onStep),
   /** Take back what the AI changed for one message. */
   undoChanges: (messageId: string) => request<{ kept: string[] }>(`/changes/${messageId}/undo`, { method: "POST" }),
-  /** Passages of the other papers that share the most with a passage of this one. Uses no AI. */
-  nearby: (paperId: string, text: string, page_number: number) =>
-    request<Nearby>(`/papers/${paperId}/connect/nearby`, json("POST", { text, page_number })),
   /** Passages of all the papers that share the most with a sentence of the reader's. Uses no AI. */
   findSources: (text: string) => request<Nearby>("/sources/find", json("POST", { text })),
   /** Papers with all their details, for a reference list. */
   papersToCite: (ids: string[]) => request<Paper[]>("/papers/to-cite", json("POST", { ids })),
-  /** Which of them define, support, contradict or add to it, as the AI judges. */
-  connect: (paperId: string, text: string, page_number: number, level: Level) =>
-    request<Connection[]>(`/papers/${paperId}/connect`, json("POST", { text, page_number, level })),
   /** For each entry of a paper's reference list, what the library knows of it. Uses no AI. */
   knownReferences: (paperId: string, references: string[]) =>
     request<KnownReference[]>(`/papers/${paperId}/references`, json("POST", { references })),

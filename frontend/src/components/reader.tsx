@@ -23,7 +23,6 @@ import {
   type ChangesMade,
   type ChatMessage,
   type Citation,
-  type Connection,
   type Paper,
   type PaperInTeam,
   type Rect,
@@ -31,7 +30,6 @@ import {
 } from "@/lib/api";
 import { pageLocator } from "@/lib/citation";
 import { citationContext, citedEntries, type CitedPlace } from "@/lib/cited-passage";
-import { connectionNote, type Selected } from "@/lib/connect";
 import { readPassageTarget } from "@/lib/passage-link";
 import { drawFirstPage } from "@/lib/first-page";
 import { isComposing } from "@/lib/composing";
@@ -236,13 +234,10 @@ export function Reader({ paperId }: { paperId: string }) {
       window.removeEventListener("keydown", onKey);
     };
   }, [preview]);
-  // The passage being connected to other papers, and the highlight that keeps what was found.
   // What the library knows of the works this paper cites, by citation.
   const [known, setKnown] = useState<Map<PageLink, KnownReference>>(new Map());
   // The citation whose cited paper is being looked into, in the side panel.
   const [citation, setCitation] = useState<CitedPlace | null>(null);
-  const [connecting, setConnecting] = useState<(Selected & { segments: PageSegment[] }) | null>(null);
-  const connectNote = useRef<{ of: Selected; highlight: Highlight } | null>(null);
   const [citing, setCiting] = useState<string[]>([]);
   const [citeFailed, setCiteFailed] = useState<Array<{ question: string; reason: string }>>([]);
   const [aiStatus, setAiStatus] = useState<AIStatus | null>(null);
@@ -424,7 +419,6 @@ export function Reader({ paperId }: { paperId: string }) {
   /** Open the Ask tab in a mode: a question or explanation, or Cite. */
   const openAsk = useCallback((mode: AskMode) => {
     setTab("ask");
-    setConnecting(null);
     setCitation(null);
     setAskMode(mode);
     setPanelOpen(true);
@@ -842,39 +836,6 @@ export function Reader({ paperId }: { paperId: string }) {
         y: end.bottom + 56 > window.innerHeight ? Math.max(8, end.top - 48) : end.bottom + 8,
       },
     });
-  }
-
-  /** Keep a connection as a note on the passage it is about: one highlight, however many are kept. */
-  async function keepConnection(connection: Connection): Promise<boolean> {
-    if (!connecting) return false;
-    const text = connectionNote(connection);
-    try {
-      const before = connectNote.current?.of === connecting ? connectNote.current.highlight : null;
-      const current = before && highlights.find((h) => h.id === before.id);
-      if (current) {
-        const updated = await client.updateHighlight(current.id, { note: [current.note, text].filter(Boolean).join("\n\n") });
-        setHighlights((all) => all.map((h) => (h.id === updated.id ? updated : h)));
-      } else {
-        const created: Highlight[] = [];
-        for (const [index, segment] of connecting.segments.entries()) {
-          created.push(
-            await client.createHighlight(paperId, {
-              page_number: segment.page,
-              rects: segment.rects,
-              quote: segment.text,
-              color: "yellow",
-              note: index ? "" : text,
-            }),
-          );
-        }
-        connectNote.current = { of: connecting, highlight: created[0] };
-        setHighlights((all) => [...all, ...created]);
-      }
-      return true;
-    } catch (caught) {
-      reportError(caught);
-      return false;
-    }
   }
 
   async function addHighlight(color: HighlightColor, withNote: boolean) {
@@ -1513,12 +1474,9 @@ export function Reader({ paperId }: { paperId: string }) {
           onStatus={setStatus}
           askMode={askMode}
           onAskMode={setAskMode}
-          connecting={connecting}
           citation={citation}
           onCitationClose={() => setCitation(null)}
           onCitedAdded={() => void markCitations()}
-          onConnectClose={() => setConnecting(null)}
-          onConnectNote={keepConnection}
           chat={chat}
           liveAnswer={liveAnswer}
           attached={attached?.text ?? null}
@@ -1637,18 +1595,6 @@ export function Reader({ paperId }: { paperId: string }) {
             }}
           >
             Explain
-          </button>
-          <button
-            className="menuButton"
-            title="See where your other papers define, support or contradict this"
-            onClick={() => {
-              const { text, segments } = selection;
-              setSelection(null);
-              openAsk("ask");
-              setConnecting({ text, segments, page: segments[0].page });
-            }}
-          >
-            Connect
           </button>
           <span className="menuDivider" aria-hidden="true" />
           <span className="swatches" aria-label="Highlight">

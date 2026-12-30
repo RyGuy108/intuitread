@@ -6132,21 +6132,6 @@ kbd {
   font-size: 13px;
   font-weight: 600;
 }
-.connectSource {
-  display: block;
-  width: 100%;
-  margin: 0 0 10px;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--quote-bg);
-  color: inherit;
-  font-family: var(--serif);
-  font-size: 13px;
-  line-height: 1.5;
-  text-align: left;
-  cursor: pointer;
-}
 /* A claim beside what the paper it cites says itself. */
 .citedView h2 {
   margin-top: 18px;
@@ -6219,35 +6204,6 @@ kbd {
   justify-content: flex-end;
   gap: 4px 12px;
   max-width: 45%;
-}
-
-.connections {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.connections > li {
-  padding: 8px 0 10px;
-  border-bottom: 1px solid var(--line);
-}
-.connections > li:last-child {
-  border-bottom: 0;
-}
-.connections .markdown {
-  font-size: 14px;
-}
-.connections .passage {
-  margin: 4px -8px;
-}
-.connections .textButton {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-}
-.connectTitle {
-  display: block;
-  color: var(--heading);
 }
 
 /* Websites ------------------------------------------------------------------ */

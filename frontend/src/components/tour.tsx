@@ -44,7 +44,7 @@ export const READER_TOUR: TourStep[] = [
     title: "Explain anything you select",
     body: (
       <>
-        Drag across text, then choose Explain, a highlight color or Add note. Connect finds what your other papers say about it. For an equation, figure or table, choose Snip{" "}
+        Drag across text, then choose Explain, a highlight color or Add note. For an equation, figure or table, choose Snip{" "}
         <kbd>S</kbd> and drag a box around it.
       </>
     ),
