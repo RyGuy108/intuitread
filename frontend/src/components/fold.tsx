@@ -12,9 +12,9 @@ interface Folds {
 const FoldsContext = createContext<Folds>({ states: {}, setOpen: () => undefined });
 
 /** Remembers which folds are open while a paper is on screen, so another tab or a hidden panel does
- * not close them. Nothing is saved: every paper opens with its folds closed. */
-export function FoldsProvider({ children }: { children: React.ReactNode }) {
-  const [states, setStates] = useState<Record<string, boolean>>({});
+ * not close them. Nothing is saved: every paper opens with its folds closed, but for the one named. */
+export function FoldsProvider({ open, children }: { open?: string; children: React.ReactNode }) {
+  const [states, setStates] = useState<Record<string, boolean>>(open ? { [open]: true } : {});
   const setOpen = useCallback((ids: string[], open: boolean) => {
     setStates((now) => (ids.every((id) => now[id] === open) ? now : { ...now, ...Object.fromEntries(ids.map((id) => [id, open])) }));
   }, []);
