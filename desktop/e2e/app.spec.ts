@@ -111,6 +111,50 @@ test("words are found in the page, and exports are saved", async () => {
   expect(desk.page.url()).toContain(id);
 });
 
+test("a figure is previewed, a journal's style is fetched, and a paper is matched to its code", async () => {
+  test.setTimeout(180_000);
+  const figure = "0.8 0.1 0.1 rg 120 430 370 240 re f\nBT /F1 10 Tf 120 400 Td (Figure 1: Memory use falls as attention gets sparser.) Tj ET";
+  const lines = [TITLE, "Figure 1 shows that memory use falls by a factor of eight.", "Our code is available at https://github.com/RyGuy108/intuitread for everyone."];
+  await desk.open([desk.file("paper.pdf", makePdf(lines, figure))]);
+  await desk.page.waitForURL(/\/papers\/[0-9a-f]{32}$/);
+  await skipTour();
+
+  const mention = (await desk.page.locator(".textLayer").getByText("Figure 1 shows").boundingBox())!;
+  const picture = desk.page.getByRole("img", { name: "Figure 1" });
+  await expect(async () => {
+    await desk.page.mouse.move(mention.x + 200, mention.y + 200);
+    await desk.page.mouse.move(mention.x + 15, mention.y + mention.height / 2, { steps: 4 });
+    await expect(picture.first()).toBeVisible({ timeout: 3_000 });
+  }).toPass();
+  // The red of the figure, not an empty cut of the page.
+  const middle = await picture.first().evaluate(async (image: HTMLImageElement) => {
+    await image.decode();
+    const canvas = Object.assign(document.createElement("canvas"), { width: image.naturalWidth, height: image.naturalHeight });
+    const context = canvas.getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    return [...context.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data];
+  });
+  expect(middle[0]! - middle[1]!).toBeGreaterThan(100);
+  await desk.page.mouse.move(mention.x + 200, mention.y + 300);
+
+  await desk.page.locator("summary", { hasText: "Cite this paper" }).click();
+  await desk.page.getByLabel("Citation style").selectOption({ label: "Any journal or style…" });
+  const styles = desk.page.getByRole("dialog", { name: "Citation style" });
+  await styles.getByRole("searchbox").fill("cell");
+  await styles.getByRole("button", { name: "Cell", exact: true }).click();
+  await expect(styles.locator(".stylePreview")).toContainText("Cell", { timeout: 60_000 });
+  await styles.getByRole("button", { name: "Use this style" }).click();
+  await expect(desk.page.locator(".citeValue.reference")).toContainText(TITLE);
+
+  await desk.page.locator("summary", { hasText: "Paper and code" }).click();
+  await desk.page.getByRole("button", { name: "Match paper to code" }).click();
+  const search = desk.page.getByRole("searchbox", { name: "Find in this paper's code" });
+  await expect(search).toBeVisible({ timeout: 90_000 });
+  await search.fill("back up the library every day");
+  await search.press("Enter");
+  await expect(desk.page.locator(".codeMatches").first()).toContainText(/back_?up/i);
+});
+
 test("the server is started again when it stops", async () => {
   test.skip(process.platform === "win32", "finds the server with ps");
   await desk.open();
