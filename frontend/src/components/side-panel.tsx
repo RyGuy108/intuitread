@@ -45,7 +45,6 @@ import { ChangesList } from "./changes-made";
 import { Citations } from "./citations";
 import { CiteTools } from "./cite-tools";
 import { CitedPassageView } from "./cited-passage";
-import { CompareTake } from "./compare-take";
 import { ConceptHelp, LookUpForm, TermList, TermMeaning, TermText, useConcept } from "./concept-help";
 import { FeatureLink } from "./feature-link";
 import { Fold, useOpenFolds } from "./fold";
@@ -769,7 +768,6 @@ function OverviewPanel({ paper, level, onTab, onSummary, onWhySaved, onJump, onS
           </p>
         )}
         {paper.summary.trim() && <ShareToggle kind="summary" noteId={paper.id} />}
-        <CompareTake paperId={paper.id} take={text} level={level} onJump={onJump} />
       </Fold>
 
       <Fold id="abstract" title="Abstract">

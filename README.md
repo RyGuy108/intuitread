@@ -98,7 +98,7 @@ Open **AI model** at the bottom of the library's sidebar, or click the model's n
   | Task | Model | Recommended effort |
   | --- | --- | --- |
   | Background reading notes | The cheapest | Medium |
-  | Guide, summary, Explain, questions, Find, Ask this folder, comparing your summary, changing your library | For reading papers | Medium |
+  | Guide, summary, Explain, questions, Find, Ask this folder, changing your library | For reading papers | Medium |
   | Check a draft | For reading papers | Low to pick out the claims, medium to check them |
   | Connect | For reading papers | Low |
   | Rating papers in a literature review | The cheapest, then the one for harder work | Low |
@@ -208,7 +208,6 @@ More to ask for:
   documents." IntuitRead finds the papers, Claude rates them, and the review fills in as it goes.
 - "Make me a reading map from attention to state space models." The papers are added to your library.
 - "Write the Guide and the AI summary for the paper I added last, at novice level."
-- "Compare my summary of this paper with what it says."
 - "What do the papers in my *Thesis* folder disagree on? Save the answer in the folder's chat."
 
 IntuitRead refuses to show a quote that isn't in the paper, whoever wrote it. Results appear when
@@ -301,7 +300,6 @@ Websites can't be shared with a team yet.
 | Figures and equations in place | Rest the pointer on "Figure 3", "Table 2", "Eq. (5)" or "from (5)" to see it right there, with its caption, or for an equation with the lines after it that say what its symbols mean. If it is already in view, it is outlined instead. **Keep open** holds it at the top of the side panel while you read on; click the words to go to it, then **Back to page N**. No AI is used. Works from the PDF's text, so not in scanned PDFs; equations need a printed number at the right of the column. |
 | Summary | One structured summary per paper (problem, method, key results, limitations), every point cited with the paper's own sentences and pages; points whose quotes can't be found are left out. Written when you press its button, then saved. The terms and ideas it rests on are underlined: see *Terms explained*. Below it, your own editable summary, with **Copy into my summary**. |
 | Your summaries in the library | A paper you have written **My summary** for shows its first line in the library list. Click the line to read all of it there, and **Edit in the paper** to change it. |
-| Your take, then compare | Write **My summary** in the Overview tab in your own words, then press **Compare with the paper**. It shows what the paper says differently, what you left out, what the paper backs and what it does not mention, each with the paper's own sentences to click. Points appear as they are found, and points whose quotes can't be found are left out. The last comparison is saved. One AI call each time, on the model for reading papers. |
 | Figures | **Figures** in the reader toolbar swaps the pages for a grid of every figure and table with its caption. **Go to page** jumps to it; **Explain** sends it to Ask; **Keep open** holds it in the side panel. Found from the PDF's text, so scanned PDFs show none. |
 | Notes | Every highlight and margin note in page order. Edit or delete any of them in place. |
 | Chat and Explain | One chat per paper. Select text and choose **Explain**, or **Ask in chat** to attach it and then press Explain or ask a question. **Snip** mode (S): drag a box around an equation, figure or table, and its image is explained. Answers appear word by word as they are written, with their quotes, checked against the paper, at the end. They come from the paper alone; tick **Outside papers** to let a question bring in other work, or **Think harder** to have the strongest model answer that one question. |
