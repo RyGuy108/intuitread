@@ -601,6 +601,7 @@ class HostedExplainer(ABC):
         # now.
         self._used_at: dict[tuple[str, str, str], float] = {}
         self._loading: dict[tuple[str, str, str], asyncio.Event] = {}
+        self._late: set[asyncio.Task[None]] = set()
 
     async def explain(self, paper: PaperContext, request: ExplainRequest) -> ExplainDraft:
         question = Question(
@@ -1185,23 +1186,48 @@ class HostedExplainer(ABC):
             read or answer_so_far,
             turn_effort,
         )
-        if allowance is None:
-            return await self._ask_now(call, task, paper_id, on_start, on_text)
         loaded = self._used_at.get((model, effort, paper_id or ""), float("-inf"))
         cached = time.monotonic() - loaded < self._short_term
         whole = call.max_tokens
-        within, held = _within(call, allowance, cached=cached)
-        # Work left for the night is sent as it is: asked for again, it has to be the same.
-        if tonight() is None:
-            call = within
-        allowance.hold(held)
+        held = 0.0
+        if allowance is not None:
+            within, held = _within(call, allowance, cached=cached)
+            # Work left for the night is sent as it is: asked for again, it has to be the same.
+            if tonight() is None:
+                call = within
+            allowance.hold(held)
         try:
             reply = await self._ask_now(call, task, paper_id, on_start, on_text)
+        except asyncio.CancelledError:
+            await self._count_cut_short(call, task, paper_id, cached=cached)
+            raise
         finally:
-            allowance.hold(-held)
-        if reply.stop is Stop.CUT_OFF and call.max_tokens < whole:
+            if allowance is not None:
+                allowance.hold(-held)
+        if allowance and reply.stop is Stop.CUT_OFF and call.max_tokens < whole:
             raise AILimitError(allowance.stopped)
         return reply
+
+    async def _count_cut_short(
+        self, call: Call, task: Task, paper_id: str | None, *, cached: bool
+    ) -> None:
+        """Someone left, or deleted a review, while its answer was written. It is billed all the
+        same, but how much is only said at the end, so an estimate is recorded. Otherwise, starting
+        and stopping over and over would use the AI for nothing."""
+        night = tonight()
+        if self._record is None or (night is not None and not night.dropped):
+            return  # an app that closes takes up the night's work again later, and counts it then
+        tokens = replace(_prompt(call, cached=cached), output=min(call.max_tokens, USUAL_ANSWER))
+        use = AIUse(task, call.model, tokens, paper_id, self.on_plan, night is not None)
+
+        async def record() -> None:
+            if self._record is not None:
+                await self._record(use)
+
+        late = asyncio.create_task(record())
+        self._late.add(late)
+        late.add_done_callback(self._late.discard)
+        await asyncio.shield(late)
 
     async def _ask_now(
         self,
@@ -1242,6 +1268,19 @@ USUAL_ANSWER = 1_500
 SHORTEST_ANSWER = 300
 
 
+def _prompt(call: Call, *, cached: bool) -> Tokens:
+    """About what the call sends."""
+    saved = sum(len(block.text) for block in call.system) / CHARS_A_TOKEN
+    asked = len(call.question.text) / CHARS_A_TOKEN
+    if call.question.image_png is not None:
+        asked += PICTURE_TOKENS
+    return Tokens(
+        input=round(asked),
+        cache_read=round(saved) if cached else 0,
+        cache_write_5m=0 if cached else round(saved),
+    )
+
+
 def _within(call: Call, allowance: Allowance, *, cached: bool) -> tuple[Call, float]:
     """The call with room to write only what is still paid for, and the dollars to hold for it
     while it runs. The model itself stops there, thinking included. Raises AILimitError when there
@@ -1249,16 +1288,7 @@ def _within(call: Call, allowance: Allowance, *, cached: bool) -> tuple[Call, fl
     each = cost_usd(call.model, Tokens(output=1_000))
     if each is None:  # the price is not known, so nothing is counted either
         return call, 0.0
-    saved = sum(len(block.text) for block in call.system) / CHARS_A_TOKEN
-    asked = len(call.question.text) / CHARS_A_TOKEN
-    if call.question.image_png is not None:
-        asked += PICTURE_TOKENS
-    prompt = Tokens(
-        input=round(asked),
-        cache_read=round(saved) if cached else 0,
-        cache_write_5m=0 if cached else round(saved),
-    )
-    reading = cost_usd(call.model, prompt) or 0.0
+    reading = cost_usd(call.model, _prompt(call, cached=cached)) or 0.0
     room = int((allowance.left() - reading) / each * 1_000)
     if room < min(call.max_tokens, SHORTEST_ANSWER):
         raise AILimitError(allowance.too_few)

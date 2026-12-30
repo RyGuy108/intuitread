@@ -42,6 +42,7 @@ from app.services.accounts import (
     TooManyTriesError,
     WrongPasswordError,
 )
+from app.services.bot_check import NOT_PASSED, BotCheck
 from app.services.browser_name import browser_name
 from app.services.mailer import Mailer, code_mail, email_changed_mail, reset_mail
 from app.services.plans import HistoryOut, UsageOut, history, month_so_far
@@ -82,6 +83,8 @@ class AccountOut(BaseModel):
     sends_mail: bool = False
     # People can sign in with Google.
     google: bool = False
+    # The key of the check for bots that comes with making an account (app.services.bot_check).
+    bot_check: str | None = None
     # A code was sent to the address given. Goes back with it to /account/email-check.
     email_check: str | None = None
     # How it went with Google, told once to the page that opens after.
@@ -94,6 +97,8 @@ class SignUpIn(BaseModel):
     password: Password
     # What an invitation's link carries.
     invitation: Annotated[str | None, Field(max_length=200)] = None
+    # What the check for bots gave the browser.
+    bot_check: Annotated[str | None, Field(max_length=2048)] = None
 
 
 class SignInIn(BaseModel):
@@ -235,6 +240,7 @@ async def account_state(
         invited_only=settings.sign_ups is SignUps.INVITED,
         sends_mail=request.app.state.mailer.on,
         google=request.app.state.google.on,
+        bot_check=settings.turnstile_site_key,
         can_turn_off=user is not None and await accounts.can_turn_off(session, user),
     )
 
@@ -268,6 +274,9 @@ async def sign_up(
     gets the library that is there, and from then on people have to sign in. Where email can be
     sent, a code goes to the address first (/email-check)."""
     check_origin(request)
+    bots: BotCheck = request.app.state.bot_check
+    if not await bots.passed(payload.bot_check, visitor(request)):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, NOT_PASSED)
     try:
         made = await accounts.sign_up(
             session,

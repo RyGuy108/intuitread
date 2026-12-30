@@ -26,6 +26,7 @@ from app.providers.zotero import ZoteroClient
 from app.services.accounts import Accounts
 from app.services.ai_costs import CostLog
 from app.services.assisted_review import AssistedReviews
+from app.services.bot_check import BotCheck
 from app.services.chat_memory import ChatMemory
 from app.services.code_shelf import CodeShelf
 from app.services.concepts import ConceptStore
@@ -99,6 +100,7 @@ def create_app(
         base_url=resolved.semantic_scholar_base_url, timeout=timeout, headers=headers
     )
     google_client = httpx.AsyncClient(timeout=timeout, headers=headers)
+    turnstile_client = httpx.AsyncClient(timeout=timeout, headers=headers)
     # The reader's own model. Its address is theirs to choose, so a reply that sends the paper
     # on to somewhere else is not followed.
     model_client = httpx.AsyncClient(headers=headers, follow_redirects=False)
@@ -122,6 +124,7 @@ def create_app(
         await scholar_client.aclose()
         await model_client.aclose()
         await google_client.aclose()
+        await turnstile_client.aclose()
         await engine.dispose()
 
     application = FastAPI(
@@ -138,6 +141,7 @@ def create_app(
     application.state.accounts = Accounts(resolved, application.state.session_factory)
     application.state.mailer = Mailer(resolved)
     application.state.google = GoogleSignIn(resolved, google_client)
+    application.state.bot_check = BotCheck(resolved, turnstile_client)
     application.state.answers = AnswerStreams()
     application.state.reference_lists = ReferenceLists()
     application.state.storage = PdfStorage(resolved.storage_dir)

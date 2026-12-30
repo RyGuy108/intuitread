@@ -35,6 +35,12 @@ services:
       ACCOUNTS: "on"
       SIGN_UPS: ${SIGN_UPS:-invited}
       OWN_MODEL_ENABLED: "false"
+      # What Free may cost for everyone together, in dollars. 0 pauses the AI on Free.
+      FREE_MONTHLY_BUDGET_USD: ${FREE_MONTHLY_BUDGET_USD:-100}
+      FREE_DAILY_BUDGET_USD: ${FREE_DAILY_BUDGET_USD:-20}
+      SIGN_UPS_PER_NETWORK: ${SIGN_UPS_PER_NETWORK:-30}
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
       CORS_ORIGINS: '["https://${DOMAIN}"]'
       DATABASE_URL: postgresql+asyncpg://intuitread:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@database:5432/intuitread
       STORAGE_DIR: /data/pdfs

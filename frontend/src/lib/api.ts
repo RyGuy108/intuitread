@@ -176,6 +176,8 @@ export interface Account {
   sends_mail: boolean;
   /** People can sign in with Google. */
   google: boolean;
+  /** The site key of the check for bots that comes with making an account, where it is on. */
+  bot_check?: string | null;
   /** Set when a code was sent to the address given; goes back with the code. */
   email_check?: string | null;
   /** How it went with Google, told once. */
@@ -1377,7 +1379,7 @@ export const client = {
   replyToNote: (shareId: string, text: string) =>
     request<PaperInTeam>(`/shared-notes/${shareId}/replies`, json("POST", { text })),
   deleteReply: (id: string) => request<PaperInTeam>(`/note-replies/${id}`, { method: "DELETE" }),
-  signUp: (body: { name: string; email: string; password: string; invitation?: string }) =>
+  signUp: (body: { name: string; email: string; password: string; invitation?: string; bot_check?: string }) =>
     request<Account>("/account/sign-up", json("POST", body)),
   signIn: (body: { email: string; password: string }) => request<Account>("/account/sign-in", json("POST", body)),
   /** Finish a new account, or a change of address, with the code that was emailed. */
