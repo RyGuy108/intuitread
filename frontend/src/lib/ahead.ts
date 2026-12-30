@@ -60,7 +60,10 @@ export function openPaperPdf(paperId: string): Promise<OpenedPdf> {
   const early = window.__pdf;
   delete window.__pdf;
   const open = () => startOpening(pdfUrl(paperId)).then(opened);
-  if (early?.paperId === paperId) return early.opening.then(opened).catch(open);
+  if (early?.paperId === paperId) {
+    const opening = early.opening.then(opened);
+    return (early.broken ? Promise.race([opening, early.broken]) : opening).catch(open);
+  }
   drop(early);
   return open();
 }

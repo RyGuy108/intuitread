@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 
-import { afterPagesInView, drawFirst, drawOn, pauseDrawing } from "./draw-order";
+import { afterFirstPage, afterPagesInView, drawFirst, drawOn, pauseDrawing } from "./draw-order";
 
 const moment = () => new Promise((go) => setTimeout(go, 5));
 
@@ -17,6 +17,23 @@ test("other pages wait for every page in view", async () => {
   second();
   await moment();
   expect(order).toEqual(["next page"]);
+});
+
+test("reading a paper's text waits for its first page, but not for good", async () => {
+  vi.useFakeTimers();
+  const read = vi.fn();
+  void afterFirstPage().then(read);
+  const drawn = drawFirst();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(read).not.toHaveBeenCalled();
+  drawn();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(read).toHaveBeenCalledTimes(1);
+
+  void afterFirstPage().then(read);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(read).toHaveBeenCalledTimes(2);
+  vi.useRealTimers();
 });
 
 test("nothing in view is being drawn", async () => {

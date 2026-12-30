@@ -3,12 +3,15 @@
 // `send` in api.ts then picks up the answers. On a paper's page it also starts opening the PDF,
 // which `openPaperPdf` in ahead.ts picks up.
 
-import type { PDFDocumentLoadingTask } from "pdfjs-dist";
+import type { PDFDocumentLoadingTask, PDFWorker } from "pdfjs-dist";
 
 declare global {
   interface Window {
     __early?: Record<string, { at: number; answer: Promise<Response> }>;
-    __pdf?: { paperId: string; opening: Promise<PDFDocumentLoadingTask> };
+    /** `broken` fails if the viewer's worker can't run, as then nothing else is heard from it. */
+    __pdf?: { paperId: string; opening: Promise<PDFDocumentLoadingTask>; broken?: Promise<never> };
+    /** The viewer's worker that was started early, for the papers opened after this one too. */
+    __pdfWorker?: PDFWorker;
   }
 }
 
@@ -17,9 +20,34 @@ const KEPT_MS = 10_000;
 
 const ofPaper = (paperId: string) => ["", "/highlights", "/margin-notes", "/backlinks", "/chat"].map((part) => `/papers/${paperId}${part}`);
 
-/** Runs inline in <head>, so it is free of imports. It must never throw. */
+/**
+ * Runs inline in <head>, so it is free of imports. It must never throw.
+ *
+ * On a paper's page the PDF viewer's worker is started here too: starting it takes longer than
+ * anything else, and it runs beside the page while the app's own code is still being read.
+ */
 export function earlyScript(api: string): string {
-  return `(function(){try{var a=${JSON.stringify(api)},p=location.pathname,m=/^\\/papers\\/([\\w-]+)\\/?$/.exec(p),u=[];if(m){var b="/papers/"+m[1];u=["/account"].concat(${JSON.stringify(ofPaper("ID"))}.map(function(x){return x.replace("ID",m[1])}));var l=document.createElement("link");l.rel="modulepreload";l.href="/pdf.worker.min.mjs";document.head.appendChild(l);window.__pdf={paperId:m[1],opening:import("/pdf.min.mjs").then(function(l){l.GlobalWorkerOptions.workerSrc=l.GlobalWorkerOptions.workerSrc||"/pdf.worker.min.mjs";var t=l.getDocument({url:a+b+"/pdf",withCredentials:true});t.promise.catch(function(){});return t;})};window.__pdf.opening.catch(function(){});}else if(p==="/"){u=["/account","/folders","/papers","/reading-maps","/web-links"];}var e=window.__early={};u.forEach(function(x){var r=fetch(a+x,{credentials:"include"});r.catch(function(){});e[x]={at:performance.now(),answer:r};});}catch(e){}})();`;
+  return `(function(){try{
+var q,a=${JSON.stringify(api)},p=location.pathname,m=/^\\/papers\\/([\\w-]+)\\/?$/.exec(p),u=[],e=window.__early={};
+if(m)u=["/account"].concat(${JSON.stringify(ofPaper("ID"))}.map(function(x){return x.replace("ID",m[1])}));
+else if(p==="/")u=["/account","/folders","/papers","/reading-maps","/web-links"];
+u.forEach(function(x){var r=fetch(a+x,{credentials:"include"});r.catch(function(){});if(m&&x==="/papers/"+m[1]){q=r.then(function(r){return r.clone().json();});q.catch(function(){});}e[x]={at:performance.now(),answer:r};});
+if(!m)return;
+var w=new Worker("/pdf.worker.min.mjs",{type:"module"});
+var b=new Promise(function(_,no){w.onerror=function(){w=null;delete window.__pdfWorker;no(new Error("The PDF viewer did not start."));};});
+b.catch(function(){});
+var o=import("/pdf.min.mjs").then(function(l){
+if(!w)throw new Error("No worker.");
+var k=window.__pdfWorker=new l.PDFWorker({port:w});
+var t=l.getDocument({url:a+"/papers/"+m[1]+"/pdf",withCredentials:true,worker:k});
+Promise.all([t.promise,q]).then(function(d){
+var n=+new URLSearchParams(location.search).get("page")||d[1].last_page||1;
+return d[0].getPage(Math.min(n,d[0].numPages)).then(function(g){return g.getOperatorList();});
+}).catch(function(){});
+return t;});
+o.catch(function(){});
+window.__pdf={paperId:m[1],opening:o,broken:b};
+}catch(e){}})();`;
 }
 
 /** Ask for what a paper's page starts with, before it is opened. */
