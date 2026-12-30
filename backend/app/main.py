@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 import httpx
@@ -27,6 +27,7 @@ from app.services.accounts import Accounts
 from app.services.ai_costs import CostLog
 from app.services.assisted_review import AssistedReviews
 from app.services.chat_memory import ChatMemory
+from app.services.code_shelf import CodeShelf
 from app.services.concepts import ConceptStore
 from app.services.deleted_items import DeletedItems
 from app.services.details_lookup import DetailsLookup
@@ -64,6 +65,7 @@ def create_app(
     crossref: CrossrefProvider | None = None,
     hosted_http: httpx2.AsyncClient | None = None,
     web_pages: WebPageReader | None = None,
+    download_code: Callable[[str, int], Awaitable[bytes]] | None = None,
 ) -> FastAPI:
     """Assemble the API in one place so tests can swap the AI and network pieces."""
     resolved = settings or get_settings()
@@ -207,6 +209,7 @@ def create_app(
         allow_private_hosts=resolved.allow_private_pdf_hosts,
     )
     application.state.web_pages = web_pages or WebPageReader(fetcher.page)
+    application.state.code = CodeShelf(resolved.storage_dir / "code", download_code or fetcher.file)
     application.state.importer = importer or LinkImporter(
         arxiv=arxiv,
         openalex=openalex,

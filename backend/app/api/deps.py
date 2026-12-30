@@ -12,6 +12,7 @@ from app.db.session import get_session
 from app.providers.zotero import ZoteroClient
 from app.services.assisted_review import AssistedReviews
 from app.services.chat_memory import ChatMemory
+from app.services.code_shelf import CodeShelf
 from app.services.concepts import ConceptStore
 from app.services.details_lookup import DetailsLookup
 from app.services.importer import LinkImporter
@@ -66,6 +67,11 @@ def get_importer(request: Request) -> LinkImporter:
 def get_web_pages(request: Request) -> WebPageReader:
     pages: WebPageReader = request.app.state.web_pages
     return pages
+
+
+def get_code(request: Request) -> CodeShelf:
+    code: CodeShelf = request.app.state.code
+    return code
 
 
 def get_zotero(request: Request) -> ZoteroClient:
@@ -165,6 +171,7 @@ PrereqDep = Annotated[PrereqStore, Depends(get_prereqs)]
 SummaryDep = Annotated[SummaryStore, Depends(get_summaries)]
 ComparisonDep = Annotated[ComparisonStore, Depends(get_comparisons)]
 ConceptDep = Annotated[ConceptStore, Depends(get_concepts)]
+CodeDep = Annotated[CodeShelf, Depends(get_code)]
 StorageDep = Annotated[PdfStorage, Depends(get_storage)]
 MemoryDep = Annotated[ChatMemory, Depends(get_memory)]
 ExplainerDep = Annotated[ModelChoice, Depends(get_explainer)]

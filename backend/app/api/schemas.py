@@ -135,6 +135,87 @@ class PaperResourceIn(BaseModel):
     url: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
 
+class LanguageOut(BaseModel):
+    name: str
+    lines: int
+
+
+class CodebaseOut(BaseModel):
+    """What was read of a repository."""
+
+    commit: str
+    read_at: datetime
+    # The start of its README, or "".
+    about: str
+    license: str
+    languages: list[LanguageOut]
+    files: int
+    # It is so large that some of its code was left out.
+    partial: bool
+
+
+class RepositoryOut(BaseModel):
+    url: str
+    name: str
+    site: str
+    role: Literal["own", "mentioned", "cited", "added"]
+    # None until its code is read.
+    code: CodebaseOut | None
+
+
+class CodeMatchOut(BaseModel):
+    """A function, class or script that shares words with the paper."""
+
+    url: str
+    repository: str
+    path: str
+    name: str
+    line: int
+    end_line: int
+    # The words of the paper it has too.
+    shared: list[str]
+    snippet: str
+    # The snippet is only its start.
+    cut: bool
+    # The same lines on the repository's own site.
+    address: str
+
+
+class CodePlaceOut(BaseModel):
+    """A section of the paper and the code that may belong to it."""
+
+    title: str
+    page: int
+    matches: list[CodeMatchOut]
+
+
+class CodeReadIn(BaseModel):
+    url: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+    # Read it again, to have what changed since.
+    again: bool = False
+
+
+class OutlineItem(BaseModel):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+    page: Annotated[int, Field(ge=1)]
+
+
+class CodePlacesIn(BaseModel):
+    outline: Annotated[list[OutlineItem], Field(max_length=200)]
+
+
+class CodeFindIn(BaseModel):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)]
+
+
+class PaperCodeOut(BaseModel):
+    """The repositories one of several papers links to."""
+
+    paper_id: str
+    title: str
+    repositories: list[RepositoryOut]
+
+
 class PaperSummaryOut(ORM):
     id: str
     title: str

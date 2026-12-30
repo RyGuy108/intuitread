@@ -20,8 +20,11 @@ const ROLE: Record<PaperResource["role"], string | null> = {
 export function PaperResources({
   paperId,
   onJump,
+  onChanged,
 }: {
   paperId: string;
+  /** A link was added or removed. */
+  onChanged: () => void;
   onJump: (page: number, quote?: string) => void;
 }) {
   const [links, setLinks] = useState<PaperResource[] | null>(null);
@@ -46,6 +49,7 @@ export function PaperResources({
       (found) => {
         setLinks(found);
         setAdding(false);
+        onChanged();
       },
       (caught: Error) => setError(caught.message),
     );
