@@ -38,7 +38,7 @@ import { PLAN_USAGE_URL } from "@/lib/model-choice";
 import { pageLabel, shownQuote } from "@/lib/quotes";
 import { useOnReturn } from "@/lib/use-on-return";
 
-import { ArrowRight, BookIcon, Check, ChevronDown, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, RouteIcon, Search, Trash } from "./icons";
+import { ArrowRight, BookIcon, Check, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, RouteIcon, Search, Trash } from "./icons";
 import { Answer } from "./answer";
 import { ChangesList } from "./changes-made";
 import { Citations } from "./citations";
@@ -48,6 +48,7 @@ import { ConnectView } from "./connect-view";
 import { CompareTake } from "./compare-take";
 import { ConceptHelp, LookUpForm, TermList, TermMeaning, TermText, useConcept } from "./concept-help";
 import { FeatureLink } from "./feature-link";
+import { Fold, useOpenFolds } from "./fold";
 import { CreditHint } from "./credits";
 import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
@@ -58,6 +59,7 @@ import { PaperResources } from "./paper-resources";
 import { PaperCostView } from "./paper-cost";
 import { SuggestedPapers } from "./paper-suggestions";
 import { SharedMark, ShareToggle, TeamPanel } from "./team-notes";
+import { TopicChanged, TopicHint, TopicLine, useResearchTopic } from "./research-topic";
 import { AddedAt, WhySavedForm } from "./why-saved";
 import { WorkProgress, WriteProgress } from "./work-progress";
 
@@ -195,7 +197,7 @@ const LABELS: Record<Tab, string> = {
   team: "Team",
 };
 const TITLES: Record<Tab, string> = {
-  overview: "Details, summaries, abstract and citation",
+  overview: "Details, code and data, summaries, abstract and citation",
   guide: "What to know and read before this paper",
   ask: "Ask about the paper, or find its exact sentences (F)",
   notes: "Your highlights and margin notes",
@@ -404,6 +406,7 @@ export function SidePanel(props: SidePanelProps) {
               paper={props.paper}
               level={props.level}
               onLevel={props.onLevel}
+              onJump={props.onJump}
             />
           )}
           {props.tab === "ask" && props.citation && (
@@ -448,34 +451,6 @@ function LevelSelect({ level, onLevel, compact }: { level: Level; onLevel: (leve
   );
 }
 
-/** A section that opens and closes, styled as a bordered card. */
-function Fold({
-  title,
-  defaultOpen = false,
-  aside,
-  lazy = false,
-  children,
-}: {
-  title: string;
-  defaultOpen?: boolean;
-  aside?: React.ReactNode;
-  /** Leave the contents out until the fold is first opened (for parts that are costly to load). */
-  lazy?: boolean;
-  children: React.ReactNode;
-}) {
-  const [opened, setOpened] = useState(defaultOpen);
-  return (
-    <details className="fold" open={defaultOpen} onToggle={(event) => event.currentTarget.open && setOpened(true)}>
-      <summary>
-        <span className="foldTitle">{title}</span>
-        {aside}
-        <ChevronDown className="foldChevron" />
-      </summary>
-      <div className="foldBody">{(!lazy || opened) && children}</div>
-    </details>
-  );
-}
-
 function useCopy(): [string | null, (key: string, text: string) => void] {
   const [copied, setCopied] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -515,6 +490,7 @@ function WhySaved({ paper, onSave }: { paper: Paper; onSave: (note: string) => P
 }
 
 function OverviewPanel({ paper, level, onTab, onSummary, onWhySaved, onJump, onStatus, onEditDetails }: SidePanelProps) {
+  const openFolds = useOpenFolds();
   const [text, setText] = useState(paper.summary);
   const [saveState, setSaveState] = useState<"saved" | "editing" | "failed">("saved");
   const saved = useRef(paper.summary);
@@ -602,7 +578,7 @@ function OverviewPanel({ paper, level, onTab, onSummary, onWhySaved, onJump, onS
         onClick={() => onTab("guide")}
       />
 
-      <Fold title="Paper details">
+      <Fold id="details" title="Paper details">
         <dl className="details">
           {paper.authors.length > 0 && (
             <>
@@ -680,24 +656,22 @@ function OverviewPanel({ paper, level, onTab, onSummary, onWhySaved, onJump, onS
 
       <PaperResources key={paper.id} paperId={paper.id} onJump={onJump} />
 
-      <section className="card" aria-labelledby="ai-summary">
-        <h3 id="ai-summary" className="cardTitle">
-          AI summary
-        </h3>
+      <Fold id="ai-summary" title="AI summary">
         <StructuredSummaryView
-          paperId={paper.id}
-          pages={pagesOf(paper)}
+          paper={paper}
           level={level}
           onJump={onJump}
-          onCopy={(markdown) => setText((current) => (current.trim() ? `${current.trim()}\n\n---\n\n${markdown}` : markdown))}
+          onCopy={(markdown) => {
+            setText((current) => (current.trim() ? `${current.trim()}\n\n---\n\n${markdown}` : markdown));
+            openFolds("my-summary");
+          }}
         />
-      </section>
+      </Fold>
 
-      <section className="card" aria-labelledby="my-summary">
-        <div className="cardHead">
-          <h3 id="my-summary" className="cardTitle">
-            My summary
-          </h3>
+      <Fold
+        id="my-summary"
+        title="My summary"
+        aside={
           <span className="saveState" role="status">
             {saveState === "saved" ? (
               text.trim() ? (
@@ -711,7 +685,8 @@ function OverviewPanel({ paper, level, onTab, onSummary, onWhySaved, onJump, onS
               "Saving…"
             )}
           </span>
-        </div>
+        }
+      >
         <NoteEditor
           label="My summary"
           value={text}
@@ -721,9 +696,9 @@ function OverviewPanel({ paper, level, onTab, onSummary, onWhySaved, onJump, onS
         />
         {paper.summary.trim() && <ShareToggle kind="summary" noteId={paper.id} />}
         <CompareTake paperId={paper.id} take={text} level={level} onJump={onJump} />
-      </section>
+      </Fold>
 
-      <Fold title="Abstract" defaultOpen={!paper.summary.trim()}>
+      <Fold id="abstract" title="Abstract">
         {paper.abstract ? (
           <>
             <p className="abstract">
@@ -734,11 +709,11 @@ function OverviewPanel({ paper, level, onTab, onSummary, onWhySaved, onJump, onS
         ) : <p className="hint">No abstract on record for this paper.</p>}
       </Fold>
 
-      <Fold title="Cite this paper" lazy>
+      <Fold id="cite" title="Cite this paper" lazy>
         <CiteTools paper={paper} onEdit={onEditDetails} />
       </Fold>
 
-      <Fold title="Credits used" lazy>
+      <Fold id="credits" title="Credits used" lazy>
         <PaperCostView paperId={paper.id} />
       </Fold>
     </div>
@@ -1489,11 +1464,17 @@ function MemoryView({ paper, onBack }: { paper: Paper; onBack: () => void }) {
 
 
 const SECTIONS: Array<{ id: SummarySection; title: string }> = [
+  { id: "topic", title: "For your topic" },
   { id: "problem", title: "Problem" },
   { id: "method", title: "Method" },
   { id: "results", title: "Key results" },
   { id: "limitations", title: "Limitations" },
 ];
+
+const NOTHING_CITED: Partial<Record<SummarySection, string>> = {
+  topic: "The AI found nothing it could cite in this paper that bears directly on this topic.",
+  limitations: "The paper states no limitations that could be cited.",
+};
 
 const pagesOf = (paper: Paper) => `${paper.page_count} page${paper.page_count === 1 ? "" : "s"}`;
 
@@ -1525,19 +1506,18 @@ function GoDeeper({ what, onClick }: { what: string; onClick: () => void }) {
 /** Problem, method, key results and limitations: written when the reader asks (one AI call) and
  * saved. Every point carries the paper's own sentences; uncited points never reach the page. */
 function StructuredSummaryView({
-  paperId,
-  pages,
+  paper,
   level,
   onJump,
   onCopy,
 }: {
-  paperId: string;
-  /** "15 pages" */
-  pages: string;
+  paper: Paper;
   level: Level;
   onJump: (page: number, quote?: string, pageEnd?: number | null) => void;
   onCopy: (markdown: string) => void;
 }) {
+  const paperId = paper.id;
+  const topicNow = useResearchTopic(paper);
   const [found, setFound] = useState<StructuredSummary | null>(null);
   const [state, setState] = useState<"loading" | "none" | "working" | "ready" | "error">("loading");
   const [error, setError] = useState<string | null>(null);
@@ -1607,6 +1587,7 @@ function StructuredSummaryView({
           Problem, method, key results and limitations, with every point tied to the paper&apos;s own sentences.
           Written by AI in about 20 seconds, then saved.
         </p>
+        <TopicHint now={topicNow} />
         <button className="button small" onClick={() => void work(level)}>
           Write the summary
         </button>
@@ -1619,7 +1600,7 @@ function StructuredSummaryView({
         paperId={paperId}
         what="summary"
         steps={[
-          { key: "reading", label: `Reading the text of ${pages}`, seconds: 4 },
+          { key: "reading", label: `Reading the text of ${pagesOf(paper)}`, seconds: 4 },
           { key: "writing", label: "Writing the problem, method, results and limitations", seconds: 16 },
           { key: "checking", label: "Checking every point against the paper", seconds: 1 },
         ]}
@@ -1650,15 +1631,15 @@ function StructuredSummaryView({
         </button>
       </div>
       {found.first_draft && <GoDeeper what="summary" onClick={() => void work(found.level, true)} />}
+      <TopicChanged now={topicNow} written={found.topic} onAgain={() => void work(level)} />
       {SECTIONS.map(({ id, title }) => {
         const points = found.points.filter((p) => p.section === id);
+        if (id === "topic" && !found.topic) return null;
         return (
-          <div key={id} className="summarySection">
-            <h2 className="panelHeading">{title}</h2>
+          <Fold key={id} id={`ai-summary-${id}`} title={title} plain defaultOpen>
+            {id === "topic" && found.topic && <TopicLine topic={found.topic} now={topicNow} />}
             {points.length === 0 ? (
-              <p className="hint">
-                {id === "limitations" ? "The paper states no limitations that could be cited." : "Nothing citable found."}
-              </p>
+              <p className="hint">{NOTHING_CITED[id] ?? "Nothing citable found."}</p>
             ) : (
               <ul className="summaryPoints">
                 {points.map((point, index) => {
@@ -1692,7 +1673,7 @@ function StructuredSummaryView({
                 })}
               </ul>
             )}
-          </div>
+          </Fold>
         );
       })}
       <TermList terms={terms} />
@@ -1774,7 +1755,7 @@ function NotesPanel({
           <p>Select text in the paper to highlight it or add a note. Click beside a page to write a margin note.</p>
         </div>
       ) : (
-        <>
+        <Fold id="notes" title="Your notes" count={items.length}>
           <label className="searchField notesSearch">
             <Search />
             <span className="visuallyHidden">Search notes</span>
@@ -1789,112 +1770,120 @@ function NotesPanel({
             ))}
           </div>
           {shown.length === 0 && <p className="hint">No notes match.</p>}
-        </>
-      )}
-      <ol className="noteCards">
-        {shown.map((item) => {
-          const isEditing = editing?.id === item.id;
-          const original = item.kind === "highlight" ? item.h.note : item.n.text;
-          return (
-            <li key={item.id} className={`noteCard ${isEditing ? "editing" : ""}`}>
-              <div className="noteCardHead">
-                <span className="noteKind">{item.kind === "highlight" ? "Highlight" : "Margin note"}</span>
-                <span aria-hidden>·</span>
-                <button className="pageLink" onClick={() => onJump(item.page, item.kind === "highlight" ? item.h.quote : undefined)}>
-                  p. {item.page}
-                </button>
-                <SharedMark kind={item.kind === "highlight" ? "highlight" : "margin_note"} noteId={item.id} />
-                {!isEditing && (
-                  <span className="noteItemActions">
-                    <ShareToggle compact kind={item.kind === "highlight" ? "highlight" : "margin_note"} noteId={item.id} />
-                    <button
-                      className="iconButton small"
-                      aria-label={item.kind === "highlight" && !original ? "Add a note" : "Edit note"}
-                      title={item.kind === "highlight" && !original ? "Add a note" : "Edit note"}
-                      onClick={() => setEditing({ id: item.id, text: readDraft(draftKey(item)) ?? original })}
-                    >
-                      <Pencil />
+          <ol className="noteCards">
+            {shown.map((item) => {
+              const isEditing = editing?.id === item.id;
+              const original = item.kind === "highlight" ? item.h.note : item.n.text;
+              return (
+                <li key={item.id} className={`noteCard ${isEditing ? "editing" : ""}`}>
+                  <div className="noteCardHead">
+                    <span className="noteKind">{item.kind === "highlight" ? "Highlight" : "Margin note"}</span>
+                    <span aria-hidden>·</span>
+                    <button className="pageLink" onClick={() => onJump(item.page, item.kind === "highlight" ? item.h.quote : undefined)}>
+                      p. {item.page}
                     </button>
-                    <button
-                      className="iconButton small"
-                      aria-label={item.kind === "highlight" ? "Delete highlight" : "Delete note"}
-                      title={item.kind === "highlight" ? "Delete highlight" : "Delete note"}
-                      onClick={() => (item.kind === "highlight" ? onDeleteHighlight(item.h) : onDeleteNote(item.n))}
-                    >
-                      <Trash />
-                    </button>
-                  </span>
-                )}
-              </div>
-              {item.kind === "highlight" && <q className={`quote hl-text-${item.h.color}`}>{item.h.quote}</q>}
-              {isEditing ? (
-                <>
-                  <NoteEditor
-                    label={item.kind === "highlight" ? "Note on this highlight" : "Margin note"}
-                    value={editing.text}
-                    onChange={(text) => {
-                      setEditing({ id: item.id, text });
-                      keepDraft(draftKey(item), text, original);
-                    }}
-                    autoFocus
-                    rows={4}
-                    onSubmit={() => save(item)}
-                    onCancel={() => cancel(item)}
-                  />
-                  <div className="tipActions">
-                    <button className="button small primary" disabled={item.kind === "note" && !editing.text.trim()} onClick={() => save(item)}>
-                      Save
-                    </button>
-                    <button className="button small" onClick={() => cancel(item)}>
-                      Cancel
-                    </button>
+                    <SharedMark kind={item.kind === "highlight" ? "highlight" : "margin_note"} noteId={item.id} />
+                    {!isEditing && (
+                      <span className="noteItemActions">
+                        <ShareToggle compact kind={item.kind === "highlight" ? "highlight" : "margin_note"} noteId={item.id} />
+                        <button
+                          className="iconButton small"
+                          aria-label={item.kind === "highlight" && !original ? "Add a note" : "Edit note"}
+                          title={item.kind === "highlight" && !original ? "Add a note" : "Edit note"}
+                          onClick={() => setEditing({ id: item.id, text: readDraft(draftKey(item)) ?? original })}
+                        >
+                          <Pencil />
+                        </button>
+                        <button
+                          className="iconButton small"
+                          aria-label={item.kind === "highlight" ? "Delete highlight" : "Delete note"}
+                          title={item.kind === "highlight" ? "Delete highlight" : "Delete note"}
+                          onClick={() => (item.kind === "highlight" ? onDeleteHighlight(item.h) : onDeleteNote(item.n))}
+                        >
+                          <Trash />
+                        </button>
+                      </span>
+                    )}
                   </div>
-                </>
-              ) : (
-                original && (
-                  <div className="noteText">
-                    <Markdown text={original} />
-                  </div>
-                )
-              )}
-            </li>
-          );
-        })}
-      </ol>
-      <h3 className="sectionLabel">Linked from other papers</h3>
-      {backlinks.length === 0 ? (
-        <p className="hint">No other notes link here yet. Link to this paper from any note with [[its title]].</p>
-      ) : (
-        <ul className="backlinks">
-          {backlinks.map((link, index) => (
-            <li key={index}>
-              <Link href={`/papers/${link.source_paper_id}`}>{link.source_paper_title}</Link>
-              <span className="meta">
-                {link.kind === "summary" ? "summary" : link.kind === "highlight" ? "highlight note" : "margin note"}
-                {link.page_number ? `, p. ${link.page_number}` : ""}
-              </span>
-              <p>{link.excerpt}</p>
-            </li>
-          ))}
-        </ul>
+                  {item.kind === "highlight" && <q className={`quote hl-text-${item.h.color}`}>{item.h.quote}</q>}
+                  {isEditing ? (
+                    <>
+                      <NoteEditor
+                        label={item.kind === "highlight" ? "Note on this highlight" : "Margin note"}
+                        value={editing.text}
+                        onChange={(text) => {
+                          setEditing({ id: item.id, text });
+                          keepDraft(draftKey(item), text, original);
+                        }}
+                        autoFocus
+                        rows={4}
+                        onSubmit={() => save(item)}
+                        onCancel={() => cancel(item)}
+                      />
+                      <div className="tipActions">
+                        <button className="button small primary" disabled={item.kind === "note" && !editing.text.trim()} onClick={() => save(item)}>
+                          Save
+                        </button>
+                        <button className="button small" onClick={() => cancel(item)}>
+                          Cancel
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    original && (
+                      <div className="noteText">
+                        <Markdown text={original} />
+                      </div>
+                    )
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </Fold>
       )}
+      <Fold id="backlinks" title="Linked from other papers" count={backlinks.length}>
+        {backlinks.length === 0 ? (
+          <p className="hint">No other notes link here yet. Link to this paper from any note with [[its title]].</p>
+        ) : (
+          <ul className="backlinks">
+            {backlinks.map((link, index) => (
+              <li key={index}>
+                <Link href={`/papers/${link.source_paper_id}`}>{link.source_paper_title}</Link>
+                <span className="meta">
+                  {link.kind === "summary" ? "summary" : link.kind === "highlight" ? "highlight note" : "margin note"}
+                  {link.page_number ? `, p. ${link.page_number}` : ""}
+                </span>
+                <p>{link.excerpt}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Fold>
     </div>
   );
 }
 
 const GUIDE_DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
+/** The Guide's sections. They open once it has just been written, which the reader asked to see. */
+const GUIDE_FOLDS = ["guide-topic", "guide-concepts", "guide-papers", "guide-optional"];
+
 /** What to know and read before this paper: worked out when the reader asks (one AI call) and saved. */
 function GuidePanel({
   paper,
   level,
   onLevel,
+  onJump,
 }: {
   paper: Paper;
   level: Level;
   onLevel: (level: Level) => void;
+  onJump: (page: number, quote?: string, pageEnd?: number | null) => void;
 }) {
+  const topicNow = useResearchTopic(paper);
   const explain = useConcept();
+  const openFolds = useOpenFolds();
   const [found, setFound] = useState<Prerequisites | null>(null);
   const needed = found?.papers.filter((paper) => !paper.optional) ?? [];
   const optional = found?.papers.filter((paper) => paper.optional) ?? [];
@@ -1908,6 +1897,7 @@ function GuidePanel({
     setError(null);
     try {
       setFound(await client.findPrerequisites(paper.id, forLevel, deeper));
+      openFolds(...GUIDE_FOLDS);
       setState("ready");
     } catch (caught) {
       setError((caught as Error).message);
@@ -1926,6 +1916,7 @@ function GuidePanel({
           // Asked for before the reader left this page.
           setState("working");
           written = await client.awaitPrerequisites(paper.id);
+          openFolds(...GUIDE_FOLDS);
         }
         setFound(written);
         setState(written ? "ready" : "none");
@@ -1936,7 +1927,7 @@ function GuidePanel({
       });
     // Runs once per paper; a level change offers a redo instead of spending a call by itself.
      
-  }, [paper.id]);
+  }, [paper.id, openFolds]);
 
   useOnReturn(() => {
     if (state !== "none" && state !== "ready") return;
@@ -1965,6 +1956,7 @@ function GuidePanel({
             The concepts to know before you start, and the papers to read first, for the level picked above. Written by AI in about
             20 seconds, then saved.
           </p>
+          <TopicHint now={topicNow} />
           <button className="button small" onClick={() => void work(level)}>
             Create the Guide
           </button>
@@ -2003,58 +1995,82 @@ function GuidePanel({
             </p>
           )}
           {found.first_draft && <GoDeeper what="Guide" onClick={() => void work(found.level, true)} />}
+          <TopicChanged now={topicNow} written={found.topic} onAgain={() => void work(level)} />
           {found.overview && <TermText text={found.overview} terms={found.concepts} />}
-          <h3 className="guideSection">
-            Key concepts {found.concepts.length > 0 && <span>{found.concepts.length}</span>}
-          </h3>
-          {found.concepts.length ? (
-            <dl className="glossary">
-              {found.concepts.map((concept) => (
-                <div key={concept.term}>
-                  <dt>
-                    <span>
-                      <MathText text={concept.term} />
-                    </span>
-                    <button
-                      className="textButton"
-                      aria-label={`Explain ${concept.term} step by step`}
-                      onClick={(event) => explain(concept, event.currentTarget)}
-                    >
-                      Explain more
-                    </button>
-                  </dt>
-                  <dd>
-                    <TermMeaning idea={concept} terms={found.concepts.filter((other) => other !== concept)} />
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          ) : (
-            <p className="hint">Nothing beyond what this level already knows.</p>
+          {found.topic && (
+            <Fold id="guide-topic" title="Where to look for your topic" count={found.topic_points?.length}>
+              <TopicLine topic={found.topic} now={topicNow} />
+              {found.topic_points?.length ? (
+                <ul className="summaryPoints">
+                  {found.topic_points.map((place) => (
+                    <li key={place.text}>
+                      <TermText text={place.text} terms={found.concepts} />
+                      <span className="pointRefs">
+                        {place.citations.map((ref) => (
+                          <button
+                            key={ref.quote}
+                            className="pageRef"
+                            onClick={() => onJump(ref.page_number, ref.quote, ref.page_end)}
+                            title="Go to this place"
+                          >
+                            {pageLabel(ref)}
+                          </button>
+                        ))}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="hint">{NOTHING_CITED.topic}</p>
+              )}
+            </Fold>
           )}
-          <LookUpForm />
-          <h3 className="guideSection">
-            Read these first {needed.length > 0 && <span>{needed.length}</span>}
-          </h3>
-          {found.papers.length === 0 && (
-            <p className="hint">No earlier papers to recommend that could be found in arXiv, OpenAlex or Semantic Scholar.</p>
-          )}
-          {optional.length > 0 && needed.length === 0 && (
-            <p className="hint">None. You can start this paper without reading another one first.</p>
-          )}
-          <SuggestedPapers
-            papers={needed}
-            notFound={optional.length ? [] : found.not_found}
-            unchecked={optional.length ? [] : found.unchecked}
-          />
+          <Fold id="guide-concepts" title="Key concepts" count={found.concepts.length}>
+            {found.concepts.length ? (
+              <dl className="glossary">
+                {found.concepts.map((concept) => (
+                  <div key={concept.term}>
+                    <dt>
+                      <span>
+                        <MathText text={concept.term} />
+                      </span>
+                      <button
+                        className="textButton"
+                        aria-label={`Explain ${concept.term} step by step`}
+                        onClick={(event) => explain(concept, event.currentTarget)}
+                      >
+                        Explain more
+                      </button>
+                    </dt>
+                    <dd>
+                      <TermMeaning idea={concept} terms={found.concepts.filter((other) => other !== concept)} />
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <p className="hint">Nothing beyond what this level already knows.</p>
+            )}
+            <LookUpForm />
+          </Fold>
+          <Fold id="guide-papers" title="Read these first" count={needed.length}>
+            {found.papers.length === 0 && (
+              <p className="hint">No earlier papers to recommend that could be found in arXiv, OpenAlex or Semantic Scholar.</p>
+            )}
+            {optional.length > 0 && needed.length === 0 && (
+              <p className="hint">None. You can start this paper without reading another one first.</p>
+            )}
+            <SuggestedPapers
+              papers={needed}
+              notFound={optional.length ? [] : found.not_found}
+              unchecked={optional.length ? [] : found.unchecked}
+            />
+          </Fold>
           {optional.length > 0 && (
-            <>
-              <h3 className="guideSection">
-                Optional background <span>{optional.length}</span>
-              </h3>
+            <Fold id="guide-optional" title="Optional background" count={optional.length}>
               <p className="hint">Helpful for the wider picture. You can follow this paper without them.</p>
               <SuggestedPapers papers={optional} notFound={found.not_found} unchecked={found.unchecked} ordered={false} />
-            </>
+            </Fold>
           )}
           <p className="refreshLine">
             {found.by_assistant ? "Written by your own assistant" : "AI-written"} from this paper on {GUIDE_DATE.format(new Date(found.created_at))}.{" "}

@@ -9,9 +9,10 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, ValidationError
 
-from app.ai.base import KeyTerm, Level
+from app.ai.base import KeyTerm, Level, ResearchTopic
 from app.services.chat_memory import valid_id
 from app.services.paper_check import CheckedPaper
+from app.services.structured_summary import CitedPoint
 
 
 class Prerequisites(BaseModel):
@@ -19,6 +20,9 @@ class Prerequisites(BaseModel):
     overview: str
     concepts: list[KeyTerm] = []
     papers: list[CheckedPaper] = []
+    # What the reader was researching when it was written, and where the paper bears on that.
+    topic: ResearchTopic | None = None
+    topic_points: list[CitedPoint] = []
     not_found: list[str] = []
     unchecked: list[str] = []
     # As in StructuredSummary.

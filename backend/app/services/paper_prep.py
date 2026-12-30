@@ -23,10 +23,18 @@ from typing import Protocol
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.ai.base import DigestRequest, DigestStage, Explainer, Level, PaperContext
+from app.ai.base import (
+    DigestRequest,
+    DigestStage,
+    Explainer,
+    Level,
+    PaperContext,
+    ResearchTopic,
+)
 from app.db.models import Paper, PaperPage
 from app.services.chat_memory import valid_id
 from app.services.pdf_text import clean_pages
+from app.services.research_topic import load_topic
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +77,12 @@ class Extra(Protocol):
     name: str
 
     async def write(
-        self, context: PaperContext, level: Level, deeper: bool, on_step: StepWatcher
+        self,
+        context: PaperContext,
+        level: Level,
+        deeper: bool,
+        on_step: StepWatcher,
+        topic: ResearchTopic | None = None,
     ) -> None: ...
 
 
@@ -217,11 +230,13 @@ class PaperPrep:
             await cached.wait()
         async with self._sessions() as session:
             context = await load_context(session, paper_id, self.digest(paper_id))
+            paper = await session.get(Paper, paper_id)
+            topic = await load_topic(session, paper) if paper else None
 
         def on_step(step: WriteStep) -> None:
             self._steps[(paper_id, name)] = step
 
-        await self._extras[name].write(context, level, deeper, on_step)
+        await self._extras[name].write(context, level, deeper, on_step, topic)
 
     async def wait(self, paper_id: str) -> PrepStatus:
         task = self._tasks.get(paper_id)

@@ -18,7 +18,9 @@ import { blockAt, inkBlocks, inkGrid } from "@/lib/regions";
 import type { Block } from "@/lib/structure";
 import { personColor } from "@/lib/teams";
 import { enhanceTextLayer } from "@/lib/text-selection";
+import { canvasRatio } from "@/lib/zoom";
 
+import { MarginIcon, Plus } from "./icons";
 import { Markdown } from "./markdown";
 import { NoteEditor } from "./note-editor";
 import { PersonName } from "./team-notes";
@@ -196,6 +198,12 @@ export function PdfPage(props: PdfPageProps) {
     }
     let cancelled = false;
     let renderTask: RenderTask | null = null;
+    let spare: HTMLCanvasElement | null = null;
+    // Browsers are slow to give a canvas's memory back by themselves.
+    const freeSpare = () => {
+      if (spare) spare.width = spare.height = 0;
+      spare = null;
+    };
     let textLayer: { cancel: () => void } | null = null;
     let releaseLayer: (() => void) | null = null;
     const inView = isInView(wrapper.current) || (!!opensHere && opening.current);
@@ -208,8 +216,11 @@ export function PdfPage(props: PdfPageProps) {
       const page = await doc.getPage(pageNumber);
       if (cancelled || !canvasRef.current || !textLayerRef.current) return;
       const viewport = page.getViewport({ scale });
-      const ratio = window.devicePixelRatio || 1;
-      const canvas = canvasRef.current;
+      const ratio = canvasRatio(viewport.width, viewport.height, window.devicePixelRatio || 1);
+      const shownCanvas = canvasRef.current;
+      // After a zoom the page as it was, stretched, stays up until the sharp one is ready.
+      const canvas = shownCanvas.width ? document.createElement("canvas") : shownCanvas;
+      if (canvas !== shownCanvas) spare = canvas;
       canvas.width = Math.floor(viewport.width * ratio);
       canvas.height = Math.floor(viewport.height * ratio);
       const first = await takeFirstPage(doc, pageNumber, scale);
@@ -230,6 +241,12 @@ export function PdfPage(props: PdfPageProps) {
           return; // cancelled by a newer render
         }
         if (cancelled) return;
+      }
+      if (canvas !== shownCanvas) {
+        shownCanvas.width = canvas.width;
+        shownCanvas.height = canvas.height;
+        shownCanvas.getContext("2d")?.drawImage(canvas, 0, 0);
+        freeSpare();
       }
       const container = textLayerRef.current;
       container.replaceChildren();
@@ -253,6 +270,7 @@ export function PdfPage(props: PdfPageProps) {
       cancelled = true;
       drawn();
       renderTask?.cancel();
+      freeSpare();
       textLayer?.cancel();
       releaseLayer?.();
     };
@@ -396,8 +414,9 @@ export function PdfPage(props: PdfPageProps) {
 
   function showTip(id: string | null) {
     if (hideTimer.current) clearTimeout(hideTimer.current);
-    if (id) setHovered(id);
-    else hideTimer.current = setTimeout(() => setHovered(null), 50);
+    // Time enough to get from the words to the buttons under them, also over another highlight.
+    if (id && (!hovered || id === hovered)) setHovered(id);
+    else hideTimer.current = setTimeout(() => setHovered(id), 300);
   }
 
   const requested = shown.some((h) => h.id === props.openHighlightId) ? props.openHighlightId : null;
@@ -416,9 +435,10 @@ export function PdfPage(props: PdfPageProps) {
         className={`pdfPage mode-${mode} ${pulse ? "pulse" : ""} ${activeLink ? "overLink" : ""}`}
         style={
           {
-            width,
-            height,
-            "--total-scale-factor": scale,
+            // From the live zoom, so a pinch stretches the page before `scale` follows (use-zoom.ts).
+            width: atZoom(size.width),
+            height: atZoom(size.height),
+            "--total-scale-factor": "var(--zoom)",
             "--scale-round-x": "1px",
             "--scale-round-y": "1px",
           } as React.CSSProperties
@@ -490,7 +510,7 @@ export function PdfPage(props: PdfPageProps) {
           }
         }}
       >
-        <canvas ref={canvasRef} style={{ width, height }} aria-hidden />
+        <canvas ref={canvasRef} aria-hidden />
         <div className="highlightLayer" aria-hidden>
           {shown.map((h) =>
             h.rects.map((r, index) => (
@@ -647,6 +667,7 @@ export function PdfPage(props: PdfPageProps) {
           paperId={props.paperId}
           pageNumber={pageNumber}
           height={height}
+          cssHeight={atZoom(size.height)}
           notes={notes}
           teamNotes={props.teamNotes.filter((note) => note.y !== null)}
           onTeamNote={props.onTeamNote}
@@ -780,6 +801,8 @@ function HighlightTip({
       style={{ top, left: Math.max(0, left) }}
       onMouseEnter={onEnter}
       onMouseLeave={onLeave}
+      // The page underneath would take the pointer here for one that has left the highlight.
+      onMouseMove={(event) => event.stopPropagation()}
       // Once the reader is typing, the note stays open wherever the pointer goes.
       onFocus={() => editing && onPin()}
       onClick={(event) => event.stopPropagation()}
@@ -842,10 +865,23 @@ function HighlightTip({
   );
 }
 
+/** A length on the page, given in the PDF's own units, at the zoom of the moment. */
+const atZoom = (length: number) => `calc(var(--zoom) * ${length}px)`;
+
+function NoteLabel({ text = "Margin note" }: { text?: string }) {
+  return (
+    <p className="marginNoteLabel">
+      <MarginIcon />
+      {text}
+    </p>
+  );
+}
+
 function MarginColumn({
   paperId,
   pageNumber,
   height,
+  cssHeight,
   notes,
   teamNotes,
   onTeamNote,
@@ -856,6 +892,8 @@ function MarginColumn({
   paperId: string;
   pageNumber: number;
   height: number;
+  /** The same as CSS, which follows a pinch as it happens. */
+  cssHeight: string;
   notes: MarginNote[];
   /** Teammates' margin notes, to read. */
   teamNotes: SharedNote[];
@@ -878,6 +916,8 @@ function MarginColumn({
   };
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const column = useRef<HTMLDivElement>(null);
+  // How far down the pointer is on an empty part of the margin, where a click adds a note.
+  const [pointed, setPointed] = useState<number | null>(null);
 
   const anchors = [
     ...notes.map((n) => ({ id: n.id, y: n.y })),
@@ -898,7 +938,7 @@ function MarginColumn({
         (a, b) => Number(a.dataset.y) - Number(b.dataset.y),
       );
       for (const note of placed) {
-        const top = Math.max(Number(note.dataset.y) * height, floor);
+        const top = Math.max(Number(note.dataset.y) * element.offsetHeight, floor);
         note.style.top = `${top}px`;
         floor = top + note.offsetHeight + 8;
       }
@@ -914,17 +954,32 @@ function MarginColumn({
     <div
       ref={column}
       className="marginColumn"
-      style={{ height }}
+      style={{ height: cssHeight }}
       aria-label={`Margin notes for page ${pageNumber}`}
       onClick={(event) => {
         if (event.target !== event.currentTarget || draft) return;
         const rect = event.currentTarget.getBoundingClientRect();
         setDraft({ y: Math.min(0.98, Math.max(0, (event.clientY - rect.top) / height)), text: "" });
       }}
-      title="Click to add a margin note here"
+      onMouseMove={(event) => {
+        const free = event.target === event.currentTarget && !draft;
+        setPointed(free ? event.clientY - event.currentTarget.getBoundingClientRect().top : null);
+      }}
+      onMouseLeave={() => setPointed(null)}
     >
+      <span className="marginHeading" aria-hidden>
+        <MarginIcon />
+        Margin notes
+      </span>
+      {pointed !== null && !draft && (
+        <span className="marginAdd" style={{ top: pointed }} aria-hidden>
+          <Plus />
+          Add margin note
+        </span>
+      )}
       {notes.map((note) => (
-        <article key={note.id} data-note={note.id} data-y={note.y} className="marginNote" style={{ top: note.y * height }}>
+        <article key={note.id} data-note={note.id} data-y={note.y} className={`marginNote ${editing?.id === note.id ? "editing" : ""}`} style={{ top: note.y * height }}>
+          <NoteLabel />
           {editing?.id === note.id ? (
             <>
               <NoteEditor
@@ -986,6 +1041,7 @@ function MarginColumn({
           className="marginNote teamMarginNote"
           style={{ top: (note.y ?? 0) * height, "--person": personColor(note.user_id) } as React.CSSProperties}
         >
+          <NoteLabel />
           <PersonName userId={note.user_id} name={note.name} />
           <Markdown text={note.text} />
           <button type="button" className="textButton" onClick={() => onTeamNote(note)}>
@@ -994,7 +1050,8 @@ function MarginColumn({
         </article>
       ))}
       {draft && (
-        <article data-note="draft" data-y={draft.y} className="marginNote draft" style={{ top: draft.y * height }}>
+        <article data-note="draft" data-y={draft.y} className="marginNote draft editing" style={{ top: draft.y * height }}>
+          <NoteLabel text="New margin note" />
           <NoteEditor
             label="New margin note"
             value={draft.text}

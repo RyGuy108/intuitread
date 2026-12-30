@@ -31,6 +31,7 @@ import { useOnReturn } from "@/lib/use-on-return";
 import { matchesWebLink, websiteCount } from "@/lib/web-links";
 import {
   ArrowRight,
+  BookIcon,
   ChevronDown,
   ChipIcon,
   Close,
@@ -58,6 +59,7 @@ import { FeatureLink } from "./feature-link";
 import { InsidePapers, useInsideSearch } from "./inside-papers";
 import { ThemePicker } from "./theme-picker";
 import { InlineInput } from "./inline-controls";
+import { FolderTopicDialog } from "./research-topic";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
 import { NewFolderDialog } from "./new-folder-dialog";
@@ -238,6 +240,7 @@ export function Library() {
   // The new-folder popup: where the folder starts out, and the papers to move into it.
   const [creatingFolder, setCreatingFolder] = useState<{ parent: string | null; paperIds: string[] } | null>(null);
   const [renaming, setRenaming] = useState(false);
+  const [topicOpen, setTopicOpen] = useState(false);
   const [adding, setAdding] = useState<"link" | "zotero" | null>(null);
   const [link, setLink] = useState("");
   // Papers just added that the library already had, and how to add each again all the same.
@@ -1101,6 +1104,12 @@ export function Library() {
                 button={<More />}
                 items={[
                   { label: "Rename", icon: <Pencil />, onSelect: () => setRenaming(true) },
+                  {
+                    label: "Research topic…",
+                    hint: "What its Guides and AI summaries look for",
+                    icon: <BookIcon />,
+                    onSelect: () => setTopicOpen(true),
+                  },
                   { label: "New folder inside", icon: <Plus />, onSelect: () => newFolder(view.id) },
                   ...(canShare
                     ? [
@@ -1614,6 +1623,13 @@ export function Library() {
       )}
       {teamPopup && (
         <TeamPopups popup={teamPopup} teams={teams} onPopup={openTeamPopup} onChanged={loadTeams} onOpenFolder={(id, lists) => go({ kind: "teamFolder", id, lists })} />
+      )}
+      {topicOpen && folderView && (
+        <FolderTopicDialog
+          folder={folderView}
+          onSaved={() => void run("Saving topic…", async () => undefined)}
+          onClose={() => setTopicOpen(false)}
+        />
       )}
       {creatingFolder && (
         <NewFolderDialog
