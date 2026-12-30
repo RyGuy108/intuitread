@@ -394,6 +394,7 @@ class PlanLimits:
         self._sessions = sessions
         # Dollars set aside for calls still running, by person: a review makes several at once.
         self._held: defaultdict[str, float] = defaultdict(float)
+        self._paused_on: date | None = None
 
     async def allow(self, paper_id: str | None) -> Allowance | None:
         """Called before each AI call. Raises AILimitError when the plan is used up."""
@@ -417,7 +418,9 @@ class PlanLimits:
             if plan.on_us and not extra:
                 pool = await free_left(session, self._settings)
                 if pool.usd <= sum(self._held.values()):
-                    logger.warning("free_plan.paused", extra={"until": pool.again})
+                    if self._paused_on != (today := datetime.now(UTC).date()):
+                        self._paused_on = today  # said once, not for everyone who asks
+                        logger.warning("free_plan.paused until %s", pool.again)
                     raise AILimitError(pool.paused)
             allowance = None if plan.finishes else self._allowance(user, plan, spent, renews, pool)
             if paper_id is None or await session.scalar(
