@@ -1123,7 +1123,7 @@ export function Library() {
                   { label: "Rename", icon: <Pencil />, onSelect: () => setRenaming(true) },
                   {
                     label: "Research topic…",
-                    hint: "What its Guides and AI summaries look for",
+                    hint: "What its Guides look for",
                     icon: <BookIcon />,
                     onSelect: () => setTopicOpen(true),
                   },

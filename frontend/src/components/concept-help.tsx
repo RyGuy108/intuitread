@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { client, LEVELS, type Lesson, type Level, type Term } from "@/lib/api";
@@ -8,7 +8,6 @@ import { showable } from "@/lib/live-answer";
 import { placeCard, type Anchor, type CardPlace } from "@/lib/preview-place";
 import { pickedTerm } from "@/lib/terms";
 
-import { Fold } from "./fold";
 import { ChevronLeft, Close } from "./icons";
 import { Markdown } from "./markdown";
 import { MathText } from "./math-text";
@@ -335,24 +334,6 @@ function TermButton({ term, words, onOpen }: { term: Term; words: React.ReactNod
     <button type="button" className="termLink" title={`What “${term.term}” means`} onClick={(event) => onOpen(term, event.currentTarget)}>
       {words}
     </button>
-  );
-}
-
-/** Every term that is explained, in a line. */
-export function TermList({ terms }: { terms: Term[] }) {
-  const explain = useConcept();
-  const sorted = useMemo(() => [...terms].sort((a, b) => a.term.localeCompare(b.term)), [terms]);
-  if (!sorted.length) return null;
-  return (
-    <Fold id="ai-summary-terms" title="Terms explained" count={sorted.length} plain defaultOpen>
-      <ul className="termList">
-        {sorted.map((term) => (
-          <li key={term.term}>
-            <TermButton term={term} words={<MathText text={term.term} />} onOpen={explain} />
-          </li>
-        ))}
-      </ul>
-    </Fold>
   );
 }
 

@@ -20,16 +20,12 @@ import {
   type PaperInTeam,
   type Prerequisites,
   type ReadingStatus,
-  type StructuredSummary,
-  type SummarySection,
-  type Term,
 } from "@/lib/api";
 import { AttachmentError, MAX_ATTACHMENTS, readAttachment } from "@/lib/attachments";
 import { isComposing } from "@/lib/composing";
 import { bothSummaries, dropDraft, highlightDraft, keepDraft, keepSummary, marginDraft, readDraft, unsavedSummary } from "@/lib/drafts";
 import { ENTRY_TYPES, entryType } from "@/lib/citation";
 import type { CitedPlace } from "@/lib/cited-passage";
-import { mergeTerms } from "@/lib/terms";
 import { showable, type LiveAnswerStore } from "@/lib/live-answer";
 import { shortVersionSoFar } from "@/lib/short-version";
 import { PLAN_USAGE_URL } from "@/lib/model-choice";
@@ -39,10 +35,9 @@ import { useOnReturn } from "@/lib/use-on-return";
 import { ArrowRight, BookIcon, Check, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, RouteIcon, Search, Trash } from "./icons";
 import { Answer } from "./answer";
 import { ChangesList } from "./changes-made";
-import { Citations } from "./citations";
 import { CiteTools } from "./cite-tools";
 import { CitedPassageView } from "./cited-passage";
-import { ConceptHelp, LookUpForm, TermList, TermMeaning, TermText, useConcept } from "./concept-help";
+import { ConceptHelp, LookUpForm, TermMeaning, TermText, useConcept } from "./concept-help";
 import { FeatureLink } from "./feature-link";
 import { Fold, useOpenFolds } from "./fold";
 import { ConfirmButton } from "./inline-controls";
@@ -482,8 +477,7 @@ function WhySaved({ paper, onSave }: { paper: Paper; onSave: (note: string) => P
   );
 }
 
-function OverviewPanel({ paper, code, level, onTab, onSummary, onWhySaved, onJump, onStatus, onEditDetails }: SidePanelProps) {
-  const openFolds = useOpenFolds();
+function OverviewPanel({ paper, code, onTab, onSummary, onWhySaved, onJump, onStatus, onEditDetails }: SidePanelProps) {
   // What was typed here before and never reached the server is saved now.
   const [text, setText] = useState(() => unsavedSummary(paper.id, paper.summary));
   const [saveState, setSaveState] = useState<"saved" | "editing" | "failed">("saved");
@@ -708,18 +702,6 @@ function OverviewPanel({ paper, code, level, onTab, onSummary, onWhySaved, onJum
       <PaperResources key={paper.id} paperId={paper.id} onJump={onJump} onChanged={code.onLinksChanged} />
 
       <PaperCodeView key={`code ${paper.id}`} paperId={paper.id} onJump={onJump} {...code} />
-
-      <Fold id="ai-summary" title="AI summary">
-        <StructuredSummaryView
-          paper={paper}
-          level={level}
-          onJump={onJump}
-          onCopy={(markdown) => {
-            setText((current) => (current.trim() ? `${current.trim()}\n\n---\n\n${markdown}` : markdown));
-            openFolds("my-summary");
-          }}
-        />
-      </Fold>
 
       <Fold
         id="my-summary"
@@ -1570,33 +1552,7 @@ function MemoryView({ paper, onBack }: { paper: Paper; onBack: () => void }) {
 }
 
 
-const SECTIONS: Array<{ id: SummarySection; title: string }> = [
-  { id: "topic", title: "For your topic" },
-  { id: "problem", title: "Problem" },
-  { id: "method", title: "Method" },
-  { id: "results", title: "Key results" },
-  { id: "limitations", title: "Limitations" },
-];
-
-const NOTHING_CITED: Partial<Record<SummarySection, string>> = {
-  topic: "The AI found nothing it could cite in this paper that bears directly on this topic.",
-  limitations: "The paper states no limitations that could be cited.",
-};
-
 const pagesOf = (paper: Paper) => `${paper.page_count} page${paper.page_count === 1 ? "" : "s"}`;
-
-/** The structured summary as Markdown for the reader's own summary, page references kept. */
-function summaryMarkdown(found: StructuredSummary): string {
-  return SECTIONS.map(({ id, title }) => {
-    const points = found.points.filter((p) => p.section === id);
-    if (!points.length) return "";
-    const lines = points.map((p) => `- ${p.text} (${[...new Set(p.citations.map(pageLabel))].join(", ")})`);
-    return `### ${title}\n\n${lines.join("\n")}`;
-  })
-    .filter(Boolean)
-    .join("\n\n");
-}
-
 
 /** Offers to have the stronger model write a first draft again. */
 function GoDeeper({ what, onClick }: { what: string; onClick: () => void }) {
@@ -1607,196 +1563,6 @@ function GoDeeper({ what, onClick }: { what: string; onClick: () => void }) {
         Go deeper
       </button>
     </p>
-  );
-}
-
-/** Problem, method, key results and limitations: written when the reader asks (one AI call) and
- * saved. Every point carries the paper's own sentences; uncited points never reach the page. */
-function StructuredSummaryView({
-  paper,
-  level,
-  onJump,
-  onCopy,
-}: {
-  paper: Paper;
-  level: Level;
-  onJump: (page: number, quote?: string, pageEnd?: number | null) => void;
-  onCopy: (markdown: string) => void;
-}) {
-  const paperId = paper.id;
-  const topicNow = useResearchTopic(paper);
-  const [found, setFound] = useState<StructuredSummary | null>(null);
-  const [state, setState] = useState<"loading" | "none" | "working" | "ready" | "error">("loading");
-  const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
-  // The Guide may explain a term that the summary uses and does not.
-  const [guideTerms, setGuideTerms] = useState<Term[]>([]);
-  const terms = useMemo(() => mergeTerms(found?.terms ?? [], guideTerms), [found, guideTerms]);
-  const started = useRef(false);
-
-  // Written again, it stays as deep as it was.
-  async function work(forLevel: Level, deeper = found !== null && !found.first_draft) {
-    setState("working");
-    setError(null);
-    try {
-      setFound(await client.writeStructuredSummary(paperId, forLevel, deeper));
-      setState("ready");
-    } catch (caught) {
-      setError((caught as Error).message);
-      // What was written before is still there to read.
-      setState(found ? "ready" : "error");
-    }
-  }
-
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    client
-      .structuredSummary(paperId)
-      .then(async (saved) => {
-        let written = saved;
-        if (!written && (await client.prep(paperId)).writing.summary) {
-          // Asked for before the reader left this page.
-          setState("working");
-          written = await client.awaitStructuredSummary(paperId);
-        }
-        setFound(written);
-        setState(written ? "ready" : "none");
-      })
-      .catch((caught: Error) => {
-        setError(caught.message);
-        setState("error");
-      });
-    client.prerequisites(paperId).then(
-      (guide) => setGuideTerms(guide?.concepts ?? []),
-      () => undefined,
-    );
-    // Runs once per paper; a level change offers a redo instead of spending a call by itself.
-     
-  }, [paperId]);
-
-  useOnReturn(() => {
-    if (state !== "none" && state !== "ready") return;
-    client.structuredSummary(paperId).then(
-      (saved) => {
-        if (!saved || saved.created_at === found?.created_at) return;
-        setFound(saved);
-        setState((now) => (now === "none" ? "ready" : now));
-      },
-      () => undefined,
-    );
-  });
-
-  if (state === "loading") return <p className="hint">Loading…</p>;
-  if (state === "none")
-    return (
-      <div className="summaryStart">
-        <p className="hint">
-          Problem, method, key results and limitations, with every point tied to the paper&apos;s own sentences.
-          Written by AI in about 20 seconds, then saved.
-        </p>
-        <TopicHint now={topicNow} />
-        <button className="button small" onClick={() => void work(level)}>
-          Write the summary
-        </button>
-      </div>
-    );
-  if (state === "working")
-    return (
-      <WriteProgress
-        paperId={paperId}
-        what="summary"
-        steps={[
-          { key: "reading", label: `Reading the text of ${pagesOf(paper)}`, seconds: 4 },
-          { key: "writing", label: "Writing the problem, method, results and limitations", seconds: 16 },
-          { key: "checking", label: "Checking every point against the paper", seconds: 1 },
-        ]}
-      />
-    );
-  if (state === "error" || !found)
-    return (
-      <div className="structuredSummary">
-        <p className="error" role="alert">
-          {error ?? "Something went wrong."}
-        </p>
-        <button className="button" onClick={() => void work(level)}>
-          Try again
-        </button>
-      </div>
-    );
-
-  return (
-    <section className="structuredSummary" aria-label="Structured summary">
-      <div className="chatHead">
-        <span className="hint">Every point is cited. Level: {levelLabel(found.level)}.{found.by_assistant && " By your own assistant."}</span>
-        <button
-          className="textButton"
-          onClick={() => void work(level)}
-          title={found.level === level ? "Write it again" : `Redo at the ${levelLabel(level)} level, set in the toolbar`}
-        >
-          {found.level === level ? "Refresh" : `Redo at ${levelLabel(level)} level`}
-        </button>
-      </div>
-      {error && <p className="error" role="alert">{error}</p>}
-      {found.first_draft && <GoDeeper what="summary" onClick={() => void work(found.level, true)} />}
-      <TopicChanged now={topicNow} written={found.topic} onAgain={() => void work(level)} />
-      {SECTIONS.map(({ id, title }) => {
-        const points = found.points.filter((p) => p.section === id);
-        if (id === "topic" && !found.topic) return null;
-        return (
-          <Fold key={id} id={`ai-summary-${id}`} title={title} plain defaultOpen>
-            {id === "topic" && found.topic && <TopicLine topic={found.topic} now={topicNow} />}
-            {points.length === 0 ? (
-              <p className="hint">{NOTHING_CITED[id] ?? "Nothing citable found."}</p>
-            ) : (
-              <ul className="summaryPoints">
-                {points.map((point, index) => {
-                  const key = `${id}-${index}`;
-                  const refs = point.citations.filter((c, at, all) => all.findIndex((other) => pageLabel(other) === pageLabel(c)) === at);
-                  return (
-                    <li key={key}>
-                      <TermText text={point.text} terms={terms} />
-                      <span className="pointRefs">
-                        {refs.map((ref) => (
-                          <button
-                            key={pageLabel(ref)}
-                            className="pageRef"
-                            onClick={() => onJump(ref.page_number, ref.quote, ref.page_end)}
-                            title="Go to the supporting sentence"
-                          >
-                            {pageLabel(ref)}
-                          </button>
-                        ))}
-                        <button
-                          className="textButton"
-                          aria-expanded={open === key}
-                          onClick={() => setOpen(open === key ? null : key)}
-                        >
-                          {open === key ? "Hide quotes" : "Quotes"}
-                        </button>
-                      </span>
-                      {open === key && <Citations citations={point.citations} onJump={onJump} />}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </Fold>
-        );
-      })}
-      <TermList terms={terms} />
-      {found.dropped > 0 && (
-        <p className="hint">
-          {found.dropped} point{found.dropped > 1 ? "s" : ""} the AI wrote could not be matched to a sentence in the paper,
-          so {found.dropped > 1 ? "they were" : "it was"} left out.
-        </p>
-      )}
-      <div className="panelActions">
-        <button className="button small" onClick={() => onCopy(summaryMarkdown(found))}>
-          Copy into my summary
-        </button>
-      </div>
-    </section>
   );
 }
 
@@ -2128,7 +1894,7 @@ function GuidePanel({
                   ))}
                 </ul>
               ) : (
-                <p className="hint">{NOTHING_CITED.topic}</p>
+                <p className="hint">The AI found nothing it could cite in this paper that bears directly on this topic.</p>
               )}
             </Fold>
           )}

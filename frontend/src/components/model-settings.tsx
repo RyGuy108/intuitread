@@ -537,7 +537,7 @@ function HostedFields({
           ))}
         </select>
         <small>
-          Writes the Guide, summary, explanations and answers.{" "}
+          Writes the Guide, explanations and answers.{" "}
           {onPlan ? "Stronger models use up a plan sooner." : <>Prices are per million tokens; a page is about 1,400. {more}</>}
         </small>
       </label>
@@ -613,7 +613,7 @@ function HostedFields({
         </label>
       )}
       <p className="wide hint">
-        Paper text, notes and questions are sent to {maker}. Guides and summaries already
+        Paper text, notes and questions are sent to {maker}. Guides already
         written stay as they are.
       </p>
     </fieldset>

@@ -41,7 +41,7 @@ left, follow_review_citations, rate those, finish_literature_review. next_step i
 what comes next.
 - Reading map (papers on a topic, in the order to read them): find_reading_map_candidates, then \
 create_reading_map.
-- One paper: read it with get_paper_text, then save_guide ("Before you read"), save_ai_summary, \
+- One paper: read it with get_paper_text, then save_guide ("Before you read"), \
 save_answer, save_explanation or save_found_quotes.
 - A question across a folder: search_inside_papers, then save_folder_answer.
 - A passage and what other papers say on it: find_related_passages, then add_margin_note or \
@@ -105,12 +105,6 @@ class RecommendedPaper(Strict):
     year: str = ""
     reason: str
     optional: bool = Field(default=False, description="Useful background, not needed first.")
-
-
-class SummaryPoint(Strict):
-    section: Literal["topic", "problem", "method", "results", "limitations"]
-    text: str
-    quotes: list[str] = Field(min_length=1)
 
 
 class PlaceToRead(Strict):
@@ -365,19 +359,16 @@ def add_writing_tools(
 
     # One paper ---------------------------------------------------------------------------
 
-    @mcp.tool(title="Read a paper's Guide and AI summary", annotations=READ)
+    @mcp.tool(title="Read a paper's Guide and summary", annotations=READ)
     async def get_guide_and_summary(paper_id: str) -> dict[str, Any]:
-        """Read what is saved for a paper: its Guide, its AI summary and the user's own summary.
-        null for what is not written yet."""
+        """Read what is saved for a paper: its Guide (null if not written yet) and the
+        user's own summary."""
         guide = await call(api.get(f"/papers/{paper_id}/prerequisites"))
-        summary = await call(api.get(f"/papers/{paper_id}/structured-summary"))
-        for found in (guide, summary):
-            if found:
-                found["level"] = LEVEL_NAMES.get(found["level"], found["level"])
+        if guide:
+            guide["level"] = LEVEL_NAMES.get(guide["level"], guide["level"])
         paper = await call(api.get(f"/papers/{paper_id}"))
         return {
             "guide": guide,
-            "ai_summary": summary,
             "user_summary": paper["summary"],
         }
 
@@ -420,34 +411,6 @@ def add_writing_tools(
             "could_not_check": saved["unchecked"],
             "reader_url": api.reader_url(paper_id),
         }
-
-    @mcp.tool(title="Write a paper's AI summary", annotations=REPLACE)
-    async def save_ai_summary(
-        paper_id: str,
-        points: list[SummaryPoint],
-        terms: list[Concept] | None = None,
-        level: Level = "intermediate",
-    ) -> dict[str, Any]:
-        """Write the paper's cited AI summary on the Overview tab, replacing the one there. The
-        user's own summary is separate (update_summary). Read the whole paper first.
-
-        points: 2 to 4 for each section, in this order. problem: what it tackles and why it
-        matters. method: how it works, the key idea first. results: the key results with their
-        numbers and what they were compared against. limitations: what the authors say falls
-        short and what their experiments leave untested. text is one to three sentences; quotes
-        are 1 to 3 sentences of the paper that support it, copied exactly. Leave out a point you
-        can't support with a quote. When get_paper gives a research_topic, add 1 to 3 points of
-        section topic: what this paper has that is of use for it, and what limits its use there.
-        Be specific, do not stretch, leave the judgement to the user, and add none when nothing
-        in the paper bears on it. The other sections stay as they would be without a topic.
-        terms: the terms and ideas the points rest on that this reader may not know, most basic
-        first: 5 to 10 for a novice, 4 to 8 for intermediate (both need them), 2 to 5 for
-        advanced, up to 3 for an expert. The app underlines each in the points and explains it on
-        a click, so write term exactly as the points do.
-        """
-        body = {"level": LEVELS[level], "points": _dump(points), "terms": _dump(terms or [])}
-        saved = await call(api.post(f"/own-assistant/papers/{paper_id}/summary", body))
-        return {"points": len(saved["points"]), "reader_url": api.reader_url(paper_id)}
 
     @mcp.tool(title="Save an answer about a paper", annotations=WRITE)
     async def save_answer(

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import type { Term } from "./api";
-import { findTerms, linkTerms, mergeTerms, namesOf, pickedTerm } from "./terms";
+import { findTerms, linkTerms, namesOf, pickedTerm } from "./terms";
 
 const term = (name: string, meaning = "m"): Term => ({ term: name, meaning });
 const words = (text: string, terms: Term[]) => findTerms(text, terms).map(({ start, end }) => text.slice(start, end));
@@ -62,11 +62,6 @@ test("links go into prose only, once for the whole text", () => {
     ],
   });
   expect(paragraph.children[2]).toEqual({ type: "text", value: " and attention again" });
-});
-
-test("lists are joined without repeating a term under its other name", () => {
-  const joined = mergeTerms([term("BPE", "first")], [term("Byte-pair encoding (BPE)", "second"), term("BLEU")]);
-  expect(joined.map((t) => t.meaning)).toEqual(["first", "m"]);
 });
 
 test("a selection is looked up when it is a term and not a passage", () => {

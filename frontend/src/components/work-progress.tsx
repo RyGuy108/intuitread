@@ -44,7 +44,7 @@ export function WorkProgress({ steps, current }: { steps: WorkStep[]; current?: 
   );
 }
 
-/** The progress of a Guide or summary being written, as the server reports it. */
+/** The progress of a Guide being written, as the server reports it. */
 export function WriteProgress({ paperId, what, steps }: { paperId: string; what: keyof Prep["writing"]; steps: WorkStep[] }) {
   const [step, setStep] = useState<string>(steps[0].key);
 
