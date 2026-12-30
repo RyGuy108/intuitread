@@ -21,6 +21,7 @@ import { grouped, matching } from "@/lib/review";
 import { callsInWords, inTeamBand, progressOf, teamBandCounts, toFetch, type TeamBand } from "@/lib/team-review";
 import { useOnReturn } from "@/lib/use-on-return";
 
+import { Adding } from "./adding";
 import { Dialog } from "./dialog";
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Download, PeopleIcon, Plus, Search } from "./icons";
 import { ConfirmButton } from "./inline-controls";
@@ -435,9 +436,7 @@ export function TeamReviewDetail({
                                 Open in folder
                               </button>
                             ) : state === "adding" ? (
-                              <span className="hint">
-                                <span className="spinner" aria-hidden /> Adding
-                              </span>
+                              <Adding />
                             ) : !review.can_edit ? null : paper.link || paper.library_paper_id ? (
                               <button className="textButton" onClick={() => void add(paper)}>
                                 Add to folder

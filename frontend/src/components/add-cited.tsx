@@ -5,6 +5,8 @@ import { useState } from "react";
 import { client, type CheckedPaper } from "@/lib/api";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 
+import { Adding } from "./adding";
+
 type State =
   | { kind: "idle" }
   | { kind: "busy"; doing: string }
@@ -40,13 +42,7 @@ export function AddCited({
     }
   }
 
-  if (state.kind === "busy") {
-    return (
-      <span className="status" role="status">
-        <span className="spinner" aria-hidden /> {state.doing}
-      </span>
-    );
-  }
+  if (state.kind === "busy") return <Adding asButton label={state.doing} />;
   if (state.kind === "missing") return <span className="hint">No paper database has a record of it.</span>;
   if (state.kind === "closed") {
     return (

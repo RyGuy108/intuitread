@@ -30,6 +30,7 @@ import {
 } from "@/lib/review";
 import { SOURCE_NAMES, listNames } from "@/lib/search-gaps";
 import { useOnReturn } from "@/lib/use-on-return";
+import { Adding } from "./adding";
 import { ArrowLeft, Check, ChevronDown, Close, Download, PeopleIcon, Plus, Search } from "./icons";
 import { ConfirmButton } from "./inline-controls";
 import { AskButton, CHAT_COVERS, ListChat, WithListChat } from "./list-chat";
@@ -1054,9 +1055,7 @@ export function PaperRow({
             Open in library
           </Link>
         ) : adding?.kind === "adding" ? (
-          <span className="hint">
-            <span className="spinner" aria-hidden /> Adding
-          </span>
+          <Adding />
         ) : paper.link ? (
           <button className="textButton" onClick={onAdd}>
             Add to library

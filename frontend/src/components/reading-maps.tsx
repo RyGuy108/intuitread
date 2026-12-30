@@ -16,6 +16,7 @@ import {
 import { placeByYear } from "@/lib/reading-order";
 import { SOURCE_NAMES, listNames } from "@/lib/search-gaps";
 import { useOnReturn } from "@/lib/use-on-return";
+import { Adding } from "./adding";
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, Close, FolderIcon, Minus, More, Pencil, Plus, Search, Trash, PeopleIcon } from "./icons";
 import { MathText } from "./math-text";
 import { ConfirmButton, InlineInput } from "./inline-controls";
@@ -509,9 +510,7 @@ function MapPreviewView({
                     {paper.library_paper_id ? (
                       <span>In your library</span>
                     ) : status?.kind === "adding" ? (
-                      <span>
-                        <span className="spinner" aria-hidden /> Adding
-                      </span>
+                      <Adding />
                     ) : status?.kind === "added" ? (
                       <span className="pill ok">
                         <Check /> Added
