@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { authorsAndYear } from "@/lib/format";
-import { workKey, type CitedWork } from "@/lib/notebook-citations";
+import { pageChoice, typedPages, workKey, type CitedWork, type PageChoice } from "@/lib/notebook-citations";
 import { citationNode, workOf } from "@/lib/notebook-clips";
 import { insertClip, insertInline, openCite } from "@/lib/notebook-edit";
 import { figureOf, paperObjects } from "@/lib/notebook-figures";
@@ -18,6 +18,7 @@ import { MathText } from "./math-text";
 
 type Choice =
   | { kind: "work"; key: string; work: CitedWork; paperId: string | null; sourceId: string | null }
+  | { kind: "page"; key: string; pages: PageChoice }
   | { kind: "object"; key: string; object: PaperObject }
   | { kind: "add"; key: string };
 
@@ -38,7 +39,7 @@ export function findWorks<T extends { title: string; authors: string[]; year: nu
   return scored.sort((a, b) => b.score - a.score).map(({ work }) => work);
 }
 
-/** Opens at "@": cite a paper or an outside source, or a figure, table or equation of a paper. */
+/** Opens at "@": cite a paper or an outside source, or a page, figure, table or equation of a paper. */
 export function CiteMenu({ editor, onAddSource }: { editor: Editor; onAddSource: (query: string, at: { from: number; to: number }) => void }) {
   const papers = libraryPapers.use();
   const sources = outsideSources.use();
@@ -62,10 +63,12 @@ export function CiteMenu({ editor, onAddSource }: { editor: Editor; onAddSource:
     if (!shown) return [];
     if (inside) {
       const words = fold(query).replace(/\s+/g, "");
-      return (inside.objects ?? [])
+      const pages = typedPages(query, inside.work).map((each): Choice => ({ kind: "page", key: `p${each.page}-${each.pageEnd}`, pages: each }));
+      const objects = (inside.objects ?? [])
         .filter((object) => fold(`${object.label}${object.caption}`).replace(/\s+/g, "").includes(words))
         .slice(0, 40)
-        .map((object) => ({ kind: "object", key: `${object.label}-${object.page}`, object }));
+        .map((object): Choice => ({ kind: "object", key: `${object.label}-${object.page}`, object }));
+      return [...pages, ...objects];
     }
     const all = [
       ...(papers ?? []).map((paper) => ({ ...paper, paperId: paper.id as string | null, sourceId: null as string | null })),
@@ -104,7 +107,10 @@ export function CiteMenu({ editor, onAddSource }: { editor: Editor; onAddSource:
     } else if (choice.kind === "work") {
       const { paperId, sourceId, work } = choice;
       insertInline(editor, [citationNode({ paperId, sourceId, work: workOf(work) })], from, to);
-    } else if (inside) {
+    } else if (inside && choice.kind === "page") {
+      const { page, pageEnd } = choice.pages;
+      insertInline(editor, [citationNode({ paperId: inside.paperId, page, pageEnd, work: workOf(inside.work) })], from, to);
+    } else if (inside && choice.kind === "object") {
       const { object } = choice;
       insertInline(editor, [citationNode({ paperId: inside.paperId, page: object.page, object: object.label, work: workOf(inside.work) })], from, to);
     }
@@ -160,6 +166,7 @@ export function CiteMenu({ editor, onAddSource }: { editor: Editor; onAddSource:
     list.current?.querySelector(".active")?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
+  const pageCount = inside && !query.trim() ? (inside.work.page_count ?? 0) : 0;
   if (!shown || (!inside && choices.length === 1 && query.split(" ").length > 4)) return null;
   return createPortal(
     <div className="nbCiteMenu" style={place} ref={list} role="listbox" aria-label="Cite a source" onMouseDown={(event) => event.preventDefault()}>
@@ -167,6 +174,24 @@ export function CiteMenu({ editor, onAddSource }: { editor: Editor; onAddSource:
         <button type="button" className="nbCiteBack" onClick={() => setInside(null)}>
           <ArrowLeft /> <MathText text={inside.work.title} />
         </button>
+      )}
+      {pageCount > 0 && (
+        <div className="nbCitePages" role="group" aria-label="Cite a page">
+          <p className="hint">Choose a page, or type its number. “3-5” cites several.</p>
+          <div>
+            {Array.from({ length: pageCount }, (_, index) => pageChoice(inside!.work, index + 1)!).map((pages) => (
+              <button
+                key={pages.page}
+                type="button"
+                aria-label={`Page ${pages.page}`}
+                title={pages.printed ? `Page ${pages.page} of the PDF, printed as ${pages.printed}` : `Cite page ${pages.page}`}
+                onClick={() => choose({ kind: "page", key: `p${pages.page}`, pages })}
+              >
+                {pages.printed ?? pages.page}
+              </button>
+            ))}
+          </div>
+        </div>
       )}
       {inside && !inside.objects && (
         <p className="hint" role="status">
@@ -189,6 +214,11 @@ export function CiteMenu({ editor, onAddSource }: { editor: Editor; onAddSource:
                   {choice.sourceId && ", outside source"}
                 </span>
               </>
+            ) : choice.kind === "page" ? (
+              <span className="nbCiteLabel">
+                {choice.pages.pageEnd ? `Pages ${choice.pages.page}–${choice.pages.pageEnd}` : `Page ${choice.pages.page}`}
+                {choice.pages.printed && <span> of the PDF, printed as {choice.pages.printed}</span>}
+              </span>
             ) : choice.kind === "object" ? (
               <>
                 <span className="nbCiteLabel">
@@ -203,8 +233,8 @@ export function CiteMenu({ editor, onAddSource }: { editor: Editor; onAddSource:
             )}
           </button>
           {choice.kind === "work" && choice.paperId && (
-            <button type="button" className="textButton quiet" onClick={() => look(choice)} title="Cite one of its figures, tables or equations (Tab)">
-              Figures and equations <ArrowRight />
+            <button type="button" className="textButton quiet" onClick={() => look(choice)} title="Cite a page of it, or one of its figures, tables or equations (Tab)">
+              Page or figure <ArrowRight />
             </button>
           )}
           {choice.kind === "object" && (
