@@ -4,8 +4,10 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
+from app.core.viewer import LOCAL_USER_ID, acting_as
+from app.db.models import AICall
 from app.domain.paper import PaperMetadata
-from app.services.notebooks import cited_papers, excerpt_of, plain_text, with_attrs
+from app.services.notebooks import cited_papers, excerpt_of, plain_text, uses_of, with_attrs
 from app.services.web_page import WebPage, read_page
 from tests.conftest import PAPER_PAGES, FakeImporter
 from tests.pdf_factory import make_pdf
@@ -226,3 +228,97 @@ def test_notes_are_pinned_to_one_notebook(client: TestClient, paper_id: str) -> 
     assert client.get(pins).json() == {"note_ids": []}
     left = client.get(f"{API}/notebooks/{copy['id']}/pins").json()
     assert left == {"note_ids": [ids[0]]}
+
+
+def _line(*parts: str | dict[str, Any]) -> dict[str, Any]:
+    nodes = [
+        {"type": "text", "text": part}
+        if isinstance(part, str)
+        else {"type": "citation", "attrs": part}
+        for part in parts
+    ]
+    return {"type": "paragraph", "content": nodes}
+
+
+def test_finds_the_sentence_a_source_stands_behind() -> None:
+    own, other = {"paperId": "abc", "noteId": "n1", "page": 2}, {"paperId": "other"}
+    document = {
+        "type": "doc",
+        "content": [
+            _line("First, a claim ", own, ". A second one ", other, " goes on. A third. ", own),
+            {"type": "passage", "attrs": {"paperId": "abc", "page": 3, "quote": QUOTE}},
+            {"type": "figure", "attrs": {"paperId": "abc", "page": 4, "label": "Figure 2"}},
+        ],
+    }
+    uses = uses_of(document, "abc")
+    assert [(use.at, use.sentence) for use in uses] == [
+        (0, "First, a claim."),
+        (2, "A third."),
+        (3, ""),
+        (4, ""),
+    ]
+    assert (uses[0].note_id, uses[2].quote, uses[3].label) == ("n1", QUOTE, "Figure 2")
+    assert [use.sentence for use in uses_of(document, "other")] == ["A second one goes on."]
+    short = {
+        "type": "doc",
+        "content": [_line("So. He et al. show, e.g. in Fig. 2, that ", own, " it works.")],
+    }
+    assert [use.sentence for use in uses_of(short, "abc")] == [
+        "He et al. show, e.g. in Fig. 2, that it works."
+    ]
+    odd = {"type": "doc", "content": [_line({"paperId": "abc", "page": "x"}), 3]}
+    assert [(use.page, use.sentence) for use in uses_of(odd, "abc")] == [(None, "")]
+
+
+def test_a_paper_says_where_it_is_used(client: TestClient, paper_id: str) -> None:
+    first, second = _new(client, title="Related work"), _new(client, title="Elsewhere")
+    assert client.get(f"{API}/papers/{paper_id}/notebook-uses").json() == []
+    _save(client, first, _document(paper_id))
+    _save(client, second, _document("another"))
+    uses = client.get(f"{API}/papers/{paper_id}/notebook-uses").json()
+    assert [(use["notebook_title"], use["at"], use["sentence"]) for use in uses] == [
+        ("Related work", 0, "Sparse attention helps."),
+        ("Related work", 1, ""),
+    ]
+    assert client.get(f"{API}/papers/nothing/notebook-uses").status_code == 404
+
+
+def test_what_ai_was_used_for_around_a_notebook(client: TestClient, paper_id: str) -> None:
+    async def called(task: str, paper: str | None, model: str = "m") -> None:
+        async with client.app.state.session_factory() as session:  # type: ignore[attr-defined]
+            with acting_as(LOCAL_USER_ID):
+                session.add(
+                    AICall(
+                        task=task,
+                        paper_id=paper,
+                        model=model,
+                        input_tokens=0,
+                        output_tokens=0,
+                        cache_write_5m_tokens=0,
+                        cache_write_1h_tokens=0,
+                        cache_read_tokens=0,
+                    )
+                )
+                await session.commit()
+
+    assert client.portal is not None
+    call = client.portal.call
+    call(called, "review", None)  # before the notebook was started
+    notebook = _new(client, title="Related work")
+    call(called, "question", paper_id)
+    address = f"{API}/notebooks/{notebook['id']}/ai-use"
+    # Until a paper is cited, what was asked about it is no part of the notebook.
+    assert client.get(address).json()["papers"] == []
+    _save(client, notebook, _document(paper_id))
+    call(called, "question", paper_id, "n")
+    call(called, "map", None)
+    call(called, "notebook", None)
+    used = client.get(address).json()
+    assert [(u["task"], u["times"], u["models"]) for u in used["papers"]] == [
+        ("question", 2, ["m", "n"])
+    ]
+    assert used["papers"][0]["first"] < used["papers"][0]["last"]
+    assert [u["task"] for u in used["elsewhere"]] == ["map"]
+    assert (used["questions"], used["first_question"]) == (0, None)
+    client.post(f"{API}/notebooks/{notebook['id']}/chat/stream", json={"question": "Why?"})
+    assert client.get(address).json()["questions"] == 1

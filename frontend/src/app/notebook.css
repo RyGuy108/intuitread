@@ -215,6 +215,7 @@
 /* Hidden, not taken down, so that the caret and the place on the page are kept. */
 .notebook.pane.part-notes .nbMain,
 .notebook.pane.part-references .nbMain,
+.notebook.pane.part-trail .nbMain,
 .notebook.pane.part-ask .nbMain,
 .nbSide[hidden],
 .nbAsk[hidden] {
@@ -1152,6 +1153,112 @@ button.nbRefTitle:hover {
   color: var(--fg);
 }
 
+/* What stands behind a sentence */
+.nbTrail {
+  flex: 1;
+  min-height: 0;
+  padding: 14px 14px 40px;
+  overflow: auto;
+}
+.nbTrail > .nbEmpty:first-child {
+  margin-top: 0;
+}
+.nbTrailSentence {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.nbTrailSource {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.nbTrailSource:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.nbTrailSource h3 {
+  margin: 14px 0 4px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.nbTrailSource blockquote {
+  margin: 0;
+  padding: 0 0 0 10px;
+  border-left: 3px solid var(--line-strong);
+  font-family: var(--serif);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.nbTrailSource .markdown {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.nbTrailSource .hint {
+  margin: 4px 0 0;
+}
+.nbTrailOpen {
+  display: block;
+  margin-top: 8px;
+}
+.nbTrailCites {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nbTrailCites button,
+.noteUses li button {
+  display: block;
+  width: 100%;
+  padding: 5px 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+}
+.nbTrailCites button:hover,
+.noteUses li button:hover {
+  color: var(--accent-text);
+}
+.nbTrailCites span,
+.noteUses li span {
+  display: block;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+/* Where a note is used */
+.noteUses {
+  flex: 1 1 100%;
+}
+.noteUses p {
+  margin: 4px 0 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.noteUses ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.noteUses li strong {
+  font-weight: 500;
+}
+.noteUses li span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 /* Tags, a pin and "Add to notebook" on a note */
 .noteTools {
   display: flex;
@@ -1335,4 +1442,54 @@ button.nbRefTitle:hover {
 }
 .nbPane .nbWords {
   display: none;
+}
+
+/* The record of how a notebook was written */
+.nbRecordDialog {
+  width: min(780px, 100%);
+}
+.nbRecord {
+  max-height: min(46vh, 520px);
+  overflow: auto;
+  padding: 4px 20px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.nbRecord h1 {
+  margin: 14px 0 8px;
+  font-size: 18px;
+}
+.nbRecord h2 {
+  margin: 20px 0 6px;
+  font-size: 14px;
+}
+.nbRecord p {
+  margin: 6px 0;
+}
+.nbRecord ul {
+  margin: 4px 0 12px;
+  padding-left: 20px;
+}
+.nbRecord table {
+  width: 100%;
+  font-size: 12px;
+  overflow-wrap: normal;
+}
+.nbRecord :is(th, td) {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.nbRecordChecked {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+.nbRecordChecked textarea {
+  width: 100%;
+  resize: vertical;
 }

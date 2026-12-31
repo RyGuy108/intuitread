@@ -19,11 +19,13 @@ export function CitedPassageView({
   citation,
   onAdded,
   onBack,
+  backLabel = "Back to chat",
 }: {
   citation: CitedPlace;
   /** A cited paper was added to the library. */
   onAdded: () => void;
   onBack: () => void;
+  backLabel?: string;
 }) {
   // A cited sentence may cite another paper in turn: each step back is kept, to return to.
   const [trail, setTrail] = useState<CitedPlace[]>([citation]);
@@ -48,7 +50,7 @@ export function CitedPassageView({
     <div className="connectView citedView">
       <div className="chatHead">
         <button className="textButton" onClick={() => (trail.length > 1 ? setTrail(trail.slice(0, -1)) : onBack())}>
-          {trail.length > 1 ? "← Back to the last citation" : "← Back to chat"}
+          {trail.length > 1 ? "← Back to the last citation" : `← ${backLabel}`}
         </button>
       </div>
       <div aria-live="polite">
