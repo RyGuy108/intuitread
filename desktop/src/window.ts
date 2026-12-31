@@ -1,6 +1,6 @@
-import { BrowserWindow, clipboard, dialog, Menu, screen, session, shell, type MenuItemConstructorOptions, type WebContents } from "electron";
+import { app, BrowserWindow, clipboard, dialog, Menu, screen, session, shell, type MenuItemConstructorOptions, type WebContents } from "electron";
 
-import { recall, remember } from "./files";
+import { recall, remember, type Place } from "./files";
 import { Finder } from "./find";
 import { TOKEN_HEADER, type Front } from "./front";
 
@@ -22,6 +22,17 @@ const SAVE_NOW = `(async () => {
   await Promise.allSettled(sent);
 })()`;
 
+/** Papers and notebooks in windows of their own, by the name that the page gave each. */
+const popouts = new Map<string, BrowserWindow>();
+const PLACES_KEPT = 100;
+let leaving = false;
+app.on("before-quit", () => (leaving = true));
+app.on("activate", () => (leaving = false));
+
+/** A page that closes its own window would otherwise be gone before anything is saved. */
+const CLOSE = "close-this-window";
+const CLOSE_AS_THE_BUTTON_DOES = `window.close = () => void window.open("about:blank", "${CLOSE}")`;
+
 const finders = new WeakMap<BrowserWindow, Finder>();
 export const finderOf = (window: BrowserWindow) => finders.get(window);
 const closing = new WeakSet<BrowserWindow>();
@@ -30,6 +41,21 @@ const closing = new WeakSet<BrowserWindow>();
 export function currentWindow(): BrowserWindow | undefined {
   const open = BrowserWindow.getAllWindows().filter((each) => finders.has(each) && !closing.has(each));
   return open.find((each) => each.isFocused()) ?? open[0];
+}
+
+/** A window for the library, which may go to another page. A paper or notebook that was popped out stays. */
+export function mainWindow(): BrowserWindow | undefined {
+  const open = BrowserWindow.getAllWindows().filter((each) => finders.has(each) && !closing.has(each) && !isPopout(each));
+  return open.find((each) => each.isFocused()) ?? open[0];
+}
+const isPopout = (window: BrowserWindow) => [...popouts.values()].includes(window);
+
+export function raise(window: BrowserWindow): void {
+  if (window.isMinimized()) window.restore();
+  window.show();
+  // Elsewhere this would bring the first window forward, whichever that is.
+  if (process.platform === "darwin") app.focus({ steal: true });
+  window.focus();
 }
 
 /**
@@ -58,27 +84,142 @@ export function openOutside(url: string): void {
   if (/^(https?|mailto):/i.test(url)) void shell.openExternal(url);
 }
 
+const ours = (front: Front, url: string) => url === front.url || url.startsWith(`${front.url}/`);
+
 export function openWindow(front: Front, path = "/"): BrowserWindow {
-  const first = BrowserWindow.getAllWindows().length === 0;
-  const { bounds, maximized, background } = recall();
+  const beside = mainWindow();
+  const { bounds, maximized } = recall();
+  const place = !beside && bounds && onScreen(bounds) ? bounds : beside ? besides(beside, SIZE) : SIZE;
+  const window = makeWindow(front, path, place);
+  if (!beside && maximized) window.maximize();
+  window.once("ready-to-show", () => window.show());
+  window.on("close", () => {
+    if (!window.isMinimized() && !window.isFullScreen()) remember({ bounds: window.getNormalBounds(), maximized: window.isMaximized() });
+  });
+  return window;
+}
+
+interface PopOut {
+  /** The same thing has the same name each time, such as "paper-<id>". */
+  name: string;
+  path: string;
+  size?: Partial<Electron.Rectangle>;
+  from?: BrowserWindow;
+  /** Open it behind the window in front. */
+  quietly?: boolean;
+}
+
+/** A window for one paper or notebook. If it has one already, that comes to the front. */
+export function popOut(front: Front, { name, path, size, from, quietly }: PopOut): void {
+  const open = popouts.get(name);
+  // One that is closing is still saving, and the new one has to read what was saved.
+  if (open && closing.has(open)) return void open.once("closed", () => popOut(front, { name, path, size, from, quietly }));
+  if (open) {
+    goTo(open, front.url + path);
+    return raise(open);
+  }
+  const places = recall().places ?? {};
+  const last = places[name];
+  // A new one is as large as the last of its kind.
+  const kind = name.split("-")[0];
+  // Unless the page says where, as it does when the reader pops out a paper.
+  const said = size?.x !== undefined && size.y !== undefined && size.width && size.height ? (size as Electron.Rectangle) : undefined;
+  const alike = Object.keys(places).findLast((each) => each.split("-")[0] === kind);
+  const wanted = (alike && places[alike]?.bounds) || { width: size?.width ?? SIZE.width, height: size?.height ?? SIZE.height };
+  const free = from ? besides(from, wanted) : { width: wanted.width, height: wanted.height };
+  const window = makeWindow(front, path, [last?.bounds, said].find((each) => each && onScreen(each)) ?? free);
+  popouts.set(name, window);
+  if (last?.maximized) window.maximize();
+  if (last?.onTop) window.setAlwaysOnTop(true);
+  window.once("ready-to-show", () => (quietly ? window.showInactive() : window.show()));
+  const { webContents } = window;
+  const keepPath = () => {
+    if (!closing.has(window) && ours(front, webContents.getURL())) remember({ poppedOut: { ...recall().poppedOut, [name]: webContents.getURL().slice(front.url.length) } });
+  };
+  webContents.on("did-navigate", keepPath);
+  webContents.on("did-navigate-in-page", (_, __, whole) => whole && keepPath());
+  window.on("close", () => {
+    if (!window.isMinimized() && !window.isFullScreen()) keepPlace(name, { bounds: window.getNormalBounds(), maximized: window.isMaximized(), onTop: window.isAlwaysOnTop() });
+    // Quitting closes them all, and they come back the next time.
+    if (!leaving) forget(name);
+  });
+  window.on("closed", () => popouts.delete(name));
+}
+
+/** The windows that were popped out when the app was quit. */
+export function popOutAgain(front: Front): void {
+  for (const [name, path] of Object.entries(recall().poppedOut ?? {})) popOut(front, { name, path, quietly: true });
+}
+
+/** Closes them for good, as when another library takes the place of theirs. */
+export function closePopouts(): void {
+  for (const window of popouts.values()) window.destroy();
+  remember({ poppedOut: {} });
+}
+
+function forget(name: string): void {
+  const { [name]: _, ...others } = recall().poppedOut ?? {};
+  remember({ poppedOut: others });
+}
+
+function keepPlace(name: string, place: Place): void {
+  const { [name]: _, ...others } = recall().places ?? {};
+  remember({ places: Object.fromEntries([...Object.entries(others), [name, place]].slice(-PLACES_KEPT)) });
+}
+
+/** To another page only if it is another: loading the same one again would lose the place in it. */
+function goTo(window: BrowserWindow, url: string): void {
+  const [now, next] = [new URL(window.webContents.getURL() || "about:blank"), new URL(url)];
+  if (now.origin !== next.origin || now.pathname !== next.pathname || now.search !== next.search) void window.loadURL(url).catch(() => {});
+  else if (next.hash && now.hash !== next.hash) void window.webContents.executeJavaScript(`location.hash = ${JSON.stringify(next.hash)}`).catch(() => {});
+}
+
+/** Shows a page in the window that was popped out for it, or says that there is none. */
+export function showPoppedOut(front: Front, path: string): boolean {
+  const wanted = new URL(path, front.url);
+  const window = [...popouts.values()].find((each) => !closing.has(each) && new URL(each.webContents.getURL() || "about:blank").pathname === wanted.pathname);
+  if (!window) return false;
+  // A link to a passage goes there; one to the paper finds it as it was left.
+  if (wanted.search) {
+    wanted.searchParams.set("window", "1");
+    goTo(window, wanted.href);
+  }
+  raise(window);
+  return true;
+}
+
+function makeWindow(front: Front, path: string, place: Partial<Electron.Rectangle>): BrowserWindow {
   const window = new BrowserWindow({
     ...SIZE,
-    ...(first && bounds && onScreen(bounds) ? bounds : {}),
+    ...place,
     minWidth: 480,
     minHeight: 420,
     show: false,
     title: "IntuitRead",
-    backgroundColor: background ?? "#f7f7f6",
+    backgroundColor: recall().background ?? "#f7f7f6",
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true },
   });
-  if (first && maximized) window.maximize();
-  window.once("ready-to-show", () => window.show());
   finders.set(window, new Finder(window));
 
   const { webContents } = window;
-  const ours = (url: string) => url === front.url || url.startsWith(`${front.url}/`);
-  webContents.setWindowOpenHandler(({ url }) => {
-    if (ours(url)) openWindow(front, url.slice(front.url.length));
+  const named = (name: string) => /^[a-z]+-[\w.-]{1,100}$/i.test(name);
+  webContents.on("dom-ready", () => void webContents.executeJavaScript(CLOSE_AS_THE_BUTTON_DOES).catch(() => {}));
+  webContents.setWindowOpenHandler(({ url, frameName, features }) => {
+    if (frameName === CLOSE) {
+      setImmediate(() => !window.isDestroyed() && window.close());
+      return { action: "deny" };
+    }
+    if (ours(front, url)) {
+      const page = url.slice(front.url.length);
+      // At "/" this only asks for the library's window, where someone may be reading.
+      const main = frameName === "main" && mainWindow();
+      if (main) {
+        if (page !== "/") goTo(main, url);
+        raise(main);
+      }
+      else if (named(frameName)) popOut(front, { name: frameName, path: page, size: sizeIn(features), from: window });
+      else openWindow(front, page);
+    }
     // The ChatGPT sign-in opens an empty tab at the click, and gives it an address a moment later.
     else if (url === "" || url === "about:blank") return { action: "allow", overrideBrowserWindowOptions: { show: false } };
     else openOutside(url);
@@ -94,7 +235,7 @@ export function openWindow(front: Front, path = "/"): BrowserWindow {
     tab.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   });
   webContents.on("will-navigate", (event) => {
-    if (ours(event.url)) return;
+    if (ours(front, event.url)) return;
     event.preventDefault();
     openOutside(event.url);
   });
@@ -104,10 +245,10 @@ export function openWindow(front: Front, path = "/"): BrowserWindow {
 
   let saved = false;
   window.on("close", (event) => {
-    if (!window.isMinimized() && !window.isFullScreen()) remember({ bounds: window.getNormalBounds(), maximized: window.isMaximized() });
     if (saved || webContents.isCrashed()) return;
     // The page saves what was just typed when it is told that it is being left.
     event.preventDefault();
+    if (closing.has(window)) return;
     closing.add(window);
     window.hide();
     // A page that hangs can't save anything, and must not keep the app from quitting.
@@ -123,6 +264,33 @@ export function openWindow(front: Front, path = "/"): BrowserWindow {
   });
   void window.loadURL(front.url + path).catch(() => {});
   return window;
+}
+
+/** From what a page asks for, as in "popup,width=900,height=800,left=0,top=0". */
+function sizeIn(features: string): PopOut["size"] {
+  const asked = (what: string) => {
+    const value = new RegExp(`(?:^|[,\\s])(?:inner)?${what}=(-?\\d+)`, "i").exec(features)?.[1];
+    return value === undefined ? undefined : Number(value);
+  };
+  const [width, height] = [asked("width"), asked("height")];
+  return { x: asked("left"), y: asked("top"), width: width && Math.max(width, 480), height: height && Math.max(height, 420) };
+}
+
+/** To the right of a window or to its left, if there is room on that screen, or else a step over it. */
+function besides(window: BrowserWindow, { width, height }: { width: number; height: number }): Electron.Rectangle {
+  const at = window.getBounds();
+  const { workArea } = screen.getDisplayMatching(at);
+  const tall = Math.min(height, workArea.height);
+  const y = Math.max(workArea.y, Math.min(at.y, workArea.y + workArea.height - tall));
+  const wide = Math.min(width, workArea.width);
+  if (at.x + at.width + wide <= workArea.x + workArea.width) return { x: at.x + at.width, y, width: wide, height: tall };
+  if (at.x - wide >= workArea.x) return { x: at.x - wide, y, width: wide, height: tall };
+  return {
+    x: Math.max(workArea.x, Math.min(at.x + 32, workArea.x + workArea.width - wide)),
+    y: Math.max(workArea.y, Math.min(at.y + 32, workArea.y + workArea.height - tall)),
+    width: wide,
+    height: tall,
+  };
 }
 
 function onScreen(bounds: Electron.Rectangle): boolean {
