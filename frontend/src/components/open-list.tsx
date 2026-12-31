@@ -18,8 +18,8 @@ const MOST = 200;
 type Row = { kind: "entry"; entry: Entry; place?: string } | { kind: "all"; more: number } | { kind: "new"; title: string };
 
 /**
- * Notebooks and papers to open, from the folder being worked in: what is in it first, then the rest
- * of its research. All other folders are reached by typing, or with "All folders".
+ * Notebooks and papers to open, from the folder being worked in: what is in it first, then what is in
+ * the folders around it, then the rest of its research. Other research is not offered.
  */
 export function OpenList({
   entries,
@@ -67,10 +67,7 @@ export function OpenList({
       for (const entry of found.slice(0, room)) rows.push({ kind: "entry", entry, place: placed ? (folderPath(folders, entry.folderId).at(-1)?.name ?? "In no folder") : undefined });
     };
     if (title) {
-      const { here, elsewhere } = findEntries(entries, title, folders, folderId);
-      add(here, true);
-      if (elsewhere.length) heads.set(rows.length, <h3 className="openListPart">In other folders</h3>);
-      add(elsewhere, true);
+      add(findEntries(entries, title, folders, folderId), true);
     } else {
       const own = folderPath(folders, folderId)[0]?.id;
       const last = byFolders(entries, folders, folderId).groups.flatMap((group) => group.entries).find((entry) => entry.id === before);
@@ -110,7 +107,9 @@ export function OpenList({
     : rows.some(({ kind }) => kind === "entry")
       ? null
       : title
-        ? "Nothing has this name."
+        ? path.length
+          ? `Nothing in ${path[0].name} has this name.`
+          : "Nothing has this name."
         : path.length
           ? `Nothing in ${path[0].name} yet.`
           : "Nothing outside the folders yet.";
@@ -197,7 +196,7 @@ function OpenRow({
       >
         {row.kind === "entry" ? (
           <>
-            {paperIn(row.entry.id) ? <DocIcon /> : <NotebookIcon />}
+            {paperIn(row.entry.id) ? <DocIcon /> : <NotebookIcon className="ofNotebook" />}
             <span>
               <MathText text={row.entry.title} />
             </span>

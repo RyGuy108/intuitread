@@ -1754,8 +1754,8 @@ export const client = {
   pastAssistantChat: () => request<ListMessage[]>("/assistant/chat"),
   /** Take back what the AI changed for one message. */
   undoChanges: (messageId: string) => request<{ kept: string[] }>(`/changes/${messageId}/undo`, { method: "POST" }),
-  /** Passages of all the papers that share the most with a sentence of the reader's. Uses no AI. */
-  findSources: (text: string) => request<Nearby>("/sources/find", json("POST", { text })),
+  /** Passages of the papers in the same research that share the most with a sentence of the reader's. Uses no AI. */
+  findSources: (text: string, folderId: string | null) => request<Nearby>("/sources/find", json("POST", { text, folder_id: folderId })),
   /** Papers with all their details, for a reference list. */
   papersToCite: (ids: string[]) => request<Paper[]>("/papers/to-cite", json("POST", { ids })),
   /** For each entry of a paper's reference list, what the library knows of it. Uses no AI. */

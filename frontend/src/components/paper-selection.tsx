@@ -9,7 +9,7 @@ import { Menu } from "./menu";
 
 /** Mouse travel, in pixels, before a press counts as a drag rather than a click. */
 const DRAG_START = 4;
-const INTERACTIVE = "a, button, input, select, textarea, label, [role=menu], .confirm, .mySummaryText";
+const INTERACTIVE = "a, button, input, select, textarea, label, [role=menu], .confirm";
 const TYPING = "input:not([type=checkbox]), textarea, select, [contenteditable=true]";
 
 interface Box {
@@ -105,14 +105,14 @@ export function usePaperSelection(order: string[], scope: string, enabled: boole
     if (event.ctrlKey && /mac/i.test(navigator.platform)) return;
     const area = event.currentTarget;
     const target = event.target as HTMLElement;
-    const onCheckbox = !!target.closest("td.selectCol");
+    const onCheckbox = !!target.closest(".selectCol");
     if (!onCheckbox) {
       // A finger on the list scrolls it; only the checkboxes select by touch.
       if (event.pointerType !== "mouse" || target.closest(INTERACTIVE)) return;
-      if (target !== area && !target.closest(".paperTable")) return;
+      if (target !== area && !target.closest(".paperTable, .paperGrid")) return;
     }
 
-    const row = target.closest<HTMLElement>("tr[data-paper-id]")?.dataset.paperId ?? null;
+    const row = target.closest<HTMLElement>("[data-paper-id]")?.dataset.paperId ?? null;
     const extend = event.shiftKey;
     const add = event.metaKey || event.ctrlKey;
     const before = ids;
@@ -130,12 +130,14 @@ export function usePaperSelection(order: string[], scope: string, enabled: boole
     let frame = 0;
 
     const update = () => {
-      const rows = [...area.querySelectorAll<HTMLElement>("tr[data-paper-id]")].map((element) => {
-        const { top, bottom } = element.getBoundingClientRect();
-        return { id: element.dataset.paperId ?? "", top, bottom };
-      });
       const top = startY - window.scrollY;
       const left = startX - window.scrollX;
+      const rows = [...area.querySelectorAll<HTMLElement>("[data-paper-id]")].flatMap((element) => {
+        const { top, bottom, left: from, right: to } = element.getBoundingClientRect();
+        // Cards lie side by side, and the box can pass by some of a row.
+        if (!onCheckbox && (to < Math.min(left, x) || from > Math.max(left, x))) return [];
+        return [{ id: element.dataset.paperId ?? "", top, bottom }];
+      });
       select(combine(before, rowsBetween(rows, top, y), mode));
       if (!onCheckbox) {
         const edges = area.getBoundingClientRect();

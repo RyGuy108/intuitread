@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { client, type ConnectedPassage } from "@/lib/api";
 import { pageLocator } from "@/lib/citation";
@@ -16,6 +16,9 @@ import { ListIcon, QuoteIcon } from "./icons";
 
 const EquationBuilder = laterComponent(() => import("./equation-builder").then((code) => code.EquationBuilder));
 const SourceFinder = laterComponent(() => import("./source-finder").then((code) => code.SourceFinder));
+
+/** The folder of what is being noted on, whose research a source is looked for in. */
+export const NotedIn = createContext<string | null>(null);
 
 interface NoteEditorProps {
   value: string;
@@ -43,6 +46,7 @@ export function NoteEditor({
   sources = true,
 }: NoteEditorProps) {
   const papers = usePaperTitles();
+  const folderId = useContext(NotedIn);
   const prefs = useCitePrefs();
   const ref = useRef<HTMLTextAreaElement>(null);
   const [caret, setCaret] = useState(0);
@@ -284,7 +288,7 @@ export function NoteEditor({
           Write a sentence first, or select one, then look for its source.
         </p>
       )}
-      {sought && <SourceFinder key={sought.asked} claim={sought.asked} onCite={cite} onClose={() => setSought(null)} />}
+      {sought && <SourceFinder key={sought.asked} claim={sought.asked} folderId={folderId} onCite={cite} onClose={() => setSought(null)} />}
       {equationAt && (
         <EquationBuilder
           initial={selectedMath}

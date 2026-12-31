@@ -218,6 +218,12 @@ export const GridIcon = (p: IconProps) => (
   </Icon>
 );
 
+export const ColumnsIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M2.5 3h11v10h-11zM6.2 3v10M9.8 3v10" />
+  </Icon>
+);
+
 export const Copy = (p: IconProps) => (
   <Icon {...p}>
     <rect x="5.5" y="5.5" width="8" height="8" rx="1.25" />

@@ -49,14 +49,18 @@ async function show(more: Partial<React.ComponentProps<typeof OpenList>> = {}) {
   return props;
 }
 
-it("goes folder by folder from the one in use, and to the others on request", async () => {
+it("goes up from the folder in use, and not to other research", async () => {
   await show();
-  expect(lines()).toEqual(["Islam", "VersesAnn Smith, 2020", "Log", "Thesis", "Outline", "All folders1 more", "New notebookin Islam"]);
-  for (let n = 0; n < 3; n++) await press("ArrowDown");
+  expect(lines()).toEqual(["Islam", "VersesAnn Smith, 2020", "Log", "Thesis", "Outline", "New notebookin Islam"]);
+});
+
+it("shows the other folders on request when the one in use is none", async () => {
+  await show({ folderId: null, entries: [...ENTRIES, { id: "n4", title: "Loose", by: "", folderId: null }] });
+  while (!chosen()?.includes("All folders")) await press("ArrowDown");
   expect(chosen()).toContain("All folders");
   await press("Enter");
-  expect(lines()).toEqual(["Islam", "VersesAnn Smith, 2020", "Log", "Thesis", "Outline", "Proteins", "Log", "New notebookin Islam"]);
-  expect(chosen()).toBe("Log");
+  expect(lines()).toContain("Proteins");
+  expect(lines()).toContain("VersesAnn Smith, 2020");
 });
 
 it("waits until it knows which folder things are in, and offers nothing until then", async () => {
@@ -67,13 +71,12 @@ it("waits until it knows which folder things are in, and offers nothing until th
   expect(onNew).not.toHaveBeenCalled();
 });
 
-it("finds everything by typing, and says which folder each is in", async () => {
+it("finds what is in the research by typing, and says which folder each is in", async () => {
   const { onOpen } = await show();
   await type("log");
-  expect(lines()).toEqual(["LogIslam", "In other folders", "LogProteins", "New notebook “log”in Islam"]);
-  await press("ArrowDown");
+  expect(lines()).toEqual(["LogIslam", "New notebook “log”in Islam"]);
   await press("Enter", { ctrlKey: true });
-  expect(onOpen).toHaveBeenCalledWith("n1", true);
+  expect(onOpen).toHaveBeenCalledWith("n3", true);
 });
 
 it("starts with what was open before, when that is of the same research", async () => {
@@ -95,7 +98,7 @@ it("asks which notebook to write in, and makes one only when that is chosen", as
   await act(async () => root.render(createElement(NotebookChoice, { folderId: "islam", onChoose, onError: vi.fn() })));
   await act(async () => void (await Promise.all([folders.refresh(), notebooks.refresh()])));
   expect(page.textContent).toContain("Kept in Islam, with this paper.");
-  expect(lines()).toEqual(["Islam", "Log", "Thesis", "Outline", "All folders1 more"]);
+  expect(lines()).toEqual(["Islam", "Log", "Thesis", "Outline"]);
   expect(made).toEqual([]);
   await act(async () => page.querySelectorAll<HTMLElement>("[role=option]")[1].click());
   expect(onChoose).toHaveBeenLastCalledWith("n2");

@@ -89,7 +89,7 @@ function TabList({ groups, shown, active, onOpen, onClose, onMove, onArrange, dr
   const drawn = ({ id, title, place }: Tab) => (
     <div
       key={id}
-      className={`openTab ${shown.includes(id) ? "shown" : ""} ${id === active ? "inUse" : ""}`}
+      className={`openTab ${shown.includes(id) ? "shown" : ""} ${id === active ? "inUse" : ""} ${paperIn(id) ? "" : "ofNotebook"}`}
       draggable
       onDragStart={(event) => {
         event.dataTransfer.effectAllowed = "move";

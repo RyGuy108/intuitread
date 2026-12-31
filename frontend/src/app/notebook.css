@@ -38,7 +38,7 @@
   flex: 0 1 auto;
   align-items: center;
   /* With less room than this the row scrolls, so that names can still be read */
-  min-width: 128px;
+  min-width: 140px;
   max-width: 240px;
   height: 30px;
   border: 1px solid transparent;
@@ -46,7 +46,7 @@
   background: var(--bg-hover);
 }
 .tabTile.shown {
-  min-width: 156px;
+  min-width: 200px;
   border-color: var(--line-strong);
   background: var(--bg);
 }
@@ -54,12 +54,22 @@
   min-width: 196px;
 }
 .tabTile.pair {
-  min-width: 280px;
-  max-width: 460px;
+  min-width: 340px;
+  max-width: 560px;
   border-color: var(--line-strong);
 }
+/* The two in view keep the room that both names need: the others give way, and then the row scrolls. */
+.tabTile.pair.shown {
+  flex-shrink: 0;
+  width: 540px;
+  max-width: 100%;
+}
 .tabTile.pair:has(.tabPlace) {
-  min-width: 360px;
+  min-width: 420px;
+}
+/* Half each, however long the other's name is. */
+.tabTile.pair > .openTab {
+  flex: 1 1 0;
 }
 /* What is dragged over the parts of a tile is still over the tile. */
 .tabStrip.dragging .tabTile > * {
@@ -121,8 +131,14 @@
   color: var(--fg-faint);
   font-size: 12px;
 }
-.openTab.inUse > button > svg {
+.openTab.shown > button > svg {
   color: var(--accent-text);
+}
+.openTab.ofNotebook > button > svg {
+  color: var(--book);
+}
+.openTab.ofNotebook.inUse::after {
+  background: var(--book);
 }
 /* The name has all the room until its cross is needed, which then lies over the end of it. */
 .openTab > .iconButton {
@@ -315,6 +331,9 @@
   width: 14px;
   height: 14px;
   color: var(--fg-faint);
+}
+.openList [role="option"] > .ofNotebook {
+  color: var(--book);
 }
 .openList .openListAbout {
   flex: none;
@@ -541,7 +560,7 @@
   left: 8px;
   height: 2px;
   border-radius: 1px;
-  background: var(--fg);
+  background: var(--book);
 }
 .nbTabs .foldCount {
   margin-left: 5px;
@@ -2224,16 +2243,16 @@ button.nbRefTitle:hover {
   gap: 10px;
   min-width: 0;
   padding: 10px 8px 10px 12px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--radius-lg);
+  background: var(--book-tint);
 }
 .nbTile:hover {
-  border-color: var(--line-strong);
-  background: var(--bg-row-hover);
+  border-color: var(--book);
 }
 .nbTile > svg {
   flex: none;
-  color: var(--fg-faint);
+  color: var(--book);
 }
 .nbTile > div:not(.menuRoot) {
   flex: 1;
@@ -2373,49 +2392,93 @@ button.nbRefTitle:hover {
 }
 /* Beside a paper there is no room for both, and whether it is saved matters more. */
 .notebook.pane .nbStatus {
-  flex: 0 0 auto;
-  max-width: 45%;
   text-align: right;
 }
 .notebook.pane .nbBar {
-  container: nbBar / inline-size;
-  /* A container is a layer of its own, and its menus open over the writing. */
   position: relative;
   z-index: 20;
-  flex-wrap: wrap;
-  gap: 0 4px;
-  height: auto;
-  min-height: var(--bar-height);
-  padding: 0 6px 0 0;
-}
-.notebook.pane .nbBar > .nbParts {
-  flex: 1 1 0;
-  height: calc(var(--bar-height) - 1px);
-  min-width: 0;
-  overflow-x: auto;
-  border-bottom: 0;
-  scrollbar-width: none;
-}
-.notebook.pane .nbBar > .nbParts button {
-  height: 100%;
+  gap: 4px;
+  padding: 0 6px;
 }
 .notebook.pane .nbWords {
   display: none;
 }
-/* In a narrow pane the tabs get a line to themselves, so that each can be read and reached. */
-@container nbBar (max-width: 459px) {
-  .notebook.pane .nbBar > .nbParts {
-    flex: 0 0 calc(100% + 6px);
-    height: 45px;
-    margin-right: -6px;
-    border-bottom: 1px solid var(--line);
-  }
-  /* Two rows, as high as the two of a paper beside it. */
-  .notebook.pane .nbStatus {
-    flex: 1 1 0;
-    max-width: none;
-    line-height: 44px;
-  }
+/* The notebook's name, which opens the others */
+.nbPicker {
+  position: relative;
+  flex: none;
+  min-width: 0;
+}
+.nbBar > .nbPicker {
+  flex: 0 1 auto;
+}
+.nbSwitch {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 260px;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--book-tint);
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.notebook.pane .nbSwitch {
+  max-width: 190px;
+}
+.nbSwitch > span {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nbSwitch > svg:first-child {
+  color: var(--book);
+}
+.nbSwitch > svg:last-child {
+  width: 11px;
+  color: var(--fg-muted);
+}
+.nbSwitch:hover,
+.nbSwitch[aria-expanded="true"] {
+  box-shadow: inset 0 0 0 1px var(--book);
+}
+.nbPickerList {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(360px, 86vw);
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-float);
+}
+.nbPickerList.align-end {
+  right: 0;
+  left: auto;
+}
+.nbPickerNow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 0 4px;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+.nbPickerNow > svg {
+  color: var(--book);
+}
+.nbPickerNow > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* The record of how a notebook was written */

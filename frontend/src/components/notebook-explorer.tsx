@@ -69,7 +69,7 @@ export function NotebookExplorer({
       ))}
       {(all || !!more) && (
         <button type="button" className="textButton quiet nbExplorerAll" aria-expanded={all} onClick={() => setAll(!all)}>
-          {all ? "Only this research" : `All folders (${more} more)`}
+          {all ? "Only what is in no folder" : `All folders (${more} more)`}
         </button>
       )}
     </nav>

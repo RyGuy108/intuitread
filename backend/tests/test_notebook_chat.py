@@ -147,7 +147,7 @@ def test_the_folders_question_stands_in_for_writing(
     top = folder(client, "Trees")
     inner = folder(client, "Drafts", parent=top)
     client.patch(f"{API}/folders/{top}", json={"topic": "Why do mosses grow so slowly?"})
-    add(client, MOSS_PAPER, "Mosses")
+    add(client, MOSS_PAPER, "Mosses", folder_id=top)
     essay = _notebook(client, "Essay")
     client.patch(f"{API}/notebooks/{essay}", json={"folder_id": inner})
     explainer.answer, explainer.cites = "Slowly [{0}].", [MOSS]
@@ -187,6 +187,32 @@ def test_the_library_reads_the_same_until_it_changes(
     assert before.saved_as == after.saved_as == f"library:{LOCAL_USER_ID}"
     writing = explainer.folders[1][1].writing
     assert writing and "have read: P1" in writing.state
+
+
+def test_a_notebook_in_a_folder_is_asked_about_its_research(
+    client: TestClient, explainer: ScriptedExplainer
+) -> None:
+    thesis = folder(client, "Thesis")
+    speed = folder(client, "Speed", parent=thesis)
+    deep = folder(client, "Linear", parent=speed)
+    slow = add(client, SLOW_PAPER, "Slow", folder_id=thesis)
+    add(client, FAST_PAPER, "Fast", folder_id=folder(client, "Elsewhere"))
+    _notebook(client, "Loose")
+    essay = _notebook(client, "Essay", _paragraph(FULL))
+    client.patch(f"{API}/notebooks/{essay}", json={"folder_id": deep})
+    explainer.answer, explainer.cites = "Nothing.", []
+    _ask(client, essay, "Is attention slow or linear?")
+    context, asked = explainer.folders[-1]
+    # From the innermost folder up to the outermost, and nothing of another one.
+    assert [paper.title for paper in context.papers] == ["Slow"]
+    assert context.notebooks == ["Essay"]
+    assert context.saved_as == f"library:{LOCAL_USER_ID}:{thesis}"
+    assert "Elsewhere" not in context.outline and "Linear (inside Speed)" in context.outline
+    assert asked.excerpts and {excerpt.paper for excerpt in asked.excerpts} == {1}
+
+    found = client.post(f"{API}/sources/find", json={"text": FULL, "folder_id": deep}).json()
+    assert found["searched"] == 1
+    assert {passage["paper_id"] for passage in found["passages"]} == {slow}
 
 
 def test_only_a_notebook_that_is_there_can_be_asked(client: TestClient) -> None:

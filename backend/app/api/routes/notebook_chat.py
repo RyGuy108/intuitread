@@ -1,4 +1,4 @@
-"""Asking from a notebook, about everything the reader has."""
+"""Asking from a notebook, about everything the reader has for its research."""
 
 import re
 from collections.abc import Sequence
@@ -16,11 +16,9 @@ from app.api.deps import AnswersDep, ExplainerDep, SessionDep
 from app.api.routes.cross_paper import GENERAL_QUERY, answered, look_in, search_query
 from app.api.routes.list_chat import NDJSON, keep_list_ready, messages_out, save_turn
 from app.api.schemas import ListMessageOut, NotebookAskIn
-from app.core.viewer import viewer_id
 from app.db.models import ListMessage, Notebook
 from app.services.cross_paper import conversation, latest
-from app.services.library_search import Scope
-from app.services.notebook_assistant import MAX_NAMED, load_library, writing_in
+from app.services.notebook_assistant import MAX_NAMED, library_name, load_library, writing_in
 from app.services.passages import query_words
 
 router = APIRouter(tags=["notebooks"])
@@ -63,13 +61,13 @@ async def _ask(
     on_search: SearchWatcher,
 ) -> list[ListMessageOut]:
     notebook = await _notebook(session, notebook_id)
-    library = await load_library(session)
+    library = await load_library(session, notebook.folder_id)
     sources = library.sources
     earlier = await _messages(session, notebook_id)
     shown: set[tuple[str, str]] = set()
 
     async def look(queries: Sequence[str]) -> list[Excerpt]:
-        return await look_in(session, sources, Scope(), shown, queries, PASSAGES_CHARS)
+        return await look_in(session, sources, library.scope, shown, queries, PASSAGES_CHARS)
 
     # "What have I missed here?" has no words to look for: what they are writing has them.
     at = payload.selection or payload.paragraph or library.question_of(notebook)
@@ -129,10 +127,10 @@ async def ask_notebook(
     explainer: ExplainerDep,
     answers: AnswersDep,
 ) -> StreamingResponse:
-    """Ask from a notebook about all the papers, notes and notebooks, sent as it is written (see
-    ``AnswerEvent``). It finds and questions, and writes nothing into the notebook. The search
-    uses no AI, then there is one AI call, or two when the first asks for other words. Links are as
-    in a folder's chat, and "notebook:<id>" is one to a notebook."""
+    """Ask from a notebook about the papers, notes and notebooks of its research, sent as it is
+    written (see ``AnswerEvent``). It finds and questions, and writes nothing into the notebook.
+    The search uses no AI, then there is one AI call, or two when the first asks for other words.
+    Links are as in a folder's chat, and "notebook:<id>" is one to a notebook."""
 
     async def work(
         on_text: AnswerWatcher, on_search: SearchWatcher, _: StepWatcher
@@ -149,12 +147,12 @@ async def keep_notebook_ready(
     notebook_id: str, session: SessionDep, explainer: ExplainerDep
 ) -> Response:
     """As for a review: what is kept is the outline of the library."""
-    await _notebook(session, notebook_id)
+    folder_id = (await _notebook(session, notebook_id)).folder_id
 
     async def load() -> Kept:
-        return (await load_library(session)).context
+        return (await load_library(session, folder_id)).context
 
-    return await keep_list_ready(session, explainer, f"library:{viewer_id()}", load)
+    return await keep_list_ready(session, explainer, await library_name(session, folder_id), load)
 
 
 @router.delete("/notebooks/{notebook_id}/chat", status_code=status.HTTP_204_NO_CONTENT)

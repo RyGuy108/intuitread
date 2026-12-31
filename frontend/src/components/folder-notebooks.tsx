@@ -35,6 +35,78 @@ export function notebooksIn(all: NotebookSummary[], folderIds: Array<string | nu
     .sort((a, b) => (folderIds ? own(b) - own(a) : 0));
 }
 
+/** What can be done with a notebook from a list: its menu, its name while that is changed, and the questions that some of it asks. */
+export function useNotebookMenu(onError: (message: string) => void) {
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [moving, setMoving] = useState<NotebookSummary | null>(null);
+  const [removing, setRemoving] = useState<NotebookSummary | null>(null);
+  const report = (caught: unknown) => onError((caught as Error).message);
+
+  const menu = (each: NotebookSummary) => (
+    <Menu
+      label={`More for ${each.title || "this notebook"}`}
+      buttonClassName="iconButton small"
+      button={<More />}
+      align="end"
+      items={[
+        ...(canOpenWindows()
+          ? [{ label: "Open in its own window", hint: "To write beside a paper", icon: <PopOut />, onSelect: () => void (openNotebookWindow(each.id) || onError(BLOCKED)) }, "divider" as const]
+          : []),
+        { label: "Rename", icon: <Pencil />, onSelect: () => setRenaming(each.id) },
+        { label: "Move to a folder", icon: <FolderIcon />, onSelect: () => setMoving(each) },
+        {
+          label: "Duplicate",
+          icon: <Copy />,
+          onSelect: () => void client.duplicateNotebook(each.id).then((made) => notebooks.set((now) => [made, ...(now ?? [])]), report),
+        },
+        "divider",
+        { label: "Delete", icon: <Trash />, danger: true, onSelect: () => setRemoving(each) },
+      ]}
+    />
+  );
+  /** Its name, which opens it, or a box to change that. */
+  const name = (each: NotebookSummary, back = "") =>
+    renaming === each.id ? (
+      <input
+        autoFocus
+        className="inlineInput"
+        aria-label="Notebook title"
+        defaultValue={each.title}
+        maxLength={300}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Enter") event.currentTarget.blur();
+          if (event.key === "Escape") setRenaming(null);
+        }}
+        onBlur={(event) => {
+          const title = event.target.value.trim();
+          setRenaming(null);
+          if (title !== each.title) client.updateNotebook(each.id, { title }).then(changeNotebook, report);
+        }}
+      />
+    ) : (
+      <Link href={`/notebooks/${each.id}${back}`} title={each.title || undefined}>
+        {each.title || "Untitled notebook"}
+      </Link>
+    );
+  const dialogs = (
+    <>
+      {moving && (
+        <MoveDialog
+          folderId={moving.folder_id}
+          onClose={() => setMoving(null)}
+          onMove={(folder_id) => {
+            client.updateNotebook(moving.id, { folder_id }).then(changeNotebook, report);
+            setMoving(null);
+          }}
+        />
+      )}
+      {removing && <DeleteNotebookDialog notebook={removing} onClose={() => setRemoving(null)} onDeleted={() => setRemoving(null)} />}
+    </>
+  );
+  return { menu, name, dialogs };
+}
+
 /** The notebooks of the open folder, over its papers. */
 export function FolderNotebooks({
   list,
@@ -54,10 +126,7 @@ export function FolderNotebooks({
   onError: (message: string) => void;
 }) {
   const [all, setAll] = useState(false);
-  const [renaming, setRenaming] = useState<string | null>(null);
-  const [moving, setMoving] = useState<NotebookSummary | null>(null);
-  const [removing, setRemoving] = useState<NotebookSummary | null>(null);
-  const report = (caught: unknown) => onError((caught as Error).message);
+  const { menu, name, dialogs } = useNotebookMenu(onError);
   useOnReturn(() => void notebooks.refresh().catch(() => undefined));
 
   return (
@@ -83,68 +152,17 @@ export function FolderNotebooks({
           <li key={each.id} className="nbTile" onDragStart={(event) => event.dataTransfer.setData(NOTEBOOK_DRAG, each.id)}>
             <NotebookIcon />
             <div>
-              {renaming === each.id ? (
-                <input
-                  autoFocus
-                  className="inlineInput"
-                  aria-label="Notebook title"
-                  defaultValue={each.title}
-                  maxLength={300}
-                  onKeyDown={(event) => {
-                    if (event.nativeEvent.isComposing) return;
-                    if (event.key === "Enter") event.currentTarget.blur();
-                    if (event.key === "Escape") setRenaming(null);
-                  }}
-                  onBlur={(event) => {
-                    const title = event.target.value.trim();
-                    setRenaming(null);
-                    if (title !== each.title) client.updateNotebook(each.id, { title }).then(changeNotebook, report);
-                  }}
-                />
-              ) : (
-                <Link href={`/notebooks/${each.id}`} title={each.title || undefined}>
-                  {each.title || "Untitled notebook"}
-                </Link>
-              )}
+              {name(each)}
               <p>
                 {each.folder_id !== folderId && <span>{folderName(each.folder_id)}</span>}
                 <span>{DATE.format(new Date(each.updated_at))}</span>
               </p>
             </div>
-            <Menu
-              label={`More for ${each.title || "this notebook"}`}
-              buttonClassName="iconButton small"
-              button={<More />}
-              align="end"
-              items={[
-                ...(canOpenWindows()
-                  ? [{ label: "Open in its own window", hint: "To write beside a paper", icon: <PopOut />, onSelect: () => void (openNotebookWindow(each.id) || onError(BLOCKED)) }, "divider" as const]
-                  : []),
-                { label: "Rename", icon: <Pencil />, onSelect: () => setRenaming(each.id) },
-                { label: "Move to a folder", icon: <FolderIcon />, onSelect: () => setMoving(each) },
-                {
-                  label: "Duplicate",
-                  icon: <Copy />,
-                  onSelect: () => void client.duplicateNotebook(each.id).then((made) => notebooks.set((now) => [made, ...(now ?? [])]), report),
-                },
-                "divider",
-                { label: "Delete", icon: <Trash />, danger: true, onSelect: () => setRemoving(each) },
-              ]}
-            />
+            {menu(each)}
           </li>
         ))}
       </ul>
-      {moving && (
-        <MoveDialog
-          folderId={moving.folder_id}
-          onClose={() => setMoving(null)}
-          onMove={(folder_id) => {
-            client.updateNotebook(moving.id, { folder_id }).then(changeNotebook, report);
-            setMoving(null);
-          }}
-        />
-      )}
-      {removing && <DeleteNotebookDialog notebook={removing} onClose={() => setRemoving(null)} onDeleted={() => setRemoving(null)} />}
+      {dialogs}
     </section>
   );
 }

@@ -17,7 +17,7 @@ const GROUPS = [
       ["snip", "S", "Snip an equation, figure or table"],
       ["next", "J", "Next page"],
       ["previous", "K", "Previous page"],
-      ["find", "F", "Find the paper’s exact sentences"],
+      ["find", "F", "Find a word, or the paper’s exact sentences"],
       ["cite", "C", "Cite this paper"],
     ],
   },

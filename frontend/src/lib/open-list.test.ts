@@ -19,21 +19,23 @@ const ENTRIES = [
 const shape = ({ groups, more }: ReturnType<typeof byFolders>) => ({ groups: groups.map(({ path, entries }) => [path.map(({ name }) => name).join("/"), entries.map(({ title }) => title).join()]), more });
 
 describe("what can be opened from a folder", () => {
-  it("starts with that folder, and has the rest of its research and nothing else", () => {
+  it("starts with that folder, goes up to the outermost, and has the rest of its research and nothing else", () => {
     expect(shape(byFolders(ENTRIES, FOLDERS, "islam"))).toEqual({
       groups: [
         ["thesis/sources/islam", "Verses,Hadith"],
         ["thesis", "Outline"],
         ["thesis/methods", "Raters"],
       ],
-      more: 4,
+      more: 0,
     });
+    const between = entry("Notes on sources", "sources");
+    expect(shape(byFolders([...ENTRIES, between], FOLDERS, "islam")).groups.map(([path]) => path)).toEqual(["thesis/sources/islam", "thesis/sources", "thesis", "thesis/methods"]);
   });
 
-  it("goes on with every other folder when all are asked for, and ends with what is in none", () => {
-    const { groups, more } = shape(byFolders(ENTRIES, FOLDERS, "methods", true));
-    expect(groups.map(([path]) => path)).toEqual(["thesis/methods", "thesis", "thesis/sources/islam", "proteins", "proteins/chaperones", ""]);
-    expect(groups.at(-1)![1]).toBe("Loose,Lost");
+  it("never offers other research from a folder, and every folder from none", () => {
+    expect(byFolders(ENTRIES, FOLDERS, "methods", true)).toEqual(byFolders(ENTRIES, FOLDERS, "methods"));
+    const { groups, more } = shape(byFolders(ENTRIES, FOLDERS, null, true));
+    expect(groups.map(([path]) => path)).toEqual(["", "proteins", "proteins/chaperones", "thesis", "thesis/methods", "thesis/sources/islam"]);
     expect(more).toBe(0);
   });
 
@@ -44,20 +46,20 @@ describe("what can be opened from a folder", () => {
 });
 
 describe("typing a name", () => {
-  const found = (query: string, from: string | null) => {
-    const { here, elsewhere } = findEntries(ENTRIES, query, FOLDERS, from);
-    return [here.map(({ title }) => title), elsewhere.map(({ title }) => title)];
-  };
-  it("finds in the whole library, and tells the same research from the rest", () => {
-    expect(found("h", "islam")).toEqual([["Hadith", "Raters", "Outline", "Verses"], ["Heat shock"]]);
-    expect(found("folding", "islam")).toEqual([[], ["Folding"]]);
+  const found = (query: string, from: string | null) => findEntries(ENTRIES, query, FOLDERS, from).map(({ title }) => title);
+  it("finds in the whole research and in no other", () => {
+    expect(found("h", "islam")).toEqual(["Hadith", "Raters", "Outline", "Verses"]);
+    expect(found("folding", "islam")).toEqual([]);
+  });
+  it("finds in the whole library from no folder", () => {
+    expect(found("folding", null)).toEqual(["Folding"]);
   });
   it("goes by authors and folders too", () => {
-    expect(found("smith", "islam")).toEqual([["Raters"], []]);
-    expect(found("proteins shock", "islam")).toEqual([[], ["Heat shock"]]);
+    expect(found("smith", "islam")).toEqual(["Raters"]);
+    expect(found("proteins shock", "chaperones")).toEqual(["Heat shock"]);
   });
   it("puts the whole name first, then what starts with it", () => {
     const all = [entry("On notes", "thesis"), entry("Notes on notes", "thesis"), entry("Notes", "thesis")];
-    expect(findEntries(all, "Notes ", FOLDERS, "thesis").here.map(({ title }) => title)).toEqual(["Notes", "Notes on notes", "On notes"]);
+    expect(findEntries(all, "Notes ", FOLDERS, "thesis").map(({ title }) => title)).toEqual(["Notes", "Notes on notes", "On notes"]);
   });
 });

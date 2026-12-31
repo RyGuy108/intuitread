@@ -11,6 +11,7 @@ import { openFeedback } from "@/lib/feedback";
 import { client, type ConnectedPassage, type Notebook, type NotebookSummary } from "@/lib/api";
 import { useCitePrefs } from "@/lib/cite-prefs";
 import { folderPath } from "@/lib/folder-path";
+import { takeAdditions } from "@/lib/notebook-append";
 import { citationsIn, citedSignature, formatCitations, NO_CITATIONS, textOf, workKey, type FormattedCitations } from "@/lib/notebook-citations";
 import { citationNode, noteClip, readClip, receiveClips, workOf, type Clip } from "@/lib/notebook-clips";
 import { handDraft } from "@/lib/notebook-draft";
@@ -35,7 +36,7 @@ import { fileName, pictureBytes, saveBlob, saveFile, zipOf } from "@/lib/save-fi
 import { inDesktopApp, isAlone, leaveTo } from "@/lib/windows";
 import { useFormatter, StyleSelect } from "./cite-tools";
 import { Dialog } from "./dialog";
-import { ChevronDown, Copy, DocIcon, Download, FeedbackIcon, FindIcon, FolderIcon, More, OutlineIcon, QuoteIcon, Search, SidebarRight, Trash } from "./icons";
+import { Check, ChevronDown, Copy, DocIcon, Download, FeedbackIcon, FindIcon, FolderIcon, More, NotebookIcon, OutlineIcon, QuoteIcon, Search, SidebarRight, Trash } from "./icons";
 import { laterComponent } from "@/lib/later";
 import { Menu, type MenuItem } from "./menu";
 import { CiteMenu } from "./notebook-cite-menu";
@@ -44,6 +45,7 @@ import { ListChat, type AskedFrom } from "./list-chat";
 import { NotesPanel, type NotesTab } from "./notebook-notes";
 import { FindBar } from "./notebook-find-bar";
 import { Outline } from "./notebook-outline";
+import { NotebookPicker } from "./notebook-picker";
 import { ReferencesPanel } from "./notebook-references";
 import { BlockHandle } from "./notebook-block-handle";
 import { SlashMenu } from "./notebook-insert";
@@ -64,7 +66,7 @@ const PAUSE_MS = 1200;
 const MOST_ASKED = 8000;
 
 const NO_PAPERS: [] = [];
-const NO_ACTIONS: [] = [];
+const NO_ACTIONS: BarAction[] = [];
 const WRITING_STARTERS = [
   "What in my notes and papers bears on this paragraph?",
   "What have I not considered here?",
@@ -159,6 +161,26 @@ export function NotebookEditor({ id, ...rest }: EditorProps) {
   );
 }
 
+/** What has a button in the bar while there is room for it, and is in the menu otherwise. */
+export type BarAction = MenuItem & {
+  /** A word for it, for a wide bar. */
+  short: string;
+};
+
+/** How many of those fit in the bar, and whether their names do. */
+function useBarRoom(layout: "page" | "pane") {
+  const [width, setWidth] = useState(0);
+  const bar = useCallback((element: HTMLElement | null) => {
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const named = layout === "page" && width >= 1320;
+  // What else is in the bar, with a name of the notebook that can still be read.
+  return { bar, named, fits: named ? Infinity : Math.max(0, Math.floor((width - (layout === "page" ? 600 : 300)) / 34)) };
+}
+
 export interface EditorProps {
   id: string;
   /** Alone on a page with the notes beside it, or in a panel beside a paper, one part at a time. */
@@ -167,7 +189,7 @@ export interface EditorProps {
   /** At the start of the bar. */
   lead?: React.ReactNode;
   /** What can be done with this side of the screen, before the notebook's own options. */
-  actions?: MenuItem[];
+  actions?: BarAction[];
   /** After the options. */
   end?: React.ReactNode;
   /** Kept, but not on screen, or not the one being written in. */
@@ -350,9 +372,11 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
           event.preventDefault();
           return true;
         },
-        drop: (view) => {
-          // Tiptap would take it out too, unless the drag has ended by now.
-          if (!view.dragging) window.dispatchEvent(new Event("dragend"));
+        drop: () => {
+          // Tiptap deletes what is selected in the editor that it thinks a drag came from. It goes on
+          // thinking so after a citation was moved, as the browser never says that such a drag ended,
+          // and would take out the next figure that is moved. What was moved has been taken care of.
+          window.dispatchEvent(new Event("dragend"));
           return false;
         },
         contextmenu: (view, event) => {
@@ -509,6 +533,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   });
 
   useEffect(() => (editor && !away ? receiveClips(insert) : undefined), [editor, away, insert]);
+  useEffect(() => (editor ? takeAdditions(id, insert) : undefined), [editor, id, insert]);
   useEffect(() => (editor && !away ? showNotebook(id, insert) : undefined), [editor, away, id, insert]);
 
   // The same notebook in another window: what is saved there shows here too.
@@ -762,15 +787,18 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   }
   const inserting = { onPicture: () => picker.current?.click(), onMath: () => setMath({ latex: "", at: null, block: false }), onSource: findSource };
   const keys = `${commandKey()}${commandKey() === "⌘" ? "" : "+"}`;
+  const { bar, named: wide, fits } = useBarRoom(layout);
+  // Those used most first: they are the last to go into the menu.
+  const inBar: BarAction[] = [
+    { short: "Find", label: "Find and replace", hint: `${keys}F in the writing`, icon: <FindIcon />, onSelect: () => (setPart("write"), setFinding(true)) },
+    { short: "Outline", label: outlined ? "Hide the outline" : "Show the outline", icon: <OutlineIcon />, checked: outlined, onSelect: () => (setOutlined(!outlined), setPart("write")) },
+    ...actions,
+    { short: "Move", label: "Move to a folder", icon: <FolderIcon />, onSelect: () => setMoving(true) },
+    { short: "Check", label: "Check it against your papers", hint: "Fills in Check a draft, for you to start", icon: <Check />, onSelect: () => void checkDraft() },
+    { short: "Record", label: "Record of how it was written", hint: "Sources, your notes and AI use, for an advisor", icon: <DocIcon />, onSelect: () => setRecording(editor!.getJSON()) },
+  ];
   const items: Array<MenuItem | "divider"> = [
-    ...(actions.length ? [...actions, "divider" as const] : []),
-    { label: "Find and replace", hint: `${keys}F in the writing`, icon: <FindIcon />, onSelect: () => (setPart("write"), setFinding(true)) },
-    ...(layout === "pane" ? [{ label: "Show the outline", checked: outlined, onSelect: () => (setOutlined(!outlined), setPart("write")) }] : []),
-    "divider",
-    { label: "Record of how it was written", hint: "Sources, your notes and AI use, for an advisor", icon: <DocIcon />, onSelect: () => setRecording(editor!.getJSON()) },
-    { label: "Check it against your papers", hint: "Fills in Check a draft, for you to start", icon: <Search />, onSelect: () => void checkDraft() },
-    "divider",
-    { label: "Move to a folder", icon: <FolderIcon />, onSelect: () => setMoving(true) },
+    ...(inBar.length > fits ? [...inBar.slice(fits), "divider" as const] : []),
     ...(notebook.folder_id
       ? [{ label: "Show the research question", checked: notebook.pin_question, onSelect: () => void change({ pin_question: !notebook.pin_question }) }]
       : []),
@@ -861,7 +889,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
         open={showsAsk}
         papers={papers ?? NO_PAPERS}
         notebook={asking}
-        intro="Ask about anything in your papers, notes, folders and notebooks. It finds what bears on your question, links every claim to its passage and asks what you may have missed. The writing stays yours: it doesn’t write or change your notebook."
+        intro="Ask about the papers, notes and notebooks of this research. It finds what bears on your question, links every claim to its passage and asks what you may have missed. The writing stays yours: it doesn’t write or change your notebook."
         sees={selected ? `About “${selected.length > 40 ? `${selected.slice(0, 40).trimEnd()}…` : selected}”` : "Sees this notebook and where you are in it."}
         starters={words ? WRITING_STARTERS : question ? QUESTION_STARTERS : BLANK_STARTERS}
         onShowPaper={(paperId) => onOpen({ paperId, page: null, quote: null })}
@@ -880,15 +908,12 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   return (
     <NotebookProvider value={view}>
       <div className={`notebook ${layout} part-${part}`}>
-        <header className="nbBar">
+        <header className="nbBar" ref={bar}>
           {lead}
-          {layout === "page" ? (
-            <button type="button" className={`iconButton ${outlined ? "on" : ""}`} aria-label="Outline" aria-expanded={outlined} title={outlined ? "Hide the outline" : "Show the outline"} onClick={() => setOutlined(!outlined)}>
-              <OutlineIcon />
-            </button>
-          ) : (
-            parts
-          )}
+          <NotebookPicker folderId={notebook.folder_id} current={id} label="Go to another notebook" className="nbSwitch" onChoose={showNotebookHere} onError={report}>
+            <NotebookIcon />
+            <span>{title.trim() || "Untitled notebook"}</span>
+          </NotebookPicker>
           <span className="nbStatus" role="status" title={busy ?? said ?? SAID[status]}>
             {busy ?? said ?? SAID[status]}
           </span>
@@ -898,6 +923,20 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
             </button>
           )}
           <span className="nbWords">{words.toLocaleString("en-US")} words</span>
+          {inBar.slice(0, fits).map((action) => (
+            <button
+              key={action.short}
+              type="button"
+              className={`${wide ? "barButton" : "iconButton"} nbTool ${action.checked ? "on" : ""}`}
+              aria-label={action.label}
+              aria-pressed={action.checked}
+              title={action.hint ? `${action.label}. ${action.hint}` : action.label}
+              onClick={action.onSelect}
+            >
+              {action.icon}
+              {wide && <span>{action.short}</span>}
+            </button>
+          ))}
           <Menu
             label="Export this notebook"
             buttonClassName={layout === "page" ? "button small" : "iconButton"}
@@ -930,6 +969,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
           <Menu label="Notebook options" buttonClassName="iconButton" button={<More />} align="end" items={items} />
           {end}
         </header>
+        {layout === "pane" && parts}
         {error && (
           <p className="error nbError" role="alert">
             {error}{" "}
@@ -996,7 +1036,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
                     </button>
                   </p>
                 ) : (
-                  <SourceFinder key={sought.key} claim={sought.text} onCite={citePassage} onClose={stopSourcing} />
+                  <SourceFinder key={sought.key} claim={sought.text} folderId={notebook.folder_id} onCite={citePassage} onClose={stopSourcing} />
                 )}
               </div>
             )}
@@ -1013,6 +1053,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
                   value={title}
                   onChange={(event) => setTitle(event.target.value.replace(/\n/g, " "))}
                   onBlur={() => rename(title)}
+                  // A figure let go of here would leave its citation in the name.
+                  onDrop={(event) => event.dataTransfer.types.includes("text/html") && event.preventDefault()}
                   onKeyDown={(event) => {
                     if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
                     event.preventDefault();
@@ -1081,7 +1123,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
         }}
       />
       {editor && <SlashMenu editor={editor} tools={inserting} />}
-      {editor && <CiteMenu editor={editor} onAddSource={(query, at) => setSource({ query, at })} />}
+      {editor && <CiteMenu editor={editor} folderId={notebook.folder_id} onAddSource={(query, at) => setSource({ query, at })} />}
       {menu && (
         <SelectionMenu
           {...menu}

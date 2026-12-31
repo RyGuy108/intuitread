@@ -39,7 +39,7 @@ describe("the strip of the closed side panel", () => {
   const rail = (team: boolean) => renderToStaticMarkup(createElement(PanelRail, { tab: "ask", team, dock: "right", onTab: () => undefined, onHide: () => undefined }));
 
   it("has a button for each tab, and one cross", () => {
-    expect(buttons(rail(false))).toEqual(["Open Overview", "Open Guide", "Open Ask", "Open Notes", "Hide the side panel"]);
+    expect(buttons(rail(false))).toEqual(["Open Overview", "Open Guide", "Open Find", "Open Ask", "Open Notes", "Hide the side panel"]);
     expect(buttons(rail(true))).toContain("Open Team");
   });
 });

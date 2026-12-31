@@ -23,7 +23,7 @@ import {
 } from "@/lib/api";
 import { AttachmentError, MAX_ATTACHMENTS, readAttachment } from "@/lib/attachments";
 import { isComposing } from "@/lib/composing";
-import { bothSummaries, dropDraft, highlightDraft, keepDraft, keepSummary, marginDraft, readDraft, unsavedSummary } from "@/lib/drafts";
+import { bothSummaries, dropDraft, highlightDraft, keepDraft, keepNewNote, keepSummary, marginDraft, newMarginDraft, readDraft, readNewNote, unsavedSummary } from "@/lib/drafts";
 import { ENTRY_TYPES, entryType } from "@/lib/citation";
 import { useCitePrefs } from "@/lib/cite-prefs";
 import { citedNote, pageOf } from "@/lib/cited-copy";
@@ -32,11 +32,11 @@ import type { CitedPlace } from "@/lib/cited-passage";
 import { showable, type LiveAnswerStore } from "@/lib/live-answer";
 import { shortVersionSoFar } from "@/lib/short-version";
 import { PLAN_USAGE_URL } from "@/lib/model-choice";
-import { pageLabel, shownQuote } from "@/lib/quotes";
+import { pageLabel } from "@/lib/quotes";
 import { withKey } from "@/lib/shortcuts";
 import { useOnReturn } from "@/lib/use-on-return";
 
-import { ArrowRight, BookIcon, Check, ChevronLeft, ChevronRight, Close, Copy, DocIcon, Download, FeedbackIcon, Grip, Paperclip, Pencil, PeopleIcon, Search, Trash } from "./icons";
+import { ArrowRight, BookIcon, Check, ChevronLeft, ChevronRight, Close, Copy, DocIcon, Download, FeedbackIcon, NotebookIcon, Paperclip, Pencil, PeopleIcon, Search, Trash } from "./icons";
 import { Answer } from "./answer";
 import { ChangesList } from "./changes-made";
 import { CiteTools } from "./cite-tools";
@@ -50,6 +50,8 @@ import { MatchingPassages } from "./matching-passages";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
 import { NoteEditor } from "./note-editor";
+import { NoAnswer, SavedAnswer } from "./answer-parts";
+import { FindPanel } from "./find-panel";
 import { NoteToolbar } from "./note-tags";
 import { PaperCodeView, type CodeProps } from "./paper-code";
 import { PaperResources } from "./paper-resources";
@@ -59,10 +61,8 @@ import { TopicChanged, TopicHint, TopicLine, useResearchTopic } from "./research
 import { AddedAt, WhySavedForm } from "./why-saved";
 import { WorkProgress, WriteProgress } from "./work-progress";
 
-export type Tab = "overview" | "guide" | "ask" | "notes" | "team";
-const ANSWERED_AT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-export const TABS: Tab[] = ["overview", "guide", "ask", "notes"];
-export type AskMode = "ask" | "cite";
+export type Tab = "overview" | "guide" | "find" | "ask" | "notes" | "team";
+export const TABS: Tab[] = ["overview", "guide", "find", "ask", "notes"];
 export interface AskOptions {
   outside?: boolean;
   hard?: boolean;
@@ -121,9 +121,6 @@ interface SidePanelProps {
   chat: ChatState;
   /** The words of the first request's answer, as they are written. */
   liveAnswer: LiveAnswerStore;
-  /** Ask or Find (kept as "cite" in code and in saved chats), the two modes of the Ask tab's box. */
-  askMode: AskMode;
-  onAskMode: (mode: AskMode) => void;
   /** The citation whose cited paper is being looked into. */
   citation: CitedPlace | null;
   onCitationClose: () => void;
@@ -136,7 +133,10 @@ interface SidePanelProps {
   attachedImage: string | null;
   onClearAttached: () => void;
   onAsk: (question: string, options?: AskOptions) => void;
-  /** Cite searches waiting for their sentences. */
+  /** What was typed on the Find tab, which stays while the reader looks at another one. */
+  findText: string;
+  onFindText: (text: string) => void;
+  /** Searches of the Find tab ("cite" in code and in saved chats) that wait for their sentences. */
   citing: string[];
   /** Searches that failed, with what went wrong. */
   citeFailed: Array<{ question: string; reason: string }>;
@@ -163,7 +163,8 @@ interface SidePanelProps {
   /** Open the AI model settings. */
   onModel: () => void;
   onExplainAttached: () => void;
-  onClearChat: () => void;
+  /** Clears what was asked, or what was found. */
+  onClearChat: (what: "chat" | "cite") => void;
   /** The repositories behind the paper. */
   code: CodeProps;
   /** Go to a page, and flash the quoted sentence on it when there is one. */
@@ -181,6 +182,11 @@ interface SidePanelProps {
   highlights: Highlight[];
   notes: MarginNote[];
   backlinks: Backlink[];
+  /** The page being read, which a note written in the panel goes on. */
+  page: number;
+  onCreateNote: (text: string, toNotebook: boolean) => Promise<void>;
+  /** Put several notes in the notebook. */
+  onAddNotes: (notes: Array<Highlight | MarginNote>) => void;
   dock: Dock;
   onDock: (dock: Dock) => void;
   onCollapse: () => void;
@@ -202,6 +208,7 @@ interface SidePanelProps {
 const LABELS: Record<Tab, string> = {
   overview: "Overview",
   guide: "Guide",
+  find: "Find",
   ask: "Ask",
   notes: "Notes",
   team: "Team",
@@ -209,11 +216,12 @@ const LABELS: Record<Tab, string> = {
 const TITLES: Record<Tab, string> = {
   overview: "Details, code and data, summaries, abstract and citation",
   guide: "What to know and read before this paper",
-  ask: withKey("Ask about the paper, or find its exact sentences", "find"),
-  notes: "Your highlights and margin notes",
+  find: withKey("Find the paper’s own sentences: by word, or by what they say", "find"),
+  ask: "Ask about the paper",
+  notes: "Write a note, and see your highlights and margin notes",
   team: "What your team has shared on this paper",
 };
-const ICONS: Record<Tab, typeof DocIcon> = { overview: DocIcon, guide: BookIcon, ask: FeedbackIcon, notes: Pencil, team: PeopleIcon };
+const ICONS: Record<Tab, typeof DocIcon> = { overview: DocIcon, guide: BookIcon, find: Search, ask: FeedbackIcon, notes: Pencil, team: PeopleIcon };
 export const MIN_PANEL = 300;
 export const MAX_PANEL = 640;
 /** Margin notes never get narrower than this (see .marginColumn in globals.css). */
@@ -454,9 +462,9 @@ export function SidePanel(props: SidePanelProps) {
             props.onDock(props.dock === "right" ? "left" : "right");
           }}
           aria-label={`Move panel to the ${props.dock === "right" ? "left" : "right"}`}
-          title="Drag (or click) to move this panel to the other side"
+          title={`Move this panel to the ${props.dock === "right" ? "left" : "right"}. You can also drag it there.`}
         >
-          <Grip />
+          {props.dock === "right" ? "L" : "R"}
         </button>
         <button className="iconButton small collapse" onClick={props.onCollapse} aria-label="Collapse panel" title={withKey("Collapse to a strip", "panel")}>
           {props.dock === "right" ? <ChevronRight /> : <ChevronLeft />}
@@ -470,7 +478,6 @@ export function SidePanel(props: SidePanelProps) {
           level={props.level}
           onAsk={(term) => {
             props.onTab("ask");
-            props.onAskMode("ask");
             props.onAsk(`Explain "${term}" and how this paper relies on it.`);
           }}
         >
@@ -480,6 +487,21 @@ export function SidePanel(props: SidePanelProps) {
               paper={props.paper}
               level={props.level}
               onLevel={props.onLevel}
+              onJump={props.onJump}
+            />
+          )}
+          {props.tab === "find" && (
+            <FindPanel
+              paperId={props.paper.id}
+              messages={props.chat.messages}
+              text={props.findText}
+              onText={props.onFindText}
+              citing={props.citing}
+              failed={props.citeFailed}
+              onFind={props.onCite}
+              onDropped={props.onCiteDropped}
+              onFollowUp={props.onFollowUp}
+              onClear={() => props.onClearChat("cite")}
               onJump={props.onJump}
             />
           )}
@@ -513,22 +535,6 @@ function LevelSelect({ level, onLevel, compact }: { level: Level; onLevel: (leve
       </select>
     </label>
   );
-}
-
-function useCopy(): [string | null, (key: string, text: string) => void] {
-  const [copied, setCopied] = useState<string | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
-  return [
-    copied,
-    (key, text) => {
-      void navigator.clipboard?.writeText(text).then(() => {
-        setCopied(key);
-        if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => setCopied(null), 1600);
-      });
-    },
-  ];
 }
 
 /** When the paper was added, and why, in the reader's words. */
@@ -874,62 +880,6 @@ function ExplainRequestCard({
   );
 }
 
-function QuoteCards({
-  citations,
-  onJump,
-  onFollowUp,
-}: {
-  citations: Citation[];
-  onJump: (page: number, quote?: string, pageEnd?: number | null) => void;
-  onFollowUp?: () => void;
-}) {
-  const [copied, copy] = useCopy();
-  if (!citations.length) return <p className="nothingFound">Nothing in this paper answers this.</p>;
-  return (
-    <div className="quoteCards">
-      {citations.map((citation, index) => (
-        <figure key={index} className="quoteCard">
-          <div className="quoteHead">
-            <span>{citations.length > 1 ? `Exact quote ${index + 1} of ${citations.length}` : "Exact quote"}</span>
-            <button
-              className="textButton quiet"
-              onClick={() => copy(`q${index}`, `“${shownQuote(citation.quote)}” (${pageLabel(citation)})`)}
-              aria-label={`Copy quote ${index + 1}`}
-            >
-              {copied === `q${index}` ? <Check /> : <Copy />}
-              {copied === `q${index}` ? "Copied" : "Copy"}
-            </button>
-          </div>
-          <blockquote>“{shownQuote(citation.quote)}”</blockquote>
-          <figcaption>
-            <button className="pageLink" onClick={() => onJump(citation.page_number, citation.quote, citation.page_end)}>
-              {citation.page_end ? `Pages ${citation.page_number}–${citation.page_end}` : `Page ${citation.page_number}`} <ArrowRight />
-            </button>
-          </figcaption>
-        </figure>
-      ))}
-      {onFollowUp && (
-        <button className="textButton" onClick={onFollowUp} title="Ask a question about these sentences">
-          Ask about these sentences
-        </button>
-      )}
-    </div>
-  );
-}
-
-/** Says that an answer is one the reader got before, and lets them have a new one. */
-function SavedAnswer({ message, onAgain }: { message: ChatMessage; onAgain: () => void }) {
-  if (!message.extra.reused_from) return null;
-  return (
-    <p className="hint savedAnswer">
-      You asked this before. This is the answer from {ANSWERED_AT.format(new Date(message.extra.reused_from))}.{" "}
-      <button type="button" className="textButton" onClick={onAgain}>
-        Ask again
-      </button>
-    </p>
-  );
-}
-
 function AttachmentChips({ names, onRemove }: { names: string[]; onRemove?: (index: number) => void }) {
   if (!names.length) return null;
   return (
@@ -962,11 +912,6 @@ const EXPLAIN_STEPS = [
   { key: "thinking", label: "Working out what it means here", seconds: 5 },
   { key: "writing", label: "Preparing the explanation", seconds: 3 },
 ];
-const FIND_STEPS = [
-  { key: "reading", label: "Reading the paper", seconds: 2 },
-  { key: "finding", label: "Looking for sentences that answer this", seconds: 3 },
-];
-
 /** An answer while it is being written, then how far it is. Its quotes are checked at the end. */
 function AnswerInProgress({ turn, answer, onGrow }: { turn: QueuedTurn; answer: LiveAnswerStore; onGrow: () => void }) {
   const live = useSyncExternalStore(answer.subscribe, answer.get, () => null);
@@ -1027,24 +972,6 @@ function TurnRequest({ turn, onJump }: { turn: PendingTurn; onJump: (page: numbe
   );
 }
 
-function NoAnswer({ reason, onRetry, onDrop }: { reason: string; onRetry: () => void; onDrop: () => void }) {
-  return (
-    <>
-      <p className="error" role="alert">
-        {reason}
-      </p>
-      <p className="turnStatus">
-        <button type="button" className="textButton" onClick={onRetry}>
-          Try again
-        </button>
-        <button type="button" className="textButton" onClick={onDrop}>
-          Remove
-        </button>
-      </p>
-    </>
-  );
-}
-
 /** How far a marker in the chat is hidden below the question box, which covers the panel's end. */
 function hiddenBelow(marker: Element): number {
   const chat = marker.closest(".chatPanel");
@@ -1097,18 +1024,11 @@ function AskPanel({
   onLevel,
   chat,
   liveAnswer,
-  askMode,
-  onAskMode,
   attached,
   attachedLabel,
   attachedImage,
   onClearAttached,
   onAsk,
-  citing,
-  citeFailed,
-  onCite,
-  onCiteDropped,
-  onFollowUp,
   onCancelQueued,
   onRetry,
   onFailedDropped,
@@ -1142,22 +1062,22 @@ function AskPanel({
   const fileInput = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
-  const { queue, failed, images, messages } = chat;
+  const { queue, failed, images } = chat;
+  const messages = useMemo(() => chat.messages.filter(({ kind }) => kind !== "cite"), [chat.messages]);
   const busy = queue.length > 0;
-  const cite = askMode === "cite";
   const hasAttached = attached !== null || attachedImage !== null;
 
   const { onGrow, onChange } = useFollowChat(end);
-  const requests = queue.length + citing.length;
+  const requests = queue.length;
   const lastRequests = useRef(0);
   useEffect(() => {
     onChange(requests > lastRequests.current);
     lastRequests.current = requests;
-  }, [messages.length, requests, failed.length, citeFailed.length, onChange]);
+  }, [messages.length, requests, failed.length, onChange]);
 
   useEffect(() => {
     box.current?.focus();
-  }, [askMode]);
+  }, []);
 
   async function attach(list: FileList | null) {
     if (!list?.length) return;
@@ -1182,10 +1102,6 @@ function AskPanel({
     const text = question.trim();
     if (!text) return;
     setQuestion("");
-    if (cite) {
-      onCite(text);
-      return;
-    }
     onAsk(text, { outside, hard, attachments: files.length ? files : undefined });
     setHard(false);
     setFiles([]);
@@ -1216,7 +1132,7 @@ function AskPanel({
             Memory
           </button>
           {messages.length > 0 && (
-            <ConfirmButton label="Clear" question="Clear this conversation?" confirmLabel="Clear" onConfirm={onClearChat} />
+            <ConfirmButton label="Clear" question="Clear this conversation?" confirmLabel="Clear" onConfirm={() => onClearChat("chat")} />
           )}
         </span>
       </div>
@@ -1236,12 +1152,11 @@ function AskPanel({
         </p>
       )}
       <div className="messages" aria-live="polite">
-        {messages.length === 0 && !busy && citing.length + failed.length + citeFailed.length === 0 && (
+        {messages.length === 0 && !busy && failed.length === 0 && (
           <div className="emptyPanel">
             <h2>Ask about this paper</h2>
             <p>
-              <strong>Ask</strong> explains and answers in plain words, quoting the sentences it relies on.{" "}
-              <strong>Find</strong> returns only the paper&apos;s own sentences, so you can check a claim yourself.
+              You get an answer in plain words, with the sentences it relies on. For the paper&apos;s own sentences only, use the Find tab.
             </p>
             <p className="hint">
               Select text in the paper and choose Explain, or press S and drag a box around an equation or figure. Attach your own notes or
@@ -1250,26 +1165,6 @@ function AskPanel({
           </div>
         )}
         {messages.map((message, index) => {
-          if (message.kind === "cite") {
-            if (message.role === "user")
-              return (
-                <div key={message.id} className="message user cite">
-                  <span className="modeTag">Find</span>
-                  <p>{message.content}</p>
-                </div>
-              );
-            const asked = questionOf(index, "cite");
-            return (
-              <div key={message.id} className="message assistant cite">
-                <QuoteCards
-                  citations={message.citations}
-                  onJump={onJump}
-                  onFollowUp={asked && message.citations.length ? () => onFollowUp(asked.content, message.citations) : undefined}
-                />
-                {asked && <SavedAnswer message={message} onAgain={() => onCite(asked.content, true)} />}
-              </div>
-            );
-          }
           const asked = message.role === "assistant" && message.kind === "chat" ? questionOf(index, "chat") : null;
           return (
             <div key={message.id} className={`message ${message.role} ${message.kind}`}>
@@ -1330,51 +1225,30 @@ function AskPanel({
           {index === 0 && <AnswerInProgress turn={turn} answer={liveAnswer} onGrow={onGrow} />}
           </Fragment>
         ))}
-        {citing.map((pending, index) => (
-          <div key={`cite-${index}`} className="message user cite queued active">
-            <span className="modeTag">Find</span>
-            <p>{pending}</p>
-            <WorkProgress steps={FIND_STEPS} />
-          </div>
-        ))}
         {failed.map((turn) => (
           <div key={turn.id} className={`message user ${turn.kind} queued`}>
             <TurnRequest turn={turn} onJump={onJump} />
             <NoAnswer reason={turn.reason} onRetry={() => onRetry(turn.id)} onDrop={() => onFailedDropped(turn.id)} />
           </div>
         ))}
-        {citeFailed.map(({ question: asked, reason }) => (
-          <div key={`failed-${asked}`} className="message user cite queued">
-            <span className="modeTag">Find</span>
-            <p>{asked}</p>
-            <NoAnswer
-              reason={reason}
-              onRetry={() => {
-                onCiteDropped(asked);
-                onCite(asked);
-              }}
-              onDrop={() => onCiteDropped(asked)}
-            />
-          </div>
-        ))}
         <div ref={end} />
       </div>
       <form
-        className={`askForm ${cite ? "citeMode" : ""}`}
+        className="askForm"
         onSubmit={(event) => {
           event.preventDefault();
           send();
         }}
         onDragOver={(event) => {
-          if (!cite && event.dataTransfer.types.includes("Files")) event.preventDefault();
+          if (event.dataTransfer.types.includes("Files")) event.preventDefault();
         }}
         onDrop={(event) => {
-          if (cite || !event.dataTransfer.files.length) return;
+          if (!event.dataTransfer.files.length) return;
           event.preventDefault();
           void attach(event.dataTransfer.files);
         }}
       >
-        {busy && !cite && (
+        {busy && (
           <p className="queueBar" role="status">
             <span className="spinner" aria-hidden />
             {queue.length === 1
@@ -1383,13 +1257,9 @@ function AskPanel({
           </p>
         )}
         <p className="modeHint">
-          {cite
-            ? "Find returns exact sentences from this paper, with their pages. No AI wording."
-            : outside
-              ? "Answers may bring in other papers, marked as outside the paper."
-              : "Answers use this paper only and quote the sentences they rely on."}
+          {outside ? "Answers may bring in other papers, marked as outside the paper." : "Answers use this paper only and quote the sentences they rely on."}
         </p>
-        {hasAttached && !cite && (
+        {hasAttached && (
           <p className="focusChip">
             {attachedImage && (
               // eslint-disable-next-line @next/next/no-img-element -- a local data: URL
@@ -1412,7 +1282,7 @@ function AskPanel({
             </button>
           </p>
         )}
-        {!cite && <AttachmentChips names={files.map((f) => f.name)} onRemove={(index) => setFiles((current) => current.filter((_, i) => i !== index))} />}
+        <AttachmentChips names={files.map((f) => f.name)} onRemove={(index) => setFiles((current) => current.filter((_, i) => i !== index))} />
         {reading > 0 && (
           <p className="hint" role="status">
             <span className="spinner" aria-hidden /> Reading {reading === 1 ? "the file" : `${reading} files`}…
@@ -1423,20 +1293,18 @@ function AskPanel({
             {fileError}
           </p>
         )}
-        {passagesFirst && !cite && !hasAttached && <MatchingPassages paperId={paper.id} question={question} onJump={onJump} />}
+        {passagesFirst && !hasAttached && <MatchingPassages paperId={paper.id} question={question} onJump={onJump} />}
         <div className="composer">
           <textarea
             ref={box}
-            aria-label={cite ? "Find a passage in this paper" : "Ask about this paper"}
+            aria-label="Ask about this paper"
             rows={2}
             value={question}
-            maxLength={cite ? 1000 : 4000}
+            maxLength={4000}
             placeholder={
-              cite
-                ? "Find a passage, e.g. “How is the loss defined?”"
-                : attachedImage
-                  ? "Ask about this snip, e.g. does it support the authors' claim?"
-                  : hasAttached
+              attachedImage
+                ? "Ask about this snip, e.g. does it support the authors' claim?"
+                : hasAttached
                   ? "Ask about this passage, or press Explain…"
                   : "Ask about this paper…"
             }
@@ -1449,58 +1317,39 @@ function AskPanel({
             }}
           />
           <div className="composerBar">
-            <span className="segmented" role="radiogroup" aria-label="Mode">
-              {(["ask", "cite"] as const).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="radio"
-                  aria-checked={askMode === value}
-                  className={askMode === value ? "active" : ""}
-                  onClick={() => onAskMode(value)}
-                  title={value === "ask" ? "Explain and answer, citing the paper" : "Only the paper's own sentences (F)"}
-                >
-                  {value === "ask" ? "Ask" : "Find"}
-                </button>
-              ))}
-            </span>
-            {!cite && (
-              <>
-                <button
-                  type="button"
-                  className="iconButton small"
-                  onClick={() => fileInput.current?.click()}
-                  disabled={files.length >= MAX_ATTACHMENTS}
-                  aria-label="Attach a document"
-                  title="Attach a PDF or text file to this question"
-                >
-                  <Paperclip />
-                </button>
-                <input
-                  ref={fileInput}
-                  type="file"
-                  hidden
-                  multiple
-                  accept="application/pdf,.pdf,.txt,.md,.markdown,.tex,.bib,.csv,.tsv,.json,text/*"
-                  onChange={(event) => {
-                    void attach(event.target.files);
-                    event.target.value = "";
-                  }}
-                />
-                <label className="scopeToggle" title="Answers use only this paper. Tick to let this question bring in other papers and outside knowledge.">
-                  <input type="checkbox" checked={outside} onChange={(event) => setOutside(event.target.checked)} />
-                  Outside papers
-                </label>
-                {!ownModel && (
-                  <label className="scopeToggle" title={hardHint}>
-                    <input type="checkbox" checked={hard} onChange={(event) => setHard(event.target.checked)} />
-                    Think harder
-                  </label>
-                )}
-              </>
+            <button
+              type="button"
+              className="iconButton small"
+              onClick={() => fileInput.current?.click()}
+              disabled={files.length >= MAX_ATTACHMENTS}
+              aria-label="Attach a document"
+              title="Attach a PDF or text file to this question"
+            >
+              <Paperclip />
+            </button>
+            <input
+              ref={fileInput}
+              type="file"
+              hidden
+              multiple
+              accept="application/pdf,.pdf,.txt,.md,.markdown,.tex,.bib,.csv,.tsv,.json,text/*"
+              onChange={(event) => {
+                void attach(event.target.files);
+                event.target.value = "";
+              }}
+            />
+            <label className="scopeToggle" title="Answers use only this paper. Tick to let this question bring in other papers and outside knowledge.">
+              <input type="checkbox" checked={outside} onChange={(event) => setOutside(event.target.checked)} />
+              Outside papers
+            </label>
+            {!ownModel && (
+              <label className="scopeToggle" title={hardHint}>
+                <input type="checkbox" checked={hard} onChange={(event) => setHard(event.target.checked)} />
+                Think harder
+              </label>
             )}
             <span className="pushRight composerActions">
-              {!cite && hasAttached && (
+              {hasAttached && (
                 <button
                   type="button"
                   className={`button small ${!question.trim() ? "primary" : ""}`}
@@ -1514,8 +1363,8 @@ function AskPanel({
                 className="iconButton small send"
                 type="submit"
                 disabled={!question.trim() || reading > 0}
-                aria-label={cite ? "Find sentences" : busy ? "Ask next" : "Send"}
-                title={cite ? "Find sentences (Enter)" : busy ? "Adds your question to the queue" : "Send (Enter)"}
+                aria-label={busy ? "Ask next" : "Send"}
+                title={busy ? "Adds your question to the queue" : "Send (Enter)"}
               >
                 <ArrowRight />
               </button>
@@ -1672,6 +1521,46 @@ function CopyNote({ paper, pageLabels, quote, text, page }: { paper: Paper; page
   );
 }
 
+/** Writes a margin note from the panel, beside what is being read. */
+function NewNote({ paperId, page, onCreate }: { paperId: string; page: number; onCreate: SidePanelProps["onCreateNote"] }) {
+  // Kept apart from the drafts on the pages, which are numbered from 1.
+  const key = newMarginDraft(paperId, 0);
+  const [text, setText] = useState(() => readNewNote(key)?.text ?? "");
+  const [saving, setSaving] = useState(false);
+  const write = (next: string) => {
+    setText(next);
+    if (next) keepNewNote(key, { y: 0, text: next });
+    else dropDraft(key);
+  };
+  async function save(toNotebook: boolean) {
+    if (!text.trim() || saving) return;
+    setSaving(true);
+    try {
+      await onCreate(text, toNotebook);
+      write("");
+    } catch {
+      // said by the reader, and the note is still here
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <div className="newNote">
+      <NoteEditor label="New note" sources={false} value={text} onChange={write} rows={text ? 4 : 2} placeholder={`Write a note on page ${page}`} onSubmit={() => void save(false)} onCancel={() => write("")} />
+      {!!text.trim() && (
+        <div className="tipActions">
+          <button className="button small primary" disabled={saving} onClick={() => void save(false)}>
+            Save on page {page}
+          </button>
+          <button className="button small" disabled={saving} onClick={() => void save(true)} title="Saves it on the page, and puts it in your notebook with a link back">
+            Save and add to notebook
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Cards drawn at a time: with thousands on the page, every click in the reader takes seconds. */
 const CARDS = 150;
 
@@ -1687,6 +1576,9 @@ function NotesPanel({
   onUpdateHighlightNote,
   onUpdateNote,
   undo,
+  page,
+  onCreateNote,
+  onAddNotes,
 }: SidePanelProps) {
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [filter, setFilter] = useState<NoteFilter>("all");
@@ -1733,13 +1625,14 @@ function NotesPanel({
           </button>
         </p>
       )}
+      <NewNote key={paper.id} paperId={paper.id} page={page} onCreate={onCreateNote} />
       {items.length === 0 ? (
         <div className="emptyPanel">
           <h2>No notes yet</h2>
-          <p>Select text in the paper to highlight it or add a note. Click beside a page to write a margin note.</p>
+          <p>Write one above, or select text in the paper to highlight it and note what you think. What you note here can go into a notebook with a link back to its page.</p>
         </div>
       ) : (
-        <Fold id="notes" title="Your notes" count={items.length}>
+        <Fold id="notes" title="Your notes" count={items.length} defaultOpen>
           <label className="searchField notesSearch">
             <Search />
             <span className="visuallyHidden">Search notes</span>
@@ -1754,6 +1647,11 @@ function NotesPanel({
             ))}
           </div>
           {shown.length === 0 && <p className="hint">No notes match.</p>}
+          {shown.length > 1 && (
+            <button className="textButton addAllNotes" onClick={() => onAddNotes(shown.map((item) => (item.kind === "highlight" ? item.h : item.n)))} title="Puts them in your notebook in the order of the pages, each with a link back. Those that are in it already are left out.">
+              <NotebookIcon /> Add {shown.length === items.length ? "all" : "these"} {shown.length} to notebook
+            </button>
+          )}
           <ol className="noteCards">
             {shown.slice(0, cards).map((item) => {
               const isEditing = editing?.id === item.id;

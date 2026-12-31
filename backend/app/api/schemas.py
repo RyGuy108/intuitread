@@ -753,9 +753,11 @@ class ConnectIn(BaseModel):
 
 
 class SourceSearchIn(BaseModel):
-    """A sentence of the reader's own that needs a source."""
+    """A sentence of the reader's own that needs a source, and the folder of what they write: the
+    source is looked for in the same research."""
 
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5_000)]
+    folder_id: str | None = None
 
 
 class ConnectedPassage(BaseModel):

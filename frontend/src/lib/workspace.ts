@@ -190,7 +190,6 @@ export interface Spot extends PagePlace {
   /** Whether the strip that stands for the closed panel was taken away too. */
   panelHidden: boolean;
   tab: string;
-  askMode: string;
   contentsOpen: boolean;
   figuresOpen: boolean;
   folds: Record<string, boolean>;
@@ -212,7 +211,6 @@ export function readSpot(paperId: string): Spot | null {
     panelOpen: !!spot.panelOpen,
     panelHidden: !!spot.panelHidden,
     tab: String(spot.tab),
-    askMode: String(spot.askMode),
     contentsOpen: !!spot.contentsOpen,
     figuresOpen: !!spot.figuresOpen,
     folds: spot.folds && typeof spot.folds === "object" ? spot.folds : {},
