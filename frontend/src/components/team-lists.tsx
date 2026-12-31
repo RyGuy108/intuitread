@@ -5,14 +5,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   client,
-  READING_STATUS,
   teamReviewExportUrl,
-  type ReadingStatus,
   type ReviewDecision,
   type SharedLists,
   type TeamFolder,
-  type TeamMap,
-  type TeamMapPaper,
   type TeamReview,
   type TeamReviewPaper,
 } from "@/lib/api";
@@ -23,13 +19,11 @@ import { useOnReturn } from "@/lib/use-on-return";
 
 import { Adding } from "./adding";
 import { Dialog } from "./dialog";
-import { ArrowLeft, ArrowRight, Check, ChevronDown, Download, PeopleIcon, Plus, Search } from "./icons";
+import { ArrowLeft, ChevronDown, Download, PeopleIcon, Plus, Search } from "./icons";
 import { ConfirmButton } from "./inline-controls";
 import { PaperRow, published, SearchFlow, SearchRecord, toggled, useScreeningKeys } from "./literature-review";
-import { MathText } from "./math-text";
 import { Menu } from "./menu";
-import { Byline } from "./paper-record";
-import { Progress } from "./reading-maps";
+import { ProgressBar } from "./progress-bar";
 import { FormFoot, useSubmit } from "./sign-in";
 
 const DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -46,8 +40,8 @@ function useRefreshed(load: () => Promise<void>) {
   useOnReturn(() => void load());
 }
 
-/** The reviews and reading maps of a team folder. */
-export function TeamListsTables({ folder, onOpen }: { folder: TeamFolder; onOpen: (list: "review" | "map", id: string) => void }) {
+/** The reviews of a team folder. */
+export function TeamListsTables({ folder, onOpen }: { folder: TeamFolder; onOpen: (reviewId: string) => void }) {
   const [lists, setLists] = useState<SharedLists | null>(null);
   const [error, setError] = useState<string | null>(null);
   useRefreshed(useCallback(() => client.sharedLists(folder.id).then(setLists, (caught: Error) => setError(caught.message)), [folder.id]));
@@ -58,26 +52,17 @@ export function TeamListsTables({ folder, onOpen }: { folder: TeamFolder; onOpen
         {error ?? "Loading…"}
       </p>
     );
-  if (!lists.reviews.length && !lists.maps.length)
+  if (!lists.reviews.length)
     return (
       <div className="emptyState">
-        <h2>No reviews or maps yet</h2>
+        <h2>No reviews yet</h2>
         <p>
           {folder.can_edit
-            ? "Open one of your literature reviews or reading maps and choose Share with team."
+            ? "Open one of your literature reviews and choose Share with team."
             : "They appear here when someone who can change this folder shares one."}
         </p>
       </div>
     );
-  const row = (list: "review" | "map", id: string, title: string, cells: React.ReactNode) => (
-    <tr key={id} onClick={() => onOpen(list, id)}>
-      <td>
-        {/* Its click opens the list from the row. */}
-        <button className="savedTitle">{title}</button>
-      </td>
-      {cells}
-    </tr>
-  );
   return (
     <div className="teamLists">
       {lists.reviews.length > 0 && (
@@ -95,54 +80,19 @@ export function TeamListsTables({ folder, onOpen }: { folder: TeamFolder; onOpen
               </tr>
             </thead>
             <tbody>
-              {lists.reviews.map((review) =>
-                row(
-                  "review",
-                  review.id,
-                  review.question,
-                  <>
-                    <td className="num">{review.papers}</td>
-                    <td className="num">{review.kept}</td>
-                    <td className="num">{review.left_for_me || "–"}</td>
-                    <td className="sharer">{review.shared_by_name}</td>
-                    <td className="date">{DATE.format(new Date(review.created_at))}</td>
-                  </>,
-                ),
-              )}
-            </tbody>
-          </table>
-        </section>
-      )}
-      {lists.maps.length > 0 && (
-        <section>
-          <h2 className="sectionLabel">Reading maps</h2>
-          <table className="savedTable">
-            <thead>
-              <tr>
-                <th scope="col">Topic</th>
-                <th scope="col" className="progressCol">Read by you</th>
-                <th scope="col">Shared by</th>
-                <th scope="col" className="date">Shared</th>
-              </tr>
-            </thead>
-            <tbody>
-              {lists.maps.map((map) =>
-                row(
-                  "map",
-                  map.id,
-                  map.topic,
-                  <>
-                    <td className="progressCol">
-                      <span>
-                        {map.read} of {map.papers}
-                      </span>
-                      <Progress done={map.read} total={map.papers} />
-                    </td>
-                    <td className="sharer">{map.shared_by_name}</td>
-                    <td className="date">{DATE.format(new Date(map.created_at))}</td>
-                  </>,
-                ),
-              )}
+              {lists.reviews.map((review) => (
+                <tr key={review.id} onClick={() => onOpen(review.id)}>
+                  <td>
+                    {/* Its click opens the review from the row. */}
+                    <button className="savedTitle">{review.question}</button>
+                  </td>
+                  <td className="num">{review.papers}</td>
+                  <td className="num">{review.kept}</td>
+                  <td className="num">{review.left_for_me || "–"}</td>
+                  <td className="sharer">{review.shared_by_name}</td>
+                  <td className="date">{DATE.format(new Date(review.created_at))}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </section>
@@ -475,7 +425,7 @@ export function TeamReviewDetail({
                         <span>
                           {person.done} of {person.total}
                         </span>
-                        <Progress done={person.done} total={person.total} />
+                        <ProgressBar done={person.done} total={person.total} />
                       </li>
                     ))}
                 </ul>
@@ -575,129 +525,5 @@ function SplitDialog({ review, onClose, onSplit }: { review: TeamReview; onClose
         </FormFoot>
       </form>
     </Dialog>
-  );
-}
-
-/** A reading map of a team, followed in one's own copies of the papers. */
-export function TeamMapDetail({ mapId, onFolder, onChanged }: { mapId: string; onFolder: (id: string) => void; onChanged: () => void }) {
-  const router = useRouter();
-  const [map, setMap] = useState<TeamMap | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [opening, setOpening] = useState<string | null>(null);
-  const load = useCallback(() => client.teamMap(mapId).then(setMap, (caught: Error) => setError(caught.message)), [mapId]);
-  useRefreshed(load);
-  if (!map) return <NotThere what="reading map" error={error} />;
-
-  const read = map.papers.filter((paper) => paper.reading_status === "read").length;
-  const next = map.papers.find((paper) => paper.reading_status === "in_progress") ?? map.papers.find((paper) => paper.reading_status !== "read");
-
-  async function open(paper: TeamMapPaper) {
-    setOpening(paper.id);
-    setError(null);
-    try {
-      const { paper_id } = await client.openTeamPaper(paper.id);
-      router.push(`/papers/${paper_id}?${new URLSearchParams({ back: `team-map=${mapId}` })}`);
-    } catch (caught) {
-      setError((caught as Error).message);
-      setOpening(null);
-    }
-  }
-
-  async function setStatus(paper: TeamMapPaper, status: ReadingStatus) {
-    setMap((now) => now && { ...now, papers: now.papers.map((p) => (p.id === paper.id ? { ...p, reading_status: status } : p)) });
-    try {
-      await client.updatePaper(paper.paper_id!, { reading_status: status });
-      onChanged();
-    } catch (caught) {
-      setError((caught as Error).message);
-      void load();
-    }
-  }
-
-  return (
-    <div className="mapsPage">
-      <header className="pageHeader">
-        <BackToFolder name={map.folder_name} onBack={() => onFolder(map.folder_id)} />
-        <span className="headerSpacer" />
-        {map.can_delete && (
-          <ConfirmButton
-            label="Remove"
-            question={`Remove this map for all of ${map.team_name}? Its papers stay in the folder.`}
-            confirmLabel="Remove"
-            onConfirm={() => void client.deleteTeamMap(map.id).then(() => onFolder(map.folder_id), (caught: Error) => setError(caught.message))}
-          />
-        )}
-        {next && (
-          <button className="button primary" disabled={!!opening} onClick={() => void open(next)}>
-            {read || next.reading_status === "in_progress" ? "Continue reading" : "Start reading"} <ArrowRight />
-          </button>
-        )}
-      </header>
-      <div className="mapsBody">
-        <div className="docHead">
-          <h1 id="library-heading">{map.topic}</h1>
-          <p>
-            Shared with {map.team_name} by {map.shared_by_name}. Your progress is only shown to you.
-          </p>
-          {map.papers.length > 0 && (
-            <div className="mapSummary">
-              <span>{read === map.papers.length ? `You have read all ${read} papers` : `You have read ${read} of ${map.papers.length} papers`}</span>
-              <Progress done={read} total={map.papers.length} />
-            </div>
-          )}
-        </div>
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        {!map.papers.length && <p className="emptyState small">Every paper of this map has been taken out of the folder.</p>}
-        <ol className="mapPath">
-          {map.papers.map((paper, index) => (
-            <li key={paper.id} className={`${next?.id === paper.id ? "upNext" : ""} ${paper.reading_status === "read" ? "read" : ""}`}>
-              <span className="mapStep" aria-hidden>
-                {paper.reading_status === "read" ? <Check /> : index + 1}
-              </span>
-              <div className="mapPaper">
-                <span className="recordTitle">
-                  <button className="recordOpen" disabled={!!opening} onClick={() => void open(paper)}>
-                    <MathText text={paper.title} />
-                  </button>
-                </span>
-                <Byline authors={paper.authors} year={paper.year} venue={paper.venue}>
-                  {paper.page_count > 0 && <span>{paper.page_count === 1 ? "1 page" : `${paper.page_count} pages`}</span>}
-                </Byline>
-                {paper.reason && (
-                  <span className="recordReason">
-                    <MathText text={paper.reason} />
-                  </span>
-                )}
-                {!paper.has_pdf && !paper.paper_id && <span className="hint">The PDF is not shared. Add your own copy to read it here.</span>}
-              </div>
-              <div className="mapControls">
-                {opening === paper.id ? (
-                  <span className="hint">Opening…</span>
-                ) : (
-                  paper.paper_id && (
-                    <label className={`statusSelect status-${paper.reading_status}`}>
-                      <span className="visuallyHidden">Status of {paper.title}</span>
-                      <span className="statusDot" aria-hidden />
-                      <select value={paper.reading_status ?? "not_started"} onChange={(event) => void setStatus(paper, event.target.value as ReadingStatus)}>
-                        {(Object.keys(READING_STATUS) as ReadingStatus[]).map((status) => (
-                          <option key={status} value={status}>
-                            {READING_STATUS[status]}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )
-                )}
-              </div>
-            </li>
-          ))}
-        </ol>
-        {map.papers.length > 0 && <p className="hint mapFoot">Opening a paper adds a copy to your library, with notes and progress of your own.</p>}
-      </div>
-    </div>
   );
 }

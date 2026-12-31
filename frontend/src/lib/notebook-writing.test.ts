@@ -18,6 +18,7 @@ const image = (imageId: string): JSONContent => ({ type: "image", attrs: { image
 
 let editor: Editor;
 function open(...content: JSONContent[]): Editor {
+  editor?.destroy(); // One left behind would still act on its last change after the test is over.
   return (editor = new Editor({ extensions: [...notebookSchema(), Find], content: { type: "doc", content } }));
 }
 afterEach(() => editor?.destroy());

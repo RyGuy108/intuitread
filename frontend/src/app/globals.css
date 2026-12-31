@@ -2904,7 +2904,7 @@ a.button {
   box-shadow: 0 0 0 3px var(--accent-tint);
 }
 
-/* Finding papers: what literature review, reading maps and the Guide share --------------------- */
+/* Finding papers: what literature review and the Guide share --------------------- */
 
 /* Pages that hold a document: a title block, a main column, and notes beside it. */
 .mapsBody {
@@ -2924,8 +2924,7 @@ a.button {
 .withRail > .rail {
   grid-area: 1 / 2 / span 2;
 }
-.withRail > .docHead,
-.withRail > .mapMain {
+.withRail > .docHead {
   grid-column: 1;
 }
 .crumb {
@@ -3043,7 +3042,7 @@ a.button {
   text-wrap: pretty;
 }
 
-/* Saved searches and maps */
+/* Saved searches */
 .savedTable {
   width: 100%;
   border-collapse: collapse;
@@ -3110,15 +3109,6 @@ a.button {
   text-align: right;
   white-space: nowrap;
 }
-.savedTable .progressCol {
-  width: 200px;
-  color: var(--fg-muted);
-  font-variant-numeric: tabular-nums;
-}
-.savedTable td.progressCol > span:first-child {
-  display: inline-block;
-  min-width: 52px;
-}
 .savedTable .progressBar {
   display: inline-block;
   width: 100px;
@@ -3140,40 +3130,6 @@ a.button {
   color: var(--accent-text);
 }
 
-/* Reading maps ---------------------------------------------------------------- */
-
-.mapFields {
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
-}
-.mapFields label > span,
-.mapCount > span {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--fg-muted);
-  font-size: 12px;
-  font-weight: 500;
-}
-.mapTopic {
-  flex: 1;
-}
-.mapTopic input {
-  width: 100%;
-}
-.stepper {
-  display: inline-flex;
-  align-items: center;
-  height: 32px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-}
-.stepper output {
-  min-width: 28px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-  font-weight: 550;
-}
 .mapCreate .turnStatus,
 .mapCreate .error {
   margin: 12px 0 0;
@@ -3226,83 +3182,6 @@ a.button {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.mapPath {
-  container-type: inline-size;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  border-top: 1px solid var(--line);
-}
-.mapPath li {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 12px 16px;
-  padding: 18px 0;
-  border-bottom: 1px solid var(--line);
-}
-.mapPath.choosing li {
-  grid-template-columns: 16px 24px minmax(0, 1fr) auto;
-}
-.mapPath li input[type="checkbox"] {
-  height: 16px;
-  margin: 3px 0 0;
-  accent-color: var(--accent);
-}
-.mapPath li.unpicked .recordTitle a,
-.mapPath li.unpicked .recordReason {
-  color: var(--fg-muted);
-}
-.mapStep {
-  color: var(--fg-muted);
-  font-family: var(--serif);
-  font-size: 16px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.35;
-}
-.mapStep svg {
-  margin-top: 3px;
-  color: var(--ok-text);
-}
-.mapPath li.upNext .mapStep {
-  color: var(--accent-text);
-}
-.mapPaper {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.mapPaper .hint {
-  font-size: 12px;
-}
-/* With room, why a paper is on the map stands beside it instead of underneath. */
-@container (min-width: 860px) {
-  .mapPaper {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-content: start;
-    gap: 2px 40px;
-  }
-  .mapPaper > * {
-    grid-column: 1;
-  }
-  .mapPaper > .recordReason {
-    grid-area: 1 / 2 / span 4;
-    margin-top: 2px;
-  }
-}
-.mapBadge {
-  padding-top: 2px;
-  color: var(--fg-muted);
-  font-size: 12px;
-}
-.mapControls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 .pill {
   display: inline-flex;
   align-items: center;
@@ -3332,27 +3211,6 @@ a.button {
   width: 12px;
   height: 12px;
 }
-.mapSaveBar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 20px;
-  padding: 12px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--bg-sidebar);
-}
-.mapSaveBar > svg {
-  color: var(--fg-muted);
-}
-.mapSaveText {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-}
-.mapSaveText .hint {
-  font-size: 12px;
-}
 .checkLine {
   display: inline-flex;
   align-items: center;
@@ -3363,78 +3221,6 @@ a.button {
   height: auto;
   margin: 0;
   accent-color: var(--accent);
-}
-.mapSummary {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 12px;
-  color: var(--fg-muted);
-  font-size: 13px;
-}
-.mapSummary .progressBar {
-  width: 200px;
-}
-.mapEdit {
-  display: inline-flex;
-  gap: 4px;
-}
-.mapEdit .iconButton {
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--line-strong);
-  color: var(--fg);
-}
-.mapEdit .iconButton:disabled {
-  border-color: var(--line);
-}
-@media (pointer: coarse) {
-  .mapEdit .iconButton {
-    width: 40px;
-    height: 40px;
-  }
-}
-.leftOut {
-  margin: 12px 0 0;
-  padding: 0;
-  list-style: none;
-}
-.leftOut li {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 12px 0;
-  border-top: 1px solid var(--line);
-}
-.leftOut li > div {
-  flex: 1;
-  min-width: 0;
-}
-.leftOut .recordTitle {
-  font-size: 14px;
-}
-.leftOut .hint {
-  display: block;
-  margin: 2px 0 0;
-  font-size: 12px;
-}
-.mapLink > span:first-child {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.mapLink {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin: 14px 24px 0;
-  color: var(--fg-muted);
-  font-size: 13px;
-}
-.mapFoot {
-  margin-top: 14px;
-  font-size: 12px;
 }
 
 /* Reader, second pass: toolbar ------------------------------------------------------------ */
@@ -4093,7 +3879,6 @@ a.button {
 }
 .chipCount {
   font-variant-numeric: tabular-nums;
-  opacity: 0.7;
 }
 .noteCards {
   margin: 0;
@@ -5245,7 +5030,6 @@ code.citeValue {
   padding: 18px 0;
   border-bottom: 1px solid var(--line);
 }
-.mapPath li.current,
 .reviewPaper.current {
   box-shadow:
     -12px 0 0 var(--bg-row-hover),
@@ -5579,12 +5363,6 @@ kbd {
   .reviewRail > section:last-child {
     display: none;
   }
-  .mapFields {
-    flex-wrap: wrap;
-  }
-  .mapTopic {
-    flex-basis: 100%;
-  }
   .searchFlow {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -5595,13 +5373,8 @@ kbd {
   .searchFlow > div + div::before {
     display: none;
   }
-  .savedTable .date,
-  .savedTable .progressCol .progressBar {
+  .savedTable .date {
     display: none;
-  }
-  .savedTable .progressCol {
-    width: auto;
-    white-space: nowrap;
   }
   .savedTable th,
   .savedTable td {
@@ -5620,22 +5393,6 @@ kbd {
     flex-direction: row;
     align-items: center;
     gap: 12px;
-  }
-  .mapPath li {
-    grid-template-columns: 20px minmax(0, 1fr);
-    gap: 8px;
-  }
-  .mapPath.choosing li {
-    grid-template-columns: 16px 20px minmax(0, 1fr);
-  }
-  .mapControls {
-    grid-column: 2;
-  }
-  .mapBadge {
-    grid-column: 3;
-  }
-  .mapSaveBar {
-    flex-wrap: wrap;
   }
 }
 
@@ -6029,7 +5786,7 @@ kbd {
   font-weight: 550;
 }
 
-/* The chat beside a literature review or a reading map --------------------------- */
+/* The chat beside a literature review --------------------------- */
 .withChat.chatOpen {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 380px;
@@ -7396,7 +7153,7 @@ section > .keyList .signInWay:last-child {
   color: var(--warn-fg);
 }
 
-/* Reviews and reading maps of a team */
+/* Reviews of a team */
 .teamLists {
   display: grid;
   gap: 32px;

@@ -111,10 +111,10 @@ def _term_fields(level: Level) -> str:
 # chat reaches now), and an earlier conversation may show it doing so.
 CHANGES_NOTHING = (
     "You can't change anything in the reader's library: not move, add or delete papers, nor make "
-    "or edit folders and reading maps, nor mark anything read, kept or skipped. Asked to, say in "
-    "one sentence that this chat only answers questions, and answer what can be answered, such as "
-    "which papers belong together. Never say or imply that you have done it, whatever the "
-    "conversation so far shows."
+    "or edit folders, nor mark anything read, kept or skipped. Asked to, say in one sentence that "
+    "this chat only answers questions, and answer what can be answered, such as which papers "
+    "belong together or what order to read them in. Never say or imply that you have done it, "
+    "whatever the conversation so far shows."
 )
 
 # In every chat. The one beside a notebook says the same at more length.
@@ -1119,7 +1119,7 @@ WRITING_SYSTEM_PROMPT = (
     """You are IntuitRead's research assistant. A researcher is writing in a notebook of theirs, \
 beside the papers they read, and asks you something. Everything in their library follows in \
 <library>: the papers by title, each with a number such as [P3], the folders with their research \
-questions, reading maps, literature reviews, and their notebooks, each with a number such as [N2].
+questions, literature reviews, and their notebooks, each with a number such as [N2].
 
 With the question come <notebook>, what they have written so far; <notebooks>, parts of their \
 other notebooks; and <passages>, the parts of their papers, highlights and notes that share the \

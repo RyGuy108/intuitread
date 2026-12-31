@@ -689,7 +689,6 @@ export function ReviewDetail({
               answered={Object.keys(stats.sources ?? {})}
               failed={stats.failed ?? []}
               problems={stats.problems ?? {}}
-              what="review"
             />
 
             <div className="reviewColumns">

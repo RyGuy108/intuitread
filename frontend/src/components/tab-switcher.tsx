@@ -23,6 +23,7 @@ const MOST = 50;
 /** Going to a notebook or paper by typing a part of its name, or starting a notebook with that name. */
 export function TabSwitcher({
   entries,
+  loading,
   beside,
   onOpen,
   onNew,
@@ -30,6 +31,8 @@ export function TabSwitcher({
 }: {
   /** In the order to offer them in. */
   entries: Entry[];
+  /** The notebooks are not known yet, so what is typed may be the name of one. */
+  loading: boolean;
   /** Whether it was asked for beside the one in use. */
   beside: boolean;
   onOpen: (id: string, beside: boolean) => void;
@@ -43,8 +46,8 @@ export function TabSwitcher({
   const found = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     const typed = words.join(" ");
-    // The name as it was typed comes before the same words here and there; the order stays otherwise.
-    const rank = (title: string) => (title.startsWith(typed) ? 0 : title.includes(typed) ? 1 : 2);
+    // The whole name comes first, then a name with what was typed in it; the order stays otherwise.
+    const rank = (title: string) => (title.trim() === typed ? 0 : title.startsWith(typed) ? 1 : title.includes(typed) ? 2 : 3);
     return entries
       .map((entry) => ({ entry, title: entry.title.toLowerCase() }))
       .filter(({ entry, title }) => words.every((word) => title.includes(word) || entry.detail.toLowerCase().includes(word)))
@@ -59,8 +62,9 @@ export function TabSwitcher({
   }, [chosen]);
 
   function choose(index: number, asBeside: boolean) {
-    onClose();
     const entry = found[index];
+    if (!entry && loading) return;
+    onClose();
     if (entry) onOpen(entry.id, beside || asBeside);
     else onNew(title, beside || asBeside);
   }
@@ -107,9 +111,9 @@ export function TabSwitcher({
             {each.detail && <span>{each.detail}</span>}
           </li>
         ))}
-        <li {...option(found.length)}>
+        <li {...{ ...option(found.length), "aria-disabled": loading || undefined }}>
           <Plus />
-          <span>{title ? `New notebook “${title}”` : "New notebook"}</span>
+          <span>{loading ? "Loading your notebooks…" : title ? `New notebook “${title}”` : "New notebook"}</span>
         </li>
       </ul>
       {!beside && <p className="hint">Enter opens it. {commandKey()}+Enter opens it beside this.</p>}

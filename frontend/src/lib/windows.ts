@@ -363,7 +363,7 @@ export const openNotebookWindow = (notebookId: string) => openWindow(notebookWin
 
 /**
  * Shows the window with the library, from one that has a paper to itself. It stays at what it was
- * showing, unless it is to show something in particular, such as a new reading map.
+ * showing, unless it is to show something in particular, such as a literature review.
  */
 export function showMainWindow(href = "/"): boolean {
   if (inDesktopApp()) return openWindow(MAIN, href);

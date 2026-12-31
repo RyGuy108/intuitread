@@ -38,7 +38,7 @@ export function earlyScript(api: string): string {
   return `(function(){try{
 var q,a=${JSON.stringify(api)},p=location.pathname,m=/^\\/papers\\/([\\w-]+)\\/?$/.exec(p),u=[],e=window.__early={};
 if(m)u=["/account"].concat(${JSON.stringify(ofPaper("ID"))}.map(function(x){return x.replace("ID",m[1])}));
-else if(p==="/")u=["/account","/folders","/papers","/reading-maps","/web-links"];
+else if(p==="/")u=["/account","/folders","/papers","/web-links"];
 u.forEach(function(x){var r=fetch(a+x,{credentials:"include"});r.catch(function(){});if(m&&x==="/papers/"+m[1]){q=r.then(function(r){return r.clone().json();});q.catch(function(){});}e[x]={at:performance.now(),answer:r};});
 if(!m)return;
 var w=new Worker("/pdf.worker.min.mjs",{type:"module"});

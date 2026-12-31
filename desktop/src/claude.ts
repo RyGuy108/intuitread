@@ -72,7 +72,7 @@ export async function offerClaude(): Promise<void> {
     type: "info",
     message: "Use IntuitRead from Claude",
     detail:
-      "Claude can find papers for you, add them to your library, read them, and write reviews, reading maps and notes. " +
+      "Claude can find papers for you, add them to your library, read them, and write reviews, Guides and notes. " +
       "It uses your own Claude plan, and works while IntuitRead is open." +
       (files.length ? "" : "\n\nClaude Desktop was not found on this computer."),
     buttons,

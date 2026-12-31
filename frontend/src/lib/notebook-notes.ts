@@ -19,7 +19,6 @@ export const kindOf = (note: ReaderNote): NoteKind => (note.kind === "margin" ? 
 export interface NoteFilter {
   papers: string[];
   folders: string[];
-  maps: string[];
   kinds: NoteKind[];
   colors: HighlightColor[];
   tags: string[];
@@ -29,7 +28,7 @@ export interface NoteFilter {
   sort: "newest" | "oldest" | "paper";
 }
 
-export const NO_FILTER: NoteFilter = { papers: [], folders: [], maps: [], kinds: [], colors: [], tags: [], used: "any", days: 0, sort: "newest" };
+export const NO_FILTER: NoteFilter = { papers: [], folders: [], kinds: [], colors: [], tags: [], used: "any", days: 0, sort: "newest" };
 
 export interface NotePaper {
   id: string;
@@ -42,7 +41,6 @@ export interface NotePaper {
 export interface NoteContext {
   papers: ReadonlyMap<string, NotePaper>;
   folders: ReadonlyArray<{ id: string; parent_id: string | null }>;
-  maps: ReadonlyArray<{ id: string; papers: ReadonlyArray<{ paper_id: string }> }>;
   used: ReadonlySet<string>;
   now: number;
 }
@@ -67,13 +65,12 @@ export function folderTree(id: string, folders: NoteContext["folders"]): Set<str
 
 export function filterNotes(notes: ReaderNote[], filter: NoteFilter, context: NoteContext): ReaderNote[] {
   const inFolders = new Set(filter.folders.flatMap((id) => [...folderTree(id, context.folders)]));
-  const inMaps = new Set(context.maps.filter((map) => filter.maps.includes(map.id)).flatMap((map) => map.papers.map((paper) => paper.paper_id)));
-  const anySource = !filter.papers.length && !filter.folders.length && !filter.maps.length;
+  const anySource = !filter.papers.length && !filter.folders.length;
   const since = filter.days ? context.now - filter.days * 86_400_000 : 0;
   const found = notes.filter((note) => {
     const id = note.paper_id;
     const folder = context.papers.get(id)?.folder_id;
-    if (!anySource && !filter.papers.includes(id) && !(folder && inFolders.has(folder)) && !inMaps.has(id)) return false;
+    if (!anySource && !filter.papers.includes(id) && !(folder && inFolders.has(folder))) return false;
     if (filter.kinds.length && !filter.kinds.includes(kindOf(note))) return false;
     if (filter.colors.length && (!note.color || !filter.colors.includes(note.color))) return false;
     if (filter.tags.length && !note.tags.some((tag) => filter.tags.some((wanted) => sameTag(tag, wanted)))) return false;
@@ -239,7 +236,7 @@ export function readFilter(notebookId: string): NoteFilter {
   try {
     const saved = JSON.parse(window.localStorage.getItem(key(notebookId)) ?? "{}") as Partial<NoteFilter>;
     const filter = { ...NO_FILTER, ...saved };
-    for (const name of ["papers", "folders", "maps", "kinds", "colors", "tags"] as const) if (!Array.isArray(filter[name])) return NO_FILTER;
+    for (const name of ["papers", "folders", "kinds", "colors", "tags"] as const) if (!Array.isArray(filter[name])) return NO_FILTER;
     return filter;
   } catch {
     return NO_FILTER;

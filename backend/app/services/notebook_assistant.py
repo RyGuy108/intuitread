@@ -16,7 +16,6 @@ from app.db.models import (
     Notebook,
     OutsideSource,
     Paper,
-    ReadingMap,
     WebLink,
 )
 from app.services.cross_paper import Listed, Sources, listed
@@ -78,9 +77,6 @@ async def load_library(session: AsyncSession) -> Library:
     notebooks = list(
         await session.scalars(select(Notebook).order_by(Notebook.created_at, Notebook.id))
     )
-    maps = await session.scalars(
-        select(ReadingMap).order_by(ReadingMap.created_at, ReadingMap.id).limit(MAX_LISTED)
-    )
     reviews = await session.scalars(
         select(LiteratureReview)
         .where(LiteratureReview.status == "done")
@@ -107,13 +103,8 @@ async def load_library(session: AsyncSession) -> Library:
             ]
         )
 
-    def on_map(reading_map: ReadingMap) -> str:
-        order = [f"P{number[i['paper_id']]}" for i in reading_map.items if i["paper_id"] in number]
-        return f"- {_line(reading_map.topic)}: {', '.join(order) or 'no papers'}"
-
     sections = {
         "Folders": [within(folder) for folder in folders],
-        "Reading maps, in reading order": [on_map(each) for each in maps],
         "Literature reviews": [f"- {_line(review.question)}" for review in reviews],
         "Websites they saved": [
             f"- {_line(link.title or link.url)}" + (f": {_line(link.note)}" if link.note else "")

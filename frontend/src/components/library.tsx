@@ -19,7 +19,6 @@ import {
   type Folder,
   type PaperSummary,
   type ReviewRequest,
-  type ReadingMap,
   type ReadingStatus,
   type SearchScope,
   type Team,
@@ -52,7 +51,6 @@ import {
   Pencil,
   Plus,
   QuoteIcon,
-  RouteIcon,
   Search,
   Stack,
   SyncIcon,
@@ -86,7 +84,6 @@ import { AddedAt, WhySavedForm } from "./why-saved";
 import { WebLinkDialog, WebLinkList, type WebLinkDraft } from "./web-links";
 
 // Not on screen when the page opens, so the page doesn't wait for their code.
-const TeamMapDetail = laterComponent(() => import("./team-lists").then((code) => code.TeamMapDetail));
 const TeamReviewDetail = laterComponent(() => import("./team-lists").then((code) => code.TeamReviewDetail));
 const TeamPopups = laterComponent(() => import("./team-dialogs").then((code) => code.TeamPopups));
 const DraftCheckDetail = laterComponent(() => import("./draft-check").then((code) => code.DraftCheckDetail));
@@ -94,8 +91,6 @@ const DraftChecksHome = laterComponent(() => import("./draft-check").then((code)
 const NotebooksHome = laterComponent(() => import("./notebooks-home").then((code) => code.NotebooksHome));
 const ReviewDetail = laterComponent(() => import("./literature-review").then((code) => code.ReviewDetail));
 const ReviewsHome = laterComponent(() => import("./literature-review").then((code) => code.ReviewsHome));
-const ReadingMapDetail = laterComponent(() => import("./reading-maps").then((code) => code.ReadingMapDetail));
-const ReadingMapsHome = laterComponent(() => import("./reading-maps").then((code) => code.ReadingMapsHome));
 const ZoteroImport = laterComponent(() => import("./zotero-import").then((code) => code.ZoteroImport));
 const ReferencesDialog = laterComponent(() => import("./references-dialog").then((code) => code.ReferencesDialog));
 const ConnectionsDialog = laterComponent(() => import("./connections-dialog").then((code) => code.ConnectionsDialog));
@@ -103,9 +98,8 @@ const ModelSettingsDialog = laterComponent(() => import("./model-settings").then
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-type SortKey = "map" | "opened" | "added" | "title" | "year";
+type SortKey = "opened" | "added" | "title" | "year";
 const SORTS: Record<SortKey, string> = {
-  map: "Reading order",
   opened: "Last opened",
   added: "Date added",
   title: "Title",
@@ -136,10 +130,7 @@ export type View =
   | { kind: "folder"; id: string }
   | { kind: "teamFolder"; id: string; lists?: boolean; notes?: string }
   | { kind: "teamReview"; id: string }
-  | { kind: "teamMap"; id: string }
   | { kind: "websites" }
-  | { kind: "maps"; topic?: string }
-  | { kind: "map"; id: string }
   | { kind: "reviews" }
   | { kind: "review"; id: string }
   | { kind: "drafts" }
@@ -153,10 +144,6 @@ function viewFromParams(params: URLSearchParams): View {
   if (teamFolder) return { kind: "teamFolder", id: teamFolder, lists: params.get("show") === "lists", notes: params.get("notes") ?? undefined };
   const teamReview = params.get("team-review");
   if (teamReview) return { kind: "teamReview", id: teamReview };
-  const teamMap = params.get("team-map");
-  if (teamMap) return { kind: "teamMap", id: teamMap };
-  const map = params.get("map");
-  if (map) return { kind: "map", id: map };
   const review = params.get("review");
   if (review) return { kind: "review", id: review };
   const draft = params.get("draft");
@@ -167,7 +154,6 @@ function viewFromParams(params: URLSearchParams): View {
   if (view === "reviews") return { kind: "reviews" };
   if (view === "unfiled") return { kind: "unfiled" };
   if (view === "websites") return { kind: "websites" };
-  if (view === "maps") return { kind: "maps", topic: params.get("topic") ?? undefined };
   return { kind: "all" };
 }
 
@@ -175,11 +161,8 @@ function viewToQuery(view: View): string {
   if (view.kind === "folder") return `?folder=${view.id}`;
   if (view.kind === "teamFolder") return `?team-folder=${view.id}${view.lists ? "&show=lists" : ""}`;
   if (view.kind === "teamReview") return `?team-review=${view.id}`;
-  if (view.kind === "teamMap") return `?team-map=${view.id}`;
-  if (view.kind === "map") return `?map=${view.id}`;
   if (view.kind === "unfiled") return "?view=unfiled";
   if (view.kind === "websites") return "?view=websites";
-  if (view.kind === "maps") return "?view=maps";
   if (view.kind === "reviews") return "?view=reviews";
   if (view.kind === "review") return `?review=${view.id}`;
   if (view.kind === "drafts") return "?view=drafts";
@@ -192,7 +175,6 @@ interface Seen {
   user: string | undefined;
   folders: Folder[];
   papers: PaperSummary[];
-  maps: ReadingMap[];
   links: WebLink[];
   /** How far down the page was scrolled when it was left. */
   scrolled?: number;
@@ -211,7 +193,6 @@ export function Library() {
   const [before] = useState(() => lastSeen(account));
   const [folders, setFolders] = useState<Folder[]>(before?.folders ?? []);
   const [papers, setPapers] = useState<PaperSummary[]>(before?.papers ?? []);
-  const [maps, setMaps] = useState<ReadingMap[]>(before?.maps ?? []);
   const [links, setLinks] = useState<WebLink[]>(before?.links ?? []);
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamPopup, setTeamPopup] = useState<TeamPopup | null>(null);
@@ -245,8 +226,7 @@ export function Library() {
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(before !== null);
   const [loadFailed, setLoadFailed] = useState(false);
-  // Null until picked: a folder saved from a reading map lists its papers in reading order.
-  const [pickedSort, setSort] = useState<SortKey | null>(null);
+  const [sort, setSort] = useState<SortKey>("opened");
   const [statusFilter, setStatusFilter] = useState<ReadingStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -300,8 +280,6 @@ export function Library() {
   const known = loaded && !(loadFailed && !papers.length);
   const folderGone = view.kind === "folder" && loaded && !loadFailed && !folders.some((f) => f.id === view.id);
   const targetFolder = view.kind === "folder" && !folderGone ? view.id : null;
-  const folderMap = targetFolder ? maps.find((m) => m.folder_id === targetFolder) : undefined;
-  const sort: SortKey = pickedSort === "map" && !folderMap ? "opened" : (pickedSort ?? (folderMap ? "map" : "opened"));
 
   const go = useCallback(
     (next: View) => {
@@ -329,22 +307,20 @@ export function Library() {
   }
 
   const fetchAll = useCallback(async () => {
-    const [folderList, paperList, mapList, linkList] = await Promise.all([
+    const [folderList, paperList, linkList] = await Promise.all([
       client.folders(),
       client.papers(),
-      client.readingMaps(),
       client.webLinks(),
     ]);
     // Mostly nothing changed since they were last read, and then nothing is drawn again.
     setFolders((now) => keepSame(now, folderList));
     setPapers((now) => keepSame(now, paperList));
-    setMaps((now) => keepSame(now, mapList));
     setLinks((now) => keepSame(now, linkList));
   }, []);
 
   useEffect(() => {
-    if (loaded && !loadFailed) seen = { user: account?.user?.id, folders, papers, maps, links };
-  }, [loaded, loadFailed, account, folders, papers, maps, links]);
+    if (loaded && !loadFailed) seen = { user: account?.user?.id, folders, papers, links };
+  }, [loaded, loadFailed, account, folders, papers, links]);
 
   // The page is still scrolled where it was when this runs, before the next one is drawn.
   useLayoutEffect(
@@ -443,9 +419,9 @@ export function Library() {
     return () => window.removeEventListener("keydown", onKey);
   }, [drawer, closeDrawer]);
 
-  // The tour points at tools in the sidebar, which may be closed.
+  // The tour points at a tool in the sidebar, which may be closed.
   const showForTour = useCallback(
-    (target: string | undefined) => setDrawer(target === "literature-review" || target === "reading-maps" ? "tour" : null),
+    (target: string | undefined) => setDrawer(target === "literature-review" ? "tour" : null),
     [],
   );
 
@@ -465,26 +441,8 @@ export function Library() {
         return words.every((word) => haystack.includes(word));
       });
     }
-    if (sort === "map" && folderMap) {
-      // Papers in the map first, in its order; the folder's other papers after, newest first.
-      const order = new Map(folderMap.papers.map((p, index) => [p.paper_id, index]));
-      const rank = (p: PaperSummary) => order.get(p.id) ?? Number.MAX_SAFE_INTEGER;
-      return [...list].sort((a, b) => rank(a) - rank(b) || compareBy("added", a, b));
-    }
     return [...list].sort((a, b) => compareBy(sort, a, b));
-  }, [folders, papers, view, sort, statusFilter, query, folderMap]);
-
-  /** Save the folder's papers, in the order shown, as a reading map that tracks progress. */
-  async function saveFolderAsMap() {
-    if (view.kind !== "folder") return;
-    const name = folders.find((f) => f.id === view.id)?.name ?? "Reading map";
-    const items = visible.slice(0, 50).map((p) => ({ paper_id: p.id, reason: "" }));
-    await run("Saving reading map…", async () => {
-      const saved = await client.createReadingMap({ topic: name, folder_id: view.id, items });
-      setMaps((current) => [saved, ...current]);
-      setSort("map");
-    });
-  }
+  }, [folders, papers, view, sort, statusFilter, query]);
 
   /** The AI has changed the library from a chat. */
   const reload = () => {
@@ -784,15 +742,6 @@ export function Library() {
             hint="The papers on a question"
             tour="literature-review"
           />
-          <NavButton
-            active={view.kind === "maps" || view.kind === "map"}
-            onClick={() => go({ kind: "maps" })}
-            icon={<RouteIcon />}
-            label="Reading maps"
-            hint="A topic, in reading order"
-            count={maps.length || undefined}
-            tour="reading-maps"
-          />
         </ul>
 
         <div className="sectionHead">
@@ -906,7 +855,7 @@ export function Library() {
             folder={openTeamFolder}
             view={view.lists ? "lists" : undefined}
             notesOf={view.notes}
-            onOpenList={(list, id) => go({ kind: list === "review" ? "teamReview" : "teamMap", id })}
+            onOpenReview={(id) => go({ kind: "teamReview", id })}
             onPopup={openTeamPopup}
             onChanged={() => void loadTeams()}
             onDeleted={() => {
@@ -935,12 +884,6 @@ export function Library() {
           />
         </section>
       )}
-      {view.kind === "teamMap" && (
-        <section className="libraryMain">
-          <TeamMapDetail key={view.id} mapId={view.id} onFolder={(id) => go({ kind: "teamFolder", id, lists: true })} onChanged={() => void reload()} />
-        </section>
-      )}
-
       {view.kind === "websites" && (
         <section className="libraryMain" aria-labelledby="library-heading">
           <header className="pageHeader">
@@ -1005,38 +948,6 @@ export function Library() {
         </section>
       )}
 
-      {view.kind === "maps" && (
-        <section className="libraryMain">
-          <ReadingMapsHome
-            maps={maps}
-            initialTopic={view.topic}
-            onOpen={(id) => go({ kind: "map", id })}
-            onOpenFolder={(id) => go({ kind: "folder", id })}
-            onChanged={load}
-            onSaved={async (id) => {
-              await load();
-              void refreshPaperTitles();
-              go({ kind: "map", id });
-            }}
-          />
-        </section>
-      )}
-      {view.kind === "map" && (
-        <section className="libraryMain">
-          <ReadingMapDetail
-            key={view.id}
-            mapId={view.id}
-            onBack={() => go({ kind: "maps" })}
-            onShare={canShare ? (map) => openTeamPopup({ kind: "shareList", list: "map", id: map.id }) : undefined}
-            onChanged={() => void load()}
-            onDeleted={async () => {
-              await load();
-              go({ kind: "maps" });
-            }}
-          />
-        </section>
-      )}
-
       {view.kind === "reviews" && (
         <section className="libraryMain">
           <ReviewsHome
@@ -1061,7 +972,7 @@ export function Library() {
             }}
             onDeleted={() => go({ kind: "reviews" })}
             onLibraryChanged={reload}
-            onShare={canShare ? () => openTeamPopup({ kind: "shareList", list: "review", id: view.id }) : undefined}
+            onShare={canShare ? () => openTeamPopup({ kind: "shareReview", id: view.id }) : undefined}
           />
         </section>
       )}
@@ -1484,30 +1395,6 @@ export function Library() {
             </Link>
           )}
 
-          {view.kind === "folder" && !adding && (folderMap || visible.length >= 2) && (
-            <p className="mapLink">
-              {folderMap ? (
-                <>
-                  <span>
-                    <RouteIcon /> Reading map: {folderMap.papers.filter((p) => p.reading_status === "read").length} of{" "}
-                    {folderMap.papers.length} read{sort === "map" ? ", listed in reading order" : ""}
-                  </span>
-                  <button className="textButton" onClick={() => go({ kind: "map", id: folderMap.id })}>
-                    Open map
-                  </button>
-                </>
-              ) : (
-                <>
-                  <span>Reading these in order?</span>
-                  <button className="textButton" disabled={busy !== null || !!query || !!statusFilter} onClick={() => void saveFolderAsMap()}>
-                    Save as a reading map
-                  </button>
-                  <span className="hint">Keeps this order and tracks what you&apos;ve read. Reorder it any time.</span>
-                </>
-              )}
-            </p>
-          )}
-
           <div className="listToolbar">
             <label className="searchField">
               <Search />
@@ -1575,7 +1462,7 @@ export function Library() {
                   Sort: {SORTS[sort]} <ChevronDown />
                 </>
               }
-              items={(Object.keys(SORTS) as SortKey[]).filter((key) => key !== "map" || folderMap).map((key) => ({
+              items={(Object.keys(SORTS) as SortKey[]).map((key) => ({
                 label: SORTS[key],
                 checked: sort === key,
                 onSelect: () => setSort(key),
@@ -1623,12 +1510,6 @@ export function Library() {
                   title="Literature review"
                   text="Ask a research question and go through the papers that answer it."
                   onClick={openReviews}
-                />
-                <FeatureLink
-                  icon={<RouteIcon />}
-                  title="Reading map"
-                  text="Name a topic and get its key papers in the order to read them."
-                  onClick={() => go({ kind: "maps" })}
                 />
               </div>
             ) : query && (insideCount > 0 || inside.error || linksHere.length > 0) ? null : (

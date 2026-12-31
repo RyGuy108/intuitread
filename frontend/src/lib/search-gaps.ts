@@ -1,4 +1,4 @@
-/** What to tell the reader when a search service did not do its part in a review or map. */
+/** What to tell the reader when a search service did not do its part in a review. */
 
 export const SOURCE_NAMES: Record<string, string> = {
   semantic_scholar: "Semantic Scholar",
@@ -25,7 +25,6 @@ export function searchGap(
   answered: string[],
   failed: string[],
   problems: Record<string, string>,
-  kind: "review" | "map",
 ): SearchGap | null {
   if (!failed.length) return null;
   const names = (services: string[]) => listNames(services.map((s) => SOURCE_NAMES[s] ?? s));
@@ -38,8 +37,8 @@ export function searchGap(
     .filter(Boolean)
     .join(" ");
   const effect = silent.includes("openalex")
-    ? `Most papers are found through OpenAlex, so this ${kind} is probably missing important ones.`
-    : `This ${kind} may be missing papers.`;
+    ? "Most papers are found through OpenAlex, so this review is probably missing important ones."
+    : "This review may be missing papers.";
   const fixes = failed.flatMap((s) => problems[s] ?? []);
   return { what, effect, fixes: fixes.length ? fixes : ["Searching again later may find more."] };
 }
