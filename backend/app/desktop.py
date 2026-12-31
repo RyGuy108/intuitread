@@ -42,6 +42,8 @@ SETTINGS = {
     "STORAGE_DIR": str(FILES),
     # One person uses it, on their own computer.
     "ACCOUNTS": "off",
+    # It can write to the vaults there.
+    "OBSIDIAN_ANYWHERE": "true",
     # The Docker version reaches a model on this computer by another name, which a library brought
     # over from there may still have.
     "LOCALHOST_ALIAS": "127.0.0.1",

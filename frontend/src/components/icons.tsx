@@ -276,6 +276,13 @@ export const ChipIcon = (p: IconProps) => (
   </Icon>
 );
 
+/** Two arrows in a circle: kept up to date somewhere else. */
+export const SyncIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M13.25 6.75A5.5 5.5 0 0 0 3.5 4.9L2.25 6.25M2.25 2.75v3.5h3.5M2.75 9.25a5.5 5.5 0 0 0 9.75 1.85l1.25-1.35M13.75 13.25v-3.5h-3.5" />
+  </Icon>
+);
+
 export const GlobeIcon = (p: IconProps) => (
   <Icon {...p}>
     <circle cx="8" cy="8" r="5.75" />

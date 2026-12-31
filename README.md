@@ -132,6 +132,32 @@ IntuitRead would need OpenAI's approval first ([interest form](https://openai.co
 storage folder and never leaves your computer except to go to OpenAI. IntuitRead uses the plan only
 when you ask for something.
 
+## Connect Obsidian or Notion
+
+Open **Obsidian and Notion** at the bottom of the library's sidebar. Once connected, every paper that
+you have highlighted or written something on gets a note there: why you saved it, your summary, your
+highlights and your margin notes, each with a link back to its page in IntuitRead (while the app is
+running). Notebooks go there too once they have a title. Their passages and citations link to the note
+on the paper and to the page; figures are named, without their picture. A few seconds after you change something in IntuitRead, it changes there too.
+
+It goes one way. What you write or change in Obsidian or Notion stays as it is and is not copied
+back. IntuitRead only updates a part that still reads the way it left it, puts new highlights with the
+others, and never makes a note again that you deleted unless you press **Bring back**. Deleting a
+paper in IntuitRead leaves its note there.
+
+- **Obsidian, with the desktop app:** choose your vault from the list, or paste its folder. The notes
+  go into a folder named IntuitRead. You can move and rename them.
+- **Obsidian, with Docker:** put the folder of your vault in `.env` after `OBSIDIAN_VAULT=`, run
+  `docker compose up` again, then connect it.
+- **Notion:** make a token under
+  [Personal access tokens](https://www.notion.so/developers/tokens) with the **Notion API** capability
+  and paste it. IntuitRead makes a private page named IntuitRead, with a page inside it for each paper and notebook.
+  You can move them. The token is kept in the app's storage folder and is sent only to Notion. Notion
+  tokens expire after a year at most; connecting with a new one goes on with the same pages. In a
+  workspace on the Business or Enterprise plan, an owner may first have to allow these tokens.
+
+A copy that is hosted for others has neither yet. **Export** on a folder's page works everywhere.
+
 ## Use your own model (experimental)
 
 IntuitRead can answer with a model of your own instead of Claude: one that runs on your computer, or
@@ -358,6 +384,7 @@ Websites can't be shared with a team yet.
 | Credits | What the AI does is counted in credits: one is a cent of what the models charge. The meter in the library's sidebar and the reader's bar shows what percentage of the month's usage is left. On your own computer nothing limits you, so the percentage is of a monthly budget you set; without one the sidebar shows what you used and the reader's bar shows nothing. Click it for the credits by day, activity and paper, and the plans. |
 | Copy a note or figure | The copy button on a note gives the note alone, or the quote with its citation and page, then your own words marked as **My note**. **Export** on a figure copies it with its caption and citation, or downloads the image. |
 | Your notes, your files | Notes are Markdown. `[[Paper title]]` links notes to papers, each paper lists its backlinks, and you can export a paper's notes as a `.md` file, or those of the papers you select as a .zip. **Export** on a folder's page exports the notes on every paper in it, and in the folders inside it, as a .zip for Obsidian or Notion: your summary, highlights and margin notes, and the websites kept there, with each page number linking back to its passage in IntuitRead (while the app is running). In Obsidian, unzip it into your vault. In Notion, type `/zip` on a page and upload it. Links between papers become links between the notes. |
+| Obsidian and Notion | Connect once, and your notes on papers and your notebooks stay up to date there by themselves. See [Connect Obsidian or Notion](#connect-obsidian-or-notion). |
 
 ### AI runs only when you ask
 

@@ -22,6 +22,7 @@ from app.db.session import create_engine, create_session_factory
 from app.providers.arxiv import ArxivProvider
 from app.providers.crossref import CrossrefProvider
 from app.providers.datacite import DataCiteProvider
+from app.providers.notion import NOTION_URL
 from app.providers.openalex import OpenAlexProvider
 from app.providers.semantic_scholar import SemanticScholarProvider
 from app.providers.zotero import ZoteroClient
@@ -40,6 +41,7 @@ from app.services.literature_review import ReviewRunner
 from app.services.literature_search import LiteratureSearch
 from app.services.mailer import Mailer
 from app.services.manuscript_check import ManuscriptChecker
+from app.services.notes_sync import NotesSync
 from app.services.paper_check import PaperChecker, TitleSearch
 from app.services.paper_extras import GuideExtra, SummaryExtra
 from app.services.paper_prep import PaperPrep
@@ -70,6 +72,7 @@ def create_app(
     crossref: CrossrefProvider | None = None,
     hosted_http: httpx2.AsyncClient | None = None,
     web_pages: WebPageReader | None = None,
+    notion_http: httpx.AsyncClient | None = None,
     download_code: Callable[[str, int], Awaitable[bytes]] | None = None,
 ) -> FastAPI:
     """Assemble the API in one place so tests can swap the AI and network pieces."""
@@ -105,6 +108,9 @@ def create_app(
     )
     google_client = httpx.AsyncClient(timeout=timeout, headers=headers)
     turnstile_client = httpx.AsyncClient(timeout=timeout, headers=headers)
+    notion_client = notion_http or httpx.AsyncClient(
+        base_url=NOTION_URL, timeout=timeout, headers=headers
+    )
     # The reader's own model. Its address is theirs to choose, so a reply that sends the paper
     # on to somewhere else is not followed.
     model_client = httpx.AsyncClient(headers=headers, follow_redirects=False)
@@ -112,9 +118,11 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await application.state.reviews.carry_on()
+        await application.state.notes_sync.carry_on()
         clearing = asyncio.create_task(application.state.deleted.clear_out_daily())
         yield
         clearing.cancel()
+        await application.state.notes_sync.aclose()
         await application.state.answers.aclose()
         await application.state.prep.aclose()
         await application.state.details.aclose()
@@ -131,6 +139,7 @@ def create_app(
         await model_client.aclose()
         await google_client.aclose()
         await turnstile_client.aclose()
+        await notion_client.aclose()
         await engine.dispose()
 
     application = FastAPI(
@@ -144,6 +153,9 @@ def create_app(
     application.state.settings = resolved
     application.state.engine = engine
     application.state.session_factory = create_session_factory(engine)
+    application.state.notes_sync = NotesSync(
+        resolved, application.state.session_factory, notion_client
+    )
     application.state.accounts = Accounts(resolved, application.state.session_factory)
     application.state.mailer = Mailer(resolved)
     application.state.google = GoogleSignIn(resolved, google_client)

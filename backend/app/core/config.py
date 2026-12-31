@@ -141,6 +141,13 @@ class Settings(BaseSettings):
     # What this computer is called from inside the container ("localhost" is the container itself).
     localhost_alias: str | None = None
 
+    # Obsidian vaults, where the reader's notes can be kept up to date (app.services.notes_sync).
+    # The desktop app reaches any on this computer. A container only reaches the one that
+    # docker-compose.yml puts at OBSIDIAN_VAULT_DIR; OBSIDIAN_VAULT is what it is called outside.
+    obsidian_anywhere: bool = False
+    obsidian_vault_dir: Path | None = None
+    obsidian_vault: str | None = None
+
     # Paper metadata lookup (reused from Research Atlas).
     arxiv_base_url: str = "https://export.arxiv.org"
     arxiv_pdf_base_url: str = "https://arxiv.org"
@@ -185,6 +192,8 @@ class Settings(BaseSettings):
         "team_keys_secret",
         "localhost_alias",
         "anthropic_draft_model",
+        "obsidian_vault_dir",
+        "obsidian_vault",
         mode="before",
     )
     @classmethod
