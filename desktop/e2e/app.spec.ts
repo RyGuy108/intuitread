@@ -190,15 +190,29 @@ test("a paper popped out has a window of its own, which comes back where it was"
   expect([back.width, back.height]).toEqual([at.width, at.height]);
   expect(Math.abs(back.x - at.x) + Math.abs(back.y - at.y)).toBeLessThan(60); // a frame can move it
 
-  // Closed from its page, it saves first and stays closed.
+  // Closed from its page, it saves first and stays closed. A window that asks meanwhile hears nothing from it.
+  await popped().find((each) => each !== again)!.evaluate(() => {
+    const page = window as unknown as { heard: string[] };
+    page.heard = [];
+    const channel = new BroadcastChannel("intuitread.windows");
+    channel.onmessage = ({ data }: MessageEvent<{ type: string; name?: string }>) => {
+      page.heard.push(`${data.type} ${data.name}`);
+      if (data.type === "gone") channel.postMessage({ type: "who" });
+    };
+  });
   await again.getByRole("textbox", { name: "My summary" }).fill("Closed by its page.");
   await again.evaluate(() => window.close()).catch(() => {});
   await expect.poll(() => popped().length).toBe(1);
+  const heard = await popped()[0]!.evaluate(() => (window as unknown as { heard: string[] }).heard);
+  expect(heard).toContain(`gone ${name}`);
+  expect(heard.slice(heard.indexOf(`gone ${name}`))).not.toContain(`here ${name}`);
 
   // One paper in the library's window and one in its own come back as they were left.
   await expect.poll(library).toBeTruthy();
   const main = library()!;
-  await main.getByText(TITLE).first().click();
+  // Its row: "Continue reading" can change to the other paper, which was opened again just now too.
+  await main.locator("a.paperTitle", { hasText: TITLE }).click();
+  await main.waitForURL((url) => url.pathname === paper);
   await expect(await mySummary(main)).toHaveValue("Closed by its page.");
   const zoom = (page: Page) => page.locator(".zoomLevel"); // hidden where there is little room
   const changed = async (page: Page, how: string) => {
@@ -278,7 +292,10 @@ test("the page's own bar is the top of the window, and nothing lies under the wi
       return [...document.querySelectorAll("button, a:not(.skipLink), input, select, h1, h2")]
         .filter((each) => {
           const box = each.getBoundingClientRect();
-          return box.width && box.bottom > 0 && box.top < free.height && (box.right > free.right + 1 || box.left < free.left - 1) && each.checkVisibility({ visibilityProperty: true });
+          // What is seen of it: the space inside its edges is what leaves the room.
+          const { paddingLeft, paddingRight } = getComputedStyle(each);
+          const [left, right] = [box.left + parseFloat(paddingLeft), box.right - parseFloat(paddingRight)];
+          return box.width && box.bottom > 0 && box.top < free.height && (right > free.right + 1 || left < free.left - 1) && each.checkVisibility({ visibilityProperty: true });
         })
         .map((each) => each.outerHTML.slice(0, 120));
     });
