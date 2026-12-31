@@ -75,6 +75,7 @@ import { ThemePicker } from "./theme-picker";
 import { ContentsPanel } from "./contents-panel";
 import { FoldsProvider } from "./fold";
 import { FolderTrail } from "./folder-trail";
+import { QuestionText, QuestionToggle, useResearchQuestion } from "./research-question";
 import { PdfPage, type Mode } from "./pdf-page";
 import {
   MAX_PANEL,
@@ -177,6 +178,7 @@ export function Reader({ paperId }: { paperId: string }) {
   const [notes, setNotes] = useState<MarginNote[]>([]);
   // The team folders the paper is in, and what is shared there.
   const [places, setPlaces] = useState<PaperInTeam[]>([]);
+  const questionNow = useResearchQuestion(paper?.folder_id ?? null, "reader");
   const [teamFocus, setTeamFocus] = useState<{ id: string; key: number } | null>(null);
   const [backlinks, setBacklinks] = useState<Backlink[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -1082,7 +1084,10 @@ export function Reader({ paperId }: { paperId: string }) {
           <ChevronLeft />
         </Link>
         <div className="readerHeading">
-          <FolderTrail folderId={paper.folder_id} places={places} />
+          <div className="readerPlace">
+            <FolderTrail folderId={paper.folder_id} places={places} />
+            <QuestionToggle now={questionNow} />
+          </div>
           {editingTitle ? (
             <input
               className="titleInput"
@@ -1292,6 +1297,7 @@ export function Reader({ paperId }: { paperId: string }) {
           <SidebarRight />
         </button>
       </div>
+      <QuestionText now={questionNow} />
       {modelOpen && <ModelSettingsDialog onClose={() => setModelOpen(false)} />}
       {ownModel && <p className="demoBanner">{ownModel}</p>}
       {aiStatus?.provider === "demo" && (

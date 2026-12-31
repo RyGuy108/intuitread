@@ -1122,8 +1122,8 @@ export function Library() {
                 items={[
                   { label: "Rename", icon: <Pencil />, onSelect: () => setRenaming(true) },
                   {
-                    label: "Research topic…",
-                    hint: "What its Guides look for",
+                    label: "Research question…",
+                    hint: "What you want to find out with its papers",
                     icon: <BookIcon />,
                     onSelect: () => setTopicOpen(true),
                   },
@@ -1663,7 +1663,8 @@ export function Library() {
       {topicOpen && folderView && (
         <FolderTopicDialog
           folder={folderView}
-          onSaved={() => void run("Saving topic…", async () => undefined)}
+          folders={folders}
+          onSaved={() => void run("Saving question…", async () => undefined)}
           onClose={() => setTopicOpen(false)}
         />
       )}
