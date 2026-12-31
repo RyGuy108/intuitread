@@ -604,6 +604,12 @@ export interface ZoteroImportResult {
   folder_id: string;
   imported: PaperSummary[];
   skipped: { title: string; reason: string }[];
+  /** Highlights and notes that came along, also for papers that were in the library before. */
+  notes: number;
+  noted_before: number;
+  /** Boxes around figures and drawings by hand, which have no words. */
+  left_out: number;
+  notes_failed: string[];
 }
 
 export interface MarginNote {
@@ -1647,6 +1653,8 @@ export const client = {
     request<OftenCited>(`/often-cited${inFolder(folderId)}`),
   /** The record of the work that a reference names, from the paper databases. */
   findReference: (reference: string) => request<CheckedPaper | null>("/references/find", json("POST", { reference })),
+  /** Its chat is still open: keep the papers quick to ask about. Costs nothing most of the time. */
+  keepListReady: (path: ListPath) => request<void>(`/${path}/keep-ready`, { method: "POST" }),
   clearListChat: (path: ListPath) => request<void>(`/${path}/chat`, { method: "DELETE" }),
 
   previewReadingMap,

@@ -1,7 +1,7 @@
 """API keys that a team adds, kept encrypted
 
-Revision ID: 20261231_02
-Revises: 20261231_01
+Revision ID: 20261231_03
+Revises: 20261231_02
 Create Date: 2026-12-31 01:30:00
 """
 
@@ -10,8 +10,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "20261231_02"
-down_revision: str | None = "20261231_01"
+revision: str = "20261231_03"
+down_revision: str | None = "20261231_02"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

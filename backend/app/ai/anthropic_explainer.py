@@ -299,6 +299,10 @@ def _read(response: BetaMessage, *, batch: bool = False) -> Reply:
 
 
 def _content(question: Question) -> str | list[dict[str, Any]]:
+    if question.earlier:
+        turns: list[dict[str, Any]] = [{"type": "text", "text": t} for t in question.earlier]
+        turns[-1]["cache_control"] = {"type": "ephemeral", "ttl": "5m"}
+        return [*turns, {"type": "text", "text": question.text}]
     if question.image_png is None:
         return question.text
     data = base64.b64encode(question.image_png).decode("ascii")

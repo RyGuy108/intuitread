@@ -8,6 +8,7 @@ import { storedLevel } from "@/lib/ahead";
 import { type ChangesMade, client, type ListMessage, type ListPath, type PassageSource } from "@/lib/api";
 import { isComposing } from "@/lib/composing";
 import { authorsAndYear } from "@/lib/format";
+import { keepWhileReading } from "@/lib/keep-while-reading";
 import { laterComponent } from "@/lib/later";
 import { showable } from "@/lib/live-answer";
 import { usePaperTitles } from "@/lib/paper-titles";
@@ -147,6 +148,12 @@ export function ListChat({
       gone = true;
     };
   }, [path]);
+
+  // The library's assistant keeps nothing between requests worth renewing.
+  const renews = open && path !== "assistant" && (messages?.length ?? 0) > 0;
+  useEffect(() => {
+    if (renews) return keepWhileReading(() => void client.keepListReady(path).catch(() => undefined));
+  }, [renews, path]);
 
   useOnReturn(() => {
     if (asking || !messages) return;

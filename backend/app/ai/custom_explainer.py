@@ -44,6 +44,7 @@ from app.ai.base import (
     FolderDraft,
     FolderRequest,
     FoundClaim,
+    Kept,
     KeyTerm,
     ListChatDraft,
     ListChatRequest,
@@ -230,7 +231,7 @@ class CustomExplainer:
         )
         return out.answer
 
-    async def keep_ready(self, paper_id: str, load: Callable[[], Awaitable[PaperContext]]) -> None:
+    async def keep_ready(self, saved_as: str, load: Callable[[], Awaitable[Kept]]) -> None:
         return None  # the reader's own server decides what it keeps in memory
 
     async def cite(self, paper: PaperContext, request: CiteRequest) -> CiteDraft:

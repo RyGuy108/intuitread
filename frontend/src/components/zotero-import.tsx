@@ -72,6 +72,26 @@ export function ZoteroImport({ onClose, onImported }: { onClose: () => void; onI
             Imported {result.imported.length} {result.imported.length === 1 ? "paper" : "papers"}
             {result.skipped.length ? `, skipped ${result.skipped.length}` : ""}.
           </p>
+          {result.notes > 0 && (
+            <p>
+              Brought in {result.notes} {result.notes === 1 ? "highlight or note" : "highlights and notes"}
+              {result.noted_before
+                ? `, also for ${result.noted_before} ${result.noted_before === 1 ? "paper" : "papers"} you already had`
+                : ""}
+              .
+            </p>
+          )}
+          {result.left_out > 0 && (
+            <p className="hint">
+              {result.left_out} {result.left_out === 1 ? "drawing or area was" : "drawings and areas were"} left out, as
+              {result.left_out === 1 ? " it has" : " they have"} no text.
+            </p>
+          )}
+          {result.notes_failed.length > 0 && (
+            <p className="hint">
+              Couldn&apos;t read the highlights of {result.notes_failed.join(", ")}. Import again to try those once more.
+            </p>
+          )}
           {result.skipped.length > 0 && (
             <ul>
               {result.skipped.map((item, index) => (
@@ -153,7 +173,8 @@ export function ZoteroImport({ onClose, onImported }: { onClose: () => void; onI
           )}
           <p className="hint">
             Papers with a PDF stored in Zotero are copied as they are. Others are fetched by arXiv ID or DOI when an
-            open-access copy exists. Papers already in your library are skipped.
+            open-access copy exists. Your highlights, their comments and your notes come along, on the page where you
+            made them. A paper already in your library isn&apos;t added again, but gets any it is missing.
           </p>
         </>
       )}

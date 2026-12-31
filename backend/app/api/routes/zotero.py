@@ -59,4 +59,8 @@ async def zotero_import(
         folder_id=result.folder_id,
         imported=[PaperSummaryOut.model_validate(paper) for paper in result.imported],
         skipped=[ZoteroSkipped(title=t, reason=r) for t, r in result.skipped],
+        notes=result.notes,
+        noted_before=result.noted_before,
+        left_out=result.left_out,
+        notes_failed=result.notes_failed,
     )

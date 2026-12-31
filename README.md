@@ -290,7 +290,7 @@ Websites can't be shared with a team yet.
 | First-time guide | A short tour points out the main tools the first time the library opens, and another does so in the first paper. Skip or Escape ends it. **Show the tour** in the library sidebar, or in the reader's ⋯ menu, opens it again. |
 | Add papers | Upload PDFs (or drop them; the paper is there at once, and its citation details follow from arXiv and Crossref, see **Citation details**), or paste an arXiv link/ID, a DOI (no key needed; the PDF comes from arXiv, an open copy OpenAlex knows, or the publisher's page) or a direct PDF link. A paper that is already in the library is not added again unless you ask for a second copy. |
 | Duplicate papers | When the library has a paper more than once (the same arXiv ID, DOI or title), a notice on All papers lists the copies. Choose the one to keep: highlights, notes, chat, your summary and reading progress move to it, reading maps follow it, and the other copies are deleted after you confirm. |
-| Zotero import | Copy a whole Zotero library or one collection, using a read-only Zotero API key. PDFs stored in Zotero come across as they are; other items are fetched by arXiv ID or DOI. |
+| Zotero import | Copy a whole Zotero library or one collection, using a read-only Zotero API key. PDFs stored in Zotero come across as they are; other items are fetched by arXiv ID or DOI. Highlights with their comments, and notes, come along on the page where they were made. A paper you already have is not added again but gets the highlights it lacks, found by their words when your PDF is another copy; importing again adds only what is new. Notes on a paper as a whole go to the top of its first page. Boxes around figures and drawings without a comment are left out. |
 | Outline and pages | A sidebar beside the paper, collapsed to a labeled strip when a paper opens. It lists the paper's sections (from the PDF's bookmarks or, when it has none, from its headings) and page thumbnails; click either to jump. |
 | Your layout | Drag the side panel's grip to move it left or right, drag its edge to resize it, and press ] to hide it. The toolbar can hide margin notes. The reader remembers your layout. |
 | Highlights | Drag across as many sentences as you like, even past the end of a page onto the next, and pick a colour. Add a note to a highlight; the note stays hidden until you hover the highlight. |
@@ -372,6 +372,14 @@ Nearly all the cost of a paper is loading it into Claude and what Claude writes.
 - **The paper is loaded once.** Calls made at the same moment wait for the first to load it. While you
   are reading, it is used once more shortly before Claude would forget it (five minutes), which costs
   about a fortieth of loading it again. This stops ten minutes after you leave the page alone.
+- **So are the papers of a review, map or folder you ask about**, for five minutes at a time and up to
+  about half an hour after your last question. The conversation so far is read from the cache too.
+  To see what share of each feature's prompts came from the cache, and what that saved (free):
+
+  ```bash
+  docker compose exec backend python -m app.cache_report
+  ```
+
 - **Reviews rate twice, on two models.** Haiku (`ANTHROPIC_SCREEN_MODEL`) rates every abstract, then
   Opus rates the strongest again: 30 of about 90 in a quick review, 60 of 180 in a thorough one. The
   rest are listed with their first ratings, marked **First rating only**, and Opus checks more of them
