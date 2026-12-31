@@ -221,3 +221,16 @@ it("has no tabs in a window of its own, and leaves those of the other windows al
   expect([sides(), at()]).toEqual([["p1", "n1*"], "/papers/p1?window=1&notebook=n1"]);
   expect(openTabs().tabs).toEqual(["n2"]);
 });
+
+it("shows and hides the list of notebooks from the menu of a notebook, and not beside a paper", async () => {
+  const listed = () => notebook("n1").actions?.find((each) => each.label === "Show the list of notebooks");
+  await visit("/notebooks/n1", ["n1"]);
+  expect(page.querySelector(".nbExplorer")).toBeNull();
+  await act(async () => listed()!.onSelect?.());
+  expect(page.querySelector(".nbExplorer")).not.toBeNull();
+  expect(listed()!.checked).toBe(true);
+  await click(page.querySelector(".nbExplorer [aria-label='Hide the list']"));
+  expect(page.querySelector(".nbExplorer")).toBeNull();
+  await visit("/papers/p1?notebook=n1", [paperTab("p1"), "n1"]);
+  expect(listed()).toBeUndefined();
+});

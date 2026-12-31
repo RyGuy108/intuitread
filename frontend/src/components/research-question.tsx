@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
-import { client, type Folder } from "@/lib/api";
+import type { Folder } from "@/lib/api";
+import { folders as folderStore, useFolders } from "@/lib/notebook-store";
 import { folderQuestion, type FolderQuestion } from "@/lib/research-topic";
 
 import { ChevronDown } from "./icons";
@@ -23,8 +24,7 @@ export interface QuestionNow {
 
 /** The research question of a folder, kept up to date when it is changed anywhere on the page. */
 export function useResearchQuestion(folderId: string | null, place: Place): QuestionNow {
-  const [folders, setFolders] = useState<Folder[]>([]);
-  const [asked, setAsked] = useState(0);
+  const folders = useFolders(folderId);
   // Nothing is drawn before the folders arrive, so the server never renders the saved choice.
   const [open, setOpen] = useState(() => {
     try {
@@ -33,15 +33,7 @@ export function useResearchQuestion(folderId: string | null, place: Place): Ques
       return true;
     }
   });
-  useQuestionChanged(useCallback(() => setAsked((count) => count + 1), []));
-  useEffect(() => {
-    if (!folderId) return;
-    let current = true;
-    client.folders().then((found) => current && setFolders(found), () => undefined);
-    return () => {
-      current = false;
-    };
-  }, [folderId, asked]);
+  useQuestionChanged(useCallback(() => void folderStore.refresh().catch(() => undefined), []));
 
   return {
     folder: folders.find((folder) => folder.id === folderId) ?? null,

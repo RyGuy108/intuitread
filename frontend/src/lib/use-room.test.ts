@@ -36,7 +36,7 @@ it("goes by the width of the element, not of the window, and follows it", async 
   const root = createRoot(document.createElement("div"));
   await act(async () => root.render(createElement(Paper)));
   expect(seen[0]).toBe("false"); // the guess
-  expect(seen.at(-1)).toBe("upTo1500 upTo1180 upTo960 upTo900 upTo760 upTo720 true");
+  expect(seen.at(-1)).toBe("upTo1500 upTo1180 upTo960 upTo900 upTo760 true");
   const resizeTo = (next: number) =>
     act(async () => {
       width = next;

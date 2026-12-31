@@ -14,14 +14,14 @@ const PLACE = { team_name: "Lab", folder_name: "Reading group", team_paper: { fo
 const buttons = (html: string) => [...html.matchAll(/aria-label="([^"]*)" title/g)].map((match) => match[1]);
 
 describe("the path over a paper's title", () => {
-  it("links every level, and marks only those in between to give way first", () => {
+  it("links every level, with the path to it on hover, and marks only those in between to give way first", () => {
     const [path] = pathsOf(FOLDERS, "d", []);
     const html = renderToStaticMarkup(createElement(PathBar, { path }));
     expect([...html.matchAll(/title="([^"]*)" href="([^"]*)"/g)].map((match) => [match[2], match[1]])).toEqual([
       ["/?folder=a", "Hinduism Benchmark"],
-      ["/?folder=b", "Comparative"],
-      ["/?folder=c", "Sources"],
-      ["/?folder=d", "Islam"],
+      ["/?folder=b", "Hinduism Benchmark › Comparative"],
+      ["/?folder=c", "Hinduism Benchmark › Comparative › Sources"],
+      ["/?folder=d", "Hinduism Benchmark › Comparative › Sources › Islam"],
     ]);
     expect(html.match(/<li class="middle">/g)).toHaveLength(2);
     expect(html.match(/pathArrow/g)).toHaveLength(3);

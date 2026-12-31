@@ -6,7 +6,7 @@ import type { Folder, NotebookSummary } from "@/lib/api";
 import { byFolders } from "@/lib/open-list";
 
 import { FolderHead } from "./folder-head";
-import { Columns, Plus } from "./icons";
+import { Close, Columns, Plus } from "./icons";
 
 /** The notebooks beside the writing, by folder: of the one in use first, then the rest of its research. */
 export function NotebookExplorer({
@@ -16,6 +16,7 @@ export function NotebookExplorer({
   shown,
   onOpen,
   onNew,
+  onHide,
 }: {
   notebooks: NotebookSummary[];
   folders: Folder[];
@@ -25,6 +26,7 @@ export function NotebookExplorer({
   shown: string[];
   onOpen: (id: string, beside: boolean) => void;
   onNew: () => void;
+  onHide: () => void;
 }) {
   const [all, setAll] = useState(false);
   const { groups, more } = useMemo(() => {
@@ -41,6 +43,9 @@ export function NotebookExplorer({
         <h2>Notebooks</h2>
         <button type="button" className="iconButton small" aria-label="New notebook" title="New notebook" onClick={onNew}>
           <Plus />
+        </button>
+        <button type="button" className="iconButton small" aria-label="Hide the list" title="Hide the list. Show it again from the menu of a notebook" onClick={onHide}>
+          <Close />
         </button>
       </header>
       {groups.map(({ path, entries }) => (

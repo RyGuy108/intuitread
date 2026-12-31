@@ -15,7 +15,8 @@ import { useWindowTitle } from "@/lib/use-window-title";
 import { returnToPaper } from "@/lib/workspace";
 import { beWindow, BLOCKED, canOpenWindows, forgetWindow, hasWindow, isAlone, linkTarget, notebookWindow, openNotebookWindow, showPaper } from "@/lib/windows";
 
-import { ChevronLeft, Close, Columns, PopOut, SidebarLeft, Stack } from "./icons";
+import { FolderTrail } from "./folder-trail";
+import { ChevronLeft, Close, Columns, PopOut, Stack } from "./icons";
 import type { MenuItem } from "./menu";
 import { NotebookChoice } from "./notebook-choice";
 import type { EditorProps } from "./notebook-editor";
@@ -41,6 +42,7 @@ const NotebookEditor = laterComponent<EditorProps>(
 if (typeof window !== "undefined") void (window.location.pathname.startsWith("/papers/") ? Reader : NotebookEditor).load();
 
 const NOTEBOOKS = "/?view=notebooks";
+const IN_NO_FOLDER = { name: "Notebooks", href: NOTEBOOKS };
 const START: Omit<Place, "paperId"> = { page: null, quote: null };
 const NONE: [] = [];
 const LIST_KEY = "intuitread.notebooks.list";
@@ -245,6 +247,16 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
   const closeOne = (id: string) => <CloseSide onClick={() => go(closeSide(open, id), { instead: true })} />;
   const besideThis: MenuItem = { label: "Open something beside this", hint: "Another notebook, or a paper", icon: <Columns />, onSelect: () => setSwitching("beside") };
 
+  const list = (show: boolean) => {
+    setListed(show);
+    try {
+      window.localStorage.setItem(LIST_KEY, show ? "1" : "0");
+    } catch {
+      // storage is blocked: not remembered
+    }
+  };
+  const allBeside: MenuItem = { label: "Show the list of notebooks", checked: listed, onSelect: () => list(!listed) };
+
   return (
     <div className={`screen ${alone ? "alone" : ""} ${open.tabs.length < 2 ? "single" : ""}`}>
       {!alone && (
@@ -254,30 +266,7 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
           active={active}
           folderId={folderId}
           named={named}
-          lead={
-            <>
-              {lead}
-              {!paper && (
-                <button
-                  type="button"
-                  className={`iconButton ${listed ? "on" : ""}`}
-                  aria-label="List of notebooks"
-                  aria-expanded={listed}
-                  title={listed ? "Hide the list of notebooks" : "Show the list of notebooks"}
-                  onClick={() => {
-                    setListed(!listed);
-                    try {
-                      window.localStorage.setItem(LIST_KEY, listed ? "0" : "1");
-                    } catch {
-                      // storage is blocked: not remembered
-                    }
-                  }}
-                >
-                  <SidebarLeft />
-                </button>
-              )}
-            </>
-          }
+          lead={lead}
           dragged={dragged}
           onDrag={setDragged}
           onOpen={openOne}
@@ -297,7 +286,7 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
         </p>
       )}
       <div className="screenBody">
-        {listed && !paper && !alone && <NotebookExplorer notebooks={allNotebooks ?? NONE} folders={folders ?? NONE} folderId={folderId} shown={view} onOpen={openOne} onNew={() => start("", false)} />}
+        {listed && !paper && !alone && <NotebookExplorer notebooks={allNotebooks ?? NONE} folders={folders ?? NONE} folderId={folderId} shown={view} onOpen={openOne} onNew={() => start("", false)} onHide={() => list(false)} />}
         <div className="sides" style={{ "--split": split } as React.CSSProperties}>
           {nowReady.map((id) => {
             const shown = view.includes(id);
@@ -356,11 +345,7 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
                       !half && (
                         <>
                           {lead}
-                          <nav className="nbCrumbs" aria-label="Where this is">
-                            <Link href={NOTEBOOKS}>Notebooks</Link>
-                            <span aria-hidden>/</span>
-                            <span>{titleOf(id) ?? "Notebook"}</span>
-                          </nav>
+                          {allNotebooks && <FolderTrail folderId={folderOf(id)} loose={IN_NO_FOLDER} />}
                         </>
                       )
                     }
@@ -370,6 +355,7 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
                         : [
                             ...(alone ? [] : [besideThis]),
                             ...(canOpenWindows() ? [{ label: "Open in its own window", hint: "To write on another screen", icon: <PopOut />, onSelect: () => popOut(id) }] : []),
+                            ...(alone || paper ? [] : [allBeside]),
                           ]
                     }
                     end={half && closeOne(id)}

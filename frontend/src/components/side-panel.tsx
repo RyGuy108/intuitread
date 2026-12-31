@@ -344,7 +344,8 @@ export function PanelRail({ tab, team, dock, onTab, onHide }: { tab: Tab; team: 
 }
 
 export function SidePanel(props: SidePanelProps) {
-  const [moving, setMoving] = useState<{ x: number; top: number } | null>(null);
+  /** Where the panel would go if it was let go now. */
+  const [moving, setMoving] = useState<{ to: Dock; style: React.CSSProperties } | null>(null);
   const panel = useRef<HTMLElement>(null);
   const tabRow = useRef<HTMLDivElement>(null);
   const dragged = useRef(false);
@@ -371,20 +372,25 @@ export function SidePanel(props: SidePanelProps) {
 
   const scrollTabs = (direction: 1 | -1) => tabRow.current?.scrollBy({ left: direction * 120, behavior: "smooth" });
 
-  // Drag the grip to the other half of the window to move the panel to that side.
+  // Drag the grip to the other half of the paper's part of the screen to move the panel to that side.
   function startMove(event: React.PointerEvent) {
     event.preventDefault();
     const startX = event.clientX;
     dragged.current = false;
-    const top = panel.current!.getBoundingClientRect().top;
-    const onMove = (move: PointerEvent) => setMoving({ x: move.clientX, top });
+    const { top } = panel.current!.getBoundingClientRect();
+    const { left, right } = panel.current!.closest(".reader")!.getBoundingClientRect();
+    const halfAt = (x: number): Dock => (x < (left + right) / 2 ? "left" : "right");
+    const onMove = (move: PointerEvent) => {
+      const to = halfAt(move.clientX);
+      setMoving({ to, style: to === "left" ? { top, left } : { top, right: window.innerWidth - right } });
+    };
     const onUp = (up: PointerEvent) => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       setMoving(null);
       if (Math.abs(up.clientX - startX) < 4) return; // a click, handled by onClick
       dragged.current = true;
-      props.onDock(up.clientX < window.innerWidth / 2 ? "left" : "right");
+      props.onDock(halfAt(up.clientX));
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -398,7 +404,6 @@ export function SidePanel(props: SidePanelProps) {
     document.getElementById(`tab-${next}`)?.focus();
   }
 
-  const side = moving ? (moving.x < window.innerWidth / 2 ? "left" : "right") : null;
   return (
     <aside
       ref={panel}
@@ -406,7 +411,7 @@ export function SidePanel(props: SidePanelProps) {
       style={{ "--panel-width": `${props.width}px` } as React.CSSProperties}
       aria-label="Reading companion"
     >
-      {side && <div className={`dockPreview ${side}`} style={{ top: moving!.top }} aria-hidden />}
+      {moving && <div className="dockPreview" style={moving.style} aria-hidden />}
       <ResizeHandle panel={panel} dock={props.dock} width={props.width} onWidth={props.onWidth} />
       <div className={`tabs ${overflow.before ? "moreBefore" : ""} ${overflow.after ? "moreAfter" : ""}`}>
         {overflow.before && (
