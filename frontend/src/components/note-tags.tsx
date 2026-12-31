@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 
-import type { ReaderNote } from "@/lib/api";
+import type { NotebookUse, ReaderNote } from "@/lib/api";
 import { countTags, sameTag } from "@/lib/notebook-notes";
 import { readerNotes, tagNote, usePins } from "@/lib/notebook-store";
 
@@ -105,6 +105,10 @@ export interface NoteTools {
   onStart: () => Promise<string>;
   /** Put the note in the notebook. */
   onAdd: (note: { id: string; kind: ReaderNote["kind"] }) => void;
+  /** Where in the notebooks the note is used. */
+  usesOf: (note: { id: string; kind: ReaderNote["kind"] }) => NotebookUse[];
+  /** Open the notebook there. */
+  onUse: (use: NotebookUse) => void;
 }
 const NoteToolsContext = createContext<NoteTools | null>(null);
 export const NoteToolsProvider = NoteToolsContext.Provider;
@@ -155,6 +159,35 @@ function Tools({ id, kind, tags, tools }: { id: string; kind: ReaderNote["kind"]
       <button type="button" className="textButton quiet" onClick={() => tools.onAdd({ id, kind })} title={`Put it in ${name}`}>
         <Plus /> Add to notebook
       </button>
+      <NoteUses uses={tools.usesOf({ id, kind })} onUse={tools.onUse} />
+    </div>
+  );
+}
+
+const FEW = 3;
+
+/** The sentences of the notebooks that a note stands behind. */
+export function NoteUses({ uses, onUse, title = "Used in" }: { uses: NotebookUse[]; onUse: (use: NotebookUse) => void; title?: string }) {
+  const [all, setAll] = useState(false);
+  if (!uses.length) return null;
+  return (
+    <div className="noteUses">
+      <p>{title}</p>
+      <ul>
+        {uses.slice(0, all ? undefined : FEW).map((use) => (
+          <li key={`${use.notebook_id} ${use.at}`}>
+            <button type="button" onClick={() => onUse(use)} title="Open the notebook here">
+              <strong>{use.notebook_title || "Untitled notebook"}</strong>
+              <span>{use.sentence || "As a passage of its own"}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {!all && uses.length > FEW && (
+        <button type="button" className="textButton quiet" onClick={() => setAll(true)}>
+          Show all {uses.length}
+        </button>
+      )}
     </div>
   );
 }

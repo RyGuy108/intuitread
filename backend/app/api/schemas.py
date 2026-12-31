@@ -519,6 +519,46 @@ class NotebookOut(NotebookSummaryOut):
     content: dict[str, Any]
 
 
+class NotebookUseOut(ORM):
+    """A place in a notebook where something from a paper is used."""
+
+    notebook_id: str
+    notebook_title: str
+    # Which of the notebook's passages, figures and citations it is, counted from 0.
+    at: int
+    # The highlight or margin note it came from. Null for words sent straight from the PDF.
+    note_id: str | None
+    page: int | None
+    quote: str
+    label: str
+    # The sentence the reader wrote there; "" where the passage stands by itself.
+    sentence: str
+
+
+class AIUseOut(BaseModel):
+    """What AI was asked to do of one kind, how often and when."""
+
+    # app.ai.base.Task
+    task: str
+    times: int
+    models: list[str]
+    first: datetime
+    last: datetime
+
+
+class NotebookAIUseOut(BaseModel):
+    """What AI was used for around a notebook, for a record of how it was written."""
+
+    # On the papers that the notebook cites.
+    papers: list[AIUseOut]
+    # Not on any one paper, such as a literature review, since the notebook was started.
+    elsewhere: list[AIUseOut]
+    # Asked beside this notebook, in the conversation that is kept.
+    questions: int
+    first_question: datetime | None
+    last_question: datetime | None
+
+
 class PinsOut(BaseModel):
     """The notes set aside for a notebook, the last one first."""
 
@@ -802,6 +842,13 @@ class WantedWorkOut(BaseModel):
     # The entry as one of them prints it.
     reference: str
     cited_by: list[str]
+
+
+class SentenceIn(BaseModel):
+    """Words of a paper, and the page they start on."""
+
+    quote: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20_000)]
+    page: int = Field(ge=1, le=100_000)
 
 
 class CitedWorkOut(BaseModel):

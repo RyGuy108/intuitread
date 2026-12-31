@@ -31,6 +31,7 @@ import {
 import { writtenQuestions, type FolderQuestion } from "@/lib/research-topic";
 import { SOURCE_NAMES, listNames } from "@/lib/search-gaps";
 import { useOnReturn } from "@/lib/use-on-return";
+import { keepTyped, useTyped } from "@/lib/typed";
 import { Adding } from "./adding";
 import { ArrowLeft, Check, ChevronDown, Close, Download, PeopleIcon, Plus, QuoteIcon, Search } from "./icons";
 import { Dialog } from "./dialog";
@@ -76,7 +77,7 @@ export function ReviewsHome({
   onOpen: (id: string) => void;
 }) {
   const [reviews, setReviews] = useState<ReviewSummary[] | null>(null);
-  const [question, setQuestion] = useState(prefill?.question ?? "");
+  const [question, setQuestion] = useTyped("review", prefill?.question);
   const [from, setFrom] = useState(prefill?.year_from ? String(prefill.year_from) : "");
   const [to, setTo] = useState(prefill?.year_to ? String(prefill.year_to) : "");
   const [depth, setDepth] = useState<ReviewDepth>(prefill?.depth ?? "quick");
@@ -119,6 +120,7 @@ export function ReviewsHome({
         criteria: own ? lines(criteria).slice(0, 6) : [],
         overnight: canWait && overnight,
       });
+      keepTyped("review", "");
       onOpen(review.id);
     } catch (caught) {
       setError((caught as Error).message);

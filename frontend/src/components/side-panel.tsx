@@ -1208,10 +1208,6 @@ function AskPanel({
               Select text in the paper and choose Explain, or press S and drag a box around an equation or figure. Attach your own notes or
               PDFs to compare them with the paper.
             </p>
-            <p className="hint">
-              Ask can also do things for you: file this paper in a folder, put it on a reading map, or find related papers and
-              add them.
-            </p>
           </div>
         )}
         {messages.map((message, index) => {

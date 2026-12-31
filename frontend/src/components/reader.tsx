@@ -35,8 +35,9 @@ import { citationContext, citedEntries, type CitedPlace } from "@/lib/cited-pass
 import { noteClip, sendClip, workOf, writeClip, type Clip } from "@/lib/notebook-clips";
 import { figureOf, shareOpenPaper } from "@/lib/notebook-figures";
 import type { Cut } from "@/lib/notebook-schema";
+import { notebooks, readerNotes, setCurrentNotebook, startNotebook, useCurrentNotebook, useNotebookUses } from "@/lib/notebook-store";
+import { goToUse, usesOfNote } from "@/lib/notebook-trail";
 import { sendClipElsewhere, useNotebookElsewhere } from "@/lib/notebook-windows";
-import { notebooks, readerNotes, setCurrentNotebook, startNotebook, useCurrentNotebook } from "@/lib/notebook-store";
 import { changeAddress, notebookPassageHref, readPassageTarget } from "@/lib/passage-link";
 import { drawFirstPage } from "@/lib/first-page";
 import { isComposing } from "@/lib/composing";
@@ -569,6 +570,7 @@ export function Reader({ paperId }: { paperId: string }) {
       throw new Error(`${object.label} couldn’t be cut out of the PDF. Snip it on its page instead.`);
     }).catch(reportError);
   };
+  const uses = useNotebookUses(paperId);
   const noteTools = useMemo<NoteTools>(
     () => ({
       notebookId: notebook?.id ?? null,
@@ -579,6 +581,15 @@ export function Reader({ paperId }: { paperId: string }) {
         if (kind === "margin") setNotes((all) => all.map((note) => (note.id === id ? { ...note, tags } : note)));
         else setHighlights((all) => all.map((each) => (each.id === id ? { ...each, tags } : each)));
       },
+      usesOf: ({ id, kind }) => {
+        const found = kind === "margin" ? notes.find((note) => note.id === id) : highlights.find((each) => each.id === id);
+        return found ? usesOfNote(uses, { id, page: found.page_number, quote: "quote" in found ? found.quote : "" }) : [];
+      },
+      onUse: (use) => {
+        setCurrentNotebook(use.notebook_id);
+        openNotebook();
+        goToUse({ notebookId: use.notebook_id, paperId, use });
+      },
       onAdd: ({ id, kind }) => {
         const found = kind === "margin" ? notes.find((note) => note.id === id) : highlights.find((each) => each.id === id);
         if (!found) return;
@@ -586,7 +597,7 @@ export function Reader({ paperId }: { paperId: string }) {
         void addToNotebook(noteClip({ quote: "", color: null, ...found, paper_id: paperId, kind, text } as unknown as ReaderNote, workOf(paper)));
       },
     }),
-    [notebook, highlights, notes, paper, paperId, addToNotebook, ensureNotebook, reportError],
+    [notebook, highlights, notes, paper, paperId, uses, openNotebook, addToNotebook, ensureNotebook, reportError],
   );
   /** The selected words with their place in the paper, for a drag, a copy or the notebook. */
   const passageOf = (segments: PageSegment[], text: string): Clip => ({
@@ -1129,9 +1140,9 @@ export function Reader({ paperId }: { paperId: string }) {
     const pending = selection;
     setSelection(null);
     window.getSelection()?.removeAllRanges();
+    // A selection that runs onto the next page becomes one highlight per page.
+    const created: Highlight[] = [];
     try {
-      // A selection that runs onto the next page becomes one highlight per page.
-      const created: Highlight[] = [];
       for (const segment of pending.segments) {
         created.push(
           await client.createHighlight(paperId, {
@@ -1142,11 +1153,12 @@ export function Reader({ paperId }: { paperId: string }) {
           }),
         );
       }
-      setHighlights((current) => [...current, ...created]);
       if (withNote && created[0]) setOpenHighlight(created[0].id);
     } catch (caught) {
       reportError(caught);
     }
+    // Also those made before one failed: they are saved.
+    setHighlights((current) => [...current, ...created]);
   }
 
   function jumpTo(page: number, smooth = true, quote?: string, pageEnd?: number | null) {
@@ -1366,6 +1378,9 @@ export function Reader({ paperId }: { paperId: string }) {
     return (
       <div className="readerError">
         <p className="error" role="alert">{error}</p>
+        <button className="button" onClick={() => window.location.reload()}>
+          Try again
+        </button>
         <Link href={arrival.back}>Back to the library</Link>
       </div>
     );
