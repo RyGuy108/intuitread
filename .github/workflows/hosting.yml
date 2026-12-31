@@ -30,7 +30,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install
         run: |
           printf 'localhost\nci@example.org\n\n' | sudo --preserve-env=BRANCH,WEB_ADDRESS bash scripts/install.sh | tee install.txt
