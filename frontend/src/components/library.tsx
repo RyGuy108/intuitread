@@ -28,6 +28,7 @@ import { laterComponent, loadTheRest } from "@/lib/later";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 import { tourSeen } from "@/lib/tour";
 import { useOnReturn } from "@/lib/use-on-return";
+import { BLOCKED, canOpenWindows, openPaperWindow } from "@/lib/windows";
 import { matchesWebLink, websiteCount } from "@/lib/web-links";
 import {
   ArrowRight,
@@ -667,6 +668,7 @@ export function Library() {
       move: (id, folderId) =>
         void run("Moving…", () => client.updatePaper(id, folderId ? { folder_id: folderId } : { move_to_root: true })),
       moveToNew: (id) => newFolder(null, [id]),
+      window: (id) => void (openPaperWindow(id) || setError(BLOCKED)),
       why: (id, note) => saveWhy([id], note),
       share: (id) => shareWithTeam([id]),
       status: (id, status) => void run("Saving…", () => client.updatePaper(id, { reading_status: status })),
@@ -1747,6 +1749,8 @@ interface RowActions {
   move: (id: string, folderId: string | null) => void;
   /** Make a folder, then move the paper into it. */
   moveToNew: (id: string) => void;
+  /** Open it in its own window. */
+  window: (id: string) => void;
   /** Save why the paper was saved. */
   why: (id: string, note: string) => Promise<unknown>;
   /** Put it in a team folder. */
@@ -1866,6 +1870,9 @@ const PaperRow = memo(function PaperRow({
             button={<More />}
             align="end"
             items={[
+              ...(canOpenWindows()
+                ? [{ label: "Open in its own window", hint: "To read beside another paper", onSelect: () => actions.current?.window(paper.id) }, "divider" as const]
+                : []),
               { label: "Move to folder…", onSelect: () => setMode("move") },
               { label: paper.saved_note ? "Edit why I saved it…" : "Add why I saved it…", onSelect: () => setMode("why") },
               ...(canShare ? [{ label: "Share with team…", onSelect: () => actions.current?.share(paper.id) }] : []),

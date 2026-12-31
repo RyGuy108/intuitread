@@ -1,5 +1,6 @@
 import { forgetEarly, takeEarly } from "./early";
 import { readLines } from "./ndjson";
+import { announceSaved } from "./windows";
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 export const api = `${apiBaseUrl}/api/v1`;
@@ -1205,6 +1206,7 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await send(path, init);
+  if (init.method) announceSaved(path);
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
@@ -1295,7 +1297,10 @@ async function streamAnswer<T>(
     if (response.body)
       for await (const event of readLines<AnswerEvent<T>>(response.body)) {
         if (event.error !== null) throw new ApiError(event.error, event.status ?? 500);
-        if (event.result !== null) return event.result;
+        if (event.result !== null) {
+          announceSaved(path);
+          return event.result;
+        }
         if (event.searching) {
           text = "";
           onText(text);
