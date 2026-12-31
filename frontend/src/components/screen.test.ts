@@ -80,7 +80,7 @@ const inSide = (id: string, text: string) => [...side(id).querySelectorAll("a, b
 
 async function visit(address: string, tabs: string[] = []) {
   replaceState.call(window.history, null, "", address);
-  keepTabs({ tabs, recent: tabs });
+  keepTabs({ tabs, recent: tabs, pairs: [] });
   await act(async () => root.render(createElement(Screen)));
   await act(async () => void (await Promise.all([folders.refresh(), notebooks.refresh(), libraryPapers.refresh()])));
   await vi.waitFor(() => expect(page.querySelector("[data-paper], [data-notebook]")).not.toBeNull());
@@ -221,6 +221,62 @@ it("keeps the notebook for a link from one paper to another, and the paper for a
   expect(paper().arrival).toMatchObject({ page: 4, quote: "Two", back: "/?q=x" });
   await click(inSide("p2", "noted"));
   expect(sides()).toEqual(["p2", "n2*"]);
+});
+
+/** The names in each tile of the row. */
+const tiles = () => [...page.querySelectorAll(".tabTile")].map((tile) => [...tile.querySelectorAll(".openTab > button:first-child")].map((each) => each.textContent));
+const menuOf = async (title: string, item: string) => {
+  await act(async () => void tab(title)!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 20, clientY: 20 })));
+  await click([...page.querySelectorAll("[role=menuitem]")].find((each) => each.textContent!.startsWith(item)));
+};
+const drag = (type: string, element: Element) =>
+  act(async () => {
+    element.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { dataTransfer: { setData: () => undefined } }));
+    await new Promise((done) => setTimeout(done, 5));
+  });
+
+it("joins the two in view, brings both back from another tab, and separates them", async () => {
+  await visit("/papers/p1?notebook=n1", [paperTab("p1"), "n2", "n1"]);
+  expect(tiles()).toEqual([["Paper p1", "Notebook n1"], ["Notebook n2"]]);
+  await menuOf("Notebook n2", "Show alone");
+  expect([sides(), at(), tiles()]).toEqual([["n2"], "/notebooks/n2", [["Paper p1", "Notebook n1"], ["Notebook n2"]]]);
+  await click(tab("Notebook n1"));
+  expect([sides(), at()]).toEqual([["p1", "n1*"], "/papers/p1?notebook=n1"]);
+  await click(page.querySelector("[aria-label='Separate these two']"));
+  expect([sides(), at(), tiles()]).toEqual([["n1"], "/notebooks/n1", [["Paper p1"], ["Notebook n1"], ["Notebook n2"]]]);
+  expect(openTabs().pairs).toEqual([]);
+});
+
+it("shows a tab on the side it is dropped on, and lets go of it on Escape", async () => {
+  await visit("/papers/p1?paper=p2", [paperTab("p1"), paperTab("p2"), "n1"]);
+  const areas = () => [...page.querySelectorAll(".nbDrop > div")];
+  await drag("dragstart", tab("Notebook n1")!);
+  await drag("dragover", areas()[0]);
+  expect(areas().map((area) => [area.className, area.textContent])).toEqual([["over", "Show here instead of “Paper p1”"], ["", "Show here instead of “Paper p2”"]]);
+  // The browser ends a drag on Escape, and nothing has been dropped.
+  await drag("dragend", tab("Notebook n1")!);
+  expect([areas(), sides()]).toEqual([[], ["p1*", "p2"]]);
+  await drag("dragstart", tab("Notebook n1")!);
+  await drag("drop", areas()[1]);
+  expect([areas(), sides(), at()]).toEqual([[], ["p1", "n1*"], "/papers/p1?notebook=n1"]);
+  expect(tiles()).toEqual([["Paper p1", "Notebook n1"], ["Paper p2"]]);
+  await drag("dragstart", tab("Paper p1")!);
+  expect(areas()[1].textContent).toBe("Swap sides");
+  await drag("drop", areas()[1]);
+  expect(sides()).toEqual(["n1", "p1*"]);
+});
+
+it("offers the sides from the keyboard, for two notebooks as well", async () => {
+  await visit("/notebooks/n1", ["n1", "n2"]);
+  const other = tab("Notebook n2")!;
+  other.focus();
+  await act(async () => void other.dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true })));
+  const menu = page.querySelector("[role=menu]")!;
+  expect(document.activeElement?.textContent).toBe("Show on the left");
+  await act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+  expect([menu.isConnected, document.activeElement]).toEqual([false, other]);
+  await menuOf("Notebook n2", "Show on the left");
+  expect([sides(), at()]).toEqual([["n2*", "n1"], "/notebooks/n2?beside=n1"]);
 });
 
 it("closes a side and keeps its tab, and closes a tab with its side", async () => {

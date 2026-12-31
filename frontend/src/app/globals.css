@@ -2856,6 +2856,11 @@ a.button {
 .menuList.align-end {
   right: 0;
 }
+.menuList.atPoint {
+  position: fixed;
+  top: 0;
+  left: 0;
+}
 .menuList.opensUp {
   top: auto;
   bottom: calc(100% + 4px);

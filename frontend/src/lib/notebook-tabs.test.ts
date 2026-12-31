@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { arriveAt, CHOOSE, closeSide, closeTab, inOrderOfUse, keepReady, MOST_TABS, moveTab, openBeside, openHere, openOn, paperIn, paperTab } from "./notebook-tabs";
+import { arriveAt, CHOOSE, closeSide, closeTab, goToTab, inOrderOfUse, keepReady, keepTabs, MOST_TABS, moveTab, NOTHING, openBeside, openHere, openOn, paperIn, paperTab, separate, showAlone, tabGroups, type Pair } from "./notebook-tabs";
 
-const one = arriveAt({ tabs: ["a", "b", "c"], recent: ["c", "b", "a"] }, "a", null);
+const one = arriveAt({ tabs: ["a", "b", "c"], recent: ["c", "b", "a"], pairs: [] }, "a", null);
 const two = openBeside(one, "b");
 
 describe("what is on screen", () => {
@@ -24,7 +24,7 @@ describe("what is on screen", () => {
     expect(openOn(two, "c", "right")).toMatchObject({ first: "a", second: "c" });
     // The one in view, put to the right: what was used before it takes the left.
     expect(openOn(one, "a", "right")).toMatchObject({ first: "b", second: "a" });
-    const alone = arriveAt({ tabs: [], recent: [] }, "a", null);
+    const alone = arriveAt(NOTHING, "a", null);
     expect(openOn(alone, "a", "right")).toBe(alone);
   });
 
@@ -33,7 +33,7 @@ describe("what is on screen", () => {
     expect(closeTab(two, "b")).toMatchObject({ tabs: ["a", "c"], first: "a", second: null, active: "a" });
     expect(closeTab(two, "c")).toMatchObject({ tabs: ["a", "b"], first: "a", second: "b", active: "b" });
     expect(closeTab(one, "a")).toMatchObject({ tabs: ["b", "c"], first: "b", active: "b" });
-    expect(closeTab(arriveAt({ tabs: [], recent: [] }, "a", null), "a")).toBeNull();
+    expect(closeTab(arriveAt(NOTHING, "a", null), "a")).toBeNull();
   });
 
   it("lets the tab that was not used for longest go when there are too many", () => {
@@ -45,8 +45,11 @@ describe("what is on screen", () => {
   });
 
   it("comes back to the side that was in use", () => {
-    expect(arriveAt({ tabs: two.tabs, recent: two.recent }, "a", "b").active).toBe("b");
-    expect(arriveAt({ tabs: [], recent: [] }, "a", "b")).toMatchObject({ tabs: ["a", "b"], active: "a" });
+    expect(arriveAt({ tabs: two.tabs, recent: two.recent, pairs: [] }, "a", "b").active).toBe("b");
+    expect(arriveAt(NOTHING, "a", "b")).toMatchObject({ tabs: ["a", "b"], active: "a" });
+    // After something else, too, if they are still a pair. Otherwise a link leads to the first.
+    expect(arriveAt(showAlone(two, "c"), "a", "b").active).toBe("b");
+    expect(arriveAt({ ...showAlone(two, "c"), pairs: [] }, "a", "b").active).toBe("a");
   });
 
   it("shows a paper beside a notebook, and keeps one while the other is switched", () => {
@@ -54,7 +57,7 @@ describe("what is on screen", () => {
     expect([paperIn(p), paperIn("a")]).toEqual(["p", null]);
     const both = openBeside(one, p);
     // The paper goes to the left of what is written about it.
-    expect(both).toMatchObject({ tabs: ["a", p, "b", "c"], first: p, second: "a", active: p });
+    expect(both).toMatchObject({ tabs: [p, "a", "b", "c"], first: p, second: "a", active: p });
     expect(openHere(both, q)).toMatchObject({ first: q, second: "a", active: q });
     const writing = openHere(both, "a");
     expect(openHere(writing, "b")).toMatchObject({ first: p, second: "b", active: "b" });
@@ -65,12 +68,12 @@ describe("what is on screen", () => {
 
   it("shows two papers beside each other, and a third in the place of the one used last", () => {
     const [p, q, r] = ["p", "q", "r"].map(paperTab);
-    const both = openBeside(arriveAt({ tabs: [p, "a"], recent: ["a", p] }, p, null), q);
+    const both = openBeside(arriveAt({ tabs: [p, "a"], recent: ["a", p], pairs: [] }, p, null), q);
     // The one that was there stays where it was.
     expect(both).toMatchObject({ tabs: [p, q, "a"], first: p, second: q, active: q });
     expect(openHere(both, r)).toMatchObject({ first: p, second: r, active: r });
     expect(openHere(openHere(both, p), r)).toMatchObject({ first: r, second: q, active: r });
-    expect(openOn(both, r, "left")).toMatchObject({ tabs: [p, q, r, "a"], first: r, second: q });
+    expect(openOn(both, r, "left")).toMatchObject({ tabs: [p, r, q, "a"], first: r, second: q });
     expect(openOn(both, p, "right")).toMatchObject({ first: q, second: p });
     // The same rule for a notebook that was used last.
     const writing = openHere(openBeside(openHere(both, p), "a"), "a");
@@ -80,7 +83,7 @@ describe("what is on screen", () => {
 
   it("has a side for the choice of a notebook, without a tab", () => {
     const p = paperTab("p");
-    const asking = openBeside(arriveAt({ tabs: [p, "b"], recent: ["b", p] }, p, null), CHOOSE);
+    const asking = openBeside(arriveAt({ tabs: [p, "b"], recent: ["b", p], pairs: [] }, p, null), CHOOSE);
     expect(asking).toMatchObject({ tabs: [p, "b"], first: p, second: CHOOSE, active: CHOOSE });
     // Whether from the list there or from a tab, and whichever side is in use.
     for (const next of [openBeside(asking, "a"), openHere(asking, "a"), openHere(openHere(asking, p), "a")]) expect(next).toMatchObject({ tabs: [p, "a", "b"], first: p, second: "a", active: "a" });
@@ -90,10 +93,15 @@ describe("what is on screen", () => {
     expect(keepReady([p, CHOOSE], [p], [p, "b"])).toEqual([p]);
   });
 
-  it("moves a tab to where another is", () => {
-    expect(moveTab(["a", "b", "c"], "a", "c")).toEqual(["b", "c", "a"]);
-    expect(moveTab(["a", "b", "c"], "c", "a")).toEqual(["c", "a", "b"]);
-    expect(moveTab(["a", "b"], "a", "a")).toEqual(["a", "b"]);
+  it("moves a tab to where another is, and a pair together", () => {
+    const tabs = (...all: string[]) => ({ tabs: all, pairs: [] });
+    expect(moveTab(tabs("a", "b", "c"), "a", "c")).toEqual(["b", "c", "a"]);
+    expect(moveTab(tabs("a", "b", "c"), "c", "a")).toEqual(["c", "a", "b"]);
+    expect(moveTab(tabs("a", "b"), "a", "a")).toEqual(["a", "b"]);
+    const pairs: Pair[] = [["b", "c"]];
+    expect(moveTab({ tabs: ["a", "b", "c", "d"], pairs }, "c", "d")).toEqual(["a", "d", "b", "c"]);
+    expect(moveTab({ tabs: ["a", "b", "c", "d"], pairs }, "a", "c")).toEqual(["b", "c", "a", "d"]);
+    expect(moveTab({ tabs: ["a", "b", "c", "d"], pairs }, "b", "c")).toEqual(["a", "b", "c", "d"]);
   });
 
   it("keeps some ready without changing their order, and always those in view", () => {
@@ -109,5 +117,65 @@ describe("what is on screen", () => {
   it("offers the one used before first, so that the switcher goes back and forth", () => {
     const all = ["x", "a", "b", "c"].map((id) => ({ id }));
     expect(inOrderOfUse(all, one).map(({ id }) => id)).toEqual(["b", "c", "x", "a"]);
+  });
+});
+
+describe("pairs", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  /** a beside b, and then c by itself beside nothing. */
+  const left = showAlone(two, "c");
+
+  it("joins what is side by side, in its order", () => {
+    expect(tabGroups(two)).toEqual([["a", "b"], ["c"]]);
+    expect(tabGroups(openOn(two, "a", "right"))).toEqual([["b", "a"], ["c"]]);
+  });
+
+  it("brings both back, with the one that was clicked in use", () => {
+    expect(left).toMatchObject({ first: "c", second: null, pairs: [["a", "b"]] });
+    expect(goToTab(left, "b")).toMatchObject({ first: "a", second: "b", active: "b", pairs: [["a", "b"]] });
+  });
+
+  it("keeps several, with each tab in one of them", () => {
+    const more = openBeside(left, "d");
+    expect(tabGroups(more)).toEqual([["a", "b"], ["c", "d"]]);
+    // From one pair to the other, which stays.
+    expect(goToTab(more, "a")).toMatchObject({ first: "a", second: "b", pairs: [["c", "d"], ["a", "b"]] });
+    // One that is taken out of a pair leaves the other by itself.
+    expect(tabGroups(openOn(more, "a", "left"))).toEqual([["a", "d"], ["b"], ["c"]]);
+  });
+
+  it("puts a tab by itself in the place of the one used last, which stays open", () => {
+    expect(goToTab(two, "c")).toMatchObject({ first: "a", second: "c", tabs: ["a", "c", "b"], pairs: [["a", "c"]] });
+  });
+
+  it("separates them, in view or not", () => {
+    expect(separate(two, "a")).toMatchObject({ first: "b", second: null, tabs: ["a", "b", "c"], pairs: [] });
+    expect(separate(left, "a")).toMatchObject({ first: "c", second: null, pairs: [] });
+    expect(closeSide(two, "a").pairs).toEqual([]);
+    expect(showAlone(two, "a")).toMatchObject({ first: "a", second: null, pairs: [] });
+  });
+
+  it("goes with one of its tabs, and comes back when another tab is closed", () => {
+    expect(closeTab(left, "a")).toMatchObject({ first: "c", tabs: ["b", "c"], pairs: [] });
+    expect(closeTab(left, "c")).toMatchObject({ first: "a", second: "b", active: "b", tabs: ["a", "b"] });
+  });
+
+  it("puts a notebook where one was being chosen, and one dropped on the paper beside it", () => {
+    const p = paperTab("p");
+    const asking = openBeside(arriveAt({ tabs: [p, "a", "b"], recent: ["a", p], pairs: [["a", "b"]] }, p, null), CHOOSE);
+    expect(goToTab(asking, "a")).toMatchObject({ first: p, second: "a", pairs: [[p, "a"]] });
+    expect(openOn(asking, "a", "left")).toMatchObject({ first: "a", second: p, active: "a" });
+  });
+
+  it("are kept for the next time, unless what was kept makes no sense", async () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("window", { localStorage: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) } });
+    keepTabs({ ...left });
+    const again = async () => (vi.resetModules(), (await import("./notebook-tabs")).openTabs());
+    expect((await again()).pairs).toEqual([["a", "b"]]);
+    kept.set("intuitread.notebooks.open", JSON.stringify({ tabs: ["a", "b", "c"], recent: [], pairs: [["a", "b"], ["b", "c"], ["c"], ["c", "gone"], 7] }));
+    expect(await again()).toEqual({ tabs: ["a", "b", "c"], recent: [], pairs: [["a", "b"]] });
+    kept.set("intuitread.notebooks.open", JSON.stringify({ tabs: ["a"], recent: ["a"] }));
+    expect(await again()).toEqual({ tabs: ["a"], recent: ["a"], pairs: [] });
   });
 });

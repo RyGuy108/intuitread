@@ -5,11 +5,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { folderPath } from "@/lib/folder-path";
 import { authorsAndYear } from "@/lib/format";
 import { folders as folderStore, libraryPapers, notebooks } from "@/lib/notebook-store";
-import { inOrderOfUse, paperIn, paperTab, type OpenTabs, type Side } from "@/lib/notebook-tabs";
+import { inOrderOfUse, paperIn, paperTab, tabGroups, type OpenTabs, type Side } from "@/lib/notebook-tabs";
 import type { Entry } from "@/lib/open-list";
 
-import { Close, DocIcon, NotebookIcon, Plus } from "./icons";
+import { Close, DocIcon, NotebookIcon, OneSide, Plus, Separate } from "./icons";
 import { MathText } from "./math-text";
+import { MenuAt, type MenuItem } from "./menu";
 import { commandKey, TabSwitcher } from "./tab-switcher";
 
 /** Every notebook and paper that can have a tab, by the name of the tab. */
@@ -30,74 +31,139 @@ function useEntries(): Entry[] {
   );
 }
 
+interface Tab {
+  id: string;
+  title: string;
+  /** Its folder, for two that go by the same name. */
+  place?: string;
+}
+
+/** Where a tab can be shown: on a side, by itself, or, for one of a pair, apart from the other. */
+export type Arrangement = Side | "alone" | "apart";
+
 interface TabListProps {
-  /** `place` is its folder, for two that go by the same name. */
-  tabs: Array<{ id: string; title: string; place?: string }>;
+  /** Each by itself, or two that belong side by side. */
+  groups: Tab[][];
   /** Those in view. */
   shown: string[];
   active: string;
   onOpen: (id: string) => void;
   onClose: (id: string) => void;
   onMove: (id: string, to: string) => void;
+  onArrange: (id: string, how: Arrangement) => void;
   dragged: string | null;
   onDrag: (id: string | null) => void;
 }
 
-/** Tabs with a cross each. One can be dragged to another place in the row, or out of it. */
-function TabList({ tabs, shown, active, onOpen, onClose, onMove, dragged, onDrag }: TabListProps) {
+/** Tabs with a cross each, and a pair as one. A tab can be dragged to another place in the row, or out of it. */
+function TabList({ groups, shown, active, onOpen, onClose, onMove, onArrange, dragged, onDrag }: TabListProps) {
   const row = useRef<HTMLDivElement>(null);
   const [over, setOver] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const asked = menu && groups.flat().find(({ id }) => id === menu.id);
+  const count = groups.flat().length;
+  const from = groups.findIndex((group) => group.some(({ id }) => id === dragged));
   useEffect(() => {
     row.current?.querySelector(".inUse")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [active, tabs.length]);
+  }, [active, count]);
   const done = () => {
     onDrag(null);
     setOver(null);
   };
-  return (
-    <div ref={row} className="tabStrip" role="group" aria-label="Open notebooks and papers">
-      {tabs.map(({ id, title, place }) => (
-        <div
-          key={id}
-          className={`openTab ${shown.includes(id) ? "shown" : ""} ${id === active ? "inUse" : ""} ${dragged && over === id && dragged !== id ? "target" : ""}`}
-          draggable
-          onDragStart={(event) => {
-            event.dataTransfer.effectAllowed = "move";
-            // Its name isn’t text to put in the writing.
-            event.dataTransfer.setData("application/x-intuitread-tab", id);
-            // Chrome gives up the drag when the page changes while it starts.
-            setTimeout(() => onDrag(id), 0);
-          }}
-          onDragEnd={done}
-          onDragOver={(event) => {
-            if (!dragged) return;
-            event.preventDefault();
-            setOver(id);
-          }}
-          onDragLeave={() => setOver((now) => (now === id ? null : now))}
-          onDrop={(event) => {
-            if (!dragged) return;
-            event.preventDefault();
-            onMove(dragged, id);
-            done();
-          }}
-          // The middle button closes a tab, as in a browser.
-          onAuxClick={(event) => event.button === 1 && onClose(id)}
-          onMouseDown={(event) => event.button === 1 && event.preventDefault()}
-        >
-          <button type="button" aria-current={id === active ? "page" : undefined} title={place ? `${title} (in ${place})` : title} onClick={() => onOpen(id)}>
-            {paperIn(id) ? <DocIcon /> : <NotebookIcon />}
-            <span>
-              <MathText text={title} />
-            </span>
-            {place && <span className="tabPlace">{place}</span>}
-          </button>
-          <button type="button" className="iconButton small" aria-label={`Close ${title}`} title="Close" onClick={() => onClose(id)}>
-            <Close />
-          </button>
-        </div>
-      ))}
+  const items = (id: string): Array<MenuItem | "divider"> => {
+    const pair = groups.find((group) => group.length > 1 && group.some((tab) => tab.id === id));
+    const other = pair?.find((tab) => tab.id !== id);
+    const inPlace = shown.length > 1 && shown.indexOf(id);
+    const sides: MenuItem[] = [
+      { label: "Show on the left", icon: <OneSide />, disabled: inPlace === 0, onSelect: () => onArrange(id, "left") },
+      { label: "Show on the right", icon: <OneSide right />, disabled: inPlace === 1, onSelect: () => onArrange(id, "right") },
+    ];
+    return [
+      ...(count > 1 ? sides : []),
+      ...(shown.length > 1 || !shown.includes(id) ? [{ label: "Show alone", icon: paperIn(id) ? <DocIcon /> : <NotebookIcon />, onSelect: () => onArrange(id, "alone") }] : []),
+      ...(other ? [{ label: "Separate", hint: `From “${other.title}”`, icon: <Separate />, onSelect: () => onArrange(id, "apart") }] : []),
+      ...(count > 1 ? (["divider"] as const) : []),
+      { label: "Close", icon: <Close />, onSelect: () => onClose(id) },
+    ];
+  };
+  const drawn = ({ id, title, place }: Tab) => (
+    <div
+      key={id}
+      className={`openTab ${shown.includes(id) ? "shown" : ""} ${id === active ? "inUse" : ""}`}
+      draggable
+      onDragStart={(event) => {
+        event.dataTransfer.effectAllowed = "move";
+        // Its name isn’t text to put in the writing.
+        event.dataTransfer.setData("application/x-intuitread-tab", id);
+        // Chrome gives up the drag when the page changes while it starts.
+        setTimeout(() => onDrag(id), 0);
+      }}
+      onDragEnd={done}
+      // The middle button closes a tab, as in a browser.
+      onAuxClick={(event) => event.button === 1 && onClose(id)}
+      onMouseDown={(event) => event.button === 1 && event.preventDefault()}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        setMenu({ id, x: event.clientX, y: event.clientY });
+      }}
+      onKeyDown={(event) => {
+        // Not every keyboard has a key for this menu, and a Mac gives this one no meaning.
+        if (event.key !== "F10" || !event.shiftKey) return;
+        event.preventDefault();
+        const { left, bottom } = event.currentTarget.getBoundingClientRect();
+        setMenu({ id, x: left, y: bottom + 4 });
+      }}
+    >
+      <button type="button" aria-current={id === active ? "page" : undefined} title={place ? `${title} (in ${place})` : title} onClick={() => onOpen(id)}>
+        {paperIn(id) ? <DocIcon /> : <NotebookIcon />}
+        <span>
+          <MathText text={title} />
+        </span>
+        {place && <span className="tabPlace">{place}</span>}
+      </button>
+      <button type="button" className="iconButton small" aria-label={`Close ${title}`} title="Close" onClick={() => onClose(id)}>
+        <Close />
+      </button>
     </div>
+  );
+  return (
+    <>
+      <div ref={row} className={`tabStrip ${dragged ? "dragging" : ""}`} role="group" aria-label="Open notebooks and papers">
+        {groups.map((group, at) => {
+          const [{ id }] = group;
+          const both = group.length > 1;
+          const target = dragged && over === id && from !== at ? `target ${from < at ? "after" : ""}` : "";
+          return (
+            <div
+              key={id}
+              className={`tabTile ${both ? "pair" : ""} ${group.some((tab) => shown.includes(tab.id)) ? "shown" : ""} ${target}`}
+              role={both ? "group" : undefined}
+              aria-label={both ? `${group.map(({ title }) => title).join(" and ")}, side by side` : undefined}
+              onDragOver={(event) => {
+                if (!dragged) return;
+                event.preventDefault();
+                setOver(id);
+              }}
+              onDragLeave={() => setOver((now) => (now === id ? null : now))}
+              onDrop={(event) => {
+                if (!dragged) return;
+                event.preventDefault();
+                onMove(dragged, id);
+                done();
+              }}
+            >
+              {group.map(drawn)}
+              {both && (
+                <button type="button" className="iconButton small apart" aria-label="Separate these two" title="Separate: two tabs again" onClick={() => onArrange(group.some((tab) => tab.id === active) ? active : id, "apart")}>
+                  <Separate />
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {menu && asked && <MenuAt at={menu} label={asked.title} items={items(menu.id)} onClose={() => setMenu(null)} />}
+    </>
   );
 }
 
@@ -115,6 +181,7 @@ export function OpenTabsRow({
   onNew,
   onClose,
   onMove,
+  onArrange,
   dragged,
   onDrag,
   switching,
@@ -132,6 +199,7 @@ export function OpenTabsRow({
   onNew: (title: string, beside: boolean) => void;
   onClose: (id: string) => void;
   onMove: (id: string, to: string) => void;
+  onArrange: (id: string, how: Arrangement) => void;
   dragged: string | null;
   onDrag: (id: string | null) => void;
   switching: Switching;
@@ -160,15 +228,20 @@ export function OpenTabsRow({
     const name = (named?.id === id ? named.title : known.get(id)?.title) ?? (shown.includes(id) ? (paperIn(id) ? "Paper" : "Notebook") : null);
     return name ? [{ id, title: name }] : [];
   });
-  const tabs = titled.map((tab) => {
-    const alike = titled.some((other) => other.id !== tab.id && other.title === tab.title);
-    return alike ? { ...tab, place: folderPath(folders ?? [], known.get(tab.id)?.folderId ?? null).at(-1)?.name ?? "no folder" } : tab;
-  });
+  const tabs = new Map(
+    titled.map((tab) => {
+      const alike = titled.some((other) => other.id !== tab.id && other.title === tab.title);
+      return [tab.id, alike ? { ...tab, place: folderPath(folders ?? [], known.get(tab.id)?.folderId ?? null).at(-1)?.name ?? "no folder" } : tab];
+    }),
+  );
+  const groups = tabGroups(open)
+    .map((group) => group.flatMap((id) => tabs.get(id) ?? []))
+    .filter((group) => group.length);
   return (
     <>
       <div className="tabRow">
         {lead}
-        <TabList tabs={tabs} shown={shown} active={active} onOpen={(id) => onOpen(id, false)} onClose={onClose} onMove={onMove} dragged={dragged} onDrag={onDrag} />
+        <TabList groups={groups} shown={shown} active={active} onOpen={(id) => onOpen(id, false)} onClose={onClose} onMove={onMove} onArrange={onArrange} dragged={dragged} onDrag={onDrag} />
         <button type="button" className="iconButton small" aria-label="Open a notebook or paper" title={`Open a notebook or paper (${commandKey()}+P)`} onClick={() => onSwitching("here")}>
           <Plus />
         </button>
@@ -191,8 +264,8 @@ export function OpenTabsRow({
   );
 }
 
-/** Lies over the writing while a tab is dragged. */
-export function DropSides({ onDrop }: { onDrop: (side: Side) => void }) {
+/** Lies over both sides while a tab is dragged, and lights up the one it would land on. */
+export function DropSides({ says, onDrop }: { says: (side: Side) => string; onDrop: (side: Side) => void }) {
   const [over, setOver] = useState<Side | null>(null);
   return (
     <div className="nbDrop">
@@ -210,7 +283,7 @@ export function DropSides({ onDrop }: { onDrop: (side: Side) => void }) {
             onDrop(side);
           }}
         >
-          <span>{side === "left" ? "Show on the left" : "Show on the right"}</span>
+          <span>{says(side)}</span>
         </div>
       ))}
     </div>

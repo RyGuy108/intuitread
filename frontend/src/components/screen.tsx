@@ -9,7 +9,7 @@ import { laterComponent } from "@/lib/later";
 import { rememberNotebook } from "@/lib/notebook-beside";
 import { keepPlace } from "@/lib/notebook-place";
 import { folders as folderStore, libraryPapers, notebooks, startNotebook } from "@/lib/notebook-store";
-import { arriveAt, CHOOSE, closeSide, closeTab, inView, keepReady, keepTabs, moveTab, openBeside, openHere, openOn, openTabs, paperIn, paperTab, withoutTab, type OnScreen, type Side } from "@/lib/notebook-tabs";
+import { arriveAt, CHOOSE, closeSide, closeTab, goToTab, inView, keepReady, keepTabs, moveTab, NOTHING, openBeside, openHere, openOn, openTabs, paperIn, paperTab, separate, showAlone, withoutTab, type OnScreen, type Side } from "@/lib/notebook-tabs";
 import { readPassageTarget, screenHref, screenIn, type PassageTarget } from "@/lib/passage-link";
 import { useWindowTitle } from "@/lib/use-window-title";
 import { returnToTabs } from "@/lib/workspace";
@@ -22,7 +22,7 @@ import { NotebookChoice } from "./notebook-choice";
 import type { EditorProps } from "./notebook-editor";
 import { NotebookExplorer } from "./notebook-explorer";
 import type { Place } from "./notebook-nodes";
-import { DropSides, OpenTabsRow, type Switching } from "./open-tabs";
+import { DropSides, OpenTabsRow, type Arrangement, type Switching } from "./open-tabs";
 import type { ReaderProps } from "./reader";
 import { SplitDivider, useSplit } from "./split-divider";
 
@@ -84,7 +84,7 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
   const router = useRouter();
   // The window is for this one alone. It has no tabs, and another opens in a window of its own.
   const [alone] = useState(() => isAlone(address.toString()));
-  const [open, setOpen] = useState(() => arriveAt(alone ? { tabs: [], recent: [] } : openTabs(), at.first, at.second));
+  const [open, setOpen] = useState(() => arriveAt(alone ? NOTHING : openTabs(), at.first, at.second));
   const [arrivals, setArrivals] = useState(() => arrivalsAt(at, address.toString()));
   // What is in view changes without the page being loaded again, so that each notebook keeps its
   // caret and what can be undone. The address follows a moment later: when it changes to something
@@ -139,7 +139,7 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
     // Its own window was closed a moment ago, so this is where to come back to.
     for (const id of second ? [first, second] : [first]) if (!paperIn(id) && !hasWindow(notebookWindow(id))) forgetWindow(notebookWindow(id));
   }, [alone, first, second]);
-  useEffect(() => (alone ? undefined : keepTabs({ tabs: open.tabs, recent: open.recent })), [alone, open.tabs, open.recent]);
+  useEffect(() => (alone ? undefined : keepTabs({ tabs: open.tabs, recent: open.recent, pairs: open.pairs })), [alone, open.tabs, open.recent, open.pairs]);
   const inUse = allNotebooks?.find((each) => each.id === active);
   const ownFolder = inUse?.folder_id;
   useEffect(() => {
@@ -177,7 +177,7 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
   }
   const openOne = (id: string, beside: boolean) => {
     if (!view.includes(id) && elsewhere(id)) return;
-    go(beside ? openBeside(open, id) : openHere(open, id));
+    go(beside ? openBeside(open, id) : goToTab(open, id));
     if (isSmall()) setListed(false); // it lies over the writing there
   };
   /** From a notebook to the sentence it cites. The notebook stays, and stays in use. */
@@ -198,10 +198,15 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
     if (alone) window.close();
     else router.push(home);
   };
-  const dropOn = (side: Side) => {
-    if (!dragged) return;
-    setDragged(null);
-    if (view.includes(dragged) || !elsewhere(dragged)) go(openOn(open, dragged, side));
+  /** From a tab that is dragged onto a side, or from its menu. */
+  const arrange = (id: string, how: Arrangement) => {
+    if (how === "apart") return view.includes(id) ? go(separate(open, id), { instead: true }) : setOpen(separate(open, id));
+    if (view.includes(id) || !elsewhere(id)) go(how === "alone" ? showAlone(open, id) : openOn(open, id, how));
+  };
+  const landsOn = (side: Side): string => {
+    const there = second && (side === "left" ? first : second);
+    if (!there || there === dragged || view.includes(CHOOSE)) return `Show on the ${side}`;
+    return second && dragged && view.includes(dragged) ? "Swap sides" : `Show here instead of “${titleOf(there) ?? "this"}”`;
   };
   const popOut = (id: string) => (openNotebookWindow(id) ? close(id) : setError(BLOCKED));
 
@@ -283,7 +288,8 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
           onOpen={openOne}
           onNew={start}
           onClose={close}
-          onMove={(id, to) => setOpen({ ...open, tabs: moveTab(open.tabs, id, to) })}
+          onMove={(id, to) => setOpen({ ...open, tabs: moveTab(open, id, to) })}
+          onArrange={arrange}
           switching={switching}
           onSwitching={setSwitching}
         />
@@ -377,7 +383,15 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
             );
           })}
           {second && <SplitDivider split={split} onSplit={setSplit} />}
-          {dragged && <DropSides onDrop={dropOn} />}
+          {dragged && (
+            <DropSides
+              says={landsOn}
+              onDrop={(side) => {
+                setDragged(null);
+                arrange(dragged, side);
+              }}
+            />
+          )}
         </div>
       </div>
     </div>
