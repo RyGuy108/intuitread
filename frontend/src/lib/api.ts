@@ -586,6 +586,12 @@ export interface ZoteroImportResult {
   folder_id: string;
   imported: PaperSummary[];
   skipped: { title: string; reason: string }[];
+  /** Highlights and notes that came along, also for papers that were in the library before. */
+  notes: number;
+  noted_before: number;
+  /** Boxes around figures and drawings by hand, which have no words. */
+  left_out: number;
+  notes_failed: string[];
 }
 
 export interface MarginNote {

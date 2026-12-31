@@ -12,6 +12,8 @@ from app.services.pdf_text import looks_like_pdf
 
 PDF_LINK_MODES = {"imported_file", "imported_url"}
 MAX_REDIRECTS = 5
+PAGE = 100
+MAX_CHILDREN = 5000
 SKIPPED_TYPES = {"note", "attachment", "annotation"}
 # Zotero item types, as the citation styles (CSL) name them.
 ITEM_TYPES = {
@@ -42,6 +44,36 @@ class ZoteroCollection:
 class ZoteroItem:
     key: str
     metadata: PaperMetadata
+
+
+@dataclass(frozen=True)
+class ZoteroAnnotation:
+    key: str
+    file_key: str
+    # "highlight", "underline", "note", "text", "image" or "ink".
+    type: str
+    text: str
+    comment: str
+    color: str
+    # JSON, as Zotero keeps it: the page, from 0, and rectangles on it.
+    position: str
+
+
+@dataclass(frozen=True)
+class ZoteroNote:
+    key: str
+    html: str
+
+
+@dataclass(frozen=True)
+class ZoteroChildren:
+    """What hangs from an item: its PDFs, best first, and the notes on it."""
+
+    # Those with a file in Zotero's storage.
+    stored: tuple[str, ...]
+    # Also those kept only on the reader's computer, whose highlights are in Zotero all the same.
+    pdfs: tuple[str, ...]
+    notes: tuple[ZoteroNote, ...]
 
 
 class ZoteroClient:
@@ -79,17 +111,56 @@ class ZoteroClient:
             items.append(ZoteroItem(key=str(row["key"]), metadata=item_metadata(data)))
         return items
 
-    async def pdf(self, user_id: str, api_key: str, item_key: str) -> bytes | None:
-        """The item's stored PDF attachment, or None when it has none in Zotero storage."""
-        rows = await self._get_json(f"/users/{user_id}/items/{item_key}/children", api_key, {})
-        for row in rows:
-            data = row.get("data", {}) if isinstance(row, dict) else {}
-            if (
-                data.get("contentType") == "application/pdf"
-                and data.get("linkMode") in PDF_LINK_MODES
-            ):
-                return await self._download(f"/users/{user_id}/items/{row['key']}/file", api_key)
-        return None
+    async def children(self, user_id: str, api_key: str, item_key: str) -> ZoteroChildren:
+        stored, pdfs, notes = [], [], []
+        for row in await self._all(f"/users/{user_id}/items/{item_key}/children", api_key):
+            data = row.get("data", {})
+            if data.get("itemType") == "note":
+                notes.append(ZoteroNote(key=str(row["key"]), html=str(data.get("note") or "")))
+            elif data.get("contentType") == "application/pdf":
+                pdfs.append(str(row["key"]))
+                if data.get("linkMode") in PDF_LINK_MODES:
+                    stored.append(str(row["key"]))
+        return ZoteroChildren(tuple(stored), tuple(pdfs), tuple(notes))
+
+    async def pdf(self, user_id: str, api_key: str, file_key: str) -> bytes | None:
+        """A stored PDF, or None when its file never reached Zotero's storage."""
+        return await self._download(f"/users/{user_id}/items/{file_key}/file", api_key)
+
+    async def annotations(
+        self, user_id: str, api_key: str, file_key: str
+    ) -> list[ZoteroAnnotation]:
+        """The highlights and notes made on a PDF, in the order they stand in it."""
+        rows = await self._all(f"/users/{user_id}/items/{file_key}/children", api_key)
+        found = [
+            (str(data.get("annotationSortIndex") or ""), str(row["key"]), data)
+            for row in rows
+            if (data := row.get("data", {})).get("itemType") == "annotation"
+        ]
+        return [
+            ZoteroAnnotation(
+                key=key,
+                file_key=file_key,
+                type=str(data.get("annotationType") or ""),
+                text=str(data.get("annotationText") or ""),
+                comment=str(data.get("annotationComment") or ""),
+                color=str(data.get("annotationColor") or ""),
+                position=str(data.get("annotationPosition") or ""),
+            )
+            for _, key, data in sorted(found, key=lambda each: each[:2])
+        ]
+
+    async def _all(self, path: str, api_key: str) -> list[dict[str, Any]]:
+        """Every row: Zotero gives at most 100 at a time."""
+        rows: list[dict[str, Any]] = []
+        while len(rows) < MAX_CHILDREN:
+            page = await self._get_json(
+                path, api_key, {"limit": str(PAGE), "start": str(len(rows))}
+            )
+            rows += [row for row in page if isinstance(row, dict) and "key" in row]
+            if len(page) < PAGE:
+                break
+        return rows
 
     async def _get_json(self, path: str, api_key: str, params: dict[str, str]) -> list[Any]:
         try:
