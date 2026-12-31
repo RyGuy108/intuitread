@@ -274,8 +274,11 @@ a team of several computers needs IntuitRead on a server ([docs/hosting.md](docs
   has everyone's calls. A shared reading map brings its papers along, and each person follows it with
   progress only they see.
 - **Owners** manage people and see how many new papers the AI took on for each, never private notes.
-- Someone who leaves takes their shared notes along. Papers they added stay with the team, and
-  everyone keeps their own copies.
+- **Why it matters.** Each paper in a team folder can say why it matters to the team, and the list names
+  who has shared notes on it, for people who join later.
+- Someone who leaves takes their shared notes along, unless they chose **Leave a copy with the team if I
+  leave** in the team's popup. The copy keeps their name and place on the page and no longer changes; an
+  owner can take it down. Papers they added stay with the team, and everyone keeps their own copies.
 - A team whose owner is on the Team plan shares one allowance (see docs/hosting.md).
 - **API keys.** Owners of a team on the Team plan can add API keys in the team's settings. They pay once
   the plan's credits are used up, one after another. Members never see them, nobody can read one back,

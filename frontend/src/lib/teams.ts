@@ -64,7 +64,7 @@ export function teamNotesMarkdown(heading: string, places: PaperInTeam[]): strin
     .filter((place) => place.notes.length)
     .map((place) => {
       const details = reference(place.team_paper);
-      return [`## ${place.team_paper.title}`, ...(details ? [details] : []), ...inReadingOrder(place.notes).map(noteMarkdown)].join(
+      return [`## ${place.team_paper.title}`, ...(details ? [details] : []), ...(place.team_paper.why ? [`Why it matters: ${place.team_paper.why}`] : []), ...inReadingOrder(place.notes).map(noteMarkdown)].join(
         "\n\n",
       );
     });

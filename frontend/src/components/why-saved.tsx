@@ -18,6 +18,7 @@ export function AddedAt({ at }: { at: string }) {
 /** One line on why a paper was saved. Stays open, with the reason, if it can't be saved. */
 export function WhySavedForm({
   label,
+  placeholder = "For example, baseline to compare against in section 3",
   initial = "",
   cancelLabel = "Cancel",
   autoFocus = false,
@@ -25,6 +26,7 @@ export function WhySavedForm({
   onClose,
 }: {
   label: string;
+  placeholder?: string;
   initial?: string;
   cancelLabel?: string;
   autoFocus?: boolean;
@@ -65,7 +67,7 @@ export function WhySavedForm({
         autoFocus={autoFocus}
         value={note}
         maxLength={500}
-        placeholder="For example, baseline to compare against in section 3"
+        placeholder={placeholder}
         onChange={(event) => setNote(event.target.value)}
       />
       <button type="submit" className="button small primary" disabled={saving || note.trim() === initial.trim()}>

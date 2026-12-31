@@ -181,11 +181,31 @@ function TeamDialog({
         </p>
       )}
       {owns && <TeamKeysSection teamId={team.id} />}
+      <section aria-labelledby="team-my-notes">
+        <h3 id="team-my-notes">Notes you share</h3>
+        <label className="checkLine leavesNotes">
+          <input
+            type="checkbox"
+            checked={team.leaves_notes}
+            onChange={(event) => void attempt(() => client.chooseLeavesNotes(team.id, event.target.checked))}
+          />
+          <span>
+            Leave a copy with the team if I leave
+            <small>
+              People who join later can still read what you shared, with your name. Notes you didn’t share stay private. After you leave,
+              only an owner can take the copy down. If you delete your account, the copy stays without your name.
+            </small>
+          </span>
+        </label>
+      </section>
       {owns && <RenameTeam team={team} onRenamed={onChanged} />}
       <details>
         <summary>{owns ? "Leave or delete this team" : "Leave this team"}</summary>
         <p className="folderAbout">
-          If you leave, the notes you shared are no longer shown to the team. The papers you added stay in its folders, and you keep your
+          {team.leaves_notes
+            ? "If you leave, the team keeps a copy of the notes you shared, as you chose above."
+            : "If you leave, the notes you shared are no longer shown to the team."}{" "}
+          The papers you added stay in its folders, and you keep your
           own copies and notes.
           {owns && " Deleting the team removes its folders and what was shared there. Everyone keeps their own copies and notes."}
         </p>
@@ -239,7 +259,7 @@ function MemberRow({
       </span>
       {removing ? (
         <span className="confirm" role="group" aria-label={`Remove ${member.name}?`}>
-          <span>The notes they shared go too.</span>
+          <span>The notes they shared go too, unless they chose to leave a copy.</span>
           <button type="button" className="button small danger" autoFocus onClick={onRemove}>
             Remove
           </button>
@@ -440,6 +460,8 @@ function ShareDialog({
   const [place, setPlace] = useState(folderId ?? (suggested || !open.length ? `${NEW_IN}${teams[0].id}` : open[0].id));
   const [name, setName] = useState(suggested);
   const [withPdf, setWithPdf] = useState(false);
+  const [why, setWhy] = useState("");
+  const single = what.kind === "share" && what.paperIds.length === 1;
   const makes = place.startsWith(NEW_IN);
   const { saving, error, submit } = useSubmit(async () => {
     let target = place;
@@ -448,7 +470,7 @@ function ShareDialog({
       // Trying again after an error must not make the folder twice.
       setPlace(target);
     }
-    if (what.kind === "share") await client.addTeamPapers(target, what.paperIds, withPdf);
+    if (what.kind === "share") await client.addTeamPapers(target, what.paperIds, withPdf, single ? why : "");
     else if (what.list === "review") await client.shareReview(target, what.id);
     else await client.shareMap(target, what.id, withPdf);
     await onShared(target);
@@ -482,6 +504,12 @@ function ShareDialog({
           <label className="wide">
             Name of the new folder
             <input required value={name} maxLength={120} onChange={(event) => setName(event.target.value)} />
+          </label>
+        )}
+        {single && (
+          <label className="wide">
+            Why it matters to the team (optional)
+            <input value={why} maxLength={500} placeholder="For example, the method our second experiment builds on" onChange={(event) => setWhy(event.target.value)} />
           </label>
         )}
         {list !== "review" && <label className="wide checkLine">
