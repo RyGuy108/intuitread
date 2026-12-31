@@ -1633,6 +1633,9 @@ function CopyNote({ paper, pageLabels, quote, text, page }: { paper: Paper; page
   );
 }
 
+/** Cards drawn at a time: with thousands on the page, every click in the reader takes seconds. */
+const CARDS = 150;
+
 function NotesPanel({
   paper,
   pageLabels,
@@ -1649,6 +1652,7 @@ function NotesPanel({
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [filter, setFilter] = useState<NoteFilter>("all");
   const [query, setQuery] = useState("");
+  const [cards, setCards] = useState(CARDS);
   const items = useMemo(
     () =>
       [
@@ -1712,7 +1716,7 @@ function NotesPanel({
           </div>
           {shown.length === 0 && <p className="hint">No notes match.</p>}
           <ol className="noteCards">
-            {shown.map((item) => {
+            {shown.slice(0, cards).map((item) => {
               const isEditing = editing?.id === item.id;
               const original = item.kind === "highlight" ? item.h.note : item.n.text;
               return (
@@ -1783,6 +1787,11 @@ function NotesPanel({
               );
             })}
           </ol>
+          {shown.length > cards && (
+            <button className="button small" onClick={() => setCards(cards + CARDS)}>
+              Show {Math.min(CARDS, shown.length - cards)} more of {shown.length} notes
+            </button>
+          )}
         </Fold>
       )}
       <Fold id="backlinks" title="Linked from other papers" count={backlinks.length}>

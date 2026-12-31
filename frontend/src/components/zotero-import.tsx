@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { client, type ZoteroCollection, type ZoteroImportResult } from "@/lib/api";
+import { readDraft, remember } from "@/lib/drafts";
 
 const USER_KEY = "intuitread.zoteroUser";
 
@@ -12,7 +13,7 @@ const USER_KEY = "intuitread.zoteroUser";
  */
 export function ZoteroImport({ onClose, onImported }: { onClose: () => void; onImported: (folderId: string) => void }) {
   const [userId, setUserId] = useState(() =>
-    typeof window === "undefined" ? "" : (window.localStorage.getItem(USER_KEY) ?? ""),
+    typeof window === "undefined" ? "" : (readDraft(USER_KEY) ?? ""),
   );
   const [apiKey, setApiKey] = useState("");
   const [collections, setCollections] = useState<ZoteroCollection[] | null>(null);
@@ -29,7 +30,7 @@ export function ZoteroImport({ onClose, onImported }: { onClose: () => void; onI
     setError(null);
     try {
       setCollections(await client.zoteroCollections(userId.trim(), apiKey.trim()));
-      window.localStorage.setItem(USER_KEY, userId.trim());
+      remember(USER_KEY, userId.trim());
     } catch (caught) {
       setError((caught as Error).message);
     } finally {
