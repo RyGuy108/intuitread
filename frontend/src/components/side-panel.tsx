@@ -1871,7 +1871,7 @@ function GuidePanel({
           <TopicChanged now={topicNow} written={found.topic} onAgain={() => void work(level)} />
           {found.overview && <TermText text={found.overview} terms={found.concepts} />}
           {found.topic && (
-            <Fold id="guide-topic" title="Where to look for your topic" count={found.topic_points?.length}>
+            <Fold id="guide-topic" title="Where to look for your research" count={found.topic_points?.length}>
               <TopicLine topic={found.topic} now={topicNow} />
               {found.topic_points?.length ? (
                 <ul className="summaryPoints">
