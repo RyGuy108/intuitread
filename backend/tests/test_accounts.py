@@ -238,6 +238,8 @@ def ada_and_bo(client: TestClient) -> Iterator[tuple[TestClient, dict[str, str]]
         "manuscript_id": made("/manuscripts", {"text": "This secret draft cites nothing at all."}),
         "notebook_id": made("/notebooks", {"title": "Secret notebook"}),
     }
+    picture = {"file": ("secret.png", b"\x89PNG\r\n\x1a\n secret", "image/png")}
+    ids["image_id"] = client.post(f"{API}/notebook-images", files=picture).json()["id"]
     team = made("/teams", {"name": "Secret team"})
     team_folder = made(f"/teams/{team}/folders", {"name": "Secret team folder"})
     team_paper = made(
@@ -431,10 +433,14 @@ def test_deleting_an_account_leaves_nothing_of_it(
     mine = client.get(f"{API}/papers").json()[0]["id"]
     client.post(f"{API}/papers/{mine}/chat", json={"question": "what?", "level": "grad"})
     root: Path = client.app.state.settings.storage_dir  # type: ignore[attr-defined]
+    picture = {"file": ("a.png", b"\x89PNG\r\n\x1a\n", "image/png")}
+    client.post(f"{API}/notebook-images", files=picture)
+    pictures = len(list(root.glob("*.png")))
     before = len(list(root.glob("*.pdf")))
     assert client.post(f"{API}/account/delete", json={"password": BO["password"]}).is_success
     assert client.get(f"{API}/papers").status_code == 401
     assert len(list(root.glob("*.pdf"))) == before - 1
+    assert len(list(root.glob("*.png"))) == pictures - 1
     assert not list(root.glob(f"*/{mine}*"))
     sign_in(client, ADA)
     assert [p["id"] for p in client.get(f"{API}/papers").json()] == [ids["paper_id"]]

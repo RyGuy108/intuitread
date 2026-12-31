@@ -3,7 +3,8 @@
 The editor (frontend/src/lib/notebook-schema.ts) decides what a document looks like. Three of its
 nodes come from a paper: "passage" (a quotation), "figure" and "citation". They name the paper in
 ``attrs.paperId`` and keep the page and the quoted words, so that a click leads back to them. A
-citation of something outside the library has ``attrs.sourceId`` instead.
+citation of something outside the library has ``attrs.sourceId`` instead. The reader's own pictures
+are "image" nodes, which name their file in ``attrs.imageId`` (app.api.routes.notebook_images).
 """
 
 import re
@@ -73,6 +74,10 @@ def excerpt_of(text: str) -> str:
 
 def cited_papers(document: Node) -> set[str]:
     return {str(paper) for node in _nodes(document) if (paper := _attrs(node).get("paperId"))}
+
+
+def own_pictures(document: Node) -> set[str]:
+    return {str(image) for node in _nodes(document) if (image := _attrs(node).get("imageId"))}
 
 
 SOURCES = {"passage", "figure", "citation"}
@@ -214,6 +219,9 @@ def written(document: Node, numbers: Mapping[str, int]) -> list[str]:
         elif kind == "figure":
             name = str(attrs.get("label") or "a picture")
             blocks.append(f"({name}: {attrs.get('caption') or 'no caption'}) {cited(attrs)}")
+        elif kind == "image":
+            said = str(attrs.get("caption") or attrs.get("alt") or "no caption")
+            blocks.append(f"(the writer's own picture: {said})")
         elif kind == "blockMath":
             blocks.append(f"$${attrs.get('latex', '')}$$")
         elif kind in ("listItem", "taskItem"):
@@ -227,6 +235,8 @@ def written(document: Node, numbers: Mapping[str, int]) -> list[str]:
             elif kind != "paragraph":  # the paragraph of a list's item keeps the item's mark
                 mark = ""
             open_block = False
+            if kind == "table" and attrs.get("caption"):
+                blocks.append(f"(table: {attrs['caption']})")
             continue
         # What follows on the same line belongs to it, unless it was a block of its own.
         open_block = kind in _INLINE

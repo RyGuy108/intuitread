@@ -61,6 +61,15 @@ export function readDraft(key: string): string | null {
   }
 }
 
+/** Remember a choice such as the reading level. Without storage it lasts until the page is left. */
+export function remember(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // storage is full or blocked
+  }
+}
+
 /** Keep `text`, or forget the draft when it says no more than what is already saved. */
 export function keepDraft(key: string, text: string, saved = ""): void {
   try {

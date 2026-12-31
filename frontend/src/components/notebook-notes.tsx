@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import type { ReaderNote } from "@/lib/api";
 import { authorsAndYear } from "@/lib/format";
@@ -46,6 +46,8 @@ const DATES = [
   { days: 365, label: "Last year" },
 ];
 const NO_MAPS: never[] = [];
+/** Notes drawn at once. Thousands would make every key that is typed wait for them. */
+const MOST_CARDS = 150;
 
 /** Every note the reader has made, beside their writing. */
 export function NotesPanel({
@@ -120,8 +122,27 @@ export function NotesPanel({
     [tab, q, found, filtered, about, meanings],
   );
   const chips = activeChips(filter, setFilter, { byId, folders: folders ?? [], maps: maps ?? NO_MAPS });
-  const rows = useGrowingList(found.exact.length, `${tab}|${q}|${JSON.stringify(filter)}`);
+  const listed = `${tab}|${q}|${JSON.stringify(filter)}`;
+  const [shownFor, setMore] = useState({ listed, most: MOST_CARDS });
+  const most = shownFor.listed === listed ? shownFor.most : MOST_CARDS;
+  const rows = useGrowingList(Math.min(found.exact.length, most), listed);
 
+  // The same functions each time, so that a pause in the writing doesn't draw every note again.
+  const latest = useRef<NoteActions | null>(null);
+  useEffect(() => {
+    latest.current = {
+      onPin: (note) => void pins.toggle(note.id).catch(onError),
+      onTags: (note, tags) => void tagNote(note, tags).catch(onError),
+      onInsert: (note) => onInsert(note, byId.get(note.paper_id)),
+      onOpen: (note) => onOpen({ paperId: note.paper_id, page: note.page_number, quote: note.quote || null }),
+    };
+  });
+  const [actions] = useState<NoteActions>(() => ({
+    onPin: (note) => latest.current?.onPin(note),
+    onTags: (note, tags) => latest.current?.onTags(note, tags),
+    onInsert: (note) => latest.current?.onInsert(note),
+    onOpen: (note) => latest.current?.onOpen(note),
+  }));
   const card = (note: ReaderNote, shared?: string[]) => (
     <NoteCard
       key={note.id}
@@ -129,11 +150,8 @@ export function NotesPanel({
       paper={byId.get(note.paper_id)}
       used={used.has(note.id)}
       pinned={pins.has(note.id)}
-      shared={shared}
-      onPin={() => void pins.toggle(note.id).catch(onError)}
-      onTags={(tags) => void tagNote(note, tags).catch(onError)}
-      onInsert={() => onInsert(note, byId.get(note.paper_id))}
-      onOpen={() => onOpen({ paperId: note.paper_id, page: note.page_number, quote: note.quote || null })}
+      shared={shared?.join(", ")}
+      actions={actions}
     />
   );
 
@@ -224,6 +242,11 @@ export function NotesPanel({
               </div>
             )}
             {found.exact.slice(0, rows).map((note) => card(note))}
+            {found.exact.length > most && rows >= most && (
+              <button type="button" className="button small nbMore" onClick={() => setMore({ listed, most: most + MOST_CARDS })}>
+                Show {Math.min(MOST_CARDS, found.exact.length - most)} more
+              </button>
+            )}
             {!!found.close.length && <p className="nbListHead">{found.exact.length ? "Close in meaning" : "None has these words. Close in meaning:"}</p>}
             {found.close.map((note) => card(note))}
             {!found.exact.length && !found.close.length && (
@@ -272,26 +295,28 @@ function About({ asked, writing, onClear }: { asked: string | null; writing: Wri
   return from ? <p className="nbAbout">For {from}. Updates when you pause.</p> : null;
 }
 
-function NoteCard({
+interface NoteActions {
+  onPin: (note: ReaderNote) => void;
+  onTags: (note: ReaderNote, tags: string[]) => void;
+  onInsert: (note: ReaderNote) => void;
+  onOpen: (note: ReaderNote) => void;
+}
+
+const NoteCard = memo(function NoteCard({
   note,
   paper,
   used,
   pinned,
   shared,
-  onPin,
-  onTags,
-  onInsert,
-  onOpen,
+  actions,
 }: {
   note: ReaderNote;
   paper: NotePaper | undefined;
   used: boolean;
   pinned: boolean;
-  shared?: string[];
-  onPin: () => void;
-  onTags: (tags: string[]) => void;
-  onInsert: () => void;
-  onOpen: () => void;
+  /** The words it shares with what is written. */
+  shared?: string;
+  actions: NoteActions;
 }) {
   const [whole, setWhole] = useState(false);
   const long = note.quote.length > 320;
@@ -317,15 +342,15 @@ function NoteCard({
         </blockquote>
       )}
       {note.text.trim() && <Markdown text={note.text} />}
-      {!!shared?.length && <p className="nbShared">Shares {shared.join(", ")}</p>}
+      {shared && <p className="nbShared">Shares {shared}</p>}
       <p className="nbWhere">
-        <button type="button" className="nbSource" onClick={onOpen} title={paper ? `Open “${paper.title}” at this passage` : "Open the paper"}>
+        <button type="button" className="nbSource" onClick={() => actions.onOpen(note)} title={paper ? `Open “${paper.title}” at this passage` : "Open the paper"}>
           {paper ? <MathText text={authorsAndYear(paper.authors.length ? paper.authors : [paper.title], paper.year)} /> : "Open the paper"}, p. {note.page_number}
         </button>
         {used && <span className="nbUsed">In this notebook</span>}
       </p>
       <footer>
-        <TagEditor tags={note.tags} onChange={onTags} quiet />
+        <TagEditor tags={note.tags} onChange={(tags) => actions.onTags(note, tags)} quiet />
         <span className="nbNoteActions">
           <button
             type="button"
@@ -333,18 +358,18 @@ function NoteCard({
             aria-pressed={pinned}
             aria-label={pinned ? "Unpin" : "Pin to this notebook"}
             title={pinned ? "Unpin" : "Pin to this notebook"}
-            onClick={onPin}
+            onClick={() => actions.onPin(note)}
           >
             <PinIcon />
           </button>
-          <button type="button" className="button small" onClick={onInsert} title="Put it where you are writing, or drag it there">
+          <button type="button" className="button small" onClick={() => actions.onInsert(note)} title="Put it where you are writing, or drag it there">
             Insert
           </button>
         </span>
       </footer>
     </article>
   );
-}
+});
 
 interface Named {
   byId: ReadonlyMap<string, NotePaper>;

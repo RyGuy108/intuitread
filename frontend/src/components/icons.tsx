@@ -357,3 +357,40 @@ export const NumbersIcon = (p: IconProps) => (
     <path d="M6.5 4h7M6.5 8h7M6.5 12h7M2.5 3l1-.5v3M2.4 7.1c.8-.9 2-.1 1.4.8L2.5 9.2h1.6M2.5 11h1.5l-.9 1c1.300 0 1.200 1.500-.6 1.300" />
   </Icon>
 );
+
+export const OutlineIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M2.5 3.5h11M5.5 8h8M8.5 12.5h5" />
+  </Icon>
+);
+
+export const PictureIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="2" y="2.75" width="12" height="10.5" rx="1.5" />
+    <circle cx="5.5" cy="6.25" r="1.1" />
+    <path d="m2.5 12 3.6-3.2 2.2 1.9 2.4-2.6 3 3.1" />
+  </Icon>
+);
+
+export const UndoIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M5.5 3 2.75 5.75 5.5 8.5" />
+    <path d="M2.75 5.75H9.5a3.5 3.5 0 0 1 0 7H6" />
+  </Icon>
+);
+
+export const RedoIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m10.5 3 2.75 2.75L10.5 8.5" />
+    <path d="M13.25 5.75H6.5a3.5 3.5 0 0 0 0 7H10" />
+  </Icon>
+);
+
+/** Find and replace, apart from the magnifier that finds notes. */
+export const FindIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M2 3.5h7M2 7h3.5M2 10.5h3" />
+    <circle cx="9.75" cy="9" r="2.9" />
+    <path d="m11.9 11.2 2.1 2.1" />
+  </Icon>
+);

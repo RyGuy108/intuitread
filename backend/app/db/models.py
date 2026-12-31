@@ -629,6 +629,16 @@ class NotebookPin(Owned, Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class NotebookImage(Owned, Base):
+    """A picture of the reader's own. The notebooks that show it have its id in their content."""
+
+    __tablename__ = "notebook_images"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    file_key: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class OutsideSource(Owned, Reference, Base):
     """An article, website or book that is cited in a notebook but is not in the library."""
 
