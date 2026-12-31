@@ -143,6 +143,9 @@ function entryParts(rawText: string, rawHtml: string, numeric: boolean | undefin
 
 const baseOf = (style: string) => addedStyles().find((added) => added.id === style)?.base ?? style;
 
+/** Letters that have no LaTeX command: not Latin, Greek or signs. */
+const OTHER_SCRIPTS = /[^\u0000-\u03ff\u1e00-\u2bff\ufb00-\ufb06]+/gu;
+
 /** arXiv's own form for a preprint: @misc with eprint and archivePrefix, which BibTeX styles read. */
 function arxivEntry(entry: string, paper: CitablePaper, dialect: "bibtex" | "biblatex"): string {
   const lines = entry
@@ -211,9 +214,22 @@ export async function loadFormatter(style?: string): Promise<Formatter> {
       return written.map(([, , html]) => safeReferenceHtml(html));
     },
     bibtex(paper, dialect) {
-      // Citation.js leaves "&" bare inside a group's name, which stops LaTeX: escape it.
-      const entry = one(paper)
+      // Citation.js escapes the formulas of a title, and drops the letters of other scripts. Both are
+      // kept out of its way, and put back in the entry.
+      const held: string[] = [];
+      const hold = (text: string) => `qzheld${held.push(text) - 1}zq`;
+      const safe = (text: string) => text.replace(OTHER_SCRIPTS, hold);
+      const entry = one({
+        ...paper,
+        cite_key: citeKey(paper),
+        title: safe(paper.title.replace(/\$[^$]+\$/g, hold)),
+        authors: paper.authors.map(safe),
+        venue: paper.venue && safe(paper.venue),
+        publisher: paper.publisher && safe(paper.publisher),
+      })
         .format(dialect)
+        .replace(/qzheld(\d+)zq/g, (_, index: string) => (held[Number(index)].startsWith("$") ? `{${held[Number(index)]}}` : held[Number(index)]))
+        // Citation.js leaves "&" bare inside a group's name, which stops LaTeX: escape it.
         .trim()
         // The address is in "url" already; repeating it here prints it twice.
         .replace(/^\s*howpublished\s*=.*\n/gm, "")

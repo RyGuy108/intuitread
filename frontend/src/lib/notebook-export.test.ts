@@ -62,7 +62,7 @@ describe("exports", () => {
 
   it("writes Markdown that reads back as it was", () => {
     const markdown = toMarkdown(source);
-    expect(markdown).toContain("# On \\*this\\*\n\n**Bold** and 2\\*3 [1, p. 4], Young [2]\n\n> exact \\<words\\> [1, p. 4]\n\n- one\n- two\n\n## References\n\n[1] ");
+    expect(markdown).toContain("# On \\*this\\*\n\n**Bold** and 2\\*3 [1, p. 4], Young [2]\n\n> “exact \\<words\\>” [1, p. 4]\n\n- one\n- two\n\n## References\n\n[1] ");
   });
 
   it("writes rich text with each citation linked to its work", () => {

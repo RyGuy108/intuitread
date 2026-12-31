@@ -8,6 +8,12 @@ import { findCaptions, missingLabels, type CaptionEntry } from "@/lib/gallery";
 import type { PaperObject } from "@/lib/objects";
 import type { PageSize } from "@/lib/pdf";
 import type { Block } from "@/lib/structure";
+import { useCitePrefs } from "@/lib/cite-prefs";
+import { citedFigure, pageOf, type CopiedPaper } from "@/lib/cited-copy";
+import { copyLater } from "@/lib/copy";
+import { fileName, pictureBytes, saveBlob } from "@/lib/save-file";
+import { Copy, Download } from "./icons";
+import { Menu } from "./menu";
 
 /**
  * Cut every figure and table out ahead of time, one after the other, in the Figures view's order,
@@ -43,6 +49,9 @@ interface GalleryProps {
   onKeep: (label: string) => void;
   /** Put a figure in the notebook. */
   onNotebook: (entry: CaptionEntry, crop: Crop) => void;
+  /** The paper they are from, to cite it with a copy. */
+  paper: CopiedPaper;
+  pageLabels: string[] | null;
 }
 
 /** Load the pictures in order and show each as it arrives: null for one that could not be cut out. */
@@ -80,7 +89,7 @@ function Reading() {
 }
 
 /** Every figure and table in the paper, as a grid that takes the place of the pages. */
-export function FiguresView({ doc, sizes, structure, onJump, onExplain, onAsk, onKeep, onNotebook, onBack }: GalleryProps & { onBack: () => void }) {
+export function FiguresView({ doc, sizes, structure, onJump, onExplain, onAsk, onKeep, onNotebook, paper, pageLabels, onBack }: GalleryProps & { onBack: () => void }) {
   const [filter, setFilter] = useState<"all" | "figure" | "table">("all");
   const entries = useMemo(() => (structure ? findCaptions(structure, sizes) : []), [structure, sizes]);
   const images = useCrops(doc, entries);
@@ -177,6 +186,7 @@ export function FiguresView({ doc, sizes, structure, onJump, onExplain, onAsk, o
                       <button className="textButton quiet" onClick={() => onNotebook(entry, images[index]!)}>
                         Add to notebook
                       </button>
+                      <FigureExport entry={entry} crop={images[index]!} paper={paper} pageLabels={pageLabels} />
                     </>
                   )}
                 </div>
@@ -187,6 +197,43 @@ export function FiguresView({ doc, sizes, structure, onJump, onExplain, onAsk, o
         </>
       )}
     </section>
+  );
+}
+
+/** A figure to use outside the app, as a picture or together with where it is from. */
+function FigureExport({ entry, crop, paper, pageLabels }: { entry: CaptionEntry; crop: Crop; paper: CopiedPaper; pageLabels: string[] | null }) {
+  const { style } = useCitePrefs();
+  const [said, setSaid] = useState<string | null>(null);
+  useEffect(() => {
+    if (!said) return;
+    const timer = setTimeout(() => setSaid(null), 1600);
+    return () => clearTimeout(timer);
+  }, [said]);
+  return (
+    <Menu
+      label={`Export ${entry.label}`}
+      align="end"
+      buttonClassName="textButton quiet"
+      button={<span aria-live="polite">{said ?? "Export"}</span>}
+      items={[
+        {
+          label: "Copy with citation",
+          hint: "The picture, its caption and the source",
+          icon: <Copy />,
+          onSelect: () =>
+            void copyLater(citedFigure(paper, style, { label: entry.label, caption: entry.caption, page: pageOf(paper, entry.page, pageLabels), src: crop.src, width: crop.width })).then(
+              () => setSaid("Copied"),
+              () => setSaid("Couldn’t copy"),
+            ),
+        },
+        {
+          label: "Download image",
+          hint: "A .png",
+          icon: <Download />,
+          onSelect: () => saveBlob(fileName(`${entry.label} ${paper.title}`, "png"), new Blob([pictureBytes(crop.src)], { type: "image/png" })),
+        },
+      ]}
+    />
   );
 }
 

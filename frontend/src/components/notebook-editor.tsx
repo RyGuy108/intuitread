@@ -10,29 +10,30 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { client, type Notebook, type NotebookSummary } from "@/lib/api";
 import { useCitePrefs } from "@/lib/cite-prefs";
 import { folderPath } from "@/lib/folder-path";
-import { citationsIn, citedSignature, formatCitations, NO_CITATIONS, workKey, type FormattedCitations } from "@/lib/notebook-citations";
+import { citationsIn, citedSignature, formatCitations, NO_CITATIONS, textOf, workKey, type FormattedCitations } from "@/lib/notebook-citations";
 import { noteClip, readClip, receiveClips, workOf, type Clip } from "@/lib/notebook-clips";
 import { handDraft } from "@/lib/notebook-draft";
 import { insertBlocks, insertClip, takeOver, writingAt } from "@/lib/notebook-edit";
 import { drawFigure } from "@/lib/notebook-figures";
+import { citedHtml, figureFiles, figureKey, imageKey, toHtml, toMarkdown, type NotebookExport } from "@/lib/notebook-export";
 import { Find } from "@/lib/notebook-find";
-import { addPicture, pastedPictures } from "@/lib/notebook-images";
-import { figureKey, toHtml, toMarkdown, type NotebookExport } from "@/lib/notebook-export";
+import { addPicture, pastedPictures, pictureToExport } from "@/lib/notebook-images";
 import { NOTHING_WRITTEN, type Writing } from "@/lib/notebook-notes";
 import { listsFromWord } from "@/lib/notebook-paste";
 import { forgetPlace, keepPlace, readPlace, scrollPlace, scrollToPlace, type NotebookPlace } from "@/lib/notebook-place";
-import { countWords, eachNode, notebookSchema, usedNotes, type FigureAttrs } from "@/lib/notebook-schema";
+import { citeCopiesAs, countWords, eachNode, notebookSchema, usedNotes, type FigureAttrs, type ImageAttrs } from "@/lib/notebook-schema";
 import { forgetWriting, lastSave, NotebookSaver, unsavedWriting, type SaveStatus } from "@/lib/notebook-saver";
 import { changeNotebook, folders as folderStore, libraryPapers, notebooks, outsideSources, refreshUses, setCurrentNotebook, usePins, useWorks } from "@/lib/notebook-store";
 import { NO_TRAIL, goToUse, placeOfUse, receiveUses, trailAt } from "@/lib/notebook-trail";
 import { followWriting, showNotebook } from "@/lib/notebook-windows";
 import { notebookPassageHref } from "@/lib/passage-link";
 import { folderQuestion } from "@/lib/research-topic";
-import { fileName, saveFile } from "@/lib/save-file";
+import { copyLater } from "@/lib/copy";
+import { fileName, pictureBytes, saveBlob, saveFile, zipOf } from "@/lib/save-file";
 import { isAlone, leaveTo } from "@/lib/windows";
-import { useFormatter, useCopy, StyleSelect } from "./cite-tools";
+import { useFormatter, StyleSelect } from "./cite-tools";
 import { Dialog } from "./dialog";
-import { Copy, DocIcon, Download, FolderIcon, More, OutlineIcon, Search, SidebarRight, Trash } from "./icons";
+import { ChevronDown, Copy, DocIcon, Download, FolderIcon, More, OutlineIcon, QuoteIcon, Search, SidebarRight, Trash } from "./icons";
 import { laterComponent } from "@/lib/later";
 import { Menu, type MenuItem } from "./menu";
 import { CiteMenu } from "./notebook-cite-menu";
@@ -46,6 +47,7 @@ import { Toolbar } from "./notebook-toolbar";
 import { TrailPanel } from "./notebook-trail";
 import { RecordDialog } from "./notebook-record";
 import { OutsideSourceDialog } from "./outside-source";
+import { ReferenceList } from "./reference-list";
 import { ResearchQuestion } from "./research-question";
 
 const EquationBuilder = laterComponent(() => import("./equation-builder").then((code) => code.EquationBuilder));
@@ -216,6 +218,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
   // The writing that a record is being made of.
   const [recording, setRecording] = useState<JSONContent | null>(null);
   const [moving, setMoving] = useState(false);
+  const [listing, setListing] = useState(false);
   const [finding, setFinding] = useState(false);
   const [outlined, setOutlined] = useState(layout === "page" && !!left.outline);
   const [folded, setFolded] = useState(left.folded ?? false);
@@ -598,6 +601,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
       return NO_CITATIONS; // the plain form shows instead
     }
   }, [sig, works, format, prefs.style]);
+  useEffect(() => citeCopiesAs((attrs) => textOf(citedHtml({ cites, works }, { ...attrs, sourceId: attrs.sourceId ?? null }))), [cites, works]);
+  const listed = useMemo(() => cites.references.map(({ paper }) => paper), [cites]);
   const cited = useMemo(() => new Set(citationsIn(sig.doc).map(workKey)), [sig]);
   const view = useMemo(() => ({ cites, works, onOpen, onTrail: (at: number) => showAt(at, true) }), [cites, works, onOpen, showAt]);
   const question = folderQuestion(folders ?? [], notebook.folder_id)?.text ?? "";
@@ -612,45 +617,95 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
     setFolded(false);
   }
 
-  async function exported(pictures: boolean): Promise<NotebookExport> {
-    const doc = editor!.getJSON();
+  /** The writing to export, or the selected part of it, whose citations read as they do in the whole. */
+  async function exported(pictures: boolean, selected = false): Promise<NotebookExport> {
+    const whole = editor!.getJSON();
+    const doc = selected ? { type: "doc", content: (editor!.state.selection.content().content.toJSON() as JSONContent[] | null) ?? [] } : whole;
     const drawn: NotebookExport["pictures"] extends ReadonlyMap<infer K, infer V> ? Map<K, V> : never = new Map();
     if (pictures) {
       for (const node of eachNode(doc)) {
+        if (node.type === "image") {
+          const attrs = node.attrs as ImageAttrs;
+          const picture = drawn.has(imageKey(attrs)) ? null : await pictureToExport(attrs.imageId).catch(() => null);
+          if (picture) drawn.set(imageKey(attrs), picture);
+        }
         if (node.type !== "figure") continue;
         const attrs = node.attrs as FigureAttrs;
         const picture = await drawFigure(attrs).catch(() => null);
         if (picture) drawn.set(figureKey(attrs), picture);
       }
     }
-    return { title: title.trim(), doc, cites: format ? formatCitations(citationsIn(doc), works, format, prefs.style) : cites, works, pictures: drawn };
+    const written = format ? formatCitations(citationsIn(whole), works, format, prefs.style) : cites;
+    const used = new Set(citationsIn(doc).map(workKey));
+    return {
+      title: selected ? "" : title.trim(),
+      doc,
+      cites: selected ? { ...written, references: written.references.filter(({ key }) => used.has(key)) } : written,
+      works,
+      pictures: drawn,
+    };
   }
 
-  const [copied, copy] = useCopy();
-  async function download(kind: "word" | "markdown") {
-    setBusy(kind === "word" ? "Making the Word document…" : "Making the file…");
+  const [said, setSaid] = useState<string | null>(null);
+  const sayUntil = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (sayUntil.current && clearTimeout(sayUntil.current)), []);
+  function say(words: string, ms: number) {
+    setSaid(words);
+    if (sayUntil.current) clearTimeout(sayUntil.current);
+    sayUntil.current = setTimeout(() => setSaid(null), ms);
+  }
+  /** Runs an export, saying what is being made. */
+  async function make(what: string, work: () => Promise<unknown>) {
+    setBusy(what);
+    setSaid(null);
     try {
-      const what = await exported(kind === "word");
-      const name = title.trim() || "Notebook";
-      if (kind === "markdown") saveFile(fileName(name, "md"), toMarkdown(what), "text/markdown");
-      else await saveWord(what, name);
+      await work();
     } catch (caught) {
       report(caught);
     } finally {
       setBusy(null);
     }
   }
-  async function copyAll() {
-    setBusy("Copying…");
-    try {
+  const named = (extension: string) => fileName(title.trim() || "Notebook", extension);
+  const files = (images: Iterable<{ path: string; src: string }>) => Object.fromEntries([...images].map(({ path, src }) => [path, pictureBytes(src)]));
+
+  const downloadWord = () =>
+    make("Making the Word document…", async () => {
+      await saveWord(await exported(true), title.trim() || "Notebook");
+    });
+  const downloadLatex = () =>
+    make("Making the LaTeX files…", async () => {
+      if (!format) throw new Error("The citation tools are still loading. Try again in a moment.");
+      const { toLatex } = await import("@/lib/notebook-latex");
+      const project = toLatex(await exported(true), format, prefs.style);
+      saveBlob(named("zip"), await zipOf({ ...project.files, ...files(project.images) }));
+      if (project.needsXeLatex) say("Downloaded. It has letters that need XeLaTeX: in Overleaf, choose it under Menu, Compiler.", 15_000);
+    });
+  const downloadMarkdown = () =>
+    make("Making the Markdown file…", async () => {
       const what = await exported(true);
-      copy("all", toMarkdown(what), toHtml(what));
-    } catch (caught) {
-      report(caught);
-    } finally {
-      setBusy(null);
-    }
-  }
+      const images = figureFiles(what, "images");
+      const text = toMarkdown(what, { links: true, images });
+      if (images.size) saveBlob(named("zip"), await zipOf({ [named("md")]: text, ...files(images.values()) }));
+      else saveFile(named("md"), text, "text/markdown");
+    });
+  const printPdf = () =>
+    make("Laying out the pages…", async () => {
+      const { printDocument, printedMath } = await import("@/lib/print");
+      const what = await exported(true);
+      await printDocument(what.title || "Notebook", toHtml(what, printedMath));
+    });
+  const copyAs = (kind: "rich" | "latex" | "markdown", selected: boolean) =>
+    make("Copying…", async () => {
+      const making = async () => {
+        const what = await exported(kind === "rich", selected);
+        if (kind === "markdown") return { text: toMarkdown(what, { links: true }) };
+        if (kind === "latex") return { text: `${(await import("@/lib/notebook-latex")).latexBody(what, prefs.style).body}\n` };
+        return { text: toMarkdown(what), html: toHtml(what) };
+      };
+      await copyLater(making(), kind === "rich");
+      say(kind === "latex" ? "Copied as LaTeX. Its keys are those of the .bib file under References only." : "Copied. Paste it into your document.", 5000);
+    });
   async function checkDraft() {
     const what = await exported(false);
     await saver.flush();
@@ -663,11 +718,22 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
     go("/?view=drafts");
   }
 
-  const items: Array<MenuItem | "divider"> = [
-    { label: "Copy for Google Docs or Word", hint: "With citations, references and figures", icon: <Copy />, onSelect: () => void copyAll() },
-    { label: "Download as Word", icon: <Download />, onSelect: () => void download("word") },
-    { label: "Download as Markdown", icon: <Download />, onSelect: () => void download("markdown") },
+  const exports: Array<MenuItem | "divider"> = [
+    { label: "Word", hint: "A .docx, for Word or Google Docs", onSelect: () => void downloadWord() },
+    { label: "LaTeX", hint: "A .zip with the text, references and figures, for Overleaf", onSelect: () => void downloadLatex() },
+    { label: "Markdown", hint: "For Obsidian or Notion", onSelect: () => void downloadMarkdown() },
+    { label: "PDF", hint: "Opens the print window: choose Save as PDF", onSelect: () => void printPdf() },
     "divider",
+    { label: "Copy all", hint: "With citations and figures, to paste into Google Docs or Word", icon: <Copy />, onSelect: () => void copyAs("rich", false) },
+    {
+      label: "References only",
+      hint: "In your style, or as BibTeX or RIS",
+      icon: <QuoteIcon />,
+      disabled: !cites.references.length,
+      onSelect: () => setListing(true),
+    },
+  ];
+  const items: Array<MenuItem | "divider"> = [
     { label: "Record of how it was written", hint: "Sources, your notes and AI use, for an advisor", icon: <DocIcon />, onSelect: () => setRecording(editor!.getJSON()) },
     { label: "Check it against your papers", hint: "Fills in Check a draft, for you to start", icon: <Search />, onSelect: () => void checkDraft() },
     "divider",
@@ -793,7 +859,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
             <OutlineIcon />
           </button>
           <span className="nbStatus" role="status">
-            {copied ? "Copied. Paste it into your document." : (busy ?? SAID[status])}
+            {busy ?? said ?? SAID[status]}
           </span>
           {status === "failed" && (
             <button type="button" className="textButton" onClick={() => void saver.flush()}>
@@ -801,6 +867,23 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
             </button>
           )}
           <span className="nbWords">{words.toLocaleString("en-US")} words</span>
+          <Menu
+            label="Export this notebook"
+            buttonClassName={layout === "page" ? "button small" : "iconButton"}
+            title="Export"
+            button={
+              layout === "page" ? (
+                <>
+                  <Download /> Export <ChevronDown />
+                </>
+              ) : (
+                <Download />
+              )
+            }
+            align="end"
+            disabled={!!busy}
+            items={exports}
+          />
           {tools}
           {layout === "page" && (
             <button
@@ -951,6 +1034,10 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
             editor?.commands.focus();
             document.execCommand(cut ? "cut" : "copy");
           }}
+          onCopyAs={(kind) => {
+            setMenu(null);
+            void copyAs(kind, true);
+          }}
           onClose={() => setMenu(null)}
         />
       )}
@@ -985,6 +1072,11 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
             setSource(null);
           }}
         />
+      )}
+      {listing && (
+        <Dialog title={`References: ${title.trim() || "Untitled notebook"}`} className="referencesDialog" onClose={() => setListing(false)}>
+          <ReferenceList name={`${title.trim() || "Notebook"} references`} papers={listed} inOrder />
+        </Dialog>
       )}
       {moving && (
         <MoveDialog
@@ -1074,7 +1166,22 @@ function ChangedElsewhere({ onKeepBoth, onDrop, onError }: { onKeepBoth: () => P
 }
 
 /** On a right click on selected words. */
-function SelectionMenu({ x, y, onRelated, onCopy, onClose }: { x: number; y: number; onRelated: () => void; onCopy: (cut: boolean) => void; onClose: () => void }) {
+function SelectionMenu({
+  x,
+  y,
+  onRelated,
+  onCopy,
+  onCopyAs,
+  onClose,
+}: {
+  x: number;
+  y: number;
+  onRelated: () => void;
+  onCopy: (cut: boolean) => void;
+  /** For another app: `rich` is for Google Docs and Word. */
+  onCopyAs: (kind: "rich" | "latex" | "markdown") => void;
+  onClose: () => void;
+}) {
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     root.current?.querySelector("button")?.focus({ preventScroll: true });
@@ -1090,7 +1197,7 @@ function SelectionMenu({ x, y, onRelated, onCopy, onClose }: { x: number; y: num
     };
   }, [onClose]);
   return (
-    <div className="menuList nbContextMenu" role="menu" ref={root} style={{ left: Math.min(x, window.innerWidth - 230), top: Math.min(y, window.innerHeight - 130) }}>
+    <div className="menuList nbContextMenu" role="menu" ref={root} style={{ left: Math.min(x, window.innerWidth - 230), top: Math.min(y, window.innerHeight - 270) }}>
       <button type="button" role="menuitem" className="menuItem" onClick={onRelated}>
         <Search /> <span className="menuText">Find related thoughts</span>
       </button>
@@ -1101,18 +1208,25 @@ function SelectionMenu({ x, y, onRelated, onCopy, onClose }: { x: number; y: num
       <button type="button" role="menuitem" className="menuItem" onClick={() => onCopy(false)}>
         <Copy /> <span className="menuText">Copy</span>
       </button>
+      <div className="menuSeparator" role="separator" />
+      {(
+        [
+          ["rich", "Copy with citations"],
+          ["latex", "Copy as LaTeX"],
+          ["markdown", "Copy as Markdown"],
+        ] as const
+      ).map(([kind, label]) => (
+        <button key={kind} type="button" role="menuitem" className="menuItem" onClick={() => onCopyAs(kind)}>
+          <QuoteIcon /> <span className="menuText">{label}</span>
+        </button>
+      ))}
     </div>
   );
 }
 
 async function saveWord(what: NotebookExport, name: string): Promise<void> {
   const { toWord } = await import("@/lib/notebook-word");
-  const url = URL.createObjectURL(await toWord(what));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName(name, "docx");
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  saveBlob(fileName(name, "docx"), await toWord(what));
 }
 
 function LinkDialog({ editor, onClose }: { editor: Editor; onClose: () => void }) {

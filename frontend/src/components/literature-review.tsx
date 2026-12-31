@@ -33,17 +33,21 @@ import { SOURCE_NAMES, listNames } from "@/lib/search-gaps";
 import { useOnReturn } from "@/lib/use-on-return";
 import { keepTyped, useTyped } from "@/lib/typed";
 import { Adding } from "./adding";
-import { ArrowLeft, Check, ChevronDown, Close, Download, PeopleIcon, Plus, Search } from "./icons";
+import { ArrowLeft, Check, ChevronDown, Close, Download, PeopleIcon, Plus, QuoteIcon, Search } from "./icons";
+import { Dialog } from "./dialog";
 import { ConfirmButton } from "./inline-controls";
 import { AskButton, CHAT_COVERS, ListChat, WithListChat } from "./list-chat";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
 import { Byline, RecordTitle } from "./paper-record";
+import { ReferenceList } from "./reference-list";
 import { SearchGaps, SearchSteps, ServiceList } from "./search-progress";
 import { TeamNotesLinks } from "./team-notes";
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 const NUMBER = new Intl.NumberFormat();
+
+const listedPaper = (paper: ReviewPaper) => ({ ...paper, source_url: paper.url, created_at: "" });
 
 const DEPTHS: Record<ReviewDepth, { label: string; hint: string }> = {
   quick: { label: "Quick", hint: "About 90 abstracts, a minute or two" },
@@ -358,6 +362,7 @@ export function ReviewDetail({
   const [review, setReview] = useState<Review | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [band, setBand] = useState<Band>("relevant");
+  const [listing, setListing] = useState(false);
   const [grouping, setGrouping] = useState<Grouping>("relevance");
   const [query, setQuery] = useState("");
   const [theme, setTheme] = useState<string | null>(null);
@@ -596,6 +601,11 @@ export function ReviewDetail({
       }
     >
     <div className="mapsPage">
+      {listing && (
+        <Dialog title={`References: ${exported}`} className="referencesDialog" onClose={() => setListing(false)}>
+          <ReferenceList name={review.question} papers={papers.filter((p) => (counts.kept ? p.decision === "keep" : bandOf(p) === "relevant")).map(listedPaper)} />
+        </Dialog>
+      )}
       <header className="pageHeader reviewHeader">
         <button className="iconButton" onClick={onBack} aria-label="Back to literature review" title="Back to all searches">
           <ArrowLeft />
@@ -627,6 +637,7 @@ export function ReviewDetail({
               </>
             }
             items={[
+              { label: "Reference list", hint: `${exported}, in any style`, icon: <QuoteIcon />, onSelect: () => setListing(true) },
               { label: "BibTeX", hint: exported, onSelect: () => download("bib", "kept") },
               { label: "RIS", hint: `${exported}, for Zotero, EndNote or Mendeley`, onSelect: () => download("ris", "kept") },
               { label: "CSV", hint: `${exported}, with ratings and notes`, onSelect: () => download("csv", "kept") },

@@ -1667,6 +1667,8 @@ export function Reader({ paperId }: { paperId: string }) {
         />
         {figuresOpen && (
           <FiguresView
+            paper={paper}
+            pageLabels={pageLabels}
             doc={doc?.pdf ?? null}
             sizes={doc?.sizes ?? []}
             structure={structure}
@@ -1823,6 +1825,7 @@ export function Reader({ paperId }: { paperId: string }) {
         {panelShown && !notebookOpen && (
         <SharingProvider value={sharing}>
         <SidePanel
+          pageLabels={pageLabels}
           kept={
             kept && doc && (
               <KeptObject
@@ -2033,9 +2036,9 @@ export function Reader({ paperId }: { paperId: string }) {
             aria-haspopup="menu"
             aria-expanded={selectionCite}
             onClick={() => setSelectionCite((open) => !open)}
-            title="Copy a citation for this passage, with its page"
+            title="Copy this passage with its citation, or only the citation"
           >
-            Cite
+            Copy or cite
           </button>
           <button
             className="menuButton"
