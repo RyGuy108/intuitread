@@ -620,7 +620,7 @@ export function Reader({ paperId }: { paperId: string }) {
       setPendingPage(null);
     });
     return () => cancelAnimationFrame(frame);
-  }, [doc, pendingPage, figuresOpen, arrival]);
+  }, [doc, pendingPage, figuresOpen, arrival, alone]);
 
   // Deleting shows an Undo in the Notes tab for a few seconds, which re-creates the item.
   const [undo, setUndo] = useState<{ label: string; run: () => void } | null>(null);

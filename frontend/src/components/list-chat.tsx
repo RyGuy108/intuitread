@@ -40,14 +40,6 @@ export const CHAT_COVERS = "(max-width: 960px)";
 const paperName = (paper?: ChatPaper) =>
   paper ? authorsAndYear(paper.authors, paper.year) : "A paper no longer in this folder";
 
-/** Said where a chat introduces itself. */
-const CAN_CHANGE =
-  "You can also tell it what to do: make and sort folders, build and reorder reading maps, find and add papers, delete papers, or mark them read. It does it right away, and you can undo it.";
-
-/** The same for the chat about the whole library, which is there to get things done. */
-const DOES_THINGS =
-  "It does things for you, like making and sorting folders, building and reordering reading maps, finding and adding papers, deleting papers, and marking them read. It does it right away, and you can undo it.";
-
 /** The button in a page's header that opens and closes the chat beside it. */
 export function AskButton({ open, onToggle, label = "Ask AI" }: { open: boolean; onToggle: () => void; label?: string }) {
   return (
@@ -88,9 +80,8 @@ export function WithListChat({
 }
 
 /**
- * Questions about the papers in one literature review, reading map or folder, or about the whole
- * library, and requests to change something there. In a folder the papers themselves are read, so
- * its answers link to passages inside them.
+ * Questions about the papers in one literature review, reading map or folder. In a folder the
+ * papers themselves are read, so its answers link to passages inside them.
  */
 export function ListChat({
   path,
@@ -109,8 +100,8 @@ export function ListChat({
   path: ListPath;
   open: boolean;
   papers: ChatPaper[];
-  /** What can be asked. Left out for the library's assistant, which says what it does instead. */
-  intro?: string;
+  /** What can be asked. */
+  intro: string;
   /** What of the papers the AI is given, said under the question box. */
   sees: string;
   starters: string[];
@@ -120,13 +111,13 @@ export function ListChat({
   passagesBack?: string;
   onShowPaper: (id: string) => void;
   onAdded: () => void;
-  /** The AI has changed something in the library, or that was undone. */
+  /** Something the AI once changed in the library was undone. */
   onChanged: () => void;
   onClose: () => void;
 }) {
   const [messages, setMessages] = useState<ListMessage[] | null>(null);
   const [question, setQuestion] = useState("");
-  const [asking, setAsking] = useState<{ question: string; text: string; searches: string[]; doing: string | null; organizing: boolean } | null>(null);
+  const [asking, setAsking] = useState<{ question: string; text: string; searches: string[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [references, setReferences] = useState<ReferencesOf | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -149,8 +140,7 @@ export function ListChat({
     };
   }, [path]);
 
-  // The library's assistant keeps nothing between requests worth renewing.
-  const renews = open && path !== "assistant" && (messages?.length ?? 0) > 0;
+  const renews = open && (messages?.length ?? 0) > 0;
   useEffect(() => {
     if (renews) return keepWhileReading(() => void client.keepListReady(path).catch(() => undefined));
   }, [renews, path]);
@@ -174,17 +164,15 @@ export function ListChat({
     following.current = true;
     setError(null);
     setQuestion("");
-    setAsking({ question: text.trim(), text: "", searches: [], doing: null, organizing: false });
+    setAsking({ question: text.trim(), text: "", searches: [] });
     try {
       const added = await client.askList(
         path,
         text.trim(),
         storedLevel(),
         (soFar) => setAsking((now) => now && { ...now, text: soFar }),
-        (searches) => setAsking((now) => now && { ...now, searches, doing: null }),
-        (doing) => setAsking((now) => now && { ...now, doing, organizing: true }),
+        (searches) => setAsking((now) => now && { ...now, searches }),
       );
-      if (added.some((message) => message.extra.changes?.done.length)) onChanged();
       setMessages((now) => [...(now ?? []), ...added]);
     } catch (caught) {
       setError((caught as Error).message);
@@ -224,7 +212,8 @@ export function ListChat({
   );
 
   const inside = passagesBack !== undefined;
-  const everything = path === "assistant";
+  // Nothing in an empty folder can be asked about. In a map or review, the AI can search for papers.
+  const nothingToAsk = inside && !papers.length;
   const citation = (source: PassageSource | undefined, label: React.ReactNode) => {
     if (!source) return label;
     return (
@@ -240,7 +229,7 @@ export function ListChat({
   return (
     <>
       <header className="listChatHead">
-        <h2>{inside ? "Ask this folder" : everything ? "AI assistant" : "Ask AI"}</h2>
+        <h2>{inside ? "Ask this folder" : "Ask AI"}</h2>
         <span className="headerSpacer" />
         {!!messages?.length && !asking && (
           <ConfirmButton
@@ -265,8 +254,7 @@ export function ListChat({
         {messages === null && <p className="hint">Loading…</p>}
         {empty && (
           <>
-            {intro && <p className="listChatIntro">{intro}</p>}
-            <p className="listChatIntro">{everything ? DOES_THINGS : CAN_CHANGE}</p>
+            <p className="listChatIntro">{intro}</p>
             <ul className="starters" aria-label="Things to start with">
               {starters.map((starter) => (
                 <li key={starter}>
@@ -329,8 +317,8 @@ export function ListChat({
                   />
                 )}
                 {(message.papers.length > 0 || !!message.extra.not_found?.length || !!message.extra.unchecked?.length) && (
-                  <section aria-label={everything ? "Papers not in your library" : "Papers not in this list"}>
-                    <h3>{everything ? "Not in your library" : "Not in this list"}</h3>
+                  <section aria-label="Papers not in this list">
+                    <h3>Not in this list</h3>
                     <SuggestedPapers
                       papers={message.papers}
                       notFound={message.extra.not_found}
@@ -373,15 +361,11 @@ export function ListChat({
                 ? inside
                   ? "Writing. The passages open once the answer is checked."
                   : "Writing. Quotes and suggested papers are checked at the end."
-                : asking.doing
-                  ? `${asking.doing}…`
                 : asking.searches.length
-                  ? inside && !asking.organizing
+                  ? inside
                     ? `Looking in the papers again, for ${asking.searches.join("; ")}…`
-                    : `${asking.organizing ? "" : "Not settled by this list. "}Searching for ${asking.searches.join("; ")}…`
-                  : everything
-                    ? "Working on it…"
-                    : `Looking through ${papers.length === 1 ? "1 paper" : `${papers.length} papers`}…`}
+                    : `Not settled by this list. Searching for ${asking.searches.join("; ")}…`
+                  : `Looking through ${papers.length === 1 ? "1 paper" : `${papers.length} papers`}…`}
             </p>
           </>
         )}
@@ -402,11 +386,12 @@ export function ListChat({
         <div className="composer">
           <textarea
             ref={box}
-            aria-label={everything ? "Say what to do" : "Ask about these papers, or say what to change"}
+            aria-label="Ask about these papers"
             rows={2}
             value={question}
             maxLength={4000}
-            placeholder={everything ? "Say what to do…" : "Ask, or say what to change…"}
+            placeholder="Ask a question…"
+            disabled={nothingToAsk}
             onChange={(event) => setQuestion(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey && !isComposing(event)) {

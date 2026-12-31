@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
@@ -110,7 +111,9 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await application.state.reviews.carry_on()
+        clearing = asyncio.create_task(application.state.deleted.clear_out_daily())
         yield
+        clearing.cancel()
         await application.state.answers.aclose()
         await application.state.prep.aclose()
         await application.state.details.aclose()

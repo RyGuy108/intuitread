@@ -146,7 +146,6 @@ DEEP_EFFORTS = ("xhigh", "max")
 OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "organize": {"type": "boolean"},
         "answer": {"type": "string"},
         "key_terms": {
             "type": "array",
@@ -206,21 +205,19 @@ OUTPUT_SCHEMA: dict[str, Any] = {
             },
         },
     },
-    "required": ["organize", "answer", "key_terms", "quotes", "papers", "points", "comparison"],
+    "required": ["answer", "key_terms", "quotes", "papers", "points", "comparison"],
     "additionalProperties": False,
 }
 
 # The chat about a list caches the list, not a paper, so it has a format of its own. `searches`
-# comes early: whether to look further is decided before a word of the answer is written. So is
-# whether this is a question at all (``organize``).
+# comes first: whether to look further is decided before a word of the answer is written.
 LIST_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "organize": {"type": "boolean"},
         "searches": {"type": "array", "items": {"type": "string"}},
         **{name: OUTPUT_SCHEMA["properties"][name] for name in ("answer", "quotes", "papers")},
     },
-    "required": ["organize", "searches", "answer", "quotes", "papers"],
+    "required": ["searches", "answer", "quotes", "papers"],
     "additionalProperties": False,
 }
 
@@ -229,11 +226,10 @@ LIST_SCHEMA: dict[str, Any] = {
 FOLDER_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "organize": {"type": "boolean"},
         "look_for": {"type": "array", "items": {"type": "string"}},
         "answer": {"type": "string"},
     },
-    "required": ["organize", "look_for", "answer"],
+    "required": ["look_for", "answer"],
     "additionalProperties": False,
 }
 
@@ -247,7 +243,7 @@ RIGHTED_SCHEMA: dict[str, Any] = {
 
 
 # The fields with which a reply can put the answer off.
-PUTS_OFF = ("organize", "searches", "look_for")
+PUTS_OFF = ("searches", "look_for")
 
 
 def answer_only(schema: dict[str, Any]) -> dict[str, Any]:
@@ -448,7 +444,6 @@ THEME_SCHEMA: dict[str, Any] = {
 
 
 class Output(BaseModel):
-    organize: bool = False
     answer: str
     key_terms: list[KeyTerm] = []
     quotes: list[str] = []
@@ -698,7 +693,7 @@ class HostedExplainer(ABC):
             light=at_once,
             on_text=request.on_text,
         )
-        return ChatDraft(organize=out.organize, answer=out.answer, quotes=out.quotes)
+        return ChatDraft(answer=out.answer, quotes=out.quotes)
 
     async def digest(self, paper: PaperContext, request: DigestRequest) -> str:
         question = Question(digest_instruction(request))
