@@ -135,6 +135,7 @@ export function OpenTabsRow({
   onSwitching: (switching: Switching) => void;
 }) {
   const entries = useEntries();
+  const loading = notebooks.use() === null;
   const titles = useMemo(() => new Map(entries.map((each) => [each.id, each.title])), [entries]);
   const offered = useMemo(() => inOrderOfUse(entries, open), [entries, open]);
   const ask = useRef(onSwitching);
@@ -172,7 +173,7 @@ export function OpenTabsRow({
       <button type="button" className="iconButton small" aria-label="Open a notebook or paper" title={`Open a notebook or paper (${commandKey()}+P)`} onClick={() => onSwitching("here")}>
         <Plus />
       </button>
-      {switching && <TabSwitcher entries={offered} beside={switching === "beside"} onOpen={onOpen} onNew={onNew} onClose={() => onSwitching(null)} />}
+      {switching && <TabSwitcher entries={offered} loading={loading} beside={switching === "beside"} onOpen={onOpen} onNew={onNew} onClose={() => onSwitching(null)} />}
     </div>
   );
 }

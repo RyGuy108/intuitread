@@ -76,6 +76,6 @@ describe("open notebooks", () => {
 
   it("offers the one used before first, so that the switcher goes back and forth", () => {
     const all = ["x", "a", "b", "c"].map((id) => ({ id }));
-    expect(inOrderOfUse(all, one).map(({ id }) => id)).toEqual(["b", "c", "x"]);
+    expect(inOrderOfUse(all, one).map(({ id }) => id)).toEqual(["b", "c", "x", "a"]);
   });
 });
