@@ -519,6 +519,10 @@ class NotebookOut(NotebookSummaryOut):
     content: dict[str, Any]
 
 
+class NotebookImageOut(ORM):
+    id: str
+
+
 class NotebookUseOut(ORM):
     """A place in a notebook where something from a paper is used."""
 

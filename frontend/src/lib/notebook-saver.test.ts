@@ -63,6 +63,17 @@ describe("NotebookSaver", () => {
     expect(unsavedWriting("n")?.content).toEqual(doc("mine"));
   });
 
+  it("stops when the notebook was deleted elsewhere", async () => {
+    const send = vi.fn(async () => {
+      throw new ApiError("notebook not found", 404);
+    });
+    const saving = saver(send);
+    saving.change(() => doc("mine"));
+    await vi.runAllTimersAsync();
+    expect(status.at(-1)).toBe("deleted");
+    expect(unsavedWriting("n")?.content).toEqual(doc("mine"));
+  });
+
   it("goes on when the version saved elsewhere is the same writing", async () => {
     const send = vi.fn().mockRejectedValueOnce(new ApiError("changed", 409)).mockResolvedValue({ revision: 6, words: 1 });
     const saving = new NotebookSaver("n", 1, (now) => status.push(now), send, async () => ({ content: doc("same"), revision: 5 }));

@@ -11,8 +11,9 @@ from sqlalchemy import String, cast, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.ai.base import Task
-from app.api.deps import ImporterDep, SessionDep, WebPagesDep, load_paper
+from app.api.deps import ImporterDep, SessionDep, StorageDep, WebPagesDep, load_paper
 from app.api.details import correct_details, find_details
+from app.api.routes.notebook_images import discard_unused
 from app.api.schemas import (
     AIUseOut,
     NotebookAIUseOut,
@@ -41,7 +42,7 @@ from app.db.models import (
     OutsideSource,
 )
 from app.services.link_parser import LinkKind, UnsupportedLinkError, parse_link
-from app.services.notebooks import cited_papers, excerpt_of, plain_text, uses_of
+from app.services.notebooks import cited_papers, excerpt_of, own_pictures, plain_text, uses_of
 from app.services.pdf_fetcher import PdfDownloadError
 from app.services.web_page import InvalidWebAddressError, WebPageReader, web_address
 
@@ -311,9 +312,12 @@ async def unpin_note(notebook_id: str, note_id: str, session: SessionDep) -> Pin
 
 
 @router.delete("/notebooks/{notebook_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_notebook(notebook_id: str, session: SessionDep) -> Response:
-    await session.delete(await _load(session, notebook_id))
+async def delete_notebook(notebook_id: str, session: SessionDep, storage: StorageDep) -> Response:
+    notebook = await _load(session, notebook_id)
+    pictures = own_pictures(notebook.content)
+    await session.delete(notebook)
     await session.commit()
+    await discard_unused(session, storage, pictures)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

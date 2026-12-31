@@ -1,5 +1,6 @@
 import type { Editor, JSONContent } from "@tiptap/core";
 import { Fragment, Slice } from "@tiptap/pm/model";
+import { Selection } from "@tiptap/pm/state";
 import { dropPoint } from "@tiptap/pm/transform";
 
 import { clipNodes, type Clip } from "./notebook-clips";
@@ -10,42 +11,42 @@ type Papers = ReadonlyArray<{ id: string; title: string }>;
 /** Puts a clip where it was dropped, or else where the writer is. */
 export function insertClip(editor: Editor, clip: Clip, papers: Papers, at?: number): void {
   const nodes = clipNodes(clip, papers);
-  const { doc, selection } = editor.state;
-  if (clip.type === "citation") {
-    insertInline(editor, nodes, at ?? selection.to);
-    return;
-  }
-  let from = at === undefined ? null : dropPoint(doc, at, new Slice(Fragment.from(nodes.map((node) => editor.schema.nodeFromJSON(node))), 0, 0));
+  if (clip.type === "citation") insertInline(editor, nodes, at ?? editor.state.selection.to);
+  else insertBlocks(editor, nodes, at ?? editor.state.selection.to, { dropped: at !== undefined });
+}
+
+/**
+ * Puts blocks of their own into the writing: after the paragraph at `at` or, when they were
+ * `dropped` there, before or after it, whichever is nearer. An empty paragraph gives way to them.
+ * The caret goes on after them, unless it is to `stay` where it is.
+ */
+export function insertBlocks(editor: Editor, nodes: JSONContent[], at: number, { dropped = false, stay = false } = {}): void {
+  const { doc } = editor.state;
+  const blocks = nodes.map((node) => editor.schema.nodeFromJSON(node));
+  let from = dropped ? dropPoint(doc, at, new Slice(Fragment.from(blocks), 0, 0)) : null;
   let to = from;
-  if (at !== undefined) {
-    // Dropped on an empty line, it takes that line.
-    const $at = doc.resolve(at);
-    if ($at.depth === 1 && $at.parent.isTextblock && !$at.parent.content.size) {
-      from = $at.before(1);
-      to = $at.after(1);
-    }
-  }
-  if (from === null) {
-    // After the paragraph being written, or in its place while it is empty.
-    const $at = at === undefined ? selection.$to : doc.resolve(at);
-    if ($at.depth === 0) from = to = $at.pos;
+  const $at = doc.resolve(at);
+  const top = $at.depth ? $at.node(1) : null;
+  if (dropped && $at.depth === 1 && top!.isTextblock && !top!.content.size) {
+    from = $at.before(1);
+    to = $at.after(1);
+  } else if (from === null) {
+    if (!top) from = to = $at.pos;
     else {
-      const top = $at.node(1);
       to = $at.after(1);
       from = top.isTextblock && !top.content.size ? $at.before(1) : to;
     }
   }
-  const size = nodes.reduce((sum, node) => sum + editor.schema.nodeFromJSON(node).nodeSize, 0);
-  const end = from + size;
+  const end = from + blocks.reduce((sum, node) => sum + node.nodeSize, 0);
   // Somewhere to go on writing.
   const last = to! >= doc.content.size;
-  editor
-    .chain()
-    .insertContentAt({ from, to: to! }, last ? [...nodes, { type: "paragraph" }] : nodes)
-    .setTextSelection(Math.min(end + 1, end + (last ? 1 : 0) || end))
-    .scrollIntoView()
-    .focus()
-    .run();
+  const chain = editor.chain().insertContentAt({ from, to: to! }, last ? [...nodes, { type: "paragraph" }] : nodes, { updateSelection: false });
+  if (!stay)
+    chain
+      .command(({ tr }) => !!tr.setSelection(Selection.near(tr.doc.resolve(end))))
+      .scrollIntoView()
+      .focus();
+  chain.run();
 }
 
 /** Takes over a later version of the writing: only what differs, so the caret and the view stay. */

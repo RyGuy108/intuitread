@@ -1,12 +1,15 @@
 /**
- * What a notebook can hold. Besides ordinary writing there are three nodes that come from a paper:
+ * What a notebook can hold. Besides ordinary writing, and pictures of the writer's own (`image`),
+ * there are three nodes that come from a paper:
  * a `passage` (its exact words), a `figure` (drawn from the PDF) and a `citation`. Each keeps where
- * it came from, so that a click leads back to the very sentence. The server reads `paperId` and
- * `quote` from them (backend/app/services/notebooks.py).
+ * it came from, so that a click leads back to the very sentence. The server reads `paperId`,
+ * `quote` and `imageId` (backend/app/services/notebooks.py).
  */
 import { mergeAttributes, Node, type Extensions, type JSONContent } from "@tiptap/core";
 import { BlockMath, InlineMath } from "@tiptap/extension-mathematics";
-import { TableKit } from "@tiptap/extension-table";
+import { Subscript } from "@tiptap/extension-subscript";
+import { Superscript } from "@tiptap/extension-superscript";
+import { Table, TableKit } from "@tiptap/extension-table";
 import StarterKit from "@tiptap/starter-kit";
 import { InputRule } from "@tiptap/core";
 
@@ -76,6 +79,20 @@ export interface FigureAttrs {
   width: number | null;
   height: number | null;
   work: Work | null;
+  /** How much of the width of the writing it takes, in percent; null for its own size. */
+  size?: number | null;
+}
+
+/** A picture of the writer's own. The file is at /notebook-images/{imageId}. */
+export interface ImageAttrs {
+  imageId: string;
+  alt: string;
+  caption: string;
+  /** Its own size, in pixels. */
+  width: number | null;
+  height: number | null;
+  /** How much of the width of the writing it takes, in percent; null for its own size. */
+  size: number | null;
 }
 
 /** An attribute kept in the HTML that is copied, so that it survives being pasted. */
@@ -143,7 +160,7 @@ export const FigureNode = Node.create({
   atom: true,
   draggable: true,
   addAttributes: () =>
-    keptAll({ paperId: "", page: 1, label: "", caption: "", cut: null, width: null, height: null, work: null }),
+    keptAll({ paperId: "", page: 1, label: "", caption: "", cut: null, width: null, height: null, work: null, size: null }),
   parseHTML: () => [{ tag: "figure[data-paper-figure]" }],
   renderHTML: ({ node, HTMLAttributes }) => [
     "figure",
@@ -151,6 +168,26 @@ export const FigureNode = Node.create({
     [(node.attrs as FigureAttrs).label, (node.attrs as FigureAttrs).caption].filter(Boolean).join(": "),
   ],
   renderText: ({ node }) => [(node.attrs as FigureAttrs).label, plainCitation(node.attrs as FigureAttrs)].filter(Boolean).join(" "),
+});
+
+export const ImageNode = Node.create({
+  name: "image",
+  group: "block",
+  atom: true,
+  draggable: true,
+  addAttributes: () => keptAll({ imageId: "", alt: "", caption: "", width: null, height: null, size: null }),
+  parseHTML: () => [{ tag: "figure[data-own-picture]" }],
+  renderHTML: ({ node, HTMLAttributes }) => ["figure", mergeAttributes({ "data-own-picture": "" }, HTMLAttributes), (node.attrs as ImageAttrs).caption],
+  renderText: ({ node }) => (node.attrs as ImageAttrs).caption,
+});
+
+/** A table that can have a caption: null for none, "" for one that is still to be written. */
+export const CaptionedTable = Table.extend({
+  addAttributes() {
+    return { ...this.parent?.(), caption: kept("caption") };
+  },
+  // A caption from elsewhere would otherwise become a cell.
+  parseHTML: () => [{ tag: "table" }, { tag: "caption", ignore: true }],
 });
 
 const surname = (name: string) => name.replace(/[{}]/g, "").split(",")[0].trim().split(" ").at(-1) ?? name;
@@ -182,24 +219,31 @@ export interface SchemaParts {
   citation?: typeof Citation;
   passage?: typeof PassageNode;
   figure?: typeof FigureNode;
+  image?: typeof ImageNode;
+  table?: typeof CaptionedTable;
   onMath?: (latex: string, at: number, block: boolean) => void;
 }
 
 /** The editor's extensions. The app gives the paper nodes that draw themselves. */
-export function notebookSchema({ citation = Citation, passage = PassageNode, figure = FigureNode, onMath }: SchemaParts = {}): Extensions {
+export function notebookSchema({ citation = Citation, passage = PassageNode, figure = FigureNode, image = ImageNode, table = CaptionedTable, onMath }: SchemaParts = {}): Extensions {
   const katexOptions = { throwOnError: false };
   return [
     StarterKit.configure({
       heading: { levels: [1, 2, 3] },
       link: { openOnClick: false, defaultProtocol: "https" },
+      codeBlock: { enableTabIndentation: true, tabSize: 2 },
       dropcursor: { width: 2, color: "var(--accent)" },
     }),
-    TableKit.configure({ table: { resizable: false } }),
+    Superscript,
+    Subscript,
+    TableKit.configure({ table: false }),
+    table.configure({ resizable: false }),
     MathInline.configure({ katexOptions, onClick: (node, at) => onMath?.(node.attrs.latex as string, at, false) }),
     BlockMath.configure({ katexOptions, onClick: (node, at) => onMath?.(node.attrs.latex as string, at, true) }),
     citation,
     passage,
     figure,
+    image,
   ];
 }
 
