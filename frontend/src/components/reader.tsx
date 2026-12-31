@@ -36,8 +36,9 @@ import { noteClip, sendClip, workOf, writeClip, type Clip } from "@/lib/notebook
 import { figureOf, shareOpenPaper } from "@/lib/notebook-figures";
 import { paperIn } from "@/lib/notebook-tabs";
 import type { Cut } from "@/lib/notebook-schema";
+import { addToEnd } from "@/lib/notebook-append";
 import { notebookNow, rememberNotebook, useNotebookBeside } from "@/lib/notebook-beside";
-import { notebooks, refreshNotes, useNotebookUses } from "@/lib/notebook-store";
+import { libraryPapers, notebooks, refreshNotes, refreshUses, useNotebookUses } from "@/lib/notebook-store";
 import { goToUse, usesOfNote } from "@/lib/notebook-trail";
 import { sendClipElsewhere, useNotebookElsewhere } from "@/lib/notebook-windows";
 import { changeAddress, type PassageTarget } from "@/lib/passage-link";
@@ -84,6 +85,7 @@ import {
   PopOut,
   QuoteIcon,
   SidebarRight,
+  Search,
 } from "./icons";
 import { CiteTools, SelectionCite } from "./cite-tools";
 import { MathText } from "./math-text";
@@ -103,7 +105,6 @@ import {
   PanelRail,
   SidePanel,
   TABS,
-  type AskMode,
   type AskOptions,
   type ChatState,
   type FailedTurn,
@@ -118,6 +119,7 @@ import { READER_TOUR, READER_TOUR_NARROW, Tour } from "./tour";
 // Not on screen when a paper opens, so the paper doesn't wait for their code.
 const PaperDetailsDialog = laterComponent(() => import("./paper-details").then((code) => code.PaperDetailsDialog));
 const ModelSettingsDialog = laterComponent(() => import("./model-settings").then((code) => code.ModelSettingsDialog));
+const NotebookPicker = laterComponent(() => import("./notebook-picker").then((code) => code.NotebookPicker));
 const NotebookChoice = laterComponent(() => import("./notebook-choice").then((code) => code.NotebookChoice));
 const FiguresView = laterComponent(() => import("./gallery-panel").then((code) => code.FiguresView));
 const ShortcutsDialog = laterComponent(() => import("./shortcuts-dialog").then((code) => code.ShortcutsDialog));
@@ -251,7 +253,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
   const [mode, setMode] = useState<Mode>("select");
   const [level, setLevel] = useState<Level>(storedLevel);
   const [tab, setTab] = useState<Tab>(() => ([...TABS, "team"] as Tab[]).find((each) => each === returned?.tab) ?? "overview");
-  const [askMode, setAskMode] = useState<AskMode>(returned?.askMode === "cite" ? "cite" : "ask");
+  const [findText, setFindText] = useState("");
   const [figuresOpen, setFiguresOpen] = useState(returned?.figuresOpen ?? false);
   const [chat, setChat] = useState<ChatState>({ messages: [], queue: [], failed: [], images: {} });
   const [attached, setAttached] = useState<Attached | null>(null);
@@ -556,10 +558,10 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
   const inOtherWindow = useNotebookElsewhere();
   const allNotebooks = notebooks.use();
   const notebook = allNotebooks?.find((each) => each.id === (bookBeside ?? inOtherWindow)) ?? chosenNotebook;
-  const [sent, setSent] = useState<{ notebookId: string; title: string } | null>(null);
+  const [sent, setSent] = useState<{ notebookId: string; says: string; undo?: () => Promise<void> } | null>(null);
   useEffect(() => {
     if (!sent) return;
-    const timer = setTimeout(() => setSent(null), 5000);
+    const timer = setTimeout(() => setSent(null), 8000);
     return () => clearTimeout(timer);
   }, [sent]);
   /** Opens the notebook of this paper, or asks for one. One that has its own window comes forward instead. */
@@ -595,18 +597,31 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
     await (notebooks.now() ? undefined : notebooks.refresh());
     return notebook?.id ?? notebookNow(paperId, folderId)?.id ?? new Promise((done) => setChoosing({ done }));
   }, [notebook, paperId, folderId]);
-  /** Put something in the notebook, opening it beside the paper. */
+  /**
+   * Put something in the notebook. One that is beside the paper gets it where the writer is, and any
+   * other at its end: the reader stays with the paper and is told where it went.
+   */
   const addToNotebook = useCallback(
-    async (clip: Clip) => {
+    async (what: Clip | Clip[], another = false) => {
+      const clips = Array.isArray(what) ? what : [what];
       try {
-        const id = await whichNotebook();
-        if (!id) return;
-        if (!bookBeside && (await sendClipElsewhere(id, clip))) {
-          setSent({ notebookId: id, title: notebooks.now()?.find((each) => each.id === id)?.title || "your notebook" });
-          return;
+        const id = another ? await new Promise<string | null>((done) => setChoosing({ done })) : await whichNotebook();
+        if (!id || !clips.length) return;
+        if (id !== bookBeside) {
+          const says = `Added${clips.length > 1 ? ` ${clips.length} notes` : ""} to ${notebooks.now()?.find((each) => each.id === id)?.title || "your untitled notebook"}`;
+          if (await sendClipElsewhere(id, clips[0])) {
+            for (const clip of clips.slice(1)) await sendClipElsewhere(id, clip);
+            return setSent({ notebookId: id, says });
+          }
+          const added = await addToEnd(id, clips, libraryPapers.now() ?? []);
+          if (added) {
+            rememberNotebook(id, { paperId });
+            refreshUses();
+            return setSent({ notebookId: id, says, undo: added.undo });
+          }
         }
         rememberNotebook(id, { paperId });
-        sendClip(clip);
+        clips.forEach(sendClip);
         onNotebook(id, true);
       } catch (caught) {
         reportError(caught);
@@ -614,6 +629,31 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
     },
     [whichNotebook, bookBeside, onNotebook, paperId, reportError],
   );
+  const clipOf = useCallback(
+    (note: Highlight | MarginNote): Clip => {
+      const margin = "text" in note;
+      return noteClip({ quote: "", color: null, ...note, paper_id: paperId, kind: margin ? "margin" : "highlight", text: margin ? note.text : note.note } as unknown as ReaderNote, workOf(paper));
+    },
+    [paper, paperId],
+  );
+  /** Saves a margin note, and puts it in the notebook too when that is asked for. */
+  const createNote = async (page: number, y: number, text: string, tags: string[], toNotebook = false) => {
+    try {
+      const created = await client.createMarginNote(paperId, { page_number: page, y, text, tags });
+      setNotes((all) => [...all, created]);
+      if (toNotebook) void addToNotebook(clipOf(created));
+    } catch (caught) {
+      reportError(caught);
+      throw caught;
+    }
+  };
+  /** A note from the panel stands beside what the reader is looking at. */
+  const noteInView = (text: string, toNotebook: boolean) => {
+    const view = pagesRef.current?.getBoundingClientRect();
+    const row = pagesRef.current?.querySelector<HTMLElement>(`[data-page="${currentPage}"]`);
+    const y = view && row ? (view.top + view.height * 0.12 - row.getBoundingClientRect().top) / pageHeight(row) : 0;
+    return createNote(currentPage, Math.min(0.98, Math.max(0, y)), text, [], toNotebook);
+  };
   const addObject = (object: PaperObject) => {
     setPreview(null);
     void figureOf(paperId, object, workOf(paper), doc?.pdf).then((figure) => {
@@ -643,12 +683,17 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
       onAdd: ({ id, kind }) => {
         const found = kind === "margin" ? notes.find((note) => note.id === id) : highlights.find((each) => each.id === id);
         if (!found) return;
-        const text = "text" in found ? found.text : found.note;
-        void addToNotebook(noteClip({ quote: "", color: null, ...found, paper_id: paperId, kind, text } as unknown as ReaderNote, workOf(paper)));
+        void addToNotebook(clipOf(found));
       },
     }),
-    [notebook, highlights, notes, paper, paperId, uses, onNotebook, addToNotebook, whichNotebook, reportError],
+    [notebook, highlights, notes, paperId, uses, onNotebook, addToNotebook, clipOf, whichNotebook, reportError],
   );
+  /** Several notes at once, in the order of the pages. Those the notebook has already are left out. */
+  const addNotes = (chosen: Array<Highlight | MarginNote>) => {
+    const fresh = chosen.filter((note) => !usesOfNote(uses, { id: note.id, page: note.page_number, quote: "quote" in note ? note.quote : "" }).some((use) => use.notebook_id === notebook?.id));
+    if (fresh.length) void addToNotebook(fresh.map(clipOf));
+    else if (notebook) setSent({ notebookId: notebook.id, says: `All of them are in ${notebook.title || "your untitled notebook"} already` });
+  };
   /** The selected words with their place in the paper, for a drag, a copy or the notebook. */
   const passageOf = (segments: PageSegment[], text: string): Clip => ({
     type: "passage",
@@ -668,11 +713,10 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
     writeClip(data, passageOf(read.segments, read.text), read.text);
     return true;
   }
-  /** Open the Ask tab in a mode: a question or explanation, or Cite. */
-  const openAsk = useCallback((mode: AskMode) => {
-    setTab("ask");
+  /** Open the panel to ask, or to find the paper's own sentences. */
+  const openAsk = useCallback((where: "ask" | "find") => {
+    setTab(where);
     setCitation(null);
-    setAskMode(mode);
     setPanelOpen(true);
   }, [setPanelOpen]);
 
@@ -754,7 +798,6 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
         panelOpen,
         panelHidden,
         tab,
-        askMode,
         contentsOpen,
         figuresOpen,
         folds: folds.current,
@@ -765,7 +808,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
   const keepSoon = useCallback(() => {
     keepTimer.current ??= setTimeout(() => keepNow.current(), 300);
   }, []);
-  useEffect(keepSoon, [keepSoon, doc, scale, panelOpen, panelHidden, tab, askMode, contentsOpen, figuresOpen]);
+  useEffect(keepSoon, [keepSoon, doc, scale, panelOpen, panelHidden, tab, contentsOpen, figuresOpen]);
   useLayoutEffect(() => {
     const keep = () => keepNow.current();
     window.addEventListener("pagehide", keep);
@@ -1145,7 +1188,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
     snip: () => setMode("snip"),
     next: () => turnPage(1),
     previous: () => turnPage(-1),
-    find: () => openAsk("cite"),
+    find: () => openAsk("find"),
     cite: () => setCiteOpen((open) => !open),
     outline: () => setContentsOpen((open) => !open),
     figures: toggleFigures,
@@ -1164,6 +1207,11 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
         setCiteOpen(false);
         // Changing the mode takes away the snip menu's own listener before it hears of the key.
         setSnipChoice(null);
+      }
+      // The browser finds only in the pages that are drawn. Pressed again in the box, it is the browser's.
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "f" && !isTyping(event.target)) {
+        event.preventDefault();
+        return openAsk("find");
       }
       const id = shortcutOf(event);
       if (!id) return;
@@ -1618,6 +1666,15 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
         </div>
         <CreditMeter compact />
         <span className="barDivider" aria-hidden />
+        <button
+          className={`barButton findButton ${panelOpen && tab === "find" ? "on" : ""}`}
+          aria-pressed={panelOpen && tab === "find"}
+          onClick={() => (panelOpen && tab === "find" ? setPanelOpen(false) : openAsk("find"))}
+          title={withKey("Find a word, or the sentences that answer a question", "find")}
+        >
+          <Search />
+          <span>Find</span>
+        </button>
         <div className="citeRoot" ref={citeRef} data-tour="cite">
           <button
             className={`barButton ${citeOpen ? "on" : ""}`}
@@ -1651,18 +1708,33 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
           <GridIcon />
           <span>Figures</span>
         </button>
-        <button
-          className={`barButton ${bookBeside ? "on" : ""}`}
-          data-tour="notebook"
-          aria-pressed={!!bookBeside}
-          onClick={toggleNotebook}
-          // Text or a note can be dragged here while the notebook is closed.
-          onDragEnter={() => bookBeside || void openNotebook(true)}
-          title={withKey(bookBeside ? "Close the notebook" : "Write beside the paper", "notebook")}
-        >
-          <NotebookIcon />
-          <span>Notebook</span>
-        </button>
+        <div className="splitButton">
+          <button
+            className={`barButton ${bookBeside ? "on" : ""}`}
+            data-tour="notebook"
+            aria-pressed={!!bookBeside}
+            onClick={toggleNotebook}
+            // Text or a note can be dragged here while the notebook is closed.
+            onDragEnter={() => bookBeside || void openNotebook(true)}
+            title={withKey(bookBeside ? "Close the notebook" : notebook ? `Open “${notebook.title || "Untitled notebook"}” beside the paper` : "Write beside the paper", "notebook")}
+          >
+            <NotebookIcon />
+            <span>Notebook</span>
+          </button>
+          <NotebookPicker
+            folderId={folderId}
+            current={notebook?.id}
+            label="Choose another notebook"
+            className="iconButton small"
+            align="end"
+            onChoose={(id) => {
+              rememberNotebook(id, { paperId, folderId });
+              if (hasWindow(notebookWindow(id))) openNotebookWindow(id);
+              else onNotebook(id, false);
+            }}
+            onError={reportError}
+          />
+        </div>
         <button
           className={`barButton marginToggle ${layout.margin ? "on" : ""}`}
           aria-pressed={layout.margin}
@@ -1903,15 +1975,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
                   }}
                   onHighlightNote={updateHighlightNote}
                   onHighlightDelete={deleteHighlight}
-                  onNoteCreate={async (page, y, text, tags) => {
-                    try {
-                      const created = await client.createMarginNote(paper.id, { page_number: page, y, text, tags });
-                      setNotes((all) => [...all, created]);
-                    } catch (caught) {
-                      reportError(caught);
-                      throw caught;
-                    }
-                  }}
+                  onNoteCreate={createNote}
                   onNoteUpdate={updateNote}
                   onNoteDelete={deleteNote}
                 />
@@ -1971,8 +2035,11 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
           level={level}
           onLevel={setLevelEverywhere}
           onStatus={setStatus}
-          askMode={askMode}
-          onAskMode={setAskMode}
+          findText={findText}
+          onFindText={setFindText}
+          page={currentPage}
+          onCreateNote={noteInView}
+          onAddNotes={addNotes}
           code={{ repositories, onRepositories: setRepositories, onLinksChanged: loadRepositories, outline, search: codeSearch, onSearch: setCodeSearch }}
           citation={citation}
           onCitationClose={() => setCitation(null)}
@@ -2006,12 +2073,13 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
             if (passage.image) explainSnip({ ...passage, image: passage.image, label: passage.label ?? "Snipped region" });
             else explainText(passage.text, passage.page, passage.label ? "Found sentences" : "Selection");
           }}
-          onClearChat={() =>
-            void Promise.all([client.clearChat(paper.id), client.clearChat(paper.id, "cite")]).then(() => {
+          onClearChat={(what) =>
+            void client.clearChat(paper.id, what).then(() => {
+              if (what === "cite") return setChat((current) => ({ ...current, messages: current.messages.filter(({ kind }) => kind !== "cite") }));
               // Waiting questions go too; the one already on its way still lands.
               jobs.current = jobs.current.slice(0, 1);
               setChat((current) => ({
-                messages: [],
+                messages: current.messages.filter(({ kind }) => kind === "cite"),
                 queue: current.queue.slice(0, 1),
                 failed: [],
                 images: {},
@@ -2074,12 +2142,30 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
 
       {sent && (
         <div className="sentAway" role="status">
-          <span>Added to {sent.title}</span>
-          {hasWindow(notebookWindow(sent.notebookId)) && (
-            <button type="button" className="textButton" onClick={() => openNotebookWindow(sent.notebookId)}>
-              Show it
+          <span>{sent.says}</span>
+          {sent.undo && (
+            <button
+              type="button"
+              className="textButton"
+              onClick={() => {
+                setSent(null);
+                sent.undo!().then(refreshUses, () => setError("It couldn’t be taken back, as the notebook was changed since. Take it out there."));
+              }}
+            >
+              Undo
             </button>
           )}
+          <button
+            type="button"
+            className="textButton"
+            onClick={() => {
+              setSent(null);
+              if (hasWindow(notebookWindow(sent.notebookId))) openNotebookWindow(sent.notebookId);
+              else onNotebook(sent.notebookId, true);
+            }}
+          >
+            Open
+          </button>
         </div>
       )}
 
@@ -2200,6 +2286,15 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
                     setSelection(null);
                     openAsk("ask");
                     setPanelOpen(true);
+                  },
+                },
+                {
+                  label: "Add to another notebook…",
+                  hint: "Choose which, or start one",
+                  onSelect: () => {
+                    const clip = passageOf(selectionShown.segments, selectionShown.text);
+                    setSelection(null);
+                    void addToNotebook(clip, true);
                   },
                 },
                 ...(repositories.length > 0

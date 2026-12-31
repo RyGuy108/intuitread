@@ -42,7 +42,7 @@ export interface MarginNotesProps {
   starts: boolean;
   onStarted: () => void;
   onTeamNote: (note: SharedNote) => void;
-  onCreate: (page: number, y: number, text: string, tags: string[]) => Promise<void>;
+  onCreate: (page: number, y: number, text: string, tags: string[], toNotebook?: boolean) => Promise<void>;
   onUpdate: (note: MarginNote, text: string) => void;
   onDelete: (note: MarginNote) => void;
 }
@@ -78,11 +78,11 @@ export function MarginNotes({
     setDraftState(next);
   };
   /** Once, however often Save is pressed. A note that can't be saved stays open; the reader is told. */
-  async function create() {
+  async function create(toNotebook = false) {
     if (!draft?.text.trim() || saving.current) return;
     saving.current = true;
     try {
-      await onCreate(pageNumber, draft.y, draft.text, tags);
+      await onCreate(pageNumber, draft.y, draft.text, tags, toNotebook);
       setDraft(null);
       setTags([]);
     } catch {
@@ -309,7 +309,10 @@ export function MarginNotes({
             <button className="button small primary" disabled={!draft.text.trim()} onClick={() => void create()}>
               Save
             </button>
-            <button className="button small" onClick={() => setDraft(null)}>
+            <button className="button small" disabled={!draft.text.trim()} onClick={() => void create(true)} title="Save it here, and put it in your notebook with a link to this page">
+              Save to notebook too
+            </button>
+            <button className="textButton quiet" onClick={() => setDraft(null)}>
               Cancel
             </button>
           </div>

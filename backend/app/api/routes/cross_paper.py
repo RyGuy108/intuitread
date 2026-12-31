@@ -51,6 +51,7 @@ from app.services.cross_paper import (
     listed,
     load_openings,
 )
+from app.services.folders import family
 from app.services.library_search import PassageKind, Scope
 from app.services.passages import Found, find_passages, query_words
 
@@ -268,11 +269,11 @@ async def clear_folder_chat(folder_id: str, session: SessionDep) -> Response:
 
 
 async def _related(
-    session: AsyncSession, paper_id: str | None, text: str
+    session: AsyncSession, paper_id: str | None, text: str, scope: Scope
 ) -> tuple[list[Found], dict[str, Paper]]:
-    """The passages of all the papers but ``paper_id`` that share the most with the text."""
+    """The passages of the papers there, but ``paper_id``, that share the most with the text."""
     found = await find_passages(
-        session, text, Scope(), without=paper_id, max_chars=CONNECT_CHARS, only_close=True
+        session, text, scope, without=paper_id, max_chars=CONNECT_CHARS, only_close=True
     )
     papers = await session.scalars(select(Paper).where(Paper.id.in_({f.paper_id for f in found})))
     return found, {paper.id: paper for paper in papers}
@@ -297,18 +298,22 @@ def _passage(cited: Cited, papers: dict[str, Paper]) -> ConnectedPassage:
 async def nearby(paper_id: str, payload: ConnectIn, session: SessionDep) -> NearbyOut:
     """Passages of the other papers that share the most with the selected text. Uses no AI."""
     await load_paper(session, paper_id)
-    found, papers = await _related(session, paper_id, payload.text)
+    found, papers = await _related(session, paper_id, payload.text, Scope())
     others = await session.scalar(select(func.count(Paper.id)).where(Paper.id != paper_id))
     return NearbyOut(searched=others or 0, passages=await _best(session, found, papers))
 
 
 @router.post("/sources/find", response_model=NearbyOut)
 async def find_sources(payload: SourceSearchIn, session: SessionDep) -> NearbyOut:
-    """Passages of all the papers that share the most with a sentence the reader wrote, for them to
+    """Passages of the papers that share the most with a sentence the reader wrote, for them to
     cite. Their own notes are left out: those are no source. Uses no AI."""
-    found, papers = await _related(session, None, payload.text)
+    scope = Scope()
+    if payload.folder_id:
+        folders = list(await session.scalars(select(Folder)))
+        scope = Scope(folder_ids=list(family(folders, payload.folder_id)))
+    found, papers = await _related(session, None, payload.text, scope)
     found = [f for f in found if f.kind in (PassageKind.TEXT, PassageKind.HIGHLIGHT)]
-    count = await session.scalar(select(func.count(Paper.id)))
+    count = await session.scalar(select(func.count(Paper.id)).where(*scope.conditions()))
     return NearbyOut(searched=count or 0, passages=await _best(session, found, papers))
 
 
@@ -336,7 +341,7 @@ async def connect(
     """Which passages of the other papers define, support, contradict or add to the selected text,
     each with a sentence on how. One AI call, or none when no other paper shares its words."""
     paper = await load_paper(session, paper_id)
-    found, papers = await _related(session, paper_id, payload.text)
+    found, papers = await _related(session, paper_id, payload.text, Scope())
     # What the reader wrote on other papers is shown to them, but it is no evidence.
     found = [f for f in found if f.kind in (PassageKind.TEXT, PassageKind.HIGHLIGHT)]
     if not found:

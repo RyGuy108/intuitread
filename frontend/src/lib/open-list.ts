@@ -19,8 +19,9 @@ export interface EntryGroup {
 }
 
 /**
- * What can be opened from a folder, folder by folder: its own first, then the rest of its research.
- * With `all` the other folders follow, and what is in no folder. `more` is how many are left out.
+ * What can be opened from a folder, folder by folder: its own first, then those around it on the way
+ * up to the outermost one, then the rest of its research. Other research is no part of it. What is in
+ * no folder belongs with nothing, so from there `all` lists every folder; `more` is how many are left.
  */
 export function byFolders(entries: Entry[], folders: Folder[], folderId: string | null, all = false): { groups: EntryGroup[]; more: number } {
   const known = new Set(folders.map(({ id }) => id));
@@ -31,21 +32,27 @@ export function byFolders(entries: Entry[], folders: Folder[], folderId: string 
     inFolder.get(at)!.push(entry);
   }
   const own = folderId && known.has(folderId) ? folderId : null;
-  const order = new Set<string | null>([own, ...folderFamily(folders, own).map(({ id }) => id)]);
-  if (all) {
+  const up = folderPath(folders, own).reverse();
+  const order = new Set<string | null>([own, ...[...up, ...folderFamily(folders, own)].map(({ id }) => id)]);
+  if (all && !own) {
     const outermost = folders.filter(({ parent_id }) => !parent_id || !known.has(parent_id)).sort((a, b) => a.name.localeCompare(b.name));
     for (const each of outermost) for (const { id } of folderFamily(folders, each.id)) order.add(id);
-    order.add(null);
   }
   const groups = [...order].flatMap((id) => (inFolder.has(id) ? [{ path: folderPath(folders, id), entries: inFolder.get(id)! }] : []));
-  return { groups, more: entries.length - groups.reduce((sum, group) => sum + group.entries.length, 0) };
+  return { groups, more: own ? 0 : entries.length - groups.reduce((sum, group) => sum + group.entries.length, 0) };
+}
+
+/** What is in the same research as a folder. From no folder, everything is. */
+export function related<T>(all: T[], folderOf: (each: T) => string | null, folders: Folder[], folderId: string | null): T[] {
+  const family = new Set(folderFamily(folders, folderId).map(({ id }) => id));
+  return family.size ? all.filter((each) => family.has(folderOf(each) ?? "")) : all;
 }
 
 /**
- * Those with every word in their name, authors or folders: `here` in the same research, `elsewhere`
- * in the rest. The whole name comes first, then a name with what was typed in it.
+ * Those of the same research with every word in their name, authors or folders. The whole name comes
+ * first, then a name with what was typed in it.
  */
-export function findEntries(entries: Entry[], query: string, folders: Folder[], folderId: string | null): { here: Entry[]; elsewhere: Entry[] } {
+export function findEntries(entries: Entry[], query: string, folders: Folder[], folderId: string | null): Entry[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const typed = words.join(" ");
   const rank = (title: string) => (title.trim() === typed ? 0 : title.startsWith(typed) ? 1 : title.includes(typed) ? 2 : 3);
@@ -54,11 +61,9 @@ export function findEntries(entries: Entry[], query: string, folders: Folder[], 
     if (!places.has(id)) places.set(id, folderPath(folders, id).map(({ name }) => name).join(" ").toLowerCase());
     return places.get(id)!;
   };
-  const found = entries
+  return related(entries, (entry) => entry.folderId, folders, folderId)
     .map((entry) => ({ entry, title: entry.title.toLowerCase() }))
     .filter(({ entry, title }) => words.every((word) => title.includes(word) || entry.by.toLowerCase().includes(word) || placeOf(entry.folderId).includes(word)))
     .sort((a, b) => rank(a.title) - rank(b.title))
     .map(({ entry }) => entry);
-  const near = new Set(byFolders(found, folders, folderId).groups.flatMap((group) => group.entries));
-  return { here: found.filter((each) => near.has(each)), elsewhere: found.filter((each) => !near.has(each)) };
 }

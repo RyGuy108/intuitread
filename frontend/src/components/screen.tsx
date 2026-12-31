@@ -16,10 +16,10 @@ import { returnToTabs } from "@/lib/workspace";
 import { beWindow, BLOCKED, canOpenWindows, forgetWindow, hasWindow, isAlone, linkTarget, notebookWindow, openNotebookWindow, showPaper } from "@/lib/windows";
 
 import { FolderTrail } from "./folder-trail";
-import { ChevronLeft, Close, Columns, PopOut, Stack } from "./icons";
-import type { MenuItem } from "./menu";
+import { ChevronLeft, Close, Columns, ListIcon, PopOut, Stack } from "./icons";
 import { NotebookChoice } from "./notebook-choice";
-import type { EditorProps } from "./notebook-editor";
+import { NotedIn } from "./note-editor";
+import type { BarAction, EditorProps } from "./notebook-editor";
 import { NotebookExplorer } from "./notebook-explorer";
 import type { Place } from "./notebook-nodes";
 import { DropSides, OpenTabsRow, type Arrangement, type Switching } from "./open-tabs";
@@ -189,8 +189,10 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
   };
   const start = (title: string, beside: boolean) => void startNotebook(title, folderId).then((made) => openOne(made.id, beside), report);
   const { back, backLabel } = useMemo(() => readPassageTarget(address.toString()), [address]);
-  const home = paper ? back : folderId ? `/?folder=${folderId}` : "/";
-  const homeLabel = alone ? "Show the library" : paper ? backLabel : folderId ? "Back to its folder" : "Back to the library";
+  // A notebook leads back to where it was opened from, or else to its folder.
+  const known = !!paper || address.has("back");
+  const home = known ? back : folderId ? `/?folder=${folderId}` : "/?view=notebooks";
+  const homeLabel = alone ? "Show the library" : known ? backLabel : folderId ? "Back to its folder" : "Back to your notebooks";
   const close = (id: string) => {
     const next = closeTab(open, id);
     if (next) return view.includes(id) ? go(next, { instead: true }) : setOpen(next);
@@ -261,7 +263,7 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
     );
   }, [alone, home, homeLabel]);
   const closeOne = (id: string) => <CloseSide onClick={() => go(closeSide(open, id), { instead: true })} />;
-  const besideThis: MenuItem = { label: "Open something beside this", hint: "Another notebook, or a paper", icon: <Columns />, onSelect: () => setSwitching("beside") };
+  const besideThis: BarAction = { short: "Beside", label: "Open something beside this", hint: "Another notebook, or a paper", icon: <Columns />, onSelect: () => setSwitching("beside") };
 
   const list = (show: boolean) => {
     setListed(show);
@@ -271,7 +273,7 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
       // storage is blocked: not remembered
     }
   };
-  const allBeside: MenuItem = { label: "Show the list of notebooks", checked: listed, onSelect: () => list(!listed) };
+  const allBeside: BarAction = { short: "Notebooks", label: "Show the list of notebooks", icon: <ListIcon />, checked: listed, onSelect: () => list(!listed) };
 
   return (
     <div className={`screen ${alone ? "alone" : ""} ${open.tabs.length < 2 ? "single" : ""}`}>
@@ -321,17 +323,19 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
                 onClickCapture={(event) => follow(event, id)}
               >
                 {paperIn(id) ? (
-                  <PaperSide
-                    id={id}
-                    arrival={arrivals[id]}
-                    inUse={id === read}
-                    alone={alone}
-                    beside={second && (id === first ? second : first)}
-                    share={half ? (id === first ? split : 1 - split) : 1}
-                    lead={lead}
-                    closable={half && !alone}
-                    actions={steady}
-                  />
+                  <NotedIn.Provider value={folderOf(id)}>
+                    <PaperSide
+                      id={id}
+                      arrival={arrivals[id]}
+                      inUse={id === read}
+                      alone={alone}
+                      beside={second && (id === first ? second : first)}
+                      share={half ? (id === first ? split : 1 - split) : 1}
+                      lead={lead}
+                      closable={half && !alone}
+                      actions={steady}
+                    />
+                  </NotedIn.Provider>
                 ) : id === CHOOSE ? (
                   <div className="notebook pane">
                     <header className="nbBar">
@@ -372,7 +376,7 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
                         ? NONE
                         : [
                             ...(alone ? [] : [besideThis]),
-                            ...(canOpenWindows() ? [{ label: "Open in its own window", hint: "To write on another screen", icon: <PopOut />, onSelect: () => popOut(id) }] : []),
+                            ...(canOpenWindows() ? [{ short: "Window", label: "Open in its own window", hint: "To write on another screen", icon: <PopOut />, onSelect: () => popOut(id) }] : []),
                             ...(alone || paper ? [] : [allBeside]),
                           ]
                     }

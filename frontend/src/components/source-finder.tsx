@@ -14,11 +14,14 @@ import { SourceLink } from "./source-link";
 /** Passages of the reader's papers that are close to a sentence they wrote, to cite after it. */
 export function SourceFinder({
   claim,
+  folderId,
   onCite,
   onClose,
 }: {
   /** The sentence as it was when the search was asked for. */
   claim: string;
+  /** The folder of what is written: papers of other research are left out. */
+  folderId: string | null;
   /** Puts the citation in the writing. */
   onCite: (passage: ConnectedPassage) => Promise<void>;
   onClose: () => void;
@@ -29,14 +32,14 @@ export function SourceFinder({
 
   useEffect(() => {
     let stopped = false;
-    client.findSources(claimWords(claim) || claim).then(
+    client.findSources(claimWords(claim) || claim, folderId).then(
       (sources) => !stopped && setFound(sources),
       (caught: Error) => !stopped && setError(caught.message),
     );
     return () => {
       stopped = true;
     };
-  }, [claim]);
+  }, [claim, folderId]);
 
   async function cite(passage: ConnectedPassage) {
     setError(null);

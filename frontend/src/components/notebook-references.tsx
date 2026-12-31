@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 
 import { client, type OutsideSource, type WebLink } from "@/lib/api";
+import { folderPath } from "@/lib/folder-path";
 import { authorsAndYear } from "@/lib/format";
 import { folderTree } from "@/lib/notebook-notes";
 import { workKey, type CitedWork } from "@/lib/notebook-citations";
@@ -11,6 +12,7 @@ import { figureOf, paperObjects } from "@/lib/notebook-figures";
 import { plainCitation } from "@/lib/notebook-schema";
 import { folders as folderStore, libraryPapers, outsideSources, websites } from "@/lib/notebook-store";
 import type { PaperObject } from "@/lib/objects";
+import { related } from "@/lib/open-list";
 import { siteName } from "@/lib/web-links";
 
 import { Dialog } from "./dialog";
@@ -50,11 +52,13 @@ export function ReferencesPanel({
   const [removing, setRemoving] = useState<OutsideSource | null>(null);
   const [whole, setWhole] = useState(false);
 
+  const research = folderPath(folders ?? [], folderId)[0]?.name;
   const scoped = useMemo(() => {
     const inside = folderId ? folderTree(folderId, folders ?? []) : null;
-    // A search looks everywhere: what is wanted may be in another folder.
-    if (q.trim() || show === "all") return papers ?? [];
-    return (papers ?? []).filter((paper) => (show === "cited" ? cited.has(workKey({ paperId: paper.id })) : paper.folder_id && inside?.has(paper.folder_id)));
+    // A search looks in all of the research, up to its outermost folder.
+    const near = related(papers ?? [], (paper) => paper.folder_id, folders ?? [], folderId);
+    if (q.trim() || show === "all") return near;
+    return (show === "cited" ? (papers ?? []) : near).filter((paper) => (show === "cited" ? cited.has(workKey({ paperId: paper.id })) : paper.folder_id && inside?.has(paper.folder_id)));
   }, [papers, folders, folderId, show, q, cited]);
   const shownPapers = useMemo(() => findWorks(scoped, q), [scoped, q]);
   const shownSources = findWorks((sources ?? []).filter((source) => show !== "cited" || !!q.trim() || cited.has(workKey({ sourceId: source.id }))), q);
@@ -95,7 +99,7 @@ export function ReferencesPanel({
       <div className="nbRefHead">
         <select aria-label="Show" value={show} onChange={(event) => setShow(event.target.value as typeof show)}>
           {folderId && <option value="folder">This notebook’s folder</option>}
-          <option value="all">Whole library</option>
+          <option value="all">{research ? `All of ${research}` : "Whole library"}</option>
           <option value="cited">Cited in this notebook</option>
         </select>
         <button type="button" className="button small" onClick={() => setAdding({ query: "" })}>

@@ -9,8 +9,9 @@ import { pageChoice, typedPages, workKey, type CitedWork, type PageChoice } from
 import { citationNode, workOf } from "@/lib/notebook-clips";
 import { insertClip, insertInline, openCite } from "@/lib/notebook-edit";
 import { figureOf, paperObjects } from "@/lib/notebook-figures";
-import { libraryPapers, outsideSources } from "@/lib/notebook-store";
+import { folders as folderStore, libraryPapers, outsideSources } from "@/lib/notebook-store";
 import type { PaperObject } from "@/lib/objects";
+import { related } from "@/lib/open-list";
 
 import { withoutLabel } from "./gallery-panel";
 import { ArrowLeft, ArrowRight, Plus } from "./icons";
@@ -40,8 +41,10 @@ export function findWorks<T extends { title: string; authors: string[]; year: nu
 }
 
 /** Opens at "@": cite a paper or an outside source, or a page, figure, table or equation of a paper. */
-export function CiteMenu({ editor, onAddSource }: { editor: Editor; onAddSource: (query: string, at: { from: number; to: number }) => void }) {
-  const papers = libraryPapers.use();
+export function CiteMenu({ editor, folderId, onAddSource }: { editor: Editor; /** Papers of other research are not offered. */ folderId: string | null; onAddSource: (query: string, at: { from: number; to: number }) => void }) {
+  const allPapers = libraryPapers.use();
+  const folders = folderStore.use();
+  const papers = useMemo(() => related(allPapers ?? [], (paper) => paper.folder_id, folders ?? [], folderId), [allPapers, folders, folderId]);
   const sources = outsideSources.use();
   const open = useEditorState({ editor, selector: ({ editor }) => (editor.isFocused ? openCite(editor) : null) });
   const [dismissed, setDismissed] = useState<number | null>(null);
@@ -71,7 +74,7 @@ export function CiteMenu({ editor, onAddSource }: { editor: Editor; onAddSource:
       return [...pages, ...objects];
     }
     const all = [
-      ...(papers ?? []).map((paper) => ({ ...paper, paperId: paper.id as string | null, sourceId: null as string | null })),
+      ...papers.map((paper) => ({ ...paper, paperId: paper.id as string | null, sourceId: null as string | null })),
       ...(sources ?? []).map((source) => ({ ...source, paperId: null, sourceId: source.id })),
     ];
     const works = findWorks(all, query)

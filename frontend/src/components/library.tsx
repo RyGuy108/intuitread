@@ -5,19 +5,19 @@ import { openFeedback } from "@/lib/feedback";
 import { forgetHandedDraft, handedDraft } from "@/lib/notebook-draft";
 import { changeNotebook, notebooks, startNotebook } from "@/lib/notebook-store";
 import { useRouter, useSearchParams } from "next/navigation";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { fetchPdfAhead, loadViewerAhead, readyPaper, whenIdle } from "@/lib/ahead";
+import { fetchPdfAhead, loadViewerAhead, whenIdle } from "@/lib/ahead";
 import {
   client,
   type Account,
   type Connection,
-  exportUrl,
   folderExportUrl,
   READING_STATUS,
   type DraftCheckRequest,
   type DuplicateGroup,
   type Folder,
+  type NotebookSummary,
   type PaperSummary,
   type ReviewRequest,
   type ReadingStatus,
@@ -26,25 +26,30 @@ import {
   type WebLink,
 } from "@/lib/api";
 import { useAccount } from "@/lib/account";
-import { authorLine } from "@/lib/format";
+import { folderPath } from "@/lib/folder-path";
+import { relativeDay } from "@/lib/format";
 import { keepSame, rowsToReach, useGrowingList } from "@/lib/growing-list";
 import { laterComponent, loadTheRest } from "@/lib/later";
+import { setLibraryLayout, useLibraryLayout, type LibraryLayout } from "@/lib/library-layout";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 import { tourSeen } from "@/lib/tour";
 import { useOnReturn } from "@/lib/use-on-return";
 import { leftPlace, scrollWhenReady, takeLibraryScroll } from "@/lib/workspace";
-import { BLOCKED, canOpenWindows, openPaperWindow } from "@/lib/windows";
+import { BLOCKED, openPaperWindow } from "@/lib/windows";
 import { matchesWebLink, websiteCount } from "@/lib/web-links";
 import {
   ArrowRight,
   BookIcon,
   ChevronDown,
   ChipIcon,
+  ColumnsIcon,
   Close,
   DocIcon,
   Download,
   FolderIcon,
   GlobeIcon,
+  GridIcon,
+  ListIcon,
   FeedbackIcon,
   HelpIcon,
   MenuIcon,
@@ -63,6 +68,7 @@ import {
 import { AccountButton } from "./account-button";
 import { CreditMeter } from "./credits";
 import { DuplicatePapers } from "./duplicate-papers";
+import { LibraryColumns } from "./library-columns";
 import { LibraryCode } from "./library-code";
 import { OftenCitedPapers } from "./often-cited";
 import { FeatureLink } from "./feature-link";
@@ -74,16 +80,16 @@ import type { ReferencesOf } from "./references-dialog";
 import { FolderTopicDialog } from "./research-topic";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
-import { MySummary } from "./my-summary";
 import { NewFolderDialog } from "./new-folder-dialog";
 import type { TeamPopup } from "./team-dialogs";
 import { TeamFolderView, TeamList } from "./team-folder";
+import { PAPER_DRAG, PaperCard, PaperRow, startPaperDrag, useDrop, type Drops, type RowActions } from "./paper-list";
 import { paperCount, SelectAll, SelectionBar, usePaperSelection } from "./paper-selection";
 import { exportNotes } from "@/lib/export-notes";
 import { AskButton, ListChat, WithListChat } from "./list-chat";
 import { PastChanges } from "./past-changes";
 import { LIBRARY_TOUR, Tour } from "./tour";
-import { AddedAt, WhySavedForm } from "./why-saved";
+import { WhySavedForm } from "./why-saved";
 import { WebLinkDialog, WebLinkList, type WebLinkDraft } from "./web-links";
 
 // Not on screen when the page opens, so the page doesn't wait for their code.
@@ -93,12 +99,11 @@ const DraftCheckDetail = laterComponent(() => import("./draft-check").then((code
 const DraftChecksHome = laterComponent(() => import("./draft-check").then((code) => code.DraftChecksHome));
 const ReviewDetail = laterComponent(() => import("./literature-review").then((code) => code.ReviewDetail));
 const ReviewsHome = laterComponent(() => import("./literature-review").then((code) => code.ReviewsHome));
+const NotebooksHome = laterComponent(() => import("./notebooks-home").then((code) => code.NotebooksHome));
 const ZoteroImport = laterComponent(() => import("./zotero-import").then((code) => code.ZoteroImport));
 const ReferencesDialog = laterComponent(() => import("./references-dialog").then((code) => code.ReferencesDialog));
 const ConnectionsDialog = laterComponent(() => import("./connections-dialog").then((code) => code.ConnectionsDialog));
 const ModelSettingsDialog = laterComponent(() => import("./model-settings").then((code) => code.ModelSettingsDialog));
-
-const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
 type SortKey = "opened" | "added" | "title" | "year";
 const SORTS: Record<SortKey, string> = {
@@ -120,11 +125,19 @@ function compareBy(key: SortKey, a: PaperSummary, b: PaperSummary): number {
   return b.created_at.localeCompare(a.created_at);
 }
 
+const LAYOUTS: Array<[LibraryLayout, string, React.ReactNode]> = [
+  ["list", "List", <ListIcon key="list" />],
+  ["grid", "Grid", <GridIcon key="grid" />],
+  ["columns", "Columns", <ColumnsIcon key="columns" />],
+];
+
 const FOLDER_STARTERS = [
   "What do these papers agree on, and where do they disagree?",
   "What method does each paper use, and what does it assume?",
   "What limitations do the authors admit to?",
 ];
+
+const NO_NOTEBOOKS: NotebookSummary[] = [];
 
 export type View =
   | { kind: "all" }
@@ -133,6 +146,7 @@ export type View =
   | { kind: "teamFolder"; id: string; lists?: boolean; notes?: string }
   | { kind: "teamReview"; id: string }
   | { kind: "websites" }
+  | { kind: "notebooks" }
   | { kind: "reviews" }
   | { kind: "review"; id: string }
   | { kind: "drafts" }
@@ -154,6 +168,7 @@ function viewFromParams(params: URLSearchParams): View {
   if (view === "reviews") return { kind: "reviews" };
   if (view === "unfiled") return { kind: "unfiled" };
   if (view === "websites") return { kind: "websites" };
+  if (view === "notebooks") return { kind: "notebooks" };
   return { kind: "all" };
 }
 
@@ -163,6 +178,7 @@ function viewToQuery(view: View): string {
   if (view.kind === "teamReview") return `?team-review=${view.id}`;
   if (view.kind === "unfiled") return "?view=unfiled";
   if (view.kind === "websites") return "?view=websites";
+  if (view.kind === "notebooks") return "?view=notebooks";
   if (view.kind === "reviews") return "?view=reviews";
   if (view.kind === "review") return `?review=${view.id}`;
   if (view.kind === "drafts") return "?view=drafts";
@@ -200,6 +216,17 @@ export function Library() {
   // The search is kept in the address, so that coming back from a paper finds it again.
   const [query, setQueryState] = useState(() => params.get("q") ?? "");
   const addressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The folder around the open one that a search looks in instead. */
+  const [reach, setReach] = useState(() => params.get("in"));
+  function searchIn(id: string) {
+    const next = view.kind === "folder" && view.id !== id ? id : null;
+    setReach(next);
+    const address = new URLSearchParams(window.location.search);
+    if (next) address.set("in", next);
+    else address.delete("in");
+    window.history.replaceState(null, "", `/?${address}`);
+  }
+  const layout = useLibraryLayout();
   const setQuery = useCallback((next: string) => {
     setQueryState(next);
     if (addressTimer.current) clearTimeout(addressTimer.current);
@@ -215,7 +242,11 @@ export function Library() {
     }, 300);
   }
   useEffect(() => {
-    const onBack = () => setQuery(new URLSearchParams(window.location.search).get("q") ?? "");
+    const onBack = () => {
+      const address = new URLSearchParams(window.location.search);
+      setQuery(address.get("q") ?? "");
+      setReach(address.get("in"));
+    };
     window.addEventListener("popstate", onBack);
     return () => {
       window.removeEventListener("popstate", onBack);
@@ -284,6 +315,7 @@ export function Library() {
     (next: View) => {
       setRenaming(false);
       setQuery("");
+      setReach(null);
       setDrawer(null);
       setJustAdded([]);
       router.push(`/${viewToQuery(next)}`, { scroll: false });
@@ -426,12 +458,17 @@ export function Library() {
     [],
   );
 
+  const around = useMemo(() => (view.kind === "folder" ? folderPath(folders, view.id) : []), [folders, view]);
+  // What is listed: the page that is open, or while searching a folder around it.
+  const wider = query.trim() && around.some(({ id }) => id === reach) ? reach : null;
+  const within = useMemo((): View => (wider ? { kind: "folder", id: wider } : view), [wider, view]);
+
   // Search matches titles, authors, venue and why a paper was saved as you type; no round trip needed.
   const visible = useMemo(() => {
     let list = papers;
-    if (view.kind === "unfiled") list = papers.filter((p) => !p.folder_id);
-    if (view.kind === "folder") {
-      const inside = new Set([view.id, ...descendants(folders, view.id)]);
+    if (within.kind === "unfiled") list = papers.filter((p) => !p.folder_id);
+    if (within.kind === "folder") {
+      const inside = new Set([within.id, ...descendants(folders, within.id)]);
       list = papers.filter((p) => p.folder_id && inside.has(p.folder_id));
     }
     if (statusFilter) list = list.filter((p) => p.reading_status === statusFilter);
@@ -443,7 +480,7 @@ export function Library() {
       });
     }
     return [...list].sort((a, b) => compareBy(sort, a, b));
-  }, [folders, papers, view, sort, statusFilter, query]);
+  }, [folders, papers, within, sort, statusFilter, query]);
 
   /** The AI has changed the library from a chat. */
   const reload = () => {
@@ -459,40 +496,52 @@ export function Library() {
   }, [folders, papers, view]);
 
   const scope: SearchScope = {
-    folder_id: view.kind === "folder" ? view.id : undefined,
-    unfiled: view.kind === "unfiled" || undefined,
+    folder_id: within.kind === "folder" ? within.id : undefined,
+    unfiled: within.kind === "unfiled" || undefined,
     status: statusFilter ?? undefined,
   };
   const inside = useInsideSearch(query, scope);
   const insideCount = inside.results?.total_papers ?? 0;
   const libraryQuery = new URLSearchParams(viewToQuery(view));
   if (query.trim()) libraryQuery.set("q", query.trim());
+  if (wider) libraryQuery.set("in", wider);
 
   // Websites have no reading status, so picking one leaves them out.
   const visibleLinks = useMemo(() => {
     if (statusFilter && view.kind !== "websites") return [];
     let list = links;
-    if (view.kind === "unfiled") list = links.filter((l) => !l.folder_id);
-    if (view.kind === "folder") {
-      const inside = new Set([view.id, ...descendants(folders, view.id)]);
+    if (within.kind === "unfiled") list = links.filter((l) => !l.folder_id);
+    if (within.kind === "folder") {
+      const inside = new Set([within.id, ...descendants(folders, within.id)]);
       list = links.filter((l) => l.folder_id && inside.has(l.folder_id));
     }
     return query.trim() ? list.filter((l) => matchesWebLink(l, query)) : list;
-  }, [links, folders, view, statusFilter, query]);
+  }, [links, folders, view, within, statusFilter, query]);
   // All papers lists websites only when a search finds them; they have a page of their own.
   const linksHere = view.kind === "all" && !query.trim() ? [] : visibleLinks;
 
   // Like websites, notebooks have no reading status.
   const notebooksHere = useMemo(() => {
     if (statusFilter || !writing) return [];
-    return notebooksIn(writing, view.kind === "folder" ? [view.id, ...descendants(folders, view.id)] : view.kind === "unfiled" ? [null] : null, query);
-  }, [writing, folders, view, statusFilter, query]);
+    return notebooksIn(writing, within.kind === "folder" ? [within.id, ...descendants(folders, within.id)] : within.kind === "unfiled" ? [null] : null, query);
+  }, [writing, folders, within, statusFilter, query]);
   const showsNotebooks = loaded && !!writing && !folderGone && !statusFilter && (query.trim() ? notebooksHere.length > 0 : papers.length > 0 || writing.length > 0);
 
   const showsPapers = view.kind === "all" || view.kind === "unfiled" || view.kind === "folder";
   const visibleIds = useMemo(() => visible.map((p) => p.id), [visible]);
-  const listScope = JSON.stringify([viewToQuery(view), query, statusFilter]);
-  const selection = usePaperSelection(visibleIds, listScope, showsPapers);
+  const listScope = JSON.stringify([viewToQuery(view), query, statusFilter, wider]);
+  // What a search finds is a list: it is from many folders.
+  const inColumns = layout === "columns" && !query.trim() && !folderGone && papers.length + folders.length > 0;
+  const columnPapers = useMemo(
+    () => (inColumns ? papers.filter((p) => !statusFilter || p.reading_status === statusFilter).sort((a, b) => compareBy(sort, a, b)) : []),
+    [inColumns, papers, statusFilter, sort],
+  );
+  const innerFolders = useMemo(
+    () => folders.filter((f) => f.parent_id === (view.kind === "folder" ? view.id : null)).sort((a, b) => a.name.localeCompare(b.name)),
+    [folders, view],
+  );
+  const showsInner = !query.trim() && !inColumns && !folderGone && innerFolders.length > 0 && (view.kind === "folder" || (view.kind === "all" && layout === "grid"));
+  const selection = usePaperSelection(visibleIds, listScope, showsPapers && !inColumns);
   // Come back to after the app was closed, the page is scrolled to where it was.
   const [returnScroll] = useState(() => (typeof window === "undefined" ? 0 : takeLibraryScroll()));
   const [firstRows] = useState(() => {
@@ -573,7 +622,8 @@ export function Library() {
       client.updatePaper(id, folderId ? { folder_id: folderId } : { move_to_root: true }),
     );
 
-  const newNotebook = () => void run("Starting a notebook…", async () => router.push(`/notebooks/${(await startNotebook("", targetFolder)).id}`));
+  const newNotebook = (folderId: string | null, back = "") =>
+    void run("Starting a notebook…", async () => router.push(`/notebooks/${(await startNotebook("", folderId)).id}${back}`));
   const moveNotebook = (id: string, folderId: string | null) =>
     void run("Moving…", async () => changeNotebook(await client.updateNotebook(id, { folder_id: folderId })));
 
@@ -768,6 +818,14 @@ export function Library() {
         </div>
         <ul className="navList" aria-labelledby="write-heading">
           <NavButton
+            active={view.kind === "notebooks"}
+            onClick={() => go({ kind: "notebooks" })}
+            icon={<NotebookIcon />}
+            label="Notebooks"
+            hint="Write beside your notes"
+            count={writing?.length || undefined}
+          />
+          <NavButton
             active={view.kind === "drafts" || view.kind === "draft"}
             onClick={() => {
               setDraftAgain(null);
@@ -812,10 +870,6 @@ export function Library() {
 
         <div className="sidebarFoot">
           <CreditMeter />
-          <button className="navLink" onClick={() => newFolder()}>
-            <FolderIcon />
-            New folder
-          </button>
           <button
             className="navLink"
             onClick={() => {
@@ -968,6 +1022,23 @@ export function Library() {
         </section>
       )}
 
+      {view.kind === "notebooks" && (
+        <section className="libraryMain" aria-labelledby="library-heading">
+          <NotebooksHome
+            folders={folders}
+            options={options}
+            query={query}
+            onQuery={typeQuery}
+            loaded={loaded}
+            error={error}
+            onError={setError}
+            onNew={(folderId) => newNotebook(folderId, "?back=view%3Dnotebooks")}
+            onFolder={(id) => go({ kind: "folder", id })}
+            takesIn={filedIn}
+          />
+        </section>
+      )}
+
       {view.kind === "reviews" && (
         <section className="libraryMain">
           <ReviewsHome
@@ -1087,9 +1158,20 @@ export function Library() {
                 }}
               />
             ) : (
-              <h1 id="library-heading">
-                {heading} {known && <span className="headingCount">{visible.length}</span>}
-              </h1>
+              <div className="headingPath">
+                {around.length > 1 && (
+                  <nav className="headingTrail" aria-label="Folders around this one">
+                    {around.slice(0, -1).map((folder) => (
+                      <button key={folder.id} type="button" onClick={() => go({ kind: "folder", id: folder.id })}>
+                        {folder.name}
+                      </button>
+                    ))}
+                  </nav>
+                )}
+                <h1 id="library-heading">
+                  {heading} {known && <span className="headingCount">{visible.length}</span>}
+                </h1>
+              </div>
             )}
             {view.kind === "folder" && !renaming && (
               <Menu
@@ -1219,7 +1301,7 @@ export function Library() {
                     label: "New notebook",
                     hint: "To write in, with your notes beside you",
                     icon: <NotebookIcon />,
-                    onSelect: newNotebook,
+                    onSelect: () => newNotebook(targetFolder),
                   },
                 ]}
               />
@@ -1456,6 +1538,13 @@ export function Library() {
               </span>
             )}
             <span className="headerSpacer" />
+            <div className="layoutSwitch" role="group" aria-label="Show papers as">
+              {LAYOUTS.map(([value, label, icon]) => (
+                <button key={value} type="button" aria-pressed={layout === value} aria-label={label} title={label} onClick={() => setLibraryLayout(value)}>
+                  {icon}
+                </button>
+              ))}
+            </div>
             <Menu
               label="Filter by status"
               buttonClassName={`button ${statusFilter ? "selected" : ""}`}
@@ -1491,14 +1580,42 @@ export function Library() {
             />
           </div>
 
-          {showsNotebooks && (
+          {query.trim() && around.length > 1 && (
+            <div className="searchReach" role="group" aria-label="Search in">
+              <span>Search in</span>
+              {[...around].reverse().map((folder) => (
+                <button key={folder.id} type="button" aria-pressed={folder.id === (wider ?? targetFolder)} onClick={() => searchIn(folder.id)}>
+                  <FolderIcon /> {folder.name}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {showsInner && (
+            <ul className="folderTiles" aria-label={view.kind === "folder" ? "Folders in this one" : "Folders"}>
+              {innerFolders.map((folder) => {
+                const inside = [folder.id, ...descendants(folders, folder.id)];
+                return (
+                  <FolderTile
+                    key={folder.id}
+                    name={folder.name}
+                    papers={papers.filter((p) => p.folder_id && inside.includes(p.folder_id)).length}
+                    takes={filedIn(folder.id)}
+                    onOpen={() => go({ kind: "folder", id: folder.id })}
+                  />
+                );
+              })}
+            </ul>
+          )}
+
+          {showsNotebooks && !inColumns && (
             <FolderNotebooks
               key={viewToQuery(view)}
               list={notebooksHere}
               folderId={view.kind === "folder" ? view.id : null}
               folderName={folderName}
               searching={!!query.trim()}
-              onNew={newNotebook}
+              onNew={() => newNotebook(targetFolder)}
               onError={setError}
             />
           )}
@@ -1515,6 +1632,19 @@ export function Library() {
                 Try again
               </button>
             </div>
+          ) : inColumns ? (
+            <LibraryColumns
+              folders={folders}
+              papers={columnPapers}
+              notebooks={writing ?? NO_NOTEBOOKS}
+              folderId={targetFolder}
+              onFolder={(id) => go(id ? { kind: "folder", id } : { kind: "all" })}
+              takesIn={filedIn}
+              folderName={folderName}
+              options={options}
+              canShare={canShare}
+              actions={rowActions}
+            />
           ) : visible.length === 0 ? (
             papers.length === 0 && !linksHere.length ? (
               <div className="emptyState">
@@ -1560,6 +1690,20 @@ export function Library() {
                         : "No papers here yet. Drag some onto the folder in the sidebar, or add them while it is open."}
               </p>
             )
+          ) : layout === "grid" ? (
+            <ul className="paperGrid" aria-label="Papers">
+              {visible.slice(0, rowsDrawn).map((paper) => (
+                <PaperCard
+                  key={paper.id}
+                  paper={paper}
+                  selected={selection.ids.has(paper.id)}
+                  folderName={folderName(paper.folder_id)}
+                  options={options}
+                  canShare={canShare}
+                  actions={rowActions}
+                />
+              ))}
+            </ul>
           ) : (
             <table className="paperTable">
               <thead>
@@ -1715,211 +1859,19 @@ function NavButton({
   );
 }
 
-const STATUS_ORDER: ReadingStatus[] = ["not_started", "in_progress", "read"];
-
-function StatusBadge({ status }: { status: ReadingStatus }) {
+/** A folder in the open one, or on the first page of the grid. */
+function FolderTile({ name, papers, takes, onOpen }: { name: string; papers: number; takes: Drops; onOpen: () => void }) {
+  const drop = useDrop(takes);
   return (
-    <span className={`statusBadge status-${status}`}>
-      <span className="statusDot" aria-hidden />
-      {READING_STATUS[status]}
-    </span>
+    <li>
+      <button type="button" className={drop.over ? "dropTarget" : ""} onClick={onOpen} {...drop.handlers}>
+        <FolderIcon />
+        <span>{name}</span>
+        <span className="count">{papers}</span>
+      </button>
+    </li>
   );
 }
-
-const PAPER_DRAG = "text/x-paper";
-/** The choice in a paper's folder list that makes a folder; real choices are folder IDs. */
-const NEW_FOLDER = "new";
-
-/** Dragging several papers shows how many are being carried, not just the row under the pointer. */
-function startPaperDrag(event: React.DragEvent, ids: string[], papers: PaperSummary[]) {
-  event.dataTransfer.setData(PAPER_DRAG, ids.join("\n"));
-  // A whole row would cover the folders that it is dragged to.
-  const label = document.createElement("div");
-  label.className = "dragCount";
-  label.textContent = ids.length > 1 ? paperCount(ids.length) : (papers.find(({ id }) => id === ids[0])?.title ?? paperCount(1));
-  document.body.append(label);
-  event.dataTransfer.setDragImage(label, -10, -10);
-  setTimeout(() => label.remove(), 0);
-}
-
-/** What is done with what is dropped, by the kind that it was dragged as. */
-type Drops = Record<string, (ids: string[]) => void>;
-/** A folder that papers and notebooks are dropped on. It stands out while they are over it. */
-function useDrop(takes?: Drops) {
-  const [over, setOver] = useState(false);
-  const kindOf = (event: React.DragEvent) => Object.keys(takes ?? {}).find((kind) => event.dataTransfer.types.includes(kind));
-  const handlers = takes && {
-    onDragOver: (event: React.DragEvent) => {
-      if (!kindOf(event)) return;
-      event.preventDefault();
-      setOver(true);
-    },
-    onDragLeave: () => setOver(false),
-    onDrop: (event: React.DragEvent) => {
-      const kind = kindOf(event);
-      setOver(false);
-      if (!kind) return;
-      event.preventDefault(); // Firefox would follow the title's link
-      takes[kind](event.dataTransfer.getData(kind).split("\n"));
-    },
-  };
-  return { over, handlers };
-}
-
-/** What can be done to one paper from its row. */
-interface RowActions {
-  toggle: (id: string) => void;
-  /** Dragging a selected row carries the whole selection. */
-  drag: (event: React.DragEvent, id: string) => void;
-  move: (id: string, folderId: string | null) => void;
-  /** Make a folder, then move the paper into it. */
-  moveToNew: (id: string) => void;
-  /** Open it in its own window. */
-  window: (id: string) => void;
-  /** Show its reference, to copy or save. */
-  cite: (id: string, title: string) => void;
-  /** Save why the paper was saved. */
-  why: (id: string, note: string) => Promise<unknown>;
-  /** Put it in a team folder. */
-  share: (id: string) => void;
-  status: (id: string, status: ReadingStatus) => void;
-  remove: (id: string) => void;
-}
-
-/** Drawn again only when something about this paper changes: a library can have hundreds. */
-const PaperRow = memo(function PaperRow({
-  paper,
-  selected,
-  folderName,
-  options,
-  canShare,
-  actions,
-}: {
-  paper: PaperSummary;
-  selected: boolean;
-  folderName: string;
-  options: Array<{ folder: Folder; depth: number }>;
-  /** False where there can be no teams. */
-  canShare: boolean;
-  actions: React.RefObject<RowActions | null>;
-}) {
-  const [mode, setMode] = useState<"move" | "why" | "delete" | null>(null);
-  return (
-    // Dragged from anywhere, but not while something is being written in it.
-    <tr
-      data-paper-id={paper.id}
-      className={selected ? "selected" : ""}
-      draggable={mode === null}
-      onDragStart={(event) => actions.current?.drag(event, paper.id)}
-    >
-      <td className="selectCol">
-        {/* The cell handles the pointer, so a drag can run down the column; this handles the keyboard. */}
-        <input type="checkbox" aria-label={`Select ${paper.title}`} checked={selected} onChange={() => actions.current?.toggle(paper.id)} />
-      </td>
-      <td className="titleCell">
-        <Link
-          className="paperTitle"
-          href={`/papers/${paper.id}`}
-          onMouseEnter={() => readyPaper(paper.id, paper.last_page ?? 1)}
-          onFocus={() => readyPaper(paper.id, paper.last_page ?? 1)}
-        >
-          <MathText text={paper.title} />
-        </Link>
-        <span className="authors">
-          {authorLine(paper.authors, paper.year)}
-          {paper.venue && <span className="venue">{paper.venue}</span>}
-        </span>
-        {mode === "why" ? (
-          <WhySavedForm label={`Why you saved ${paper.title}`} initial={paper.saved_note} autoFocus onSave={async (note) => actions.current?.why(paper.id, note)} onClose={() => setMode(null)} />
-        ) : (
-          paper.saved_note && (
-            <span className="savedNote" title={paper.saved_note}>
-              {paper.saved_note}
-            </span>
-          )
-        )}
-        {paper.summary_start && <MySummary paper={paper} />}
-      </td>
-      <td className="folderCol">
-        {mode === "move" ? (
-          <label>
-            <span className="visuallyHidden">Folder for {paper.title}</span>
-            <select
-              autoFocus
-              value={paper.folder_id ?? ""}
-              onBlur={() => setMode(null)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setMode(null);
-              }}
-              onChange={(event) => {
-                setMode(null);
-                if (event.target.value === NEW_FOLDER) actions.current?.moveToNew(paper.id);
-                else actions.current?.move(paper.id, event.target.value || null);
-              }}
-            >
-              <option value="">Unfiled</option>
-              {options.map(({ folder, depth }) => (
-                <option key={folder.id} value={folder.id}>
-                  {"\u2003".repeat(depth)}
-                  {folder.name}
-                </option>
-              ))}
-              <option value={NEW_FOLDER}>New folder…</option>
-            </select>
-          </label>
-        ) : (
-          <span className={paper.folder_id ? "" : "muted"}>{folderName}</span>
-        )}
-      </td>
-      <td className="statusCol">
-        <StatusBadge status={paper.reading_status} />
-      </td>
-      <td className="date">
-        <AddedAt at={paper.created_at} />
-      </td>
-      <td className="date openedCol">{paper.last_opened_at ? DATE_FORMAT.format(new Date(paper.last_opened_at)) : "—"}</td>
-      <td className="actionsCol">
-        {mode === "delete" ? (
-          <span className="confirm" role="group" aria-label="Delete this paper and its notes?">
-            <span>Delete with its notes?</span>
-            <button className="button small danger" autoFocus onClick={() => actions.current?.remove(paper.id)}>
-              Delete
-            </button>
-            <button className="button small" onClick={() => setMode(null)}>
-              Cancel
-            </button>
-          </span>
-        ) : (
-          <Menu
-            label={`Actions for ${paper.title}`}
-            buttonClassName="iconButton small"
-            button={<More />}
-            align="end"
-            items={[
-              ...(canOpenWindows()
-                ? [{ label: "Open in its own window", hint: "To read beside another paper", onSelect: () => actions.current?.window(paper.id) }, "divider" as const]
-                : []),
-              { label: "Move to folder…", onSelect: () => setMode("move") },
-              { label: paper.saved_note ? "Edit why I saved it…" : "Add why I saved it…", onSelect: () => setMode("why") },
-              ...(canShare ? [{ label: "Share with team…", onSelect: () => actions.current?.share(paper.id) }] : []),
-              "divider",
-              { label: "Cite…", hint: "Copy its reference, or save BibTeX or RIS", onSelect: () => actions.current?.cite(paper.id, paper.title) },
-              { label: "Export notes as Markdown", onSelect: () => void (window.location.href = exportUrl(paper.id)) },
-              "divider",
-              ...STATUS_ORDER.map((status) => ({
-                label: `Mark ${READING_STATUS[status].toLowerCase()}`,
-                checked: paper.reading_status === status,
-                onSelect: () => actions.current?.status(paper.id, status),
-              })),
-              "divider",
-              { label: "Delete paper", danger: true, onSelect: () => setMode("delete") },
-            ]}
-          />
-        )}
-      </td>
-    </tr>
-  );
-});
 
 interface FolderTreeProps {
   folders: Folder[];
@@ -1962,14 +1914,6 @@ function FolderBranch({ folder, ...tree }: FolderTreeProps & { folder: Folder })
       <FolderTree parentId={folder.id} {...tree} />
     </li>
   );
-}
-
-function relativeDay(iso: string): string {
-  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
-  if (days <= 0) return "today";
-  if (days === 1) return "yesterday";
-  if (days < 7) return `${days} days ago`;
-  return DATE_FORMAT.format(new Date(iso));
 }
 
 function descendants(folders: Folder[], id: string): string[] {

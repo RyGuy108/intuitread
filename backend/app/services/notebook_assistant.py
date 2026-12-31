@@ -1,5 +1,5 @@
-"""What the assistant beside a notebook is given: all that the reader has, by name, and the parts of
-it that bear on the question. Finding those parts uses no AI."""
+"""What the assistant beside a notebook is given: all that the reader has for the research it is
+part of, by name, and the parts of it that bear on the question. Finding those parts uses no AI."""
 
 import re
 from collections.abc import Sequence
@@ -19,6 +19,8 @@ from app.db.models import (
     WebLink,
 )
 from app.services.cross_paper import Listed, Sources, listed
+from app.services.folders import family, outermost
+from app.services.library_search import Scope
 from app.services.notebooks import around, written
 from app.services.passages import rank_texts
 
@@ -41,6 +43,8 @@ class Library:
     papers: Sequence[Paper]
     notebooks: Sequence[Notebook]
     folders: Sequence[Folder] = ()
+    # Where to look for passages: in the papers above.
+    scope: Scope = Scope()
 
     def question_of(self, notebook: Notebook) -> str:
         """The research question of its folder, or of the nearest one around that has one."""
@@ -69,13 +73,43 @@ def _line(text: str) -> str:
     return " ".join(text.split())[:300]
 
 
-async def load_library(session: AsyncSession) -> Library:
-    """Always in the same order, that of adding, and without anything that changes as the reader
+async def _folders(session: AsyncSession) -> list[Folder]:
+    return list(await session.scalars(select(Folder).order_by(Folder.created_at, Folder.id)))
+
+
+def _saved_as(folders: list[Folder], folder_id: str | None) -> str:
+    """Kept apart for each reader and research: what the server remembers of a cache goes by it."""
+    research = f":{outermost(folders, folder_id)}" if folder_id else ""
+    return f"library:{viewer_id()}{research}"
+
+
+async def library_name(session: AsyncSession, folder_id: str | None) -> str:
+    """What ``load_library`` is saved as, without loading it."""
+    return _saved_as(await _folders(session), folder_id)
+
+
+async def load_library(session: AsyncSession, folder_id: str | None = None) -> Library:
+    """What is in the same research as the folder: the outermost folder around it, and all within
+    that. Without a folder it is the whole library, as nothing says what belongs together.
+
+    Always in the same order, that of adding, and without anything that changes as the reader
     reads or writes: the model keeps it in its cache from one question to the next."""
-    papers = list(await session.scalars(select(Paper).order_by(Paper.created_at, Paper.id)))
-    folders = list(await session.scalars(select(Folder).order_by(Folder.created_at, Folder.id)))
+    folders = await _folders(session)
+    name = _saved_as(folders, folder_id)
+    scope = Scope()
+    if folder_id:
+        related = family(folders, folder_id)
+        folders = [folder for folder in folders if folder.id in related]
+        scope = Scope(folder_ids=[folder.id for folder in folders])
+    every_paper = select(Paper).where(*scope.conditions())
+    every_notebook = select(Notebook)
+    every_link = select(WebLink)
+    if scope.folder_ids is not None:
+        every_notebook = every_notebook.where(Notebook.folder_id.in_(scope.folder_ids))
+        every_link = every_link.where(WebLink.folder_id.in_(scope.folder_ids))
+    papers = list(await session.scalars(every_paper.order_by(Paper.created_at, Paper.id)))
     notebooks = list(
-        await session.scalars(select(Notebook).order_by(Notebook.created_at, Notebook.id))
+        await session.scalars(every_notebook.order_by(Notebook.created_at, Notebook.id))
     )
     reviews = await session.scalars(
         select(LiteratureReview)
@@ -84,7 +118,7 @@ async def load_library(session: AsyncSession) -> Library:
         .limit(MAX_LISTED)
     )
     links = await session.scalars(
-        select(WebLink).order_by(WebLink.created_at, WebLink.id).limit(MAX_LISTED)
+        every_link.order_by(WebLink.created_at, WebLink.id).limit(MAX_LISTED)
     )
     outside = await session.scalars(
         select(OutsideSource).order_by(OutsideSource.created_at, OutsideSource.id).limit(MAX_LISTED)
@@ -121,12 +155,11 @@ async def load_library(session: AsyncSession) -> Library:
     context = LibraryContext(
         name="",
         papers=[SourcePaper(p.title, p.authors, p.year) for p in named[:MAX_NAMED]],
-        # Kept apart for each reader: what the server remembers of a cache goes by this.
-        saved_as=f"library:{viewer_id()}",
+        saved_as=name,
         outline=outline,
         notebooks=[_title(notebook) for notebook in notebooks],
     )
-    return Library(context, Sources(named), papers, notebooks, folders)
+    return Library(context, Sources(named), papers, notebooks, folders, scope)
 
 
 def writing_in(

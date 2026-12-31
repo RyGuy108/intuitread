@@ -23,6 +23,11 @@
   --accent: #1f5fd1;
   --accent-hover: #194fae;
   --accent-tint: rgb(31 95 209 / 0.1);
+  /* What a thing is, by its icon: a folder, a notebook. Papers have the accent. */
+  --folder: #a8650a;
+  --folder-tint: rgb(168 101 10 / 0.1);
+  --book: #6b4fbb;
+  --book-tint: rgb(107 79 187 / 0.1);
   --bg-row-hover: #fafaf9;
   --on-accent: #ffffff;
   --danger: #c2331f;
@@ -109,6 +114,10 @@
   --accent-hover: #115e59;
   --accent-text: #0b5650;
   --accent-tint: rgb(15 118 110 / 0.14);
+  --folder: #8a4300;
+  --folder-tint: rgb(138 67 0 / 0.13);
+  --book: #6a3a78;
+  --book-tint: rgb(106 58 120 / 0.13);
   --on-accent: #ffffff;
   --danger: #9f1a1a;
   --danger-hover: #7f1d1d;
@@ -180,6 +189,10 @@
   --accent-hover: #2560c8;
   --accent-text: #79a8ff;
   --accent-tint: rgb(121 168 255 / 0.14);
+  --folder: #e0a458;
+  --folder-tint: rgb(224 164 88 / 0.14);
+  --book: #b39df0;
+  --book-tint: rgb(179 157 240 / 0.15);
   --on-accent: #ffffff;
   --danger: #c93b27;
   --danger-hover: #b03322;
@@ -591,11 +604,16 @@ textarea {
   text-decoration: none;
 }
 .navList button.active {
-  background: var(--bg-active);
+  background: var(--accent-tint);
+  color: var(--accent-text);
   font-weight: 550;
 }
-.navList button.active svg {
-  color: var(--fg);
+.navList button.active svg,
+.navList button.active .count {
+  color: inherit;
+}
+.navList .folderRow > button:first-child > svg {
+  color: var(--folder);
 }
 /* What is dragged over a button's icon or name is still over the button. */
 .navList button > * {
@@ -1693,7 +1711,9 @@ body.resizing {
 .tabs .grip {
   align-self: center;
   flex: none;
-  color: var(--fg-faint);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 650;
   cursor: grab;
   touch-action: none;
 }
@@ -1747,10 +1767,10 @@ body.resizing {
   position: absolute;
   left: 8px;
   right: 8px;
-  bottom: -1px;
+  bottom: 0;
   height: 2px;
   border-radius: 1px;
-  background: var(--fg);
+  background: var(--accent);
 }
 .tabList button.dragging {
   opacity: 0.4;
@@ -2794,7 +2814,7 @@ a.button {
   cursor: pointer;
 }
 .segmented button.active {
-  color: var(--fg);
+  color: var(--accent-text);
   background: var(--bg);
   box-shadow: 0 0 0 1px var(--line);
 }
@@ -2977,24 +2997,24 @@ a.button {
   gap: 14px;
   margin: 16px 24px 0;
   padding: 12px 16px;
-  border: 1px solid var(--line);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
   border-radius: var(--radius-lg);
+  background: var(--accent-tint);
   color: var(--fg);
 }
 .resumeCard:hover {
   text-decoration: none;
-  border-color: var(--line-strong);
-  background: var(--bg-row-hover);
+  border-color: var(--accent);
 }
 .resumeIcon {
   display: grid;
   place-items: center;
   width: 36px;
   height: 44px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
   border-radius: 4px;
   background: var(--bg);
-  color: var(--fg-faint);
+  color: var(--accent-text);
 }
 .resumeText {
   display: flex;
@@ -3066,6 +3086,13 @@ a.button {
   font-size: 12px;
   color: var(--fg-muted);
 }
+.statusBadge {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 11px;
+  background: var(--bg-hover);
+  white-space: nowrap;
+}
 .statusDot {
   width: 7px;
   height: 7px;
@@ -3079,6 +3106,13 @@ a.button {
 }
 .status-in_progress {
   color: var(--fg);
+}
+.statusBadge.status-in_progress {
+  background: var(--accent-tint);
+  color: var(--accent-text);
+}
+.statusBadge.status-read {
+  background: var(--ok-tint);
 }
 .status-read .statusDot {
   border-color: var(--ok);
@@ -3464,8 +3498,23 @@ a.button {
   color: var(--fg);
 }
 .barButton.on {
-  background: var(--bg-active);
-  color: var(--fg);
+  background: var(--accent-tint);
+  color: var(--accent-text);
+}
+/* The notebook, and the arrow to choose another one */
+.splitButton {
+  display: inline-flex;
+  align-items: center;
+}
+.splitButton .barButton {
+  padding-right: 5px;
+}
+.splitButton .barButton.on {
+  background: var(--book-tint);
+  color: var(--book);
+}
+.splitButton .nbPicker > .iconButton {
+  width: 20px;
 }
 :where(.upTo1180) .barButton span {
   display: none;
@@ -4077,9 +4126,9 @@ a.button {
   color: var(--fg);
 }
 .filterChips button.active {
-  border-color: var(--fg);
-  background: var(--fg);
-  color: var(--bg);
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--accent-text);
 }
 .chipCount {
   font-variant-numeric: tabular-nums;
@@ -7582,73 +7631,6 @@ section > .keyList .signInWay:last-child {
   }
 }
 
-/* The reader's own summary, under its paper in the library --------------------- */
-
-.mySummary {
-  margin-top: 3px;
-}
-.mySummaryLine {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 100%;
-  padding: 1px 0;
-  border: 0;
-  background: none;
-  color: var(--fg-muted);
-  cursor: pointer;
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-}
-.mySummaryLine svg {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  color: var(--fg-faint);
-  transform: rotate(-90deg);
-  transition: transform 0.15s;
-}
-.mySummary.open .mySummaryLine svg {
-  transform: none;
-}
-.mySummaryLabel {
-  flex: none;
-  color: var(--fg);
-  font-weight: 500;
-}
-.mySummaryStart {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.mySummaryLine:hover .mySummaryLabel {
-  text-decoration: underline;
-}
-.mySummaryText {
-  margin: 6px 0 4px 17px;
-  padding-left: 12px;
-  border-left: 2px solid var(--line-strong);
-  color: var(--fg);
-  cursor: auto;
-  overflow-wrap: anywhere;
-}
-.paperTable tr:has(.mySummary.open) td {
-  vertical-align: top;
-}
-.mySummaryText .markdown > :first-child {
-  margin-top: 0;
-}
-.mySummaryText .markdown {
-  max-height: 360px;
-  overflow-y: auto;
-}
-.mySummaryText > .textButton {
-  display: inline-block;
-  margin-top: 6px;
-}
-
 /* Ways to spend less on AI, each to be checked before it is kept */
 .savings {
   margin-top: 16px;
@@ -8318,4 +8300,597 @@ section > .keyList .signInWay:last-child {
   flex: none;
   gap: 3px;
   margin: 0;
+}
+
+/* The library as cards, or as columns ------------------------------------------- */
+
+.headingPath {
+  min-width: 0;
+}
+.headingTrail {
+  display: flex;
+  gap: 2px;
+  margin-left: -4px;
+}
+.headingTrail button {
+  overflow: hidden;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.headingTrail button::after {
+  content: "/";
+  margin-left: 6px;
+  color: var(--fg-faint);
+}
+.headingTrail button:hover {
+  color: var(--accent-text);
+}
+.layoutSwitch {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+.layoutSwitch button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 30px;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.layoutSwitch button + button {
+  border-left: 1px solid var(--line-strong);
+}
+.layoutSwitch button:first-child {
+  border-radius: 5px 0 0 5px;
+}
+.layoutSwitch button:last-child {
+  border-radius: 0 5px 5px 0;
+}
+.layoutSwitch button:hover {
+  background: var(--bg-hover);
+}
+.layoutSwitch button[aria-pressed="true"] {
+  background: var(--accent-tint);
+  color: var(--accent-text);
+}
+/* The folders around the open one, for a search to look in */
+.searchReach {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 24px 12px;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+.searchReach button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 13px;
+  background: none;
+  color: var(--fg);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.searchReach button > svg {
+  width: 13px;
+  color: var(--folder);
+}
+.searchReach button:hover {
+  background: var(--bg-hover);
+}
+.searchReach button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--accent-text);
+}
+.folderTiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0 24px 16px;
+  list-style: none;
+}
+.folderTiles button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  background: var(--folder-tint);
+  color: var(--fg);
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+}
+.folderTiles button > * {
+  pointer-events: none;
+}
+.folderTiles button > svg {
+  color: var(--folder);
+}
+.folderTiles button > span:not(.count) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folderTiles .count {
+  color: var(--fg-muted);
+  font-weight: 400;
+}
+.folderTiles button:hover {
+  border-color: var(--folder);
+}
+.folderTiles button.dropTarget {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+.paperGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 4px 24px 32px;
+  list-style: none;
+}
+.paperCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 176px;
+  padding: 12px 14px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+}
+.paperCard:hover {
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-raised);
+}
+.paperCard.selected {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+.paperCard > header,
+.paperCard > footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.paperCard > header {
+  margin-bottom: 10px;
+}
+.paperCard > footer {
+  margin-top: auto;
+  padding-top: 10px;
+}
+.paperCard .selectCol {
+  padding: 4px;
+  touch-action: none;
+  cursor: pointer;
+}
+.paperCard .selectCol input {
+  pointer-events: none;
+}
+.paperCard:hover .selectCol input {
+  opacity: 1;
+}
+.paperCard .paperTitle {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  white-space: normal;
+}
+.paperCard .authors {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cardFolder {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.cardFolder > svg {
+  width: 13px;
+  color: var(--folder);
+}
+.cardFolder > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.paperProgress {
+  display: block;
+  overflow: hidden;
+  height: 3px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: var(--bg-active);
+}
+.paperProgress > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.columns {
+  display: flex;
+  height: max(420px, calc(100dvh - 210px));
+  margin: 4px 24px 24px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+.column {
+  flex: 0 0 260px;
+  padding: 6px;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+}
+.column > .hint {
+  margin: 10px;
+}
+.columnItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+.columnItem > * {
+  pointer-events: none;
+}
+.columnItem > svg {
+  color: var(--accent-text);
+}
+.columnItem[data-folder] > svg:first-child {
+  color: var(--folder);
+}
+.columnItem[data-item="notebook"] > svg {
+  color: var(--book);
+}
+.columnItem + .columnItem {
+  margin-top: 1px;
+}
+.columnItem > svg:last-child {
+  width: 11px;
+  color: var(--fg-faint);
+}
+.columnItem:hover {
+  background: var(--bg-hover);
+}
+.columnItem[aria-current] {
+  background: var(--accent-tint);
+  color: var(--accent-text);
+}
+.columnItem.dropTarget {
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--accent-tint);
+}
+.columnName {
+  flex: 1;
+  min-width: 0;
+}
+.columnName > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.columnName > .columnBy {
+  color: var(--fg-muted);
+  font-size: 12px;
+  -webkit-line-clamp: 1;
+}
+.columnPreview {
+  flex: 1 0 300px;
+  padding: 20px;
+  overflow-y: auto;
+}
+.columnPreview .paperTitle {
+  font-size: 17px;
+  white-space: normal;
+}
+.columnPreview dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 18px 0;
+  font-size: 13px;
+}
+.columnPreview dt {
+  color: var(--fg-muted);
+}
+.columnPreview dd {
+  margin: 0;
+}
+.columnPreview .addedTime {
+  display: inline;
+}
+.previewActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The page of all notebooks ----------------------------------------------------- */
+
+.resumeCard.ofNotebook {
+  border-color: color-mix(in srgb, var(--book) 28%, transparent);
+  background: var(--book-tint);
+}
+.resumeCard.ofNotebook:hover {
+  border-color: var(--book);
+}
+.ofNotebook .resumeIcon {
+  border-color: color-mix(in srgb, var(--book) 28%, transparent);
+  color: var(--book);
+}
+.layoutSwitch.worded button {
+  width: auto;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.notebooksError {
+  margin: 12px 24px 0;
+}
+.notebookGroup {
+  margin: 0 12px 12px;
+  padding: 8px 12px 12px;
+  border-radius: var(--radius-lg);
+}
+.notebookGroup.dropTarget {
+  background: var(--accent-tint);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.notebookGroup > header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.notebookGroup h2 {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.notebookGroup h2 button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+.notebookGroup h2 button:hover {
+  text-decoration: underline;
+}
+.notebookGroup h2 button > svg {
+  color: var(--folder);
+}
+.notebookCards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.notebookCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 136px;
+  padding: 10px 14px 12px;
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--book);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+}
+.notebookCard:hover {
+  border-color: var(--book);
+  box-shadow: var(--shadow-raised);
+}
+.notebookCard > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.notebookCard > header > svg {
+  color: var(--book);
+}
+.notebookCard > header > a,
+.notebookCard > header > .inlineInput {
+  flex: 1;
+  min-width: 0;
+}
+.notebookCard > header > a {
+  overflow: hidden;
+  color: var(--heading);
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notebookCard > header > a:hover {
+  text-decoration: none;
+}
+/* The whole card opens the notebook; its menu lies over that. */
+.notebookCard > header > a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.notebookCard > header > a:focus-visible {
+  outline: none;
+}
+.notebookCard > header > a:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.notebookCard .menuRoot {
+  z-index: 1;
+}
+.notebookCard .menuRoot:has([aria-expanded="true"]) {
+  z-index: 2;
+}
+.notebookExcerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 6px 0 12px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.notebookCard > footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  margin-top: auto;
+  color: var(--fg-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Finding something in the paper, and notes written in the panel ----------------- */
+
+.findPanel {
+  padding: 14px 16px 24px;
+}
+.findForm {
+  display: flex;
+  gap: 8px;
+}
+.findForm .searchField {
+  flex: 1;
+  min-width: 0;
+}
+.findForm .searchField input {
+  width: 100%;
+}
+.findHead {
+  margin: 20px 0 6px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.findWords,
+.findExamples {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.findWords button,
+.findExamples button {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.findWords button:hover,
+.findExamples button:hover {
+  background: var(--accent-tint);
+}
+.findWords mark {
+  border-radius: 2px;
+  background: var(--hl-yellow);
+  color: inherit;
+}
+.findPage {
+  flex: none;
+  min-width: 34px;
+  color: var(--accent-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 19px;
+}
+.findResult {
+  margin-top: 18px;
+}
+.findEarlier {
+  margin-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.newNote {
+  margin: 14px 0 16px;
+}
+.newNote .tipActions {
+  margin-top: 8px;
+}
+.addAllNotes {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+@media (max-width: 760px) {
+  .folderTiles,
+  .paperGrid,
+  .searchReach {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+  .columns {
+    margin-right: 16px;
+    margin-left: 16px;
+  }
+  .notebookGroup {
+    margin-right: 4px;
+    margin-left: 4px;
+  }
 }

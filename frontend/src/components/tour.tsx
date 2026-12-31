@@ -45,14 +45,19 @@ export const READER_TOUR: TourStep[] = [
     ),
   },
   {
-    target: "ask-tab",
-    title: "Ask, or find the exact sentence",
+    target: "find-tab",
+    title: "Find the exact sentence",
     body: (
       <>
-        Ask questions about the paper and get answers that quote it. Find <kbd>F</kbd> returns only the paper&rsquo;s own
-        sentences, with page numbers.
+        Type a word to see each place it is used, or ask a question to get the paper&rsquo;s own sentences that answer it,
+        with their pages <kbd>F</kbd>.
       </>
     ),
+  },
+  {
+    target: "ask-tab",
+    title: "Ask about the paper",
+    body: "Ask questions and get answers that quote the sentences they rely on.",
   },
   {
     target: "cite",
