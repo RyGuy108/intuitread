@@ -22,7 +22,7 @@ const NOTE = "Written in the version before.";
 test.skip(!program || !release, "INTUITREAD_APP and INTUITREAD_RELEASE do not name two versions");
 
 test("an update keeps papers and notes", async () => {
-  test.setTimeout(600_000);
+  test.setTimeout(700_000);
   const desk = new Desk();
   const github = await standIn();
   const downloads = join(process.platform === "win32" ? process.env.LOCALAPPDATA! : join(homedir(), ".cache"), "intuitread-updater");
@@ -44,8 +44,9 @@ test("an update keeps papers and notes", async () => {
   }
 
   if (install) execSync(install, { stdio: "inherit" });
-  // The file is taken from there and put in place after the app has gone.
-  else await expect.poll(() => existsSync(program) && !busy(), { timeout: 180_000, intervals: [3_000] }).toBe(true);
+  // The file is taken from there and put in place after the app has gone. On GitHub's Windows
+  // computers that takes about three minutes.
+  else await expect.poll(installing, { timeout: 420_000, intervals: [3_000] }).toBe("done");
 
   const after = await open(program, desk);
   try {
@@ -67,10 +68,13 @@ test("an update keeps papers and notes", async () => {
   }
 });
 
-/** Whether the installer is still at work. */
-function busy(): boolean {
-  if (process.platform !== "win32") return false;
-  return /IntuitRead/i.test(execFileSync("tasklist", ["/FO", "CSV", "/NH"], { encoding: "utf8" }));
+/** What the new version still waits for, or "done". */
+function installing(): string {
+  if (process.platform === "win32") {
+    const running = execFileSync("tasklist", ["/FO", "CSV", "/NH"], { encoding: "utf8" }).split("\n").filter((line) => /IntuitRead/i.test(line));
+    if (running.length) return `still running: ${running.join(" ")}`;
+  }
+  return existsSync(program) ? "done" : `no ${program}`;
 }
 
 /** Answers as GitHub does once the new version is out. The older app is as it was released, so it is
