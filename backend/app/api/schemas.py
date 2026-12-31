@@ -862,6 +862,8 @@ class AIStatusOut(BaseModel):
     savings: list[str] = Field(default_factory=list)
     # Whether a review can be left to run overnight at half the price.
     can_wait: bool = False
+    # Which API key pays now, when several are saved.
+    paid_by: str | None = None
     # With the reader's own model: how many of the open paper's pages it can read for one answer,
     # when that is not all of them.
     pages_read: int | None = None
@@ -911,14 +913,26 @@ class HostedTuning(BaseModel):
     effort: Effort
 
 
+class HostedKeyOut(BaseModel):
+    id: str
+    name: str
+    # Whether it is the one in .env, which can only be changed there.
+    env: bool
+    pays: bool
+    # Why it could not pay when it was last tried.
+    problem: str | None
+
+
 class HostedOut(BaseModel):
     provider: Provider
     label: str
     # Where the key comes from: "app", "env", "plan" for a ChatGPT sign-in, or None without one.
-    # It is never sent back.
     key_from: str | None
-    # Whether .env has a key to go back to when the one entered in the app is removed.
-    env_key: bool
+    # Every key that can pay. The keys themselves are never sent back.
+    keys: list[HostedKeyOut]
+    # Whether the others take over when the one that pays is out of credit. Null until the reader
+    # has said.
+    use_others: bool | None
     models: list[HostedModelOut]
     # What it is set to, and what IntuitRead (or .env) recommends.
     chosen: HostedTuning
@@ -929,8 +943,17 @@ class HostedOut(BaseModel):
 
 class HostedIn(HostedTuning):
     provider: Provider
-    # Left out keeps the saved key; "" removes it.
+    # A key to save beside the others, and what to call it.
     api_key: str | None = Field(default=None, max_length=1_000)
+    key_name: str | None = Field(default=None, max_length=60)
+    # The id of the key that pays; "new" for the one above. Left out changes nothing.
+    paying: str | None = Field(default=None, max_length=40)
+    use_others: bool | None = None
+    remove_keys: list[str] = Field(default_factory=list, max_length=100)
+    # New names, by the key's id.
+    rename_keys: dict[str, Annotated[str, Field(max_length=60)]] = Field(
+        default_factory=dict, max_length=100
+    )
 
 
 class PlanSignInIn(BaseModel):

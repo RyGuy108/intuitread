@@ -58,6 +58,7 @@ from app.api.schemas import (
     PrepOut,
     SummaryIn,
 )
+from app.api.security import runs_this_app
 from app.core.config import Settings
 from app.db.models import ChatMessage, Paper
 from app.services.ai_costs import paper_cost
@@ -94,6 +95,7 @@ async def ai_status(
     if not isinstance(hosted, HostedExplainer):
         return AIStatusOut(provider=explainer.name, model=None, savings=savings)
     return AIStatusOut(
+        paid_by=hosted.keys.order()[0].name if hosted.keys.several and runs_this_app() else None,
         provider=hosted.name,
         model=hosted.models.reader,
         effort=hosted.usual_effort,

@@ -27,6 +27,8 @@ export interface AIStatus {
   savings?: string[];
   /** Whether a review can be left to run overnight. */
   can_wait?: boolean;
+  /** Which API key pays now, when several are saved. */
+  paid_by?: string | null;
   pages_read: number | null;
   pages_total: number | null;
 }
@@ -79,13 +81,36 @@ export interface HostedModel {
   output_price: number | null;
 }
 
+/** A saved API key. The key itself never comes back from the server. */
+export interface HostedKey {
+  id: string;
+  name: string;
+  /** The one in .env, which can only be changed there. */
+  env: boolean;
+  pays: boolean;
+  /** Why it could not pay when it was last tried. */
+  problem: string | null;
+}
+
+/** What to change about the saved keys. Whatever is left out stays as it is. */
+export interface KeyChange {
+  api_key?: string;
+  key_name?: string;
+  /** A key's id, or "new" for `api_key`. */
+  paying?: string;
+  use_others?: boolean;
+  remove_keys?: string[];
+  rename_keys?: Record<string, string>;
+}
+
 /** Claude or ChatGPT, as it can be set in the app. */
 export interface Hosted {
   provider: HostedProvider;
   label: string;
   key_from: "app" | "env" | "plan" | null;
-  /** Whether .env has a key to go back to when the one entered in the app is removed. */
-  env_key: boolean;
+  keys: HostedKey[];
+  /** Whether the other keys take over when the one that pays is out of credit. Null until chosen. */
+  use_others: boolean | null;
   models: HostedModel[];
   chosen: HostedTuning;
   recommended: HostedTuning;
@@ -1399,8 +1424,10 @@ export const client = {
   useOwnModel: (body: ModelServer & { model: string }) =>
     request<ModelSettings>("/ai/model/own", json("PUT", body)),
   /** `api_key` left out keeps the saved key; "" removes it. */
-  useHostedModel: (body: HostedTuning & { provider: HostedProvider; api_key?: string }) =>
+  useHostedModel: (body: HostedTuning & KeyChange & { provider: HostedProvider }) =>
     request<ModelSettings>("/ai/model/hosted", json("PUT", body)),
+  /** The dollars each key paid this month, by its id. */
+  keysSpent: () => request<Record<string, number>>("/ai/model/keys/spent"),
   /** Switch on these ways to spend less, and no others. */
   chooseSavings: (on: string[]) => request<ModelSettings>("/ai/model/savings", json("PUT", { on })),
   /** The address of OpenAI's sign-in page. */

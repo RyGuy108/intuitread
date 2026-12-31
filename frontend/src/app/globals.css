@@ -4519,6 +4519,54 @@ code.citeValue {
 .modelNow {
   margin-bottom: 14px;
 }
+.apiKeys {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.apiKeys h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--fg-muted);
+}
+.apiKeys ul {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.apiKeys li,
+.newApiKey {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  width: 100%;
+  font-size: 13px;
+}
+.apiKeys li > input:not([type="radio"]),
+.newApiKey > input:not([type="radio"]),
+.keyName {
+  flex: 1 1 130px;
+  width: auto;
+  min-width: 0;
+}
+.apiKeys input[type="radio"] {
+  flex: none;
+  width: auto;
+  margin: 0;
+}
+.keySpent {
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.detailsForm .keyProblem {
+  flex-basis: 100%;
+  color: var(--danger-text);
+}
 .answeredBy {
   display: flex;
   flex-wrap: wrap;

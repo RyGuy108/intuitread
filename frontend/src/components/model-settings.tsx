@@ -13,9 +13,24 @@ import {
   type ModelSettings,
   type Plan,
 } from "@/lib/api";
-import { CONTEXT_CHOICES, dearer, EFFORTS, MODEL_PRESETS, modelLabel, parseContext, PLAN_USAGE_URL, strongFor, whereTextGoes } from "@/lib/model-choice";
+import {
+  CONTEXT_CHOICES,
+  dearer,
+  EFFORTS,
+  type KeyEdits,
+  keysReady,
+  MODEL_PRESETS,
+  modelLabel,
+  parseContext,
+  PLAN_USAGE_URL,
+  startKeys,
+  strongFor,
+  toKeyChange,
+  whereTextGoes,
+} from "@/lib/model-choice";
 import { modelName } from "@/lib/paper-cost";
 
+import { ApiKeys } from "./api-keys";
 import { Dialog } from "./dialog";
 import { Check, Close } from "./icons";
 import { SavingsToCheck } from "./savings-to-check";
@@ -41,11 +56,13 @@ const PICKS: Record<HostedProvider, { name: string; about: string; keys?: string
 
 type Choice = HostedProvider | "own";
 
-/** A provider's settings as edited so far. `key`: null keeps the one it has. */
+/** A provider's settings as edited so far. */
 interface HostedEdit {
   tuning: HostedTuning;
-  key: string | null;
+  keys: KeyEdits;
 }
+
+const startEdit = (hosted: Hosted): HostedEdit => ({ tuning: hosted.chosen, keys: startKeys(hosted) });
 
 /**
  * Which AI answers: Claude, ChatGPT or a model of the reader's own, with the model and effort of the
@@ -66,15 +83,17 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
   const [check, setCheck] = useState<ModelCheck | null>(null);
   const [busy, setBusy] = useState<"find" | "check" | "save" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [spent, setSpent] = useState<Record<string, number>>({});
   // Answers to an earlier address or model must not be shown against a later one.
   const asked = useRef(0);
 
   useEffect(() => {
+    client.keysSpent().then(setSpent, () => undefined);
     client.modelSettings().then(
       (loaded) => {
         setSettings(loaded);
         setChoice(loaded.active ? "own" : loaded.hosted.find((hosted) => hosted.provider === loaded.default_provider)?.provider ?? "anthropic");
-        setEdits(Object.fromEntries(loaded.hosted.map((hosted) => [hosted.provider, { tuning: hosted.chosen, key: null }])));
+        setEdits(Object.fromEntries(loaded.hosted.map((hosted) => [hosted.provider, startEdit(hosted)])));
         if (!loaded.own) return;
         setAddress(loaded.own.address);
         setModel(loaded.own.model);
@@ -96,7 +115,7 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
           setSigningIn(false);
           // The plan has said which models it has.
           const plan = loaded.hosted.find((hosted) => hosted.provider === "chatgpt");
-          if (plan) setEdits((current) => ({ ...current, chatgpt: { tuning: plan.chosen, key: null } }));
+          if (plan) setEdits((current) => ({ ...current, chatgpt: startEdit(plan) }));
         },
         () => undefined, // asked again shortly
       );
@@ -183,7 +202,7 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
       () =>
         choice === "own" || !edit
           ? client.useOwnModel({ ...server, model: model.trim() })
-          : client.useHostedModel({ provider: choice, ...edit.tuning, api_key: edit.key ?? undefined }),
+          : client.useHostedModel({ provider: choice, ...edit.tuning, ...(hosted && choice !== "chatgpt" ? toKeyChange(hosted, edit.keys) : {}) }),
       onClose,
     );
 
@@ -265,7 +284,7 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
             />
           )}
           {hosted && edit && (choice !== "chatgpt" || settings.plan.signed_in) && (
-            <HostedFields hosted={hosted} edit={edit} disabled={!settings.enabled} onChange={(next) => changeHosted(hosted.provider, next)} strongFor={strongFor(settings.savings)} />
+            <HostedFields hosted={hosted} edit={edit} spent={spent} disabled={!settings.enabled} onChange={(next) => changeHosted(hosted.provider, next)} strongFor={strongFor(settings.savings)} />
           )}
 
           {own && (
@@ -416,7 +435,7 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
             <button type="button" className="button" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="button primary" disabled={busy !== null || !settings.enabled || (own ? !address.trim() || !model.trim() : !edit || !hosted || !hasKey(hosted, edit))}>
+            <button type="submit" className="button primary" disabled={busy !== null || !settings.enabled || (own ? !address.trim() || !model.trim() : !edit || !hosted || (choice === "chatgpt" ? !settings.plan.signed_in : !keysReady(hosted, edit.keys)))}>
               {busy === "save" ? (own ? "Saving…" : choice === "chatgpt" ? "Checking…" : "Checking the key…") : own ? "Use this model" : `Use ${hosted?.label ?? "it"}`}
             </button>
           </div>
@@ -495,28 +514,24 @@ function PlanAccount({
   );
 }
 
-/** Whether there will be a key once these edits are saved. */
-function hasKey(hosted: Hosted, edit: HostedEdit): boolean {
-  if (edit.key === null) return hosted.key_from !== null;
-  return edit.key.trim() !== "" || hosted.env_key;
-}
-
 /** The models, effort and key of Claude or ChatGPT. */
 function HostedFields({
   hosted,
   edit,
+  spent,
   disabled,
   onChange,
   strongFor,
 }: {
   hosted: Hosted;
   edit: HostedEdit;
+  spent: Record<string, number>;
   disabled: boolean;
   onChange: (edit: HostedEdit) => void;
   /** What the model for harder work does. */
   strongFor: string;
 }) {
-  const { tuning, key } = edit;
+  const { tuning } = edit;
   const { recommended } = hosted;
   const tune = (change: Partial<HostedTuning>) => onChange({ ...edit, tuning: { ...tuning, ...change } });
   const changedFrom = (Object.keys(recommended) as Array<keyof HostedTuning>).some((name) => tuning[name] !== recommended[name]);
@@ -577,40 +592,7 @@ function HostedFields({
         </div>
       )}
       {!onPlan && (
-        <label className="wide">
-          <span>API key</span>
-          <input
-            type="password"
-            autoComplete="off"
-            value={key ?? ""}
-            onChange={(event) => onChange({ ...edit, key: event.target.value })}
-            maxLength={1000}
-            placeholder={
-              key !== null || !hosted.key_from
-                ? hosted.env_key
-                  ? "Using the key in your settings file"
-                  : "Paste your key"
-                : hosted.key_from === "app"
-                  ? "Saved. Type to replace it."
-                  : "Using the key in your settings file"
-            }
-          />
-          <small>
-            {hosted.key_from === "app" && key === null ? (
-              <button type="button" className="textButton" onClick={() => onChange({ ...edit, key: "" })}>
-                Remove the saved key
-              </button>
-            ) : (
-              <>
-                Get one at{" "}
-                <a href={keys} target="_blank" rel="noreferrer">
-                  {where}
-                </a>
-                . It is kept on this computer and sent only to {maker}, which bills your use to it.
-              </>
-            )}
-          </small>
-        </label>
+        <ApiKeys hosted={hosted} edits={edit.keys} spent={spent} link={keys} where={where} onChange={(next) => onChange({ ...edit, keys: next })} />
       )}
       <p className="wide hint">
         Paper text, notes and questions are sent to {maker}. Guides already

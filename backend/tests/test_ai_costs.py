@@ -234,7 +234,7 @@ def test_without_a_draft_model_the_reader_model_writes_everything(tmp_path: Path
     assert isinstance(explainer, AnthropicExplainer) and explainer.models.draft == HAIKU
     # Another model chosen in the app for reading papers writes the first version too.
     chosen = Tuning(reader_model=OPUS, strong_model=OPUS, effort="recommended")
-    explainer = drafting.save(Provider.ANTHROPIC, chosen, None)
+    explainer = drafting.save(Provider.ANTHROPIC, chosen)
     assert isinstance(explainer, AnthropicExplainer) and explainer.models.draft is None
 
 
