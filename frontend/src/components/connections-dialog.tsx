@@ -10,7 +10,7 @@ const NAMES = { obsidian: "Obsidian", notion: "Notion" };
 const TIME = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const count = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
-/** Connect Obsidian or Notion once; the notes on papers are then kept up to date there. */
+/** Connect Obsidian or Notion once; the notes on papers and the notebooks are then kept up to date there. */
 export function ConnectionsDialog({
   connections,
   onChanged,
@@ -48,7 +48,7 @@ export function ConnectionsDialog({
   return (
     <Dialog title="Obsidian and Notion" className="connectDialog" onClose={onClose}>
       <p className="folderAbout">
-        Connect once, and your summaries, highlights and margin notes stay up to date there. What you write there stays yours: it is
+        Connect once, and your summaries, highlights, margin notes and notebooks stay up to date there. What you write there stays yours: it is
         never overwritten, and isn’t copied back to IntuitRead.
       </p>
       {connections
@@ -89,10 +89,10 @@ function Connected({ connection, busy, act }: { connection: Connection; busy: bo
     <>
       <p role="status">
         {syncing
-          ? `Updating your notes${notes ? `: ${count(notes, "paper")} so far` : ""}…`
+          ? `Updating your notes${notes ? `: ${count(notes, "note")} so far` : ""}…`
           : notes
-            ? `Notes on ${count(notes, "paper")}${synced_at ? `, last checked ${TIME.format(new Date(synced_at))}` : ""}.`
-            : "Papers appear there once you highlight or write something."}
+            ? `${count(notes, "note")} there${synced_at ? `, last checked ${TIME.format(new Date(synced_at))}` : ""}.`
+            : "A paper appears there once you highlight or write something on it, and a notebook once it has a title."}
       </p>
       {problem && !syncing && (
         <p className="error" role="alert">

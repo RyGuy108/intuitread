@@ -147,6 +147,44 @@ def test_what_was_changed_or_deleted_in_obsidian_stays_so(
     assert (done["gone"], done["notes"]) == (0, 2) and "a third" in note.read_text()
 
 
+def paragraphs(*texts: str) -> dict[str, Any]:
+    made = [{"type": "paragraph", "content": [{"type": "text", "text": t}]} for t in texts]
+    return {"type": "doc", "content": made}
+
+
+def write(client: TestClient, notebook_id: str, *blocks: str, passage: str = "") -> None:
+    content = paragraphs(*blocks)
+    if passage:
+        attrs = {"paperId": passage, "page": 1, "quote": "global tokens", "showPage": True}
+        content["content"].append({"type": "passage", "attrs": attrs})
+    revision = client.get(f"/api/v1/notebooks/{notebook_id}").json()["revision"]
+    change = {"content": content, "revision": revision}
+    client.put(f"/api/v1/notebooks/{notebook_id}/content", json=change).raise_for_status()
+
+
+def test_notebooks_go_into_the_vault(client: TestClient, paper_id: str, my_vault: Path) -> None:
+    highlight(client, paper_id, "global tokens")
+    made = client.post("/api/v1/notebooks", json={"title": "Chapter 2"}).json()["id"]
+    assert connect(client, my_vault)["notes"] == 1  # nothing in it yet
+    write(client, made, "First", "Second", "Third", passage=paper_id)
+    assert sync(client, "obsidian")["notes"] == 2
+    note = my_vault / "IntuitRead/Notebooks/Chapter 2.md"
+    text = note.read_text(encoding="utf-8")
+    assert "First\n\nSecond\n\nThird\n\n> global tokens ([[" + PAPER + "|" in text
+
+    # A paragraph of theirs, and one that they changed.
+    note.write_text(text.replace("First", "First of all").replace("Third", "Mine\n\nThird"))
+    write(client, made, "First", "New", "Second, better", "Third", passage=paper_id)
+    assert sync(client, "obsidian")["left"] == 0
+    write(client, made, "First!", "New", "Third", passage=paper_id)
+    assert sync(client, "obsidian")["left"] == 1
+    body = note.read_text(encoding="utf-8").split("# Chapter 2\n\n")[1]
+    assert body.startswith("First of all\n\nNew\n\nMine\n\nThird\n\n> global tokens")
+
+    client.delete(f"/api/v1/notebooks/{made}").raise_for_status()
+    assert sync(client, "obsidian")["notes"] == 1 and note.exists()
+
+
 def test_a_vault_that_is_not_there_loses_nothing(
     client: TestClient, paper_id: str, my_vault: Path
 ) -> None:
@@ -312,6 +350,20 @@ def test_notes_go_into_notion_and_stay_up_to_date(
     ]
     assert notion.find(PAPER, "Key point")["id"] == kept  # comments on it stay
     assert "Summary" not in notion.text("Longformer")
+
+
+def test_notebooks_go_into_notion(client: TestClient, paper_id: str, notion: FakeNotion) -> None:
+    made = client.post("/api/v1/notebooks", json={"title": "Chapter 2"}).json()["id"]
+    write(client, made, "First", "Second", passage=paper_id)
+    connect_notion(client)
+    assert notion.text("Chapter 2")[1:3] == ["First", "Second"]
+    before = [notion.find("Chapter 2", text)["id"] for text in ("First", "Second", "global")]
+    write(client, made, "Zeroth", "First", "Second!", passage=paper_id)
+    sync(client, "notion")
+    assert notion.text("Chapter 2")[1:4] == ["Zeroth", "First", "Second!"]
+    # The same blocks, so comments on them stay.
+    after = [notion.find("Chapter 2", text)["id"] for text in ("First", "Second!", "global")]
+    assert after == before
 
 
 def test_what_was_changed_or_deleted_in_notion_stays_so(

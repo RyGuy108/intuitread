@@ -375,13 +375,22 @@ class NotesConnection(Owned, Base):
 
 
 class SentNote(Owned, Base):
-    """A paper's note in a vault or workspace, and what IntuitRead wrote there."""
+    """A paper's or notebook's note in a vault or workspace, and what IntuitRead wrote there."""
 
     __tablename__ = "sent_notes"
-    __table_args__ = (UniqueConstraint("user_id", "app", "home", "paper_id"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "app", "home", "paper_id"),
+        UniqueConstraint("user_id", "app", "home", "notebook_id"),
+    )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
-    paper_id: Mapped[str] = mapped_column(ForeignKey("papers.id", ondelete="CASCADE"), index=True)
+    # One of the two.
+    paper_id: Mapped[str | None] = mapped_column(
+        ForeignKey("papers.id", ondelete="CASCADE"), index=True
+    )
+    notebook_id: Mapped[str | None] = mapped_column(
+        ForeignKey("notebooks.id", ondelete="CASCADE"), index=True
+    )
     app: Mapped[str] = mapped_column(String(20))
     # As in NotesConnection.
     home: Mapped[str] = mapped_column(Text)

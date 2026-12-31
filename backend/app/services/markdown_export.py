@@ -11,8 +11,8 @@ _LINKED_QUOTE = 300
 
 # What Markdown, Obsidian or Notion would read as formatting in the words of a paper: "p*", "$5",
 # "<s>", "[[1]]", "x_i_" and the like.
-_FORMATTING = re.compile(r"[\\`*$<|]|\[(?=\[)|(?<!\w)_|_(?!\w)|~(?=~)|=(?==)|%(?=%)|(?<!\S)#(?=\S)")
-_STARTS_BLOCK = re.compile(r"^(?:[-+>]|#+(?=\s)|\d+(?=[.)]\s))")
+FORMATTING = re.compile(r"[\\`*$<|]|\[(?=\[)|(?<!\w)_|_(?!\w)|~(?=~)|=(?==)|%(?=%)|(?<!\S)#(?=\S)")
+STARTS_BLOCK = re.compile(r"^(?:[-+>]|#+(?=\s)|\d+(?=[.)]\s))")
 
 
 @dataclass(frozen=True)
@@ -102,9 +102,9 @@ def websites_markdown(
 
 def as_written(text: str) -> str:
     """A paper's words, escaped so that a notes app shows them as they are."""
-    escaped = _FORMATTING.sub(lambda match: "\\" + match.group(), text)
+    escaped = FORMATTING.sub(lambda match: "\\" + match.group(), text)
     # "1. " would start a list: the dot is escaped, as a digit can't be.
-    return _STARTS_BLOCK.sub(
+    return STARTS_BLOCK.sub(
         lambda m: m.group() + "\\" if m.group()[0].isdigit() else "\\" + m.group(), escaped
     )
 

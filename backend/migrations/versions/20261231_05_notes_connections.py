@@ -35,7 +35,8 @@ def upgrade() -> None:
     op.create_table(
         "sent_notes",
         sa.Column("id", sa.String(length=32), nullable=False),
-        sa.Column("paper_id", sa.String(length=32), nullable=False),
+        sa.Column("paper_id", sa.String(length=32), nullable=True),
+        sa.Column("notebook_id", sa.String(length=32), nullable=True),
         sa.Column("app", sa.String(length=20), nullable=False),
         sa.Column("home", sa.Text(), nullable=False),
         sa.Column("place", sa.Text(), nullable=False),
@@ -45,11 +46,14 @@ def upgrade() -> None:
         sa.Column("gone", sa.Boolean(), nullable=False),
         sa.Column("user_id", sa.String(length=32), nullable=False),
         sa.ForeignKeyConstraint(["paper_id"], ["papers.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["notebook_id"], ["notebooks.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("user_id", "app", "home", "paper_id"),
+        sa.UniqueConstraint("user_id", "app", "home", "notebook_id"),
     )
     op.create_index("ix_sent_notes_paper_id", "sent_notes", ["paper_id"])
+    op.create_index("ix_sent_notes_notebook_id", "sent_notes", ["notebook_id"])
     op.create_index("ix_sent_notes_user_id", "sent_notes", ["user_id"])
 
 

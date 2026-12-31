@@ -1,10 +1,11 @@
-"""Keeps the reader's notes on papers up to date in their Obsidian vault and Notion workspace.
+"""Keeps the reader's notes on papers, and their notebooks, up to date in Obsidian and Notion.
 
 It goes one way, from IntuitRead. The reader connects once; after that every change in the library
 is followed by a look at which notes are different now, a few seconds later. What they write or
 change in Obsidian or Notion stays as it is (app.services.note_patch, app.services.notion_notes).
 
-A paper gets a note there once the reader has written or highlighted something in it.
+A paper gets a note there once the reader has written or highlighted something in it, and a notebook
+once it has a title and something in it.
 """
 
 import asyncio
@@ -25,10 +26,21 @@ from sqlalchemy.orm import defer
 from app.ai.private_file import write_private
 from app.core.config import Settings
 from app.core.viewer import LOCAL_USER_ID, acting_as, viewer_id
-from app.db.models import Folder, Highlight, MarginNote, NotesConnection, Paper, SentNote
+from app.db.models import (
+    Folder,
+    Highlight,
+    MarginNote,
+    Notebook,
+    NotesConnection,
+    OutsideSource,
+    Paper,
+    SentNote,
+)
 from app.providers.notion import NotionClient, NotionError
 from app.services.folder_export import NotesApp, file_name, link_text, rewrite_links
-from app.services.markdown_export import NoteItem, paper_items, paper_url
+from app.services.markdown_export import NoteItem, as_written, paper_items, paper_url
+from app.services.notebook_markdown import NotebookLinks, Work, notebook_items
+from app.services.notebooks import is_empty
 from app.services.notion_notes import NotionPage
 from app.services.vault import (
     FoundVault,
@@ -48,9 +60,10 @@ WAIT_SECONDS = 8.0
 # For the note that is being written when the app is closed.
 STOP_SECONDS = 4.0
 NOTION_PAGE = "IntuitRead"
+NOTEBOOKS = PurePosixPath("Notebooks")
 NOTION_WELCOME = (
-    "Your notes on papers, kept up to date by IntuitRead. You can move these pages and write in "
-    "them: IntuitRead only changes what it wrote itself."
+    "Your notes on papers and your notebooks, kept up to date by IntuitRead. You can move these "
+    "pages and write in them: IntuitRead only changes what it wrote itself."
 )
 
 
@@ -114,8 +127,17 @@ class _Library:
     folders: dict[str, Folder]
     highlights: dict[str, list[Highlight]]
     margin_notes: dict[str, list[MarginNote]]
+    notebooks: list[Notebook]
+    sources: list[OutsideSource]
 
-    def has_notes(self, paper: Paper) -> bool:
+    def subjects(self) -> list[Paper | Notebook]:
+        """What can have a note."""
+        return [*self.papers, *self.notebooks]
+
+    def has_notes(self, subject: Paper | Notebook) -> bool:
+        if isinstance(subject, Notebook):
+            return bool(subject.title.strip()) and not is_empty(subject.content)
+        paper = subject
         return bool(
             paper.summary.strip()
             or paper.saved_note.strip()
@@ -123,7 +145,10 @@ class _Library:
             or self.margin_notes.get(paper.id)
         )
 
-    def folder_path(self, folder_id: str | None) -> PurePosixPath:
+    def folder_of(self, subject: Paper | Notebook) -> PurePosixPath:
+        if isinstance(subject, Notebook):
+            return NOTEBOOKS
+        folder_id = subject.folder_id
         names: list[str] = []
         while folder_id and (folder := self.folders.get(folder_id)) and len(names) < 20:
             names.insert(0, file_name(folder.name))
@@ -401,19 +426,19 @@ class NotesSync:
         await asyncio.to_thread(vault.check)
         sent = await _sent(session, connection)
         used = {PurePosixPath(note.place).stem.casefold() for note in sent.values()}
-        for paper in library.papers:
-            if paper.id in sent or not library.has_notes(paper):
+        for subject in library.subjects():
+            if subject.id in sent or not library.has_notes(subject):
                 continue
             self._go_on(connection)
             place = await asyncio.to_thread(
                 vault.choose_place,
-                library.folder_path(paper.folder_id),
-                file_name(paper.title),
-                paper.id,
+                library.folder_of(subject),
+                file_name(subject.title),
+                subject.id,
                 used,
             )
             used.add(PurePosixPath(place).stem.casefold())
-            sent[paper.id] = _new(session, connection, paper, place)
+            sent[subject.id] = _new(session, connection, subject, place)
 
         names = {id_: PurePosixPath(note.place).stem for id_, note in sent.items()}
         links = _obsidian_links(library, names)
@@ -423,7 +448,7 @@ class NotesSync:
                 written: Written = await asyncio.to_thread(
                     vault.write,
                     note.place,
-                    note.paper_id,
+                    note.paper_id or note.notebook_id or "",
                     dict(note.items),
                     items,
                     new=not note.fingerprint,
@@ -431,7 +456,7 @@ class NotesSync:
             except NoteBusyError:
                 self.changed()
                 continue
-            note.place, note.items = written.place, written.items
+            note.place, note.items = written.place, _in_order(written.items, items)
             note.left, note.gone = written.left, written.gone
             note.fingerprint = fingerprint
             await session.commit()
@@ -444,17 +469,17 @@ class NotesSync:
             raise NotionError("The token is gone. Make a new one and connect again.")
         client = NotionClient(self._http, token)
         sent = await _sent(session, connection)
-        missing = [p for p in library.papers if p.id not in sent and library.has_notes(p)]
+        missing = [s for s in library.subjects() if s.id not in sent and library.has_notes(s)]
         if missing and not await client.is_there(connection.home):
             raise NotionError(
                 "The page “IntuitRead” in Notion was deleted, or the token can’t reach it. "
                 "Restore it in Notion, or connect again to start a new one."
             )
-        for paper in missing:
+        for subject in missing:
             # All of them first, so that notes can link to each other.
             self._go_on(connection)
-            page = await client.add_page(paper.title, parent=connection.home)
-            sent[paper.id] = _new(session, connection, paper, page)
+            page = await client.add_page(subject.title, parent=connection.home)
+            sent[subject.id] = _new(session, connection, subject, page)
             await session.commit()
 
         links = _notion_links(library, {id_: note.place for id_, note in sent.items()}, self._url)
@@ -469,7 +494,7 @@ class NotesSync:
                     # The title is the page's own.
                     note.left = await page_there.write([i for i in items if i.key != "title"])
                 finally:
-                    note.items = known
+                    note.items = _in_order(known, items)
                     await session.commit()
             note.fingerprint = fingerprint
             await session.commit()
@@ -482,24 +507,34 @@ class NotesSync:
         self,
         library: _Library,
         sent: dict[str, SentNote],
-        links: Callable[[str], str],
+        links: "_Links",
         *,
         front_matter: bool,
     ) -> list[tuple[SentNote, list[NoteItem], str]]:
         """The notes that are not as they were written last."""
         found = []
-        for paper in library.papers:
-            note = sent.get(paper.id)
+        works: dict[str, Work] = {paper.id: paper for paper in library.papers}
+        works.update({source.id: source for source in library.sources})
+        in_notebooks = NotebookLinks(
+            self._url, works, frozenset(library.titles), links.to_paper, tables=front_matter
+        )
+        for subject in library.subjects():
+            note = sent.get(subject.id)
             if note is None or note.gone:
                 continue
-            items = paper_items(
-                paper,
-                library.highlights.get(paper.id, ()),
-                library.margin_notes.get(paper.id, ()),
-                links,
-                app_url=self._url,
-                front_matter=front_matter,
-            )
+            if isinstance(subject, Notebook):
+                items = notebook_items(
+                    subject, in_notebooks, _as_written(note), front_matter=front_matter
+                )
+            else:
+                items = paper_items(
+                    subject,
+                    library.highlights.get(subject.id, ()),
+                    library.margin_notes.get(subject.id, ()),
+                    links.in_text,
+                    app_url=self._url,
+                    front_matter=front_matter,
+                )
             fingerprint = _fingerprint(items)
             if fingerprint != note.fingerprint:
                 found.append((note, items, fingerprint))
@@ -522,12 +557,31 @@ async def _sent(session: AsyncSession, connection: NotesConnection) -> dict[str,
     rows = await session.scalars(
         select(SentNote).where(SentNote.app == connection.app, SentNote.home == connection.home)
     )
-    return {note.paper_id: note for note in rows}
+    return {note.paper_id or note.notebook_id or "": note for note in rows}
 
 
-def _new(session: AsyncSession, connection: NotesConnection, paper: Paper, place: str) -> SentNote:
+def _in_order[Written](
+    written: dict[str, Written], items: Sequence[NoteItem]
+) -> dict[str, Written]:
+    """As the items stand in the note, which is how the blocks of a notebook are told apart."""
+    order = {item.key: index for index, item in enumerate(items)}
+    return dict(sorted(written.items(), key=lambda pair: order.get(pair[0], len(order))))
+
+
+def _as_written(note: SentNote) -> list[tuple[str, str]]:
+    """The items of a note as they were last written there."""
+    return [
+        (key, written["markdown"] if isinstance(written, dict) else written)
+        for key, written in note.items.items()
+    ]
+
+
+def _new(
+    session: AsyncSession, connection: NotesConnection, subject: Paper | Notebook, place: str
+) -> SentNote:
     note = SentNote(
-        paper_id=paper.id,
+        paper_id=subject.id if isinstance(subject, Paper) else None,
+        notebook_id=subject.id if isinstance(subject, Notebook) else None,
         app=connection.app,
         home=connection.home,
         place=place,
@@ -558,10 +612,22 @@ async def _library(session: AsyncSession) -> _Library:
         folders={folder.id: folder for folder in await session.scalars(select(Folder))},
         highlights=highlights,
         margin_notes=margin_notes,
+        notebooks=list(
+            await session.scalars(select(Notebook).order_by(Notebook.created_at, Notebook.id))
+        ),
+        sources=list(await session.scalars(select(OutsideSource))),
     )
 
 
-def _obsidian_links(library: _Library, names: dict[str, str]) -> Callable[[str], str]:
+@dataclass(frozen=True)
+class _Links:
+    # Rewrites the [[links]] that the reader wrote in a note on a paper.
+    in_text: Callable[[str], str]
+    # To the note on a paper, by its id, with these words.
+    to_paper: Callable[[str, str], str]
+
+
+def _obsidian_links(library: _Library, names: dict[str, str]) -> _Links:
     resolver = LinkResolver(library.titles.items())
 
     def link(target: str, label: str | None, _: str) -> str:
@@ -570,21 +636,28 @@ def _obsidian_links(library: _Library, names: dict[str, str]) -> Callable[[str],
         name = names.get(paper_id or "") or file_name(library.titles.get(paper_id or "", target))
         return f"[[{name}|{label}]]" if label else f"[[{name}]]"
 
-    return lambda text: rewrite_links(text, link)
+    def to_paper(paper_id: str, words: str) -> str:
+        # Following a link to a note that isn't there would make an empty one.
+        return f"[[{names[paper_id]}|{words}]]" if paper_id in names else as_written(words)
+
+    return _Links(lambda text: rewrite_links(text, link), to_paper)
 
 
-def _notion_links(library: _Library, pages: dict[str, str], app_url: str) -> Callable[[str], str]:
+def _notion_links(library: _Library, pages: dict[str, str], app_url: str) -> _Links:
     resolver = LinkResolver(library.titles.items())
 
     def link(target: str, label: str | None, written: str) -> str:
         paper_id = resolver.resolve(target)
         if paper_id is None:
             return written
+        return to_paper(paper_id, label or library.titles[paper_id])
+
+    def to_paper(paper_id: str, words: str) -> str:
         page = pages.get(paper_id)
         address = _page_url(page) if page else paper_url(app_url, paper_id)
-        return f"[{link_text(label or library.titles[paper_id])}]({address})"
+        return f"[{link_text(words)}]({address})"
 
-    return lambda text: rewrite_links(text, link)
+    return _Links(lambda text: rewrite_links(text, link), to_paper)
 
 
 def _page_url(page_id: str) -> str:

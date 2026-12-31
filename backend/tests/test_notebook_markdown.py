@@ -1,0 +1,112 @@
+from typing import Any
+
+from app.db.models import Notebook
+from app.services.notebook_markdown import CitedWork, NotebookLinks, notebook_items
+from app.services.notion_blocks import blocks_of
+
+PAPER = "a" * 32
+SOURCE = "b" * 32
+WORKS = {
+    PAPER: CitedWork(
+        "Attention", ["Ashish Vaswani", "Noam Shazeer", "X Y"], 2017, None, None, None
+    ),
+    SOURCE: CitedWork("Guide", ["van Dyk, Jo"], None, None, None, "https://a.org/x (1)"),
+}
+
+
+def text(value: str, *marks: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "text", "text": value, "marks": list(marks)}
+
+
+def block(kind: str, *content: dict[str, Any], **attrs: Any) -> dict[str, Any]:
+    return {"type": kind, "attrs": attrs, "content": list(content)}
+
+
+def para(*content: dict[str, Any] | str) -> dict[str, Any]:
+    return block("paragraph", *(text(each) if isinstance(each, str) else each for each in content))
+
+
+def written(*blocks: dict[str, Any], tables: bool = True) -> list[str]:
+    notebook = Notebook(
+        id="c" * 32, title="My  chapter", content={"type": "doc", "content": list(blocks)}
+    )
+    links = NotebookLinks(
+        "http://app", WORKS, frozenset({PAPER}), lambda _, words: f"[[Note|{words}]]", tables
+    )
+    return [i.markdown for i in notebook_items(notebook, links, [], front_matter=True)]
+
+
+def test_writing_keeps_its_looks_and_its_own_signs() -> None:
+    bold = {"type": "bold"}
+    link = {"type": "link", "attrs": {"href": "https://a.org/b c"}}
+    items = written(
+        block("heading", text("Results"), level=1),
+        para("It is ", text("bold ", bold), "and costs $5 [[x]] ", text("here", link)),
+        para(),
+        para("- not a list", {"type": "hardBreak"}, "1. nor this"),
+        block(
+            "bulletList",
+            block("listItem", para("one"), block("orderedList", block("listItem", para("in")))),
+            block("listItem", para("two")),
+        ),
+        block("codeBlock", text("a = `x`\n\nb"), language="python"),
+        block("blockMath", latex="x^2"),
+        block("blockquote", para("said"), para("twice")),
+    )
+    assert 'title: "My chapter"' in items[0] and f'intuitread_id: "{"c" * 32}"' in items[0]
+    assert items[1:] == [
+        "# My chapter",
+        "## Results",
+        "It is **bold** and costs \\$5 \\[[x]] [here](https://a.org/b%20c)",
+        "\\- not a list  \n1\\. nor this",
+        "- one\n  1. in\n- two",
+        "```python\na = `x`\n\nb\n```",
+        "$$\nx^2\n$$",
+        "> said\n>\n> twice",
+    ]
+    # Notion takes it all.
+    kinds = [each["type"] for item in items[2:] for each in blocks_of(item)]
+    assert kinds == [
+        *["heading_2", "paragraph", "paragraph", "bulleted_list_item", "numbered_list_item"],
+        *["bulleted_list_item", "code", "equation", "quote", "quote"],
+    ]
+
+
+def test_what_came_from_a_paper_leads_back_to_it() -> None:
+    cited = {"paperId": PAPER, "page": 3, "quote": "the words", "showPage": True}
+    page = f"http://app/papers/{PAPER}?page=3&quote=the%20words"
+    gone = {"title": "Lost", "authors": ["Ann Lee", "Bo Ek"], "year": 2001, "doi": "10.1/x"}
+    items = written(
+        block("passage", **cited),
+        para("As ", block("citation", **cited, narrative=True), " say"),
+        para(block("citation", **{**cited, "showPage": False})),
+        para(block("citation", sourceId=SOURCE)),
+        para(block("citation", paperId="d" * 32, page=2, showPage=True, work=gone)),
+        block("figure", **{**cited, "quote": None}, label="Figure 1", caption="Speed"),
+    )[2:]
+    assert items == [
+        f"> the words ([[Note|Vaswani et al., 2017]], [p. 3]({page}))",
+        f"As [[Note|Vaswani et al.]] (2017, [p. 3]({page})) say",
+        "([[Note|Vaswani et al., 2017]])",
+        "([van Dyk](https://a.org/x%20%281%29))",
+        "([Lee and Ek, 2001](https://doi.org/10.1/x), p. 2)",
+        f"*Figure 1: Speed* ([[Note|Vaswani et al., 2017]], "
+        f"[p. 3](http://app/papers/{PAPER}?page=3))",
+    ]
+
+
+def test_tables() -> None:
+    table = block(
+        "table",
+        block("tableRow", block("tableHeader", para("a|b")), block("tableHeader", para("c"))),
+        block("tableRow", block("tableCell", para("1")), block("tableCell", para())),
+    )
+    assert written(table)[2:] == ["| a\\|b | c |\n| --- | --- |\n| 1 |   |"]
+    assert written(table, tables=False)[2:] == ["a\\|b · c  \n1 · –"]
+
+
+def test_a_document_nested_too_deep_is_still_written() -> None:
+    inside = para("deep")
+    for _ in range(5000):
+        inside = block("blockquote", inside)
+    assert "deep" in written(inside)[2]
