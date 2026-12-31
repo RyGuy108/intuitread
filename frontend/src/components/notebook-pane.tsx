@@ -5,7 +5,9 @@ import { useRef, useState } from "react";
 
 import { notebooks, setCurrentNotebook, startNotebook, useCurrentNotebook } from "@/lib/notebook-store";
 
-import { ChevronDown, Close, Expand, Plus } from "./icons";
+import { canOpenWindows } from "@/lib/windows";
+
+import { ChevronDown, Close, Expand, Plus, PopOut } from "./icons";
 import { Menu } from "./menu";
 import { NotebookEditor } from "./notebook-editor";
 import type { Place } from "./notebook-nodes";
@@ -22,6 +24,7 @@ export function NotebookPane({
   onWidth,
   onOpen,
   onClose,
+  onPopOut,
   onError,
 }: {
   /** The folder of the paper. */
@@ -32,6 +35,7 @@ export function NotebookPane({
   onWidth: (width: number) => void;
   onOpen: (place: Place) => void;
   onClose: () => void;
+  onPopOut: (notebookId: string) => void;
   onError: (caught: unknown) => void;
 }) {
   const all = notebooks.use();
@@ -57,6 +61,7 @@ export function NotebookPane({
           key={current.id}
           id={current.id}
           layout="pane"
+          away={hidden}
           onOpen={onOpen}
           readingFolder={folderId}
           onGone={() => {
@@ -88,6 +93,11 @@ export function NotebookPane({
               <Link className="iconButton small" href={`/notebooks/${current.id}`} aria-label="Open it on its own page" title="Open it on its own page">
                 <Expand />
               </Link>
+              {canOpenWindows() && (
+                <button type="button" className="iconButton small" onClick={() => onPopOut(current.id)} aria-label="Open the notebook in its own window" title="Open the notebook in its own window, to write on another screen">
+                  <PopOut />
+                </button>
+              )}
             </>
           }
         />

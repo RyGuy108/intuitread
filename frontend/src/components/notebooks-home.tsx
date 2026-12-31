@@ -9,7 +9,9 @@ import { folderPath } from "@/lib/folder-path";
 import { changeNotebook, folders as folderStore, notebooks, setCurrentNotebook, startNotebook } from "@/lib/notebook-store";
 import { useOnReturn } from "@/lib/use-on-return";
 
-import { Copy, FolderIcon, More, Pencil, Plus, Search, Trash } from "./icons";
+import { BLOCKED, canOpenWindows, openNotebookWindow } from "@/lib/windows";
+
+import { Copy, FolderIcon, More, Pencil, Plus, PopOut, Search, Trash } from "./icons";
 import { Menu } from "./menu";
 import { DeleteNotebookDialog, MoveDialog } from "./notebook-editor";
 
@@ -116,6 +118,9 @@ export function NotebooksHome() {
                 button={<More />}
                 align="end"
                 items={[
+                  ...(canOpenWindows()
+                    ? [{ label: "Open in its own window", hint: "To write beside a paper", icon: <PopOut />, onSelect: () => void (openNotebookWindow(each.id) || setError(BLOCKED)) }, "divider" as const]
+                    : []),
                   { label: "Rename", icon: <Pencil />, onSelect: () => setRenaming(each.id) },
                   { label: "Move to a folder", icon: <FolderIcon />, onSelect: () => setMoving(each) },
                   {
