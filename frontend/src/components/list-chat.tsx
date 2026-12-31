@@ -16,6 +16,7 @@ import { sourceHref } from "@/lib/passage-link";
 import { papersInAnswer } from "@/lib/reference-list";
 import { shownQuote } from "@/lib/quotes";
 import { useOnReturn, withNew } from "@/lib/use-on-return";
+import { useTyped } from "@/lib/typed";
 import { ChangesList } from "./changes-made";
 import { ArrowRight, Close, QuoteIcon, Sparkle } from "./icons";
 import { ConfirmButton } from "./inline-controls";
@@ -138,7 +139,7 @@ export function ListChat({
   onClose?: () => void;
 }) {
   const [messages, setMessages] = useState<ListMessage[] | null>(null);
-  const [question, setQuestion] = useState("");
+  const [question, setQuestion] = useTyped(`ask.${path}`);
   const [asking, setAsking] = useState<{ question: string; text: string; searches: string[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [references, setReferences] = useState<ReferencesOf | null>(null);
