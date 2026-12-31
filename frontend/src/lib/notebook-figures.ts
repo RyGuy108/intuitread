@@ -11,13 +11,13 @@ import { readStructure, type OpenedPdf } from "./pdf";
 const OPEN = 4;
 const papers = new Map<string, Promise<OpenedPdf>>();
 const objects = new Map<string, Promise<PaperObject[]>>();
-/** The paper in the reader, which has its PDF open already. */
-let reading: { paperId: string; doc: PDFDocumentProxy } | null = null;
+/** The papers on the screen, which have their PDF open already. */
+const reading = new Map<string, PDFDocumentProxy>();
 
 export function shareOpenPaper(paperId: string, doc: PDFDocumentProxy): () => void {
-  const shared = (reading = { paperId, doc });
+  reading.set(paperId, doc);
   return () => {
-    if (reading === shared) reading = null;
+    if (reading.get(paperId) === doc) reading.delete(paperId);
   };
 }
 
@@ -38,7 +38,7 @@ function openPaper(paperId: string): Promise<OpenedPdf> {
 }
 
 export const docOf = async (paperId: string): Promise<PDFDocumentProxy> =>
-  reading?.paperId === paperId ? reading.doc : (await openPaper(paperId)).doc;
+  reading.get(paperId) ?? (await openPaper(paperId)).doc;
 
 const drawn = new Map<string, Promise<Crop | null>>();
 let last: Promise<unknown> = Promise.resolve();

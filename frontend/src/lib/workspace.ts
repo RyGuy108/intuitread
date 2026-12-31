@@ -61,8 +61,8 @@ export function isReturn(paperId: string): boolean {
   const shown = screenIn(path, search);
   return !!shown && [shown.first, shown.second].includes(paperTab(paperId));
 }
-/** A paper is opened again from its tab: as it was left, not at its start. */
-export const returnToPaper = (paperId: string) => void (returnedTo = `/papers/${paperId}`);
+/** Papers are opened again from their tabs, at this address: as they were left, not at their start. */
+export const returnToTabs = (address: string) => void (returnedTo = address);
 export const leftPlace = () => void (returnedTo = null);
 
 /** How far down to scroll the library that was come back to, once. */
