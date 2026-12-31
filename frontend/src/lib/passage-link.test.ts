@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { Passage } from "./api";
-import { passageHref, readPassageTarget, sourceHref } from "./passage-link";
+import { changeAddress, notebookPassageHref, passageHref, readPassageTarget, sourceHref } from "./passage-link";
 
 const passage: Passage = {
   kind: "text",
@@ -24,7 +24,7 @@ describe("links to a passage", () => {
     expect(open(passageHref("p1", passage, "folder=f&q=self attention"))).toEqual({
       page: 4,
       quote: "We use attention & more.",
-      summary: false,
+      notebook: null, summary: false,
       back: "/?folder=f&q=self+attention",
       backLabel: "Back to search results",
     });
@@ -35,7 +35,7 @@ describe("links to a passage", () => {
   });
 
   it("goes to a margin note's page only", () => {
-    expect(open(passageHref("p1", { ...passage, kind: "note" }, ""))).toEqual({ page: 4, quote: null, summary: false, back: "/", backLabel: "Back to library" });
+    expect(open(passageHref("p1", { ...passage, kind: "note" }, ""))).toEqual({ page: 4, quote: null, notebook: null, summary: false, back: "/", backLabel: "Back to library" });
   });
 
   it("goes from an answer to the sentence it cites, and back to the answer", () => {
@@ -43,11 +43,27 @@ describe("links to a passage", () => {
     expect(open(sourceHref(source, "folder=f&ask=1"))).toEqual({
       page: 2,
       quote: "A claim.",
-      summary: false,
+      notebook: null, summary: false,
       back: "/?folder=f&ask=1",
       backLabel: "Back to your question",
     });
     expect(open(sourceHref({ ...source, kind: "summary", page_number: null }, "folder=f&ask=1")).quote).toBeNull();
+  });
+
+  it("goes back to the notebook whose citation led here, whichever is open beside the paper", () => {
+    const href = notebookPassageHref({ paperId: "p1", page: 3, quote: null }, "n1");
+    expect(open(href)).toMatchObject({ page: 3, notebook: "n1", back: "/notebooks/n1", backLabel: "Back to your notebook" });
+    expect(readPassageTarget("?back=q%3Dx&notebook=n2")).toMatchObject({ notebook: "n2", backLabel: "Back to search results" });
+    expect(readPassageTarget("?notebook=n2")).toMatchObject({ notebook: "n2", back: "/" });
+  });
+
+  it("changes only what it is asked to in the address", () => {
+    const replaceState = vi.fn();
+    vi.stubGlobal("window", { location: { pathname: "/papers/p1", search: "?window=1&page=3" }, history: { replaceState } });
+    changeAddress({ page: null, notebook: "n1" });
+    changeAddress({ quote: null });
+    expect(replaceState.mock.calls).toEqual([[null, "", "/papers/p1?window=1&notebook=n1"]]);
+    vi.unstubAllGlobals();
   });
 
   it("never leads back outside the library", () => {

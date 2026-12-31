@@ -1,0 +1,1305 @@
+/* Notebooks: the writing, the notes and references beside it, and the pane in the reader. */
+
+.nbPage {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  background: var(--bg);
+}
+.notebook {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.sidePanel[hidden] {
+  display: none;
+}
+.nbProblem {
+  padding: 24px;
+}
+.nbBar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+.nbStatus {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg-faint);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nbWords {
+  flex: none;
+  color: var(--fg-faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.nbPane .menuRoot:has(.nbSwitch) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.nbSwitch {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.nbSwitch:hover {
+  background: var(--bg-hover);
+}
+.nbSwitch > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nbSwitch svg {
+  flex: none;
+  width: 12px;
+  color: var(--fg-muted);
+}
+.nbPane .menuList {
+  max-width: min(320px, 80vw);
+  max-height: 70vh;
+  overflow: auto;
+}
+.nbPane .nbSwitch + .menuList .menuItem {
+  white-space: normal;
+}
+.nbPane > .emptyPanel {
+  padding: 8px 24px;
+}
+.nbError,
+.nbChanged {
+  flex: none;
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.nbChanged {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  background: var(--warn-tint);
+  color: var(--warn-fg);
+}
+.nbChanged p {
+  flex: 1 1 260px;
+  margin: 0;
+}
+
+/* Tabs, the same as the reading companion's */
+.nbParts,
+.nbTabs {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+}
+.nbParts button,
+.nbTabs button {
+  position: relative;
+  height: 38px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nbTabs button {
+  height: 32px;
+  font-size: 12.5px;
+}
+.nbParts button:hover,
+.nbTabs button:hover,
+.nbParts button[aria-selected="true"],
+.nbTabs button[aria-selected="true"] {
+  color: var(--fg);
+}
+.nbParts button[aria-selected="true"]::after,
+.nbTabs button[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  right: 8px;
+  bottom: -1px;
+  left: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--fg);
+}
+.nbTabs .foldCount {
+  margin-left: 5px;
+}
+
+.nbBody {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.nbMain {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.nbSide {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.notebook.page .nbSide {
+  flex: none;
+  width: clamp(320px, 30vw, 420px);
+  border-left: 1px solid var(--line);
+  background: var(--bg);
+}
+.notebook.pane .nbSide {
+  flex: 1;
+  min-width: 0;
+}
+/* Hidden, not taken down, so that the caret and the place on the page are kept. */
+.notebook.pane.part-notes .nbMain,
+.notebook.pane.part-references .nbMain {
+  display: none;
+}
+
+.nbToolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.nbToolbar > select {
+  width: auto;
+  height: 28px;
+  padding: 0 24px 0 8px;
+  border-color: transparent;
+  background-color: transparent;
+  font-size: 13px;
+}
+.nbToolbar > select:hover {
+  background-color: var(--bg-hover);
+}
+.nbToolbar .barDivider {
+  margin: 0 5px;
+}
+.notebook.pane .nbToolbar .barDivider {
+  display: none;
+}
+.nbToolbar .barButton {
+  height: 28px;
+  padding: 0 8px;
+}
+.nbToolbar .barButton span {
+  display: inline;
+}
+.nbToolbar .barButton:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.nbToolbar .iconButton b,
+.nbToolbar .iconButton i {
+  font-size: 14px;
+}
+.nbSigma {
+  font-size: 15px;
+  line-height: 1;
+}
+
+/* The writing */
+.nbScroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  cursor: text;
+}
+.nbSheet {
+  display: flex;
+  flex-direction: column;
+  max-width: 780px;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 36px 40px 120px;
+}
+.notebook.pane .nbSheet {
+  padding: 20px 22px 80px;
+}
+.nbTitle {
+  field-sizing: content;
+  width: 100%;
+  margin: 4px 0 14px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--heading);
+  font: 600 26px/1.3 var(--font);
+  letter-spacing: -0.015em;
+  resize: none;
+}
+.notebook.pane .nbTitle {
+  font-size: 20px;
+}
+.nbTitle::placeholder {
+  color: var(--fg-faint);
+}
+.nbWriting {
+  min-height: 160px;
+  outline: none;
+  color: var(--fg);
+  font-size: 15.5px;
+  line-height: 1.7;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+}
+.notebook.pane .nbWriting {
+  font-size: 14.5px;
+}
+.nbWriting > :first-child {
+  margin-top: 0;
+}
+.nbWriting p {
+  margin: 0 0 0.8em;
+}
+.nbWriting li > p {
+  margin-bottom: 0.2em;
+}
+.nbWriting h1,
+.nbWriting h2,
+.nbWriting h3 {
+  margin: 1.4em 0 0.45em;
+  color: var(--heading);
+  font-weight: 600;
+  line-height: 1.35;
+}
+.nbWriting h1 {
+  font-size: 1.4em;
+}
+.nbWriting h2 {
+  font-size: 1.2em;
+}
+.nbWriting h3 {
+  font-size: 1.05em;
+}
+.nbWriting ul,
+.nbWriting ol {
+  margin: 0 0 0.8em;
+  padding-left: 1.6em;
+}
+.nbWriting ul {
+  list-style: disc;
+}
+.nbWriting ol {
+  list-style: decimal;
+}
+.nbWriting > blockquote,
+.nbWriting li > blockquote {
+  margin: 0 0 0.9em;
+  padding-left: 14px;
+  border-left: 2px solid var(--line-strong);
+}
+.nbWriting a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.nbWriting code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--code-bg);
+  font-family: var(--mono);
+  font-size: 0.88em;
+}
+.nbWriting pre {
+  margin: 0 0 0.9em;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: var(--radius);
+  background: var(--code-bg);
+}
+.nbWriting pre code {
+  padding: 0;
+  background: none;
+}
+.nbWriting hr {
+  margin: 1.6em 0;
+  border: 0;
+  border-top: 1px solid var(--line-strong);
+}
+.nbWriting .tableWrapper {
+  margin: 0 0 1em;
+  overflow-x: auto;
+}
+.nbWriting table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.93em;
+}
+.nbWriting th,
+.nbWriting td {
+  position: relative;
+  padding: 6px 9px;
+  border: 1px solid var(--line-strong);
+  text-align: left;
+  vertical-align: top;
+}
+.nbWriting th {
+  background: var(--bg-sidebar);
+  font-weight: 600;
+}
+.nbWriting th p,
+.nbWriting td p {
+  margin: 0;
+}
+.nbWriting .selectedCell {
+  background: var(--accent-tint);
+}
+.nbWriting p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--fg-faint);
+  pointer-events: none;
+}
+.nbWriting .tiptap-mathematics-render {
+  border-radius: 4px;
+  cursor: pointer;
+}
+.nbWriting .tiptap-mathematics-render:hover {
+  background: var(--bg-hover);
+}
+.nbWriting [data-type="block-math"] {
+  margin: 0 0 0.9em;
+  padding: 4px 0;
+  overflow-x: auto;
+  text-align: center;
+}
+.ProseMirror-dropcursor {
+  background: var(--accent) !important;
+}
+.ProseMirror-gapcursor {
+  position: absolute;
+  display: none;
+  pointer-events: none;
+}
+.ProseMirror-gapcursor::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  display: block;
+  width: 20px;
+  border-top: 1px solid var(--fg);
+}
+.ProseMirror-focused .ProseMirror-gapcursor {
+  display: block;
+}
+
+/* A citation, a passage and a figure in the writing */
+.nbCitation {
+  white-space: normal;
+}
+.nbCite {
+  border-radius: 3px;
+  color: var(--accent-text);
+  cursor: pointer;
+}
+.nbCite:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.nbCitation.selected .nbCite {
+  background: var(--selection);
+}
+.nbCard {
+  position: fixed;
+  z-index: 60;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-float);
+  font-size: 13px;
+}
+.nbCard p {
+  margin: 0;
+}
+.nbCardTitle {
+  font-family: var(--serif);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.nbCard .nbCardBy {
+  margin-top: 3px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.nbCard .nbCardPlace {
+  margin-top: 10px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.nbPeek {
+  position: relative;
+  margin: 6px 0 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--page);
+}
+.nbPeek img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 3px;
+}
+.nbPeek span {
+  position: absolute;
+  background: var(--hl-yellow);
+  mix-blend-mode: multiply;
+}
+.nbCard .nbCardNote {
+  margin-top: 8px;
+}
+.nbCard .nbCardQuote {
+  max-height: 120px;
+  margin-top: 8px;
+  overflow: auto;
+  font-family: var(--serif);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.nbCardActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 10px;
+}
+.nbCardActions .textButton,
+.nbRefActions .textButton,
+.nbObjects .textButton,
+.nbBlockTools .textButton {
+  font-size: 12px;
+}
+.nbPassage,
+.nbFigure {
+  position: relative;
+  margin: 0 0 1em;
+  border-radius: 4px;
+  white-space: normal;
+}
+.nbPassage blockquote {
+  margin: 0;
+  padding: 2px 0 2px 14px;
+  border-left: 3px solid var(--line-strong);
+  font-family: var(--serif);
+  font-size: 1.04em;
+  line-height: 1.6;
+}
+.nbPassage .nbCite {
+  font-family: var(--font);
+  font-size: 0.88em;
+}
+.mark-yellow blockquote {
+  border-left-color: var(--hl-yellow-solid);
+}
+.mark-green blockquote {
+  border-left-color: var(--hl-green-solid);
+}
+.mark-blue blockquote {
+  border-left-color: var(--hl-blue-solid);
+}
+.mark-pink blockquote {
+  border-left-color: var(--hl-pink-solid);
+}
+.nbPassage.selected,
+.nbFigure.selected {
+  background: var(--accent-tint);
+}
+.nbPicture {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.nbPicture img {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--page);
+}
+.nbPicture .galleryPlaceholder {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.nbFigure figcaption {
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.nbFigure figcaption strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+.nbBlockTools {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-raised);
+  opacity: 0;
+  pointer-events: none;
+}
+.nbPassage:hover > .nbBlockTools,
+.nbFigure:hover > .nbBlockTools,
+.nbBlockTools:focus-within,
+.selected > .nbBlockTools {
+  opacity: 1;
+  pointer-events: auto;
+}
+.nbGrip {
+  display: inline-flex;
+  color: var(--fg-faint);
+  cursor: grab;
+}
+
+.nbReferences {
+  margin-top: 40px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  cursor: default;
+}
+.nbReferences > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.nbReferences h2 {
+  margin: 0;
+  color: var(--heading);
+  font-size: 16px;
+  font-weight: 600;
+}
+.nbReferences ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nbReferences li {
+  margin-bottom: 8px;
+  padding-left: 26px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  text-indent: -26px;
+}
+.nbReferences li.numbered {
+  display: flex;
+  gap: 8px;
+  padding-left: 0;
+  text-indent: 0;
+}
+.nbReferences li.numbered > :first-child {
+  flex: none;
+  min-width: 26px;
+}
+.nbContextMenu {
+  position: fixed;
+  z-index: 70;
+}
+
+/* Citing while writing */
+.nbCiteMenu {
+  position: fixed;
+  z-index: 60;
+  max-height: 320px;
+  padding: 4px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-float);
+}
+.nbCiteMenu > .hint {
+  margin: 0;
+  padding: 8px;
+}
+.nbCiteRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 8px;
+  border-radius: 4px;
+}
+.nbCiteRow.active {
+  background: var(--bg-hover);
+}
+.nbCiteRow > [role="option"] {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.nbCiteRow .textButton {
+  flex: none;
+  font-size: 12px;
+}
+.nbCiteBack {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.nbCiteTitle,
+.nbCiteBy,
+.nbCiteLabel,
+.nbCiteCaption {
+  display: block;
+}
+.nbCiteTitle {
+  font-family: var(--serif);
+  font-size: 14px;
+  line-height: 1.35;
+}
+.nbCiteBy,
+.nbCiteLabel span,
+.nbCiteCaption {
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.nbCiteCaption {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.nbCiteLabel {
+  font-weight: 600;
+}
+.nbCiteLabel span {
+  font-weight: 400;
+}
+.nbCiteAdd {
+  color: var(--accent-text);
+}
+
+/* Notes and references beside the writing */
+.nbNotes,
+.nbReferencesPanel {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.nbSearch {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 14px 8px;
+}
+.nbSearch > svg {
+  position: absolute;
+  left: 9px;
+  color: var(--fg-faint);
+  pointer-events: none;
+}
+.nbSearch > input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  padding-left: 31px;
+}
+.nbChips {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 14px 8px;
+}
+.nbChip,
+.noteTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--fg);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.nbChip {
+  padding: 2px 2px 2px 8px;
+}
+.noteTag {
+  padding: 0 1px 0 6px;
+  color: var(--fg-muted);
+}
+.nbChip button,
+.noteTag button {
+  display: inline-flex;
+  padding: 3px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--fg-faint);
+  cursor: pointer;
+}
+.nbChip button:hover,
+.noteTag button:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.nbChip svg,
+.noteTag svg {
+  width: 10px;
+  height: 10px;
+}
+.nbNoteList {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 14px 40px;
+  overflow: auto;
+}
+.nbCount,
+.nbRefHead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.nbRefHead {
+  padding: 0 14px 6px;
+}
+.nbCount select,
+.nbRefHead select {
+  width: auto;
+  height: 28px;
+  padding-top: 0;
+  padding-bottom: 0;
+  font-size: 12px;
+}
+.nbListHead {
+  margin: 14px 0 2px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.nbEmpty {
+  margin: 16px 0;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.nbAbout {
+  margin: 8px 0 4px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+div.nbAbout {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.nbAbout p {
+  margin: 0;
+}
+.nbAbout .textButton {
+  flex: none;
+}
+.nbNote,
+.nbRef {
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+  cursor: grab;
+}
+.nbNote:active,
+.nbRef[draggable="true"]:active {
+  cursor: grabbing;
+}
+.nbRef:not([draggable="true"]) {
+  cursor: default;
+}
+.nbNote blockquote {
+  margin: 0;
+  padding: 0 0 0 10px;
+  border-left: 3px solid var(--line-strong);
+  font-family: var(--serif);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.nbNote .markdown {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.nbNote blockquote + .markdown {
+  margin-top: 6px;
+}
+.nbNote.mark-yellow blockquote {
+  border-left-color: var(--hl-yellow-solid);
+}
+.nbNote.mark-green blockquote {
+  border-left-color: var(--hl-green-solid);
+}
+.nbNote.mark-blue blockquote {
+  border-left-color: var(--hl-blue-solid);
+}
+.nbNote.mark-pink blockquote {
+  border-left-color: var(--hl-pink-solid);
+}
+.nbNote > .textButton {
+  font-size: 12px;
+}
+.nbShared {
+  margin: 6px 0 0;
+  color: var(--fg-faint);
+  font-size: 12px;
+}
+.nbNote footer {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
+.nbWhere {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 6px 0 0;
+}
+.nbNote .noteTags {
+  min-height: 28px;
+}
+.nbSource {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+}
+.nbSource:hover {
+  color: var(--accent-text);
+}
+.nbUsed {
+  color: var(--ok-text);
+  font-size: 12px;
+}
+.nbNoteActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.nbFilterMenu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  left: 0;
+  z-index: 20;
+  max-height: min(620px, calc(100dvh - 190px));
+  padding: 4px 14px 14px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-float);
+}
+.nbFilterMenu fieldset {
+  margin: 0;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+}
+.nbFilterMenu fieldset:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.nbFilterMenu legend {
+  float: left;
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.nbFilterMenu legend + * {
+  clear: both;
+}
+.nbFilterMenu input[type="search"] {
+  width: 100%;
+}
+.nbFilterScroll {
+  max-height: 170px;
+  overflow: auto;
+}
+.nbFilterScroll > p {
+  margin: 8px 0 2px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.nbFilterRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.nbFilterRow > input {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  min-height: 0;
+  margin: 2px 0 0;
+  padding: 0;
+}
+.nbFilterRow .foldCount {
+  margin-left: auto;
+}
+.nbFilterColors {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.nbFilterColors .swatch[aria-pressed="true"] {
+  outline: 2px solid var(--fg);
+  outline-offset: 1px;
+}
+.nbFilterLast {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.nbFilterLast label {
+  display: grid;
+  gap: 4px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.nbFilterLast select {
+  width: 100%;
+}
+.nbRefTitle {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font-family: var(--serif);
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: left;
+}
+button.nbRefTitle {
+  cursor: pointer;
+}
+button.nbRefTitle:hover {
+  color: var(--accent-text);
+}
+.nbRefBy {
+  margin: 2px 0 6px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.nbRefActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.nbRefActions .textButton svg {
+  width: 11px;
+}
+.nbRefActions > .menuRoot {
+  margin-left: auto;
+}
+.nbObjects {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.nbObjects li {
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+.nbObjects li > span {
+  display: flex;
+  gap: 14px;
+  margin-top: 3px;
+}
+.nbObject {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+}
+.nbObject strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+.nbObject:hover {
+  color: var(--fg);
+}
+
+/* Tags, a pin and "Add to notebook" on a note */
+.noteTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 8px;
+}
+.noteTools .textButton,
+.noteTags .textButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.noteTools .textButton svg,
+.noteTags .textButton svg {
+  width: 12px;
+  height: 12px;
+}
+.noteTools .textButton.on {
+  color: var(--accent-text);
+}
+.noteTags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  max-width: 100%;
+}
+.marginNote .noteTools {
+  display: none;
+}
+.marginNote:hover .noteTools,
+.marginNote:focus-within .noteTools,
+.marginNote .noteTools:has(.noteTag) {
+  display: flex;
+}
+.tagPicker {
+  position: relative;
+  display: inline-flex;
+}
+.tagMenu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 45;
+  display: block;
+  width: 220px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-float);
+}
+.marginColumn .tagMenu {
+  right: 0;
+  left: auto;
+}
+.tagMenu input {
+  width: 100%;
+}
+.tagChoices {
+  display: block;
+  max-height: 180px;
+  margin-top: 4px;
+  overflow: auto;
+}
+.tagChoices button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.tagChoices button:hover {
+  background: var(--bg-hover);
+}
+.tagChoices svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* The list of notebooks in the library */
+.pageHeader:has(+ .mapsBody > .nbList) > .button {
+  margin-left: auto;
+}
+.nbFind {
+  margin-bottom: 8px;
+}
+.nbNone {
+  max-width: 560px;
+}
+.nbList {
+  max-width: 860px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nbList > li {
+  position: relative;
+  padding: 14px 44px 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.nbList > li > a {
+  color: var(--fg);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.nbList > li > a:hover {
+  color: var(--accent-text);
+}
+.nbList > li > p {
+  margin: 3px 0 0;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.nbList > li > .nbListMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  color: var(--fg-faint);
+  font-size: 12px;
+}
+.nbList > li > .menuRoot {
+  position: absolute;
+  top: 10px;
+  right: 0;
+}
+
+@media (hover: none) {
+  .nbBlockTools {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .marginNote .noteTools {
+    display: flex;
+  }
+}
+@media (max-width: 960px) {
+  .sidePanel.nbPane {
+    width: min(560px, 100%);
+  }
+}
+/* On a phone the notes go under the writing. */
+@media (max-width: 760px) {
+  .notebook.page .nbBody {
+    flex-direction: column;
+  }
+  .notebook.page .nbMain {
+    min-height: 0;
+  }
+  .notebook.page .nbSide {
+    flex: 0 0 45%;
+    width: auto;
+    border-top: 1px solid var(--line-strong);
+    border-left: 0;
+  }
+  .nbSheet {
+    padding: 20px 18px 60px;
+  }
+}
+/* One more button in the reader's bar: on a tablet, scrolling and the number stand in for these. */
+@media (max-width: 900px) {
+  .pageNav > .iconButton {
+    display: none;
+  }
+}
+/* Beside a paper there is no room for both, and whether it is saved matters more. */
+.nbPane .nbStatus {
+  flex: 1 0 auto;
+}
+.nbPane .nbWords {
+  display: none;
+}

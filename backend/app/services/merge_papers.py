@@ -8,6 +8,7 @@ moves all of it onto the copy the reader keeps, and only then removes the others
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,6 +18,7 @@ from app.db.models import (
     ChatMessage,
     Highlight,
     MarginNote,
+    Notebook,
     NoteShare,
     Paper,
     PaperPage,
@@ -27,6 +29,7 @@ from app.db.models import (
 from app.services.chat_memory import ChatMemory
 from app.services.duplicates import MAX_YEARS_APART, MIN_TITLE_WORDS
 from app.services.evidence_validator import comparable_text, validate_quotes
+from app.services.notebooks import cited_papers, with_attrs
 from app.services.paper_check import normalize_title
 from app.services.pdf_text import clean_pages
 from app.services.prerequisites import PrereqStore
@@ -146,6 +149,7 @@ async def merge_into(
     await _move_resources(session, kept.id, [p.id for p in others])
     await _update_maps(session, kept.id, {p.id for p in others})
     await _update_links(session, kept, others)
+    await _update_notebooks(session, kept.id, {p.id for p in others}, pages)
     # A paper's rows are deleted with it, so what was moved has to be saved first.
     await session.flush()
     for other in others:
@@ -211,10 +215,12 @@ async def _move_annotations(session: AsyncSession, kept: Paper, pages: Pages, ot
         note = f"“{highlight.quote.strip()}”\n\n{highlight.note}".strip()
         session.add(
             MarginNote(
+                id=highlight.id,  # so that a notebook it is pinned to or used in still knows it
                 paper_id=kept.id,
                 page_number=min(highlight.page_number, last_page),
                 y=highlight.rects[0]["y"] if highlight.rects else 0.1,
                 text=note,
+                tags=highlight.tags,
                 created_at=highlight.created_at,
             )
         )
@@ -322,6 +328,24 @@ async def _update_maps(session: AsyncSession, kept_id: str, gone: set[str]) -> N
             paper_id = kept_id if item["paper_id"] in gone else item["paper_id"]
             items.setdefault(paper_id, {**item, "paper_id": paper_id})
         reading_map.items = list(items.values())  # a new list, so the JSON column sees it
+
+
+async def _update_notebooks(
+    session: AsyncSession, kept_id: str, gone: set[str], pages: Pages
+) -> None:
+    """Point the citations in the reader's notebooks at the kept copy, on its own pages."""
+
+    def moved(attrs: dict[str, Any]) -> dict[str, Any]:
+        found = find_quote(pages, attrs["quote"]) if attrs.get("quote") else None
+        return {**attrs, "paperId": kept_id} | ({"page": found[0]} if found else {})
+
+    for notebook in await session.scalars(select(Notebook).with_for_update()):
+        if gone.isdisjoint(cited_papers(notebook.content)):
+            continue
+        notebook.content = with_attrs(
+            notebook.content, lambda a: moved(a) if a.get("paperId") in gone else a
+        )
+        notebook.revision += 1
 
 
 async def _update_links(session: AsyncSession, kept: Paper, others: Sequence[Paper]) -> None:

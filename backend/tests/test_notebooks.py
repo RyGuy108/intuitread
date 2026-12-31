@@ -1,0 +1,228 @@
+"""Notebooks, the notes of every paper to write with, and sources from outside the library."""
+
+from typing import Any
+
+from fastapi.testclient import TestClient
+
+from app.domain.paper import PaperMetadata
+from app.services.notebooks import cited_papers, excerpt_of, plain_text, with_attrs
+from app.services.web_page import WebPage, read_page
+from tests.conftest import PAPER_PAGES, FakeImporter
+from tests.pdf_factory import make_pdf
+
+API = "/api/v1"
+QUOTE = "We propose a sparse attention pattern that attends to local windows and global tokens."
+
+
+def _document(paper_id: str, page: int = 1) -> dict[str, Any]:
+    return {
+        "type": "doc",
+        "content": [
+            {
+                "type": "paragraph",
+                "content": [
+                    {"type": "text", "text": "Sparse attention helps "},
+                    {"type": "citation", "attrs": {"paperId": paper_id, "page": page}},
+                    {"type": "text", "text": "."},
+                ],
+            },
+            {"type": "passage", "attrs": {"paperId": paper_id, "page": page, "quote": QUOTE}},
+        ],
+    }
+
+
+def _new(client: TestClient, **body: Any) -> dict[str, Any]:
+    response = client.post(f"{API}/notebooks", json=body)
+    assert response.status_code == 201, response.text
+    created: dict[str, Any] = response.json()
+    return created
+
+
+def _save(client: TestClient, notebook: dict[str, Any], content: dict[str, Any]) -> Any:
+    return client.put(
+        f"{API}/notebooks/{notebook['id']}/content",
+        json={"content": content, "revision": notebook["revision"]},
+    )
+
+
+def test_what_a_document_says() -> None:
+    document = _document("abc")
+    assert plain_text(document) == f"Sparse attention helps . {QUOTE}"
+    assert cited_papers(document) == {"abc"}
+    changed = with_attrs(document, lambda attrs: {**attrs, "paperId": "new"})
+    assert cited_papers(changed) == {"new"} and cited_papers(document) == {"abc"}
+    assert excerpt_of("word " * 100).endswith("word…")
+    deep: dict[str, Any] = {"type": "text", "text": "in"}
+    for _ in range(5000):
+        deep = {"type": "blockquote", "content": [deep]}
+    assert plain_text(deep) == "in"
+    assert plain_text({"type": "doc", "content": "odd", "attrs": 3}) == ""
+
+
+def test_several_notebooks_are_written_apart(client: TestClient, paper_id: str) -> None:
+    first, second = _new(client, title="Related work"), _new(client)
+    assert first["content"]["type"] == "doc" and first["pin_question"] is True
+    saved = _save(client, first, _document(paper_id))
+    assert saved.status_code == 200
+    assert saved.json()["revision"] == 1 and saved.json()["words"] == 17
+    listed = client.get(f"{API}/notebooks").json()
+    assert [n["id"] for n in listed] == [first["id"], second["id"]]
+    assert "content" not in listed[0] and listed[0]["excerpt"].startswith("Sparse attention")
+
+    copy = client.post(f"{API}/notebooks/{first['id']}/duplicate").json()
+    assert copy["title"] == "Related work (copy)"
+    assert client.delete(f"{API}/notebooks/{first['id']}").status_code == 204
+    assert client.get(f"{API}/notebooks/{first['id']}").status_code == 404
+    content = client.get(f"{API}/notebooks/{copy['id']}").json()["content"]
+    assert content == _document(paper_id)
+
+
+def test_two_windows_do_not_write_over_each_other(client: TestClient, paper_id: str) -> None:
+    notebook = _new(client)
+    assert _save(client, notebook, _document(paper_id)).status_code == 200
+    late = _save(client, notebook, {"type": "doc", "content": []})
+    assert late.status_code == 409
+    assert client.get(f"{API}/notebooks/{notebook['id']}").json()["content"] == _document(paper_id)
+    # A new title is no change to the writing.
+    client.patch(f"{API}/notebooks/{notebook['id']}", json={"title": "Chapter 2"})
+    assert client.get(f"{API}/notebooks/{notebook['id']}").json()["revision"] == 1
+
+
+def test_only_a_document_can_be_saved(client: TestClient) -> None:
+    notebook = _new(client)
+    assert _save(client, notebook, {"type": "text"}).status_code == 422
+    huge = {"type": "doc", "content": [{"type": "text", "text": "a" * 3_000_001}]}
+    assert _save(client, notebook, huge).status_code == 413
+
+
+def test_a_notebook_moves_up_when_its_folder_is_deleted(client: TestClient) -> None:
+    outer = client.post(f"{API}/folders", json={"name": "Thesis"}).json()["id"]
+    inner = client.post(f"{API}/folders", json={"name": "Ch 2", "parent_id": outer}).json()["id"]
+    notebook = _new(client, folder_id=inner)
+    client.delete(f"{API}/folders/{inner}")
+    address = f"{API}/notebooks/{notebook['id']}"
+    assert client.get(address).json()["folder_id"] == outer
+    client.patch(address, json={"pin_question": False})
+    assert client.get(address).json()["folder_id"] == outer
+    assert client.patch(address, json={"folder_id": None}).json()["folder_id"] is None
+    assert client.patch(address, json={"folder_id": "nowhere"}).status_code == 404
+
+
+def test_notes_of_every_paper_are_listed(client: TestClient, paper_id: str) -> None:
+    client.post(
+        f"{API}/papers/{paper_id}/highlights",
+        json={"page_number": 1, "quote": QUOTE, "note": "Key claim #method", "color": "green"},
+    )
+    client.post(
+        f"{API}/papers/{paper_id}/margin-notes", json={"page_number": 2, "y": 0.2, "text": "Hm"}
+    )
+    margin, highlight = client.get(f"{API}/notes").json()
+    assert (margin["kind"], margin["text"], margin["quote"]) == ("margin", "Hm", "")
+    assert highlight["quote"] == QUOTE and highlight["color"] == "green"
+    assert highlight["paper_id"] == paper_id and highlight["page_number"] == 1
+
+
+def test_merging_copies_moves_the_citations(client: TestClient, paper_id: str) -> None:
+    pages = [["A Cover Page", "With nothing on it to cite."], *PAPER_PAGES]
+    other = client.post(
+        f"{API}/papers/upload",
+        files={"file": ("b.pdf", make_pdf(pages), "application/pdf")},
+        data={"allow_duplicate": "true"},
+    ).json()["id"]
+    client.patch(f"{API}/papers/{other}", json={"title": PAPER_PAGES[0][0]})
+    notebook = _new(client)
+    _save(client, notebook, _document(other, page=2))
+    merged = client.post(
+        f"{API}/duplicates/merge", json={"keep_id": paper_id, "merge_ids": [other]}
+    )
+    assert merged.status_code == 200, merged.text
+    after = client.get(f"{API}/notebooks/{notebook['id']}").json()
+    assert cited_papers(after["content"]) == {paper_id}
+    assert after["content"]["content"][1]["attrs"]["page"] == 1
+    assert after["revision"] == 2
+
+
+def test_an_outside_source_is_looked_up_and_kept(
+    client: TestClient, importer: FakeImporter
+) -> None:
+    importer.looked_up = PaperMetadata(title="Deep learning", year=2015, doi="10.1038/nature14539")
+    found = client.post(f"{API}/outside-sources/lookup", json={"query": "10.1038/nature14539"})
+    assert found.json()["title"] == "Deep learning" and found.json()["source_url"] is None
+
+    class Pages:
+        async def read(self, url: str) -> WebPage:
+            return WebPage(title="Attention? Attention!", site="Lil'Log", authors=["Lilian Weng"])
+
+    client.app.state.web_pages = Pages()  # type: ignore[attr-defined]
+    page = client.post(f"{API}/outside-sources/lookup", json={"query": "lilianweng.github.io/a"})
+    details = page.json()
+    assert details["entry_type"] == "webpage" and details["authors"] == ["Lilian Weng"]
+    assert details["source_url"] == "https://lilianweng.github.io/a"
+
+    source = client.post(f"{API}/outside-sources", json=details)
+    assert source.status_code == 201, source.text
+    address = f"{API}/outside-sources/{source.json()['id']}"
+    assert client.patch(address, json={"year": 2018}).json()["year"] == 2018
+    kept = client.get(f"{API}/outside-sources").json()
+    assert [(s["title"], s["venue"], s["year"]) for s in kept] == [
+        ("Attention? Attention!", "Lil'Log", 2018)
+    ]
+    assert client.patch(address, json={"source_url": "javascript:alert(1)"}).status_code == 422
+    assert client.delete(address).status_code == 204
+    assert client.get(f"{API}/outside-sources").json() == []
+
+
+def test_who_wrote_a_page_and_when() -> None:
+    html = b"""<title>Post</title><meta name="author" content="By Ada Lovelace and Alan Turing">
+      <meta property="article:published_time" content="2018-06-24T00:00:00Z">"""
+    page = read_page("https://x.org", "https://x.org", html)
+    assert page.authors == ["Ada Lovelace", "Alan Turing"] and page.year == 2018
+    profile = b"""<title>Post</title><meta property="article:author" content="https://fb.com/a">"""
+    assert read_page("https://x.org", "https://x.org", profile).authors == []
+
+
+def test_notes_are_tagged(client: TestClient, paper_id: str) -> None:
+    made = client.post(
+        f"{API}/papers/{paper_id}/highlights",
+        json={
+            "page_number": 1,
+            "quote": "a",
+            "tags": ["#critiques", " open  question ", "Critiques"],
+        },
+    ).json()
+    assert made["tags"] == ["critiques", "open question"]
+    margin = client.post(
+        f"{API}/papers/{paper_id}/margin-notes", json={"page_number": 1, "y": 0.5, "text": "b"}
+    ).json()
+    assert margin["tags"] == []
+    changed = client.patch(f"{API}/margin-notes/{margin['id']}", json={"tags": ["observations"]})
+    assert changed.json()["tags"] == ["observations"] and changed.json()["text"] == "b"
+    assert client.patch(f"{API}/highlights/{made['id']}", json={"note": "c"}).json()["tags"]
+    assert {tag for note in client.get(f"{API}/notes").json() for tag in note["tags"]} == {
+        "critiques",
+        "open question",
+        "observations",
+    }
+    assert "Tags: observations" in client.get(f"{API}/papers/{paper_id}/export.md").text
+
+
+def test_notes_are_pinned_to_one_notebook(client: TestClient, paper_id: str) -> None:
+    notebook, other = _new(client), _new(client)
+    ids = [
+        client.post(
+            f"{API}/papers/{paper_id}/highlights", json={"page_number": 1, "quote": quote}
+        ).json()["id"]
+        for quote in "ab"
+    ]
+    pins = f"{API}/notebooks/{notebook['id']}/pins"
+    for note_id in [*ids, ids[0]]:
+        assert client.put(f"{pins}/{note_id}").status_code == 200
+    assert client.put(f"{pins}/nothing").status_code == 404
+    assert set(client.get(pins).json()["note_ids"]) == set(ids)
+    assert client.get(f"{API}/notebooks/{other['id']}/pins").json() == {"note_ids": []}
+    copy = client.post(f"{API}/notebooks/{notebook['id']}/duplicate").json()
+    assert client.delete(f"{pins}/{ids[0]}").json() == {"note_ids": [ids[1]]}
+    client.delete(f"{API}/highlights/{ids[1]}")
+    assert client.get(pins).json() == {"note_ids": []}
+    left = client.get(f"{API}/notebooks/{copy['id']}/pins").json()
+    assert left == {"note_ids": [ids[0]]}

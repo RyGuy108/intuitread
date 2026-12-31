@@ -16,6 +16,16 @@ export interface ListEntry<T> {
   html: string;
 }
 
+/** One in-text citation of a document. */
+export interface CiteItem {
+  key: string;
+  locator?: Locator | null;
+  /** Added at the end, inside the brackets: ", Figure 3". */
+  suffix?: string;
+  /** Leave the author out, whose name is in the sentence already. */
+  noAuthor?: boolean;
+}
+
 export interface Formatter {
   /** "(Vaswani et al., 2017)", or with a locator "(Vaswani et al., 2017, p. 3)". */
   inText: (paper: CitablePaper, style: string, locator?: Locator | null) => string;
@@ -24,6 +34,9 @@ export interface Formatter {
   /** A whole reference list: in the style's own order, and with 2020a and 2020b told apart. The
    * papers need keys of their own (`withUniqueKeys`). A numbered style keeps the order given. */
   list: <T extends CitablePaper>(papers: T[], style: string) => ListEntry<T>[];
+  /** Every in-text citation of a document as HTML, in order. Together they get the right numbers,
+   * and 2020a and 2020b apart. The papers need keys of their own. */
+  inTexts: (papers: CitablePaper[], cites: CiteItem[], style: string) => string[];
   bibtex: (paper: CitablePaper, dialect: "bibtex" | "biblatex") => string;
   ris: (paper: CitablePaper) => string;
 }
@@ -31,8 +44,12 @@ export interface Formatter {
 const BUNDLED = new Set(["apa", "harvard1", "vancouver"]);
 
 type CiteClass = new (data: unknown[]) => { format: (kind: string, options?: Record<string, unknown>) => string };
+interface Processor {
+  rebuildProcessorState: (clusters: unknown[], format: string, uncited: string[]) => Array<[string, number, string]>;
+}
 interface Engine {
   Cite: CiteClass;
+  processor: (data: unknown[], style: string, lang: string, format: string) => Processor;
   styles: { has: (id: string) => boolean; add: (id: string, xml: string) => void };
 }
 
@@ -47,8 +64,8 @@ function loadEngine(): Promise<Engine> {
     const bibtex = plugins.config.get("@bibtex") as { format: { useIdAsLabel: boolean; checkLabel: boolean } };
     bibtex.format.useIdAsLabel = true;
     bibtex.format.checkLabel = false;
-    const csl = plugins.config.get("@csl") as unknown as { styles: Engine["styles"] };
-    return { Cite: core.Cite as unknown as CiteClass, styles: csl.styles };
+    const csl = plugins.config.get("@csl") as unknown as { styles: Engine["styles"]; engine: Engine["processor"] };
+    return { Cite: core.Cite as unknown as CiteClass, styles: csl.styles, processor: csl.engine };
   })();
   // A failed download must not be remembered: the next try should load again.
   engine.catch(() => (engine = null));
@@ -139,7 +156,7 @@ function arxivEntry(entry: string, paper: CitablePaper, dialect: "bibtex" | "bib
 }
 
 export async function loadFormatter(style?: string): Promise<Formatter> {
-  const { Cite } = await loadEngine();
+  const { Cite, processor } = await loadEngine();
   if (style) await loadStyle(style);
   const one = (paper: CitablePaper) => new Cite([toCsl(paper)]);
   return {
@@ -170,6 +187,25 @@ export async function loadFormatter(style?: string): Promise<Formatter> {
         const paper = byKey.get(key);
         return paper ? [{ paper, ...entryParts(texts.get(key) ?? "", html, numeric) }] : [];
       });
+    },
+    inTexts(papers, cites, styleId) {
+      if (!cites.length) return [];
+      // Through Citation.js once, which tidies the data the way the other calls get it.
+      const data = (new Cite(papers.map(toCsl)) as unknown as { data: unknown[] }).data;
+      const clusters = cites.map(({ key, locator, suffix, noAuthor }, index) => ({
+        citationID: String(index),
+        citationItems: [
+          {
+            id: key,
+            ...(locator ? { locator: locator.value.replace("-", "–"), label: "page" } : {}),
+            ...(suffix ? { suffix } : {}),
+            ...(noAuthor ? { "suppress-author": true } : {}),
+          },
+        ],
+        properties: { noteIndex: 0 },
+      }));
+      const written = processor(data, styleId, "en-US", "html").rebuildProcessorState(clusters, "html", []);
+      return written.map(([, , html]) => safeReferenceHtml(html));
     },
     bibtex(paper, dialect) {
       // Citation.js leaves "&" bare inside a group's name, which stops LaTeX: escape it.

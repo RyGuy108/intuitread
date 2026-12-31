@@ -44,12 +44,16 @@ def paper_markdown(
             lines.append(f"> {as_written(text)} ({page})")
             if highlight.note.strip():
                 lines += ["", links(highlight.note.strip())]
+            if highlight.tags:
+                lines += ["", f"Tags: {', '.join(highlight.tags)}"]
             lines.append("")
     if margin_notes:
         lines += ["## Margin notes", ""]
         for note in sorted(margin_notes, key=lambda n: (n.page_number, n.y)):
             page = _page(paper, note.page_number, app_url)
             lines += [f"**{page}.** {links(note.text.strip())}", ""]
+            if note.tags:
+                lines += [f"Tags: {', '.join(note.tags)}", ""]
     return "\n".join(lines).rstrip() + "\n"
 
 

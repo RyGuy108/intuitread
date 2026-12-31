@@ -1,0 +1,228 @@
+/**
+ * What a notebook can hold. Besides ordinary writing there are three nodes that come from a paper:
+ * a `passage` (its exact words), a `figure` (drawn from the PDF) and a `citation`. Each keeps where
+ * it came from, so that a click leads back to the very sentence. The server reads `paperId` and
+ * `quote` from them (backend/app/services/notebooks.py).
+ */
+import { mergeAttributes, Node, type Extensions, type JSONContent } from "@tiptap/core";
+import { BlockMath, InlineMath } from "@tiptap/extension-mathematics";
+import { TableKit } from "@tiptap/extension-table";
+import StarterKit from "@tiptap/starter-kit";
+import { InputRule } from "@tiptap/core";
+
+import type { HighlightColor } from "./api";
+import type { Box } from "./geometry";
+
+/** Enough of a work to cite it, kept with the citation in case the paper leaves the library. */
+export interface Work {
+  title: string;
+  authors: string[];
+  year: number | null;
+  venue: string | null;
+  doi: string | null;
+  arxiv_id: string | null;
+  source_url: string | null;
+}
+
+type NoteSource = "highlight" | "margin";
+
+export interface CitationAttrs {
+  paperId: string | null;
+  sourceId: string | null;
+  /** The page of the PDF, counted from 1. */
+  page: number | null;
+  pageEnd: number | null;
+  /** The sentence it leads to. */
+  quote: string | null;
+  /** "Figure 3", when that is what is cited. */
+  object: string | null;
+  /** The highlight or margin note it came with, to look its uses up by. */
+  noteId: string | null;
+  noteKind: NoteSource | null;
+  /** "Vaswani et al. (2017)" in a sentence, instead of "(Vaswani et al., 2017)" after one. */
+  narrative: boolean;
+  /** Whether the citation names the page. */
+  showPage: boolean;
+  work: Work | null;
+}
+
+export interface PassageAttrs {
+  paperId: string;
+  page: number;
+  pageEnd: number | null;
+  quote: string;
+  color: HighlightColor | null;
+  noteId: string | null;
+  noteKind: NoteSource | null;
+  work: Work | null;
+}
+
+/** How a figure, table, equation or snip is cut out of its page. */
+export interface Cut {
+  box: Box;
+  /** Leave out what belongs to the lines above and below: for equations. */
+  alone?: boolean;
+  omit?: Box;
+}
+
+export interface FigureAttrs {
+  paperId: string;
+  page: number;
+  /** "Figure 3", or "" for a snip. */
+  label: string;
+  caption: string;
+  cut: Cut | null;
+  /** Its size on the page, in PDF units, so that the writing doesn't jump when it is drawn. */
+  width: number | null;
+  height: number | null;
+  work: Work | null;
+}
+
+/** An attribute kept in the HTML that is copied, so that it survives being pasted. */
+const kept = (name: string, fallback: unknown = null) => ({
+  default: fallback,
+  parseHTML: (element: HTMLElement) => {
+    const value = element.getAttribute(`data-${name.toLowerCase()}`);
+    if (value === null) return fallback;
+    try {
+      return JSON.parse(value) as unknown;
+    } catch {
+      return fallback;
+    }
+  },
+  renderHTML: (attributes: Record<string, unknown>) =>
+    attributes[name] === fallback ? {} : { [`data-${name.toLowerCase()}`]: JSON.stringify(attributes[name]) },
+});
+
+const keptAll = (names: Record<string, unknown>) => Object.fromEntries(Object.entries(names).map(([name, fallback]) => [name, kept(name, fallback)]));
+
+export const Citation = Node.create({
+  name: "citation",
+  group: "inline",
+  inline: true,
+  atom: true,
+  draggable: true,
+  addAttributes: () =>
+    keptAll({
+      paperId: null,
+      sourceId: null,
+      page: null,
+      pageEnd: null,
+      quote: null,
+      object: null,
+      noteId: null,
+      noteKind: null,
+      narrative: false,
+      showPage: true,
+      work: null,
+    }),
+  parseHTML: () => [{ tag: "span[data-citation]" }],
+  renderHTML: ({ HTMLAttributes }) => ["span", mergeAttributes({ "data-citation": "" }, HTMLAttributes)],
+  renderText: ({ node }) => plainCitation(node.attrs as CitationAttrs),
+});
+
+export const PassageNode = Node.create({
+  name: "passage",
+  group: "block",
+  atom: true,
+  draggable: true,
+  addAttributes: () =>
+    keptAll({ paperId: "", page: 1, pageEnd: null, quote: "", color: null, noteId: null, noteKind: null, work: null }),
+  parseHTML: () => [{ tag: "blockquote[data-passage]", priority: 60 }],
+  renderHTML: ({ node, HTMLAttributes }) => [
+    "blockquote",
+    mergeAttributes({ "data-passage": "" }, HTMLAttributes),
+    `“${(node.attrs as PassageAttrs).quote}” ${plainCitation(node.attrs as PassageAttrs)}`,
+  ],
+  renderText: ({ node }) => `“${(node.attrs as PassageAttrs).quote}” ${plainCitation(node.attrs as PassageAttrs)}`,
+});
+
+export const FigureNode = Node.create({
+  name: "figure",
+  group: "block",
+  atom: true,
+  draggable: true,
+  addAttributes: () =>
+    keptAll({ paperId: "", page: 1, label: "", caption: "", cut: null, width: null, height: null, work: null }),
+  parseHTML: () => [{ tag: "figure[data-paper-figure]" }],
+  renderHTML: ({ node, HTMLAttributes }) => [
+    "figure",
+    mergeAttributes({ "data-paper-figure": "" }, HTMLAttributes),
+    [(node.attrs as FigureAttrs).label, (node.attrs as FigureAttrs).caption].filter(Boolean).join(": "),
+  ],
+  renderText: ({ node }) => [(node.attrs as FigureAttrs).label, plainCitation(node.attrs as FigureAttrs)].filter(Boolean).join(" "),
+});
+
+const surname = (name: string) => name.replace(/[{}]/g, "").split(",")[0].trim().split(" ").at(-1) ?? name;
+
+/** A citation without a style, for the plain text of a copy. */
+export function plainCitation({ work, page }: { work: Work | null; page: number | null }): string {
+  if (!work) return "";
+  const names = work.authors.length > 2 ? `${surname(work.authors[0])} et al.` : work.authors.map(surname).join(" and ") || work.title;
+  return `(${[names, work.year, page && `p. ${page}`].filter(Boolean).join(", ")})`;
+}
+
+/** Turns $…$ into an equation as it is typed. "$5 and $6" stays as it is. */
+export const TYPED_MATH = /(?:^|[\s(])(\$([^\s$](?:[^$\n]*[^\s$\\])?)\$)$/;
+
+const MathInline = InlineMath.extend({
+  addInputRules() {
+    return [
+      new InputRule({
+        find: TYPED_MATH,
+        handler: ({ state, range, match }) => {
+          state.tr.replaceWith(range.from + match[0].length - match[1].length, range.to, this.type.create({ latex: match[2] }));
+        },
+      }),
+    ];
+  },
+});
+
+export interface SchemaParts {
+  citation?: typeof Citation;
+  passage?: typeof PassageNode;
+  figure?: typeof FigureNode;
+  onMath?: (latex: string, at: number, block: boolean) => void;
+}
+
+/** The editor's extensions. The app gives the paper nodes that draw themselves. */
+export function notebookSchema({ citation = Citation, passage = PassageNode, figure = FigureNode, onMath }: SchemaParts = {}): Extensions {
+  const katexOptions = { throwOnError: false };
+  return [
+    StarterKit.configure({
+      heading: { levels: [1, 2, 3] },
+      link: { openOnClick: false, defaultProtocol: "https" },
+      dropcursor: { width: 2, color: "var(--accent)" },
+    }),
+    TableKit.configure({ table: { resizable: false } }),
+    MathInline.configure({ katexOptions, onClick: (node, at) => onMath?.(node.attrs.latex as string, at, false) }),
+    BlockMath.configure({ katexOptions, onClick: (node, at) => onMath?.(node.attrs.latex as string, at, true) }),
+    citation,
+    passage,
+    figure,
+  ];
+}
+
+/** Every node of a document, in the order it is read. */
+export function* eachNode(node: JSONContent): Generator<JSONContent> {
+  yield node;
+  for (const child of node.content ?? []) yield* eachNode(child);
+}
+
+/** The highlights and margin notes that are used in a document. */
+export function usedNotes(doc: JSONContent): Set<string> {
+  const used = new Set<string>();
+  for (const { attrs } of eachNode(doc)) if (typeof attrs?.noteId === "string") used.add(attrs.noteId);
+  return used;
+}
+
+/** How many words there are, quoted ones included. */
+export function countWords(doc: JSONContent): number {
+  let text = "";
+  for (const node of eachNode(doc)) {
+    if (node.type === "text") text += node.text ?? "";
+    else if (node.type === "passage") text += ` ${String(node.attrs?.quote ?? "")} `;
+    else if (node.type !== "citation" && node.type !== "inlineMath") text += " ";
+  }
+  return text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+}

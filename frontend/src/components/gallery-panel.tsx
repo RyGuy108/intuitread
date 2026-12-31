@@ -41,6 +41,8 @@ interface GalleryProps {
   onAsk: (image: string, page: number, label: string, text: string) => void;
   /** Keep a figure open in the side panel while reading. */
   onKeep: (label: string) => void;
+  /** Put a figure in the notebook. */
+  onNotebook: (entry: CaptionEntry, crop: Crop) => void;
 }
 
 /** Load the pictures in order and show each as it arrives: null for one that could not be cut out. */
@@ -78,7 +80,7 @@ function Reading() {
 }
 
 /** Every figure and table in the paper, as a grid that takes the place of the pages. */
-export function FiguresView({ doc, sizes, structure, onJump, onExplain, onAsk, onKeep, onBack }: GalleryProps & { onBack: () => void }) {
+export function FiguresView({ doc, sizes, structure, onJump, onExplain, onAsk, onKeep, onNotebook, onBack }: GalleryProps & { onBack: () => void }) {
   const [filter, setFilter] = useState<"all" | "figure" | "table">("all");
   const entries = useMemo(() => (structure ? findCaptions(structure, sizes) : []), [structure, sizes]);
   const images = useCrops(doc, entries);
@@ -171,6 +173,9 @@ export function FiguresView({ doc, sizes, structure, onJump, onExplain, onAsk, o
                       </button>
                       <button className="textButton quiet keepButton" onClick={() => onKeep(entry.label)} title="Show it in the side panel while you read">
                         Keep open
+                      </button>
+                      <button className="textButton quiet" onClick={() => onNotebook(entry, images[index]!)}>
+                        Add to notebook
                       </button>
                     </>
                   )}

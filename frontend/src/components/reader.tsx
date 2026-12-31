@@ -25,13 +25,18 @@ import {
   type Citation,
   type Paper,
   type PaperInTeam,
+  type ReaderNote,
   type Rect,
   type Repository,
   type KnownReference,
 } from "@/lib/api";
 import { pageLocator } from "@/lib/citation";
 import { citationContext, citedEntries, type CitedPlace } from "@/lib/cited-passage";
-import { readPassageTarget } from "@/lib/passage-link";
+import { noteClip, sendClip, workOf, writeClip, type Clip } from "@/lib/notebook-clips";
+import { figureOf, shareOpenPaper } from "@/lib/notebook-figures";
+import type { Cut } from "@/lib/notebook-schema";
+import { notebooks, readerNotes, setCurrentNotebook, startNotebook, useCurrentNotebook } from "@/lib/notebook-store";
+import { changeAddress, notebookPassageHref, readPassageTarget } from "@/lib/passage-link";
 import { drawFirstPage } from "@/lib/first-page";
 import { isComposing } from "@/lib/composing";
 import { afterFirstPage, pauseDrawing } from "@/lib/draw-order";
@@ -46,7 +51,7 @@ import type { LinkReader, LinkTarget, PageLink } from "@/lib/references";
 import { tourSeen } from "@/lib/tour";
 import { useOnReturn, withNew, withSaved } from "@/lib/use-on-return";
 import { useZoom } from "@/lib/use-zoom";
-import { beWindow, BLOCKED, canOpenWindows, isAlone, openPaperWindow, paperWindow, type Place } from "@/lib/windows";
+import { beWindow, BLOCKED, canOpenWindows, isAlone, openPaperWindow, paperWindow, type Place as WindowPlace } from "@/lib/windows";
 import { clampZoom, MAX_ZOOM, MIN_ZOOM } from "@/lib/zoom";
 import { outlineFromBlocks, type Block, type OutlineEntry } from "@/lib/structure";
 
@@ -62,6 +67,7 @@ import {
   MarginIcon,
   Minus,
   More,
+  NotebookIcon,
   Pencil,
   Plus,
   PopOut,
@@ -71,6 +77,8 @@ import {
 } from "./icons";
 import { CiteTools, SelectionCite } from "./cite-tools";
 import { MathText } from "./math-text";
+import type { Place } from "./notebook-nodes";
+import { NoteToolsProvider, type NoteTools } from "./note-tags";
 import { KeptObject, ObjectPreview } from "./object-preview";
 import { Menu } from "./menu";
 import { CreditMeter } from "./credits";
@@ -98,6 +106,7 @@ import { READER_TOUR, READER_TOUR_NARROW, Tour } from "./tour";
 // Not on screen when a paper opens, so the paper doesn't wait for their code.
 const PaperDetailsDialog = laterComponent(() => import("./paper-details").then((code) => code.PaperDetailsDialog));
 const ModelSettingsDialog = laterComponent(() => import("./model-settings").then((code) => code.ModelSettingsDialog));
+const NotebookPane = laterComponent(() => import("./notebook-pane").then((code) => code.NotebookPane));
 const FiguresView = laterComponent(() => import("./gallery-panel").then((code) => code.FiguresView));
 
 interface Layout {
@@ -106,10 +115,12 @@ interface Layout {
   margin: boolean;
   /** Teammates' shared notes on the pages. */
   team: boolean;
+  /** How wide the notebook beside the paper is. */
+  notebook: number;
 }
 
 const LAYOUT_KEY = "intuitread.layout";
-const DEFAULT_LAYOUT: Layout = { dock: "right", width: 380, margin: true, team: true };
+const DEFAULT_LAYOUT: Layout = { dock: "right", width: 380, margin: true, team: true, notebook: 480 };
 
 /** Panel side, width and margin notes are remembered in this browser. */
 function loadLayout(): Layout {
@@ -121,6 +132,7 @@ function loadLayout(): Layout {
       width: Math.min(MAX_PANEL, Math.max(MIN_PANEL, Number(saved.width) || DEFAULT_LAYOUT.width)),
       margin: saved.margin !== false,
       team: saved.team !== false,
+      notebook: Math.min(900, Math.max(MIN_PANEL, Number(saved.notebook) || DEFAULT_LAYOUT.notebook)),
     };
   } catch {
     return DEFAULT_LAYOUT;
@@ -146,6 +158,8 @@ interface Attached {
 /** A region just snipped, waiting for the reader to explain it or ask about it. */
 interface SnipChoice {
   page: number;
+  /** Where it is on the page, in the PDF's own units. */
+  box: Cut["box"];
   image: string;
   text: string;
   label: string;
@@ -257,9 +271,24 @@ export function Reader({ paperId }: { paperId: string }) {
   const router = useRouter();
   // On narrow screens the panel covers the paper, so it starts closed there,
   // unless the reader came for their summary, which is in it.
-  const [panelOpen, setPanelOpen] = useState(
-    () => arrival.summary || typeof window === "undefined" || !window.matchMedia(NARROW).matches,
+  const [panelOpen, setPanelShown] = useState(
+    () => !!arrival.notebook || arrival.summary || typeof window === "undefined" || !window.matchMedia(NARROW).matches,
   );
+  // The notebook takes the companion's place beside the paper. Once open it stays mounted, so the
+  // writer's place in it is kept.
+  const [beside, setBeside] = useState<"companion" | "notebook">(arrival.notebook ? "notebook" : "companion");
+  const [notebookUsed, setNotebookUsed] = useState(!!arrival.notebook);
+  /** Everything but the notebook opens in the companion. */
+  const setPanelOpen = useCallback((next: boolean | ((open: boolean) => boolean)) => {
+    setPanelShown(next);
+    setBeside("companion");
+  }, []);
+  const notebookOpen = panelOpen && beside === "notebook";
+  const openNotebook = useCallback((open = true) => {
+    if (open) setNotebookUsed(true);
+    setBeside(open ? "notebook" : "companion");
+    setPanelShown(open);
+  }, []);
   // "auto" opens the first-time guide once the first paper is on screen; the ⋯ menu opens it again.
   const [tour, setTour] = useState<"auto" | "open" | "closed">("auto");
   const showsTour = !!doc && (tour === "open" || (tour === "auto" && !tourSeen("reader")));
@@ -442,7 +471,114 @@ export function Reader({ paperId }: { paperId: string }) {
     if (settled) loadRepositories();
   }, [settled, loadRepositories]);
 
-  const reportError = (caught: unknown) => setError((caught as Error).message);
+  const reportError = useCallback((caught: unknown) => setError((caught as Error).message), []);
+
+  const notebook = useCurrentNotebook(paper?.folder_id ?? null);
+  useEffect(() => {
+    const wanted = arrival.notebook;
+    if (!wanted) return;
+    setCurrentNotebook(wanted);
+    // Deleted since this address was kept: the paper opens without it.
+    void notebooks.refresh().then(() => {
+      if (notebooks.now()?.some((each) => each.id === wanted)) return;
+      setCurrentNotebook(null);
+      openNotebook(false);
+    }, () => undefined);
+  }, [arrival, openNotebook]);
+  // The address says which notebook is open, so that it comes back with the page.
+  const inAddress = notebookOpen ? (notebook?.id ?? arrival.notebook) : null;
+  useEffect(() => changeAddress({ notebook: inAddress }), [inAddress]);
+  useEffect(() => (doc ? shareOpenPaper(paperId, doc.pdf) : undefined), [paperId, doc]);
+  // The notebook lists every note, so it hears of the ones made here.
+  const notesNow = useRef<unknown>(null);
+  useEffect(() => {
+    const first = !notesNow.current;
+    notesNow.current = [highlights, notes];
+    if (first) return;
+    const timer = setTimeout(() => void readerNotes.refresh().catch(() => undefined), 400);
+    return () => clearTimeout(timer);
+  }, [highlights, notes]);
+
+  const folderId = paper?.folder_id ?? null;
+  const ensureNotebook = useCallback(async (): Promise<string> => {
+    await (notebooks.now() ? undefined : notebooks.refresh());
+    return notebook?.id ?? notebooks.now()?.[0]?.id ?? (await startNotebook("", folderId)).id;
+  }, [notebook, folderId]);
+  /** Put something in the notebook, opening it beside the paper, or starting the first one. */
+  const addToNotebook = useCallback(
+    async (clip: Clip) => {
+      try {
+        await ensureNotebook();
+        sendClip(clip);
+        openNotebook();
+      } catch (caught) {
+        reportError(caught);
+      }
+    },
+    [ensureNotebook, openNotebook, reportError],
+  );
+  const addObject = (object: PaperObject) => {
+    setPreview(null);
+    void figureOf(paperId, object, workOf(paper), doc?.pdf).then((figure) => {
+      if (figure) return addToNotebook({ type: "figure", ...figure });
+      throw new Error(`${object.label} couldn’t be cut out of the PDF. Snip it on its page instead.`);
+    }).catch(reportError);
+  };
+  const noteTools = useMemo<NoteTools>(
+    () => ({
+      notebookId: notebook?.id ?? null,
+      notebookTitle: notebook?.title ?? "",
+      onError: reportError,
+      onStart: ensureNotebook,
+      onTags: ({ id, kind }, tags) => {
+        if (kind === "margin") setNotes((all) => all.map((note) => (note.id === id ? { ...note, tags } : note)));
+        else setHighlights((all) => all.map((each) => (each.id === id ? { ...each, tags } : each)));
+      },
+      onAdd: ({ id, kind }) => {
+        const found = kind === "margin" ? notes.find((note) => note.id === id) : highlights.find((each) => each.id === id);
+        if (!found) return;
+        const text = "text" in found ? found.text : found.note;
+        void addToNotebook(noteClip({ quote: "", color: null, ...found, paper_id: paperId, kind, text } as unknown as ReaderNote, workOf(paper)));
+      },
+    }),
+    [notebook, highlights, notes, paper, paperId, addToNotebook, ensureNotebook, reportError],
+  );
+  /** The selected words with their place in the paper, for a drag, a copy or the notebook. */
+  const passageOf = (segments: PageSegment[], text: string): Clip => ({
+    type: "passage",
+    paperId,
+    page: segments[0].page,
+    pageEnd: segments.length > 1 ? segments[segments.length - 1].page : null,
+    quote: text,
+    color: null,
+    noteId: null,
+    noteKind: null,
+    work: workOf(paper),
+  });
+  function carrySelection(data: DataTransfer | null): boolean {
+    const chosen = window.getSelection();
+    const read = data && chosen && pagesRef.current && readPageSelection(chosen, pagesRef.current);
+    if (!read) return false;
+    writeClip(data, passageOf(read.segments, read.text), read.text);
+    return true;
+  }
+  /** From the notebook: to a passage in this paper, or to another paper with the notebook beside it. */
+  function openPlace(place: Place) {
+    if (place.paperId !== paperId) {
+      // A window of its own stays with its paper.
+      if (alone) {
+        if (!openPaperWindow(place.paperId, place)) setError(BLOCKED);
+      } else if (notebook) router.push(notebookPassageHref(place, notebook.id));
+      return;
+    }
+    // Over the paper on a narrow screen, the notebook makes way for it.
+    if (window.matchMedia(NARROW).matches) openNotebook(false);
+    setFiguresOpen(false);
+    if (figuresOpen) {
+      pendingQuote.current = place.quote;
+      setPendingPage(place.page ?? 1);
+    } else jumpTo(place.page ?? 1, true, place.quote ?? undefined);
+  }
 
   /** Open the Ask tab in a mode: a question or explanation, or Cite. */
   const openAsk = useCallback((mode: AskMode) => {
@@ -450,7 +586,7 @@ export function Reader({ paperId }: { paperId: string }) {
     setCitation(null);
     setAskMode(mode);
     setPanelOpen(true);
-  }, []);
+  }, [setPanelOpen]);
 
   function setLevelEverywhere(next: Level) {
     setLevel(next);
@@ -478,15 +614,13 @@ export function Reader({ paperId }: { paperId: string }) {
       if (pendingQuote.current) setFlash({ page: pendingPage, quote: pendingQuote.current, key: Date.now() });
       if (arrival.page) {
         // Reloading the page later should open it where the reader was by then.
-        const kept: Record<string, string> | null = alone ? { window: "1" } : arrival.back === "/" ? null : { back: arrival.back.slice(2) };
-        const back = kept ? `?${new URLSearchParams(kept)}` : "";
-        window.history.replaceState(null, "", `${window.location.pathname}${back}`);
+        changeAddress({ page: null, quote: null });
       }
       pendingQuote.current = null;
       setPendingPage(null);
     });
     return () => cancelAnimationFrame(frame);
-  }, [doc, pendingPage, figuresOpen, arrival, alone]);
+  }, [doc, pendingPage, figuresOpen, arrival]);
 
   // Deleting shows an Undo in the Notes tab for a few seconds, which re-creates the item.
   const [undo, setUndo] = useState<{ label: string; run: () => void } | null>(null);
@@ -508,8 +642,8 @@ export function Reader({ paperId }: { paperId: string }) {
       dropDraft(highlightDraft(highlight.id));
       setHighlights((all) => all.filter((h) => h.id !== highlight.id));
       offerUndo("Highlight deleted.", async () => {
-        const { page_number, rects, quote, note, color } = highlight;
-        const restored = await client.createHighlight(paperId, { page_number, rects, quote, note, color });
+        const { page_number, rects, quote, note, color, tags } = highlight;
+        const restored = await client.createHighlight(paperId, { page_number, rects, quote, note, color, tags });
         setHighlights((all) => [...all, restored]);
       });
     }, reportError);
@@ -544,6 +678,7 @@ export function Reader({ paperId }: { paperId: string }) {
           page_number: note.page_number,
           y: note.y,
           text: note.text,
+          tags: note.tags,
         });
         setNotes((all) => [...all, restored]);
       });
@@ -650,7 +785,7 @@ export function Reader({ paperId }: { paperId: string }) {
         }));
       });
     },
-    [paperId, level, enqueue, openAsk],
+    [paperId, level, enqueue, openAsk, setPanelOpen],
   );
 
   function ask(question: string, options: AskOptions = {}) {
@@ -807,7 +942,11 @@ export function Reader({ paperId }: { paperId: string }) {
         setSelection(null);
         setCiteOpen(false);
       }
-      if (event.key === "]") setPanelOpen((open) => !open);
+      if (event.key === "]") setPanelOpen((open) => !open || notebookOpen);
+      if (event.key === "n") {
+        event.preventDefault();
+        openNotebook(!notebookOpen);
+      }
       if (event.key === "c") {
         event.preventDefault();
         setCiteOpen((open) => !open);
@@ -819,7 +958,7 @@ export function Reader({ paperId }: { paperId: string }) {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [openAsk]);
+  }, [openAsk, openNotebook, notebookOpen, setPanelOpen]);
 
   const returnTo = useCallback((place: { page: number; fraction: number }) => {
     const container = pagesRef.current;
@@ -996,7 +1135,7 @@ export function Reader({ paperId }: { paperId: string }) {
   }
 
   // In its own window, the paper is brought to the passages that links in other windows name.
-  const showPlace = useRef<(place: Place) => void>(() => {});
+  const showPlace = useRef<(place: WindowPlace) => void>(() => {});
   useEffect(() => {
     showPlace.current = ({ page, quote }) => {
       if (!page) return;
@@ -1066,6 +1205,7 @@ export function Reader({ paperId }: { paperId: string }) {
   }
 
   const objectActions = {
+    onNotebook: addObject,
     onExplain: (object: PaperObject, image: string) => {
       setPreview(null);
       explainSnip({ page: object.page, image, text: object.caption, label: object.label });
@@ -1289,6 +1429,18 @@ export function Reader({ paperId }: { paperId: string }) {
           <span>Figures</span>
         </button>
         <button
+          className={`barButton ${notebookOpen ? "on" : ""}`}
+          data-tour="notebook"
+          aria-pressed={notebookOpen}
+          onClick={() => openNotebook(!notebookOpen)}
+          // Text or a note can be dragged here while the notebook is closed.
+          onDragEnter={() => openNotebook()}
+          title={notebookOpen ? "Close the notebook (N)" : "Write beside the paper (N)"}
+        >
+          <NotebookIcon />
+          <span>Notebook</span>
+        </button>
+        <button
           className={`barButton marginToggle ${layout.margin ? "on" : ""}`}
           aria-pressed={layout.margin}
           onClick={() => setLayout({ margin: !layout.margin })}
@@ -1343,12 +1495,12 @@ export function Reader({ paperId }: { paperId: string }) {
           </button>
         )}
         <button
-          className={`iconButton ${panelOpen ? "on" : ""}`}
+          className={`iconButton ${panelOpen && !notebookOpen ? "on" : ""}`}
           data-tour="panel"
-          aria-pressed={panelOpen}
-          aria-label={panelOpen ? "Hide panel" : "Show panel"}
-          onClick={() => setPanelOpen((open) => !open)}
-          title={panelOpen ? "Hide panel (])" : "Show panel (])"}
+          aria-pressed={panelOpen && !notebookOpen}
+          aria-label={panelOpen && !notebookOpen ? "Hide panel" : "Show panel"}
+          onClick={() => setPanelOpen((open) => !open || notebookOpen)}
+          title={panelOpen && !notebookOpen ? "Hide panel (])" : "Show panel (])"}
         >
           <SidebarRight />
         </button>
@@ -1373,6 +1525,7 @@ export function Reader({ paperId }: { paperId: string }) {
         </p>
       )}
 
+      <NoteToolsProvider value={noteTools}>
       <div className={`readerBody ${panelShown ? "" : "panelClosed"} dock-${layout.dock}`}>
         <ContentsPanel
           doc={doc?.pdf ?? null}
@@ -1416,12 +1569,25 @@ export function Reader({ paperId }: { paperId: string }) {
               setPendingPage(currentPage);
               keepOpen(object);
             }}
+            onNotebook={({ page, label, caption }, { box, width, height }) => {
+              setFiguresOpen(false);
+              setPendingPage(currentPage);
+              void addToNotebook({ type: "figure", paperId, page, label, caption, cut: { box }, width, height, work: workOf(paper) });
+            }}
           />
         )}
         <div
           className={`pages ${figuresOpen ? "hiddenPages" : ""}`}
           ref={pagesRef}
           onMouseUp={() => setTimeout(captureSelection, 0)}
+          onDragStart={(event) => {
+            if (!(event.target as Node).parentElement?.closest(".textLayer") || !carrySelection(event.dataTransfer)) return;
+            event.dataTransfer.effectAllowed = "copy";
+            setTimeout(() => setSelection(null), 0);
+          }}
+          onCopy={(event) => {
+            if (!(event.target as HTMLElement).closest("input, textarea") && carrySelection(event.clipboardData)) event.preventDefault();
+          }}
           onScroll={(event) => {
             const container = event.currentTarget;
             moveSelectionMenu(container.scrollTop);
@@ -1477,10 +1643,11 @@ export function Reader({ paperId }: { paperId: string }) {
                   }}
                   blocks={structure?.[index]}
                   showMargin={layout.margin}
-                  onSnip={(page, image, text, _y, label) => {
+                  onSnip={(page, image, text, box, label) => {
                     const { x, y } = lastPointer.current;
                     setSnipChoice({
                       page,
+                      box,
                       image,
                       text,
                       label: label ?? "Snipped region",
@@ -1492,9 +1659,9 @@ export function Reader({ paperId }: { paperId: string }) {
                   }}
                   onHighlightNote={updateHighlightNote}
                   onHighlightDelete={deleteHighlight}
-                  onNoteCreate={async (page, y, text) => {
+                  onNoteCreate={async (page, y, text, tags) => {
                     try {
-                      const created = await client.createMarginNote(paper.id, { page_number: page, y, text });
+                      const created = await client.createMarginNote(paper.id, { page_number: page, y, text, tags });
                       setNotes((all) => [...all, created]);
                     } catch (caught) {
                       reportError(caught);
@@ -1523,7 +1690,7 @@ export function Reader({ paperId }: { paperId: string }) {
           )}
         </div>
         <FoldsProvider key={paperId} open={arrival.summary ? "my-summary" : undefined}>
-        {panelShown && (
+        {panelShown && !notebookOpen && (
         <SharingProvider value={sharing}>
         <SidePanel
           kept={
@@ -1619,8 +1786,21 @@ export function Reader({ paperId }: { paperId: string }) {
         />
         </SharingProvider>
         )}
+        {notebookUsed && (
+          <NotebookPane
+            folderId={paper.folder_id}
+            hidden={!notebookOpen}
+            dock={layout.dock}
+            width={layout.notebook}
+            onWidth={(notebook) => setLayout({ notebook })}
+            onOpen={openPlace}
+            onClose={() => openNotebook(false)}
+            onError={reportError}
+          />
+        )}
         </FoldsProvider>
       </div>
+      </NoteToolsProvider>
 
       {preview && doc && !figuresOpen && (
         <ObjectPreview
@@ -1649,6 +1829,21 @@ export function Reader({ paperId }: { paperId: string }) {
           onAttach={() => {
             setSnipChoice(null);
             attachSnip(snipChoice);
+          }}
+          onNotebook={() => {
+            setSnipChoice(null);
+            const { page, box } = snipChoice;
+            void addToNotebook({
+              type: "figure",
+              paperId,
+              page,
+              label: "",
+              caption: "",
+              cut: { box },
+              width: box.right - box.left,
+              height: box.bottom - box.top,
+              work: workOf(paper),
+            });
           }}
           onCancel={() => setSnipChoice(null)}
         />
@@ -1707,6 +1902,18 @@ export function Reader({ paperId }: { paperId: string }) {
             }}
           >
             Ask in chat
+          </button>
+          <button
+            className="menuButton"
+            title={`Put it in ${notebook?.title || "your notebook"} with a link to this sentence. You can also drag it there.`}
+            onClick={() => {
+              const clip = passageOf(selection.segments, selection.text);
+              setSelection(null);
+              window.getSelection()?.removeAllRanges();
+              void addToNotebook(clip);
+            }}
+          >
+            Add to notebook
           </button>
           {repositories.length > 0 && (
             <button
@@ -1781,9 +1988,11 @@ function SnipMenu({
   choice,
   onExplain,
   onAttach,
+  onNotebook,
   onCancel,
 }: {
   choice: SnipChoice;
+  onNotebook: () => void;
   onExplain: () => void;
   onAttach: () => void;
   onCancel: () => void;
@@ -1812,6 +2021,9 @@ function SnipMenu({
       </button>
       <button className="menuButton" onClick={onAttach} title="Attach it to the chat box and write your own question">
         Ask about it…
+      </button>
+      <button className="menuButton" onClick={onNotebook} title="Put the picture in your notebook, with a link to its page">
+        Add to notebook
       </button>
       <button className="iconButton small" onClick={onCancel} aria-label="Discard snip" title="Discard (Esc)">
         <Close />
