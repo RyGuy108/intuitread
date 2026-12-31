@@ -37,9 +37,9 @@ afterEach(async () => {
 async function show(switching: Switching, shown = ["n1"]) {
   const onSwitching = vi.fn();
   const nothing = () => undefined;
-  const open = { tabs: ["n1", "n2", paperTab("p1")], recent: [paperTab("p1"), "n2", "n1"] };
+  const open = { tabs: ["n1", "n2", paperTab("p1")], recent: [paperTab("p1"), "n2", "n1"], pairs: [] };
   await act(async () =>
-    root.render(createElement(OpenTabsRow, { open, shown, active: "n1", folderId: "Islam", named: null, onOpen: nothing, onNew: nothing, onClose: nothing, onMove: nothing, dragged: null, onDrag: nothing, switching, onSwitching })),
+    root.render(createElement(OpenTabsRow, { open, shown, active: "n1", folderId: "Islam", named: null, onOpen: nothing, onNew: nothing, onClose: nothing, onMove: nothing, onArrange: nothing, dragged: null, onDrag: nothing, switching, onSwitching })),
   );
   await act(async () => void (await Promise.all([folders.refresh(), notebooks.refresh(), libraryPapers.refresh()])));
   return onSwitching;

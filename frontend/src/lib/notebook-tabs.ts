@@ -8,7 +8,10 @@ export interface OpenTabs {
   tabs: string[];
   /** The order they were last used in, the latest at the end. */
   recent: string[];
+  /** Those that belong side by side, left and right. Each tab is in one pair at most. */
+  pairs: Pair[];
 }
+export type Pair = [left: string, right: string];
 
 /** What is on screen: a paper or notebook, or two beside each other. Which ones is in the address. */
 export interface OnScreen extends OpenTabs {
@@ -37,6 +40,14 @@ export const inView = ({ first, second }: Pick<OnScreen, "first" | "second">) =>
 
 const without = (list: string[], id: string) => list.filter((each) => each !== id);
 
+export const pairOf = ({ pairs }: Pick<OpenTabs, "pairs">, id: string): Pair | undefined => pairs.find((pair) => pair.includes(id));
+
+/** The row of tabs: each by itself, and a pair as one, where the first of the two is. */
+export function tabGroups({ tabs, pairs }: Pick<OpenTabs, "tabs" | "pairs">): string[][] {
+  const groups = tabs.map((id) => pairOf({ pairs }, id) ?? [id]);
+  return groups.filter((group, at) => group.length === 1 || groups.indexOf(group) === at);
+}
+
 function withTab(tabs: string[], id: string, after: string): string[] {
   if (tabs.includes(id)) return tabs;
   const at = tabs.indexOf(after) + 1 || tabs.length;
@@ -44,7 +55,7 @@ function withTab(tabs: string[], id: string, after: string): string[] {
 }
 
 /** Gives everything in view a tab, and makes one of them the last one used. */
-export function withUse(open: OpenTabs, active: string, view = [active], after = open.recent.at(-1) ?? ""): OpenTabs {
+function withUse(open: OpenTabs, active: string, view: string[], after = open.recent.at(-1) ?? ""): Omit<OpenTabs, "pairs"> {
   let tabs = view.filter((id) => id !== CHOOSE).reduce((all, id) => withTab(all, id, after), open.tabs);
   const recent = [...open.recent.filter((id) => id !== active), active];
   while (tabs.length > MOST_TABS) {
@@ -58,12 +69,19 @@ export function withUse(open: OpenTabs, active: string, view = [active], after =
 
 function using(open: OnScreen, active: string): OnScreen {
   const after = open.active === CHOOSE ? open.recent.at(-1) : open.active;
-  return { ...open, ...withUse(open, active, inView(open), after), active };
+  const view = inView(open);
+  const { tabs, recent } = withUse(open, active, view, after);
+  // What is seen together belongs together, and what is seen alone doesn't.
+  const pairs = open.pairs.filter((pair) => pair.every((id) => tabs.includes(id) && !view.includes(id)));
+  if (open.second && !view.includes(CHOOSE)) pairs.push([open.first, open.second]);
+  return { ...open, tabs: tabGroups({ tabs, pairs }).flat(), recent, pairs, active };
 }
 
 /** What is open on arriving at an address: what it shows, and the tabs from before. */
 export function arriveAt(kept: OpenTabs, first: string, second: string | null): OnScreen {
-  const active = second && kept.recent.at(-1) === second ? second : first;
+  const age = (id: string) => kept.recent.indexOf(id);
+  const isBack = second && pairOf(kept, first)?.[1] === second && age(second) > age(first);
+  const active = second && (isBack || kept.recent.at(-1) === second) ? second : first;
   return using({ ...kept, first, second, active }, active);
 }
 
@@ -79,6 +97,22 @@ export function openHere(open: OnScreen, id: string, at = open.active): OnScreen
   return using(inView(open).includes(id) ? open : put(open, id, at), id);
 }
 
+/** Goes to a tab: with a pair the other of the two comes too, and one by itself opens where the one in use is. */
+export function goToTab(open: OnScreen, id: string): OnScreen {
+  const pair = pairOf(open, id);
+  const wanted = !paperIn(id) && inView(open).includes(CHOOSE);
+  return pair && !wanted ? using({ ...open, first: pair[0], second: pair[1] }, id) : openHere(open, id);
+}
+
+/** Shows one alone. If it was in a pair, that is no more; a pair it takes the place of stays. */
+export const showAlone = (open: OnScreen, id: string): OnScreen => using({ ...open, first: id, second: null }, id);
+
+/** Makes two tabs of a pair again. If it is in view, the one in use stays there. */
+export function separate(open: OnScreen, id: string): OnScreen {
+  if (inView(open).includes(id)) return showAlone(open, open.active);
+  return { ...open, pairs: open.pairs.filter((pair) => !pair.includes(id)) };
+}
+
 /** Shows one beside another, by default the one in use, which can stay the one in use. */
 export function openBeside(open: OnScreen, id: string, to = open.active, stays = false): OnScreen {
   const { first, second } = open;
@@ -91,6 +125,7 @@ export function openBeside(open: OnScreen, id: string, to = open.active, stays =
 
 /** Puts one on a side. What was alone in view goes to the other side. */
 export function openOn(open: OnScreen, id: string, side: Side): OnScreen {
+  if (inView(open).includes(CHOOSE)) return openOn(closeSide(open, CHOOSE), id, side); // no longer a question
   const { first, second } = open;
   // Already in view, it changes places with the other, or with what was used before it.
   const stays = second ? (first === id ? second : second === id ? first : side === "left" ? second : first) : first === id ? open.recent.findLast((each) => each !== id) : first;
@@ -105,8 +140,8 @@ export function closeSide(open: OnScreen, id: string): OnScreen {
 }
 
 /** Closes a tab, and says which one to go to if it was the one in view: the last one used before. */
-export function withoutTab({ tabs, recent }: OpenTabs, id: string): OpenTabs & { next: string | null } {
-  const rest = { tabs: without(tabs, id), recent: without(recent, id) };
+export function withoutTab({ tabs, recent, pairs }: OpenTabs, id: string): OpenTabs & { next: string | null } {
+  const rest = { tabs: without(tabs, id), recent: without(recent, id), pairs: pairs.filter((pair) => !pair.includes(id)) };
   return { ...rest, next: rest.recent.at(-1) ?? rest.tabs[tabs.indexOf(id)] ?? rest.tabs.at(-1) ?? null };
 }
 
@@ -115,15 +150,16 @@ export function closeTab(open: OnScreen, id: string): OnScreen | null {
   const { next, ...rest } = withoutTab(open, id);
   if (!inView(open).includes(id)) return { ...open, ...rest };
   if (open.second && otherSide(open, id) !== CHOOSE) return closeSide({ ...open, ...rest }, id);
-  return next ? using({ ...open, ...rest, first: next, second: null, active: next }, next) : null;
+  return next ? goToTab({ ...open, ...rest, first: next, second: null, active: next }, next) : null;
 }
 
-/** Moves a tab to where another one is. */
-export function moveTab(tabs: string[], id: string, to: string): string[] {
-  const at = tabs.indexOf(to);
-  if (id === to || at < 0 || !tabs.includes(id)) return tabs;
-  const rest = without(tabs, id);
-  return [...rest.slice(0, at), id, ...rest.slice(at)];
+/** Moves a tab, with the other of its pair, to where another one is. */
+export function moveTab(open: Pick<OpenTabs, "tabs" | "pairs">, id: string, to: string): string[] {
+  const groups = tabGroups(open);
+  const [from, at] = [id, to].map((tab) => groups.findIndex((group) => group.includes(tab)));
+  if (from === at || from < 0 || at < 0) return open.tabs;
+  groups.splice(at, 0, ...groups.splice(from, 1));
+  return groups.flat();
 }
 
 /**
@@ -146,22 +182,25 @@ export function inOrderOfUse<T extends { id: string }>(all: T[], { recent }: Ope
 }
 
 const KEY = "intuitread.notebooks.open";
-const NOTHING: OpenTabs = { tabs: [], recent: [] };
+export const NOTHING: OpenTabs = { tabs: [], recent: [], pairs: [] };
 let now: OpenTabs | null = null;
 
 export function openTabs(): OpenTabs {
   if (now || typeof window === "undefined") return now ?? NOTHING;
   const ids = (value: unknown) => (Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === "string"))] : []);
   try {
-    const saved = JSON.parse(window.localStorage.getItem(KEY) ?? "null") as { tabs?: unknown; recent?: unknown } | null;
-    now = { tabs: ids(saved?.tabs), recent: ids(saved?.recent) };
+    const saved = JSON.parse(window.localStorage.getItem(KEY) ?? "null") as { tabs?: unknown; recent?: unknown; pairs?: unknown } | null;
+    const tabs = ids(saved?.tabs);
+    const free = new Set(tabs);
+    const pairs = (Array.isArray(saved?.pairs) ? saved.pairs : []).map(ids).filter((pair): pair is Pair => pair.length === 2 && pair.every((id) => free.has(id)) && pair.every((id) => free.delete(id)));
+    now = { tabs, recent: ids(saved?.recent), pairs };
   } catch {
     now = NOTHING;
   }
   return now;
 }
 
-export function keepTabs({ tabs, recent }: OpenTabs): void {
-  now = { tabs, recent };
-  keep(KEY, { tabs, recent, at: Date.now() });
+export function keepTabs({ tabs, recent, pairs }: OpenTabs): void {
+  now = { tabs, recent, pairs };
+  keep(KEY, { ...now, at: Date.now() });
 }

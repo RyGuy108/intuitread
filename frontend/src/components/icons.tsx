@@ -128,6 +128,22 @@ export const Columns = (p: IconProps) => (
   </Icon>
 );
 
+/** One of two sides. */
+export const OneSide = ({ right = false, ...p }: IconProps & { right?: boolean }) => (
+  <Icon {...p}>
+    <rect x="2" y="3" width="12" height="10" rx="1.5" />
+    <path d="M8 3v10" />
+    <rect x={right ? 9.75 : 3.75} y="4.75" width="2.5" height="6.5" rx="0.5" fill="currentColor" stroke="none" />
+  </Icon>
+);
+
+/** Two sides, apart. */
+export const Separate = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M6 3H3.5A1.5 1.5 0 0 0 2 4.5v7A1.5 1.5 0 0 0 3.5 13H6M10 3h2.5A1.5 1.5 0 0 1 14 4.5v7a1.5 1.5 0 0 1-1.5 1.5H10M8 2.5v1M8 6v1M8 9v1M8 12.5v1" />
+  </Icon>
+);
+
 /** A page that leaves for a window of its own. */
 export const PopOut = (p: IconProps) => (
   <Icon {...p}>

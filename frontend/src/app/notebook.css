@@ -32,8 +32,8 @@
   overflow-x: auto;
   scrollbar-width: none;
 }
-.openTab {
-  position: relative;
+/* A tab, or the two of a pair */
+.tabTile {
   display: flex;
   flex: 0 1 auto;
   align-items: center;
@@ -45,11 +45,49 @@
   border-radius: var(--radius);
   background: var(--bg-hover);
 }
-.openTab.shown {
+.tabTile.shown {
   min-width: 156px;
+  border-color: var(--line-strong);
+  background: var(--bg);
 }
-.openTab:has(.tabPlace) {
+.tabTile:has(.tabPlace) {
   min-width: 196px;
+}
+.tabTile.pair {
+  min-width: 280px;
+  max-width: 460px;
+  border-color: var(--line-strong);
+}
+.tabTile.pair:has(.tabPlace) {
+  min-width: 360px;
+}
+/* What is dragged over the parts of a tile is still over the tile. */
+.tabStrip.dragging .tabTile > * {
+  pointer-events: none;
+}
+.tabTile.target {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.tabTile.target.after {
+  box-shadow: inset -3px 0 0 var(--accent);
+}
+.tabTile > .apart {
+  flex: none;
+  margin-inline: 2px;
+  color: var(--fg-faint);
+}
+.openTab {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  align-self: stretch;
+  min-width: 0;
+  border-radius: 5px;
+}
+.openTab + .openTab {
+  border-left: 1px solid var(--line-strong);
+  border-radius: 0;
 }
 .openTab > button:first-child {
   display: flex;
@@ -58,7 +96,7 @@
   align-self: stretch;
   gap: 7px;
   min-width: 0;
-  padding: 0 4px 0 10px;
+  padding: 0 10px;
   border: 0;
   background: none;
   color: var(--fg-muted);
@@ -86,17 +124,10 @@
 .openTab.inUse > button > svg {
   color: var(--accent-text);
 }
-.openTab > .iconButton {
-  flex: none;
-  margin-right: 2px;
-}
 /* The name has all the room until its cross is needed, which then lies over the end of it. */
-.openTab:not(.shown) > button:first-child {
-  padding-right: 10px;
-}
-.openTab:not(.shown) > .iconButton {
+.openTab > .iconButton {
   position: absolute;
-  right: 0;
+  right: 2px;
   background: var(--bg-active);
   opacity: 0;
 }
@@ -104,12 +135,19 @@
 .openTab > .iconButton:focus-visible {
   opacity: 1;
 }
-.openTab:hover {
-  background: var(--bg-active);
+.tabTile.shown:not(.pair) .openTab > .iconButton {
+  position: static;
+  flex: none;
+  margin-right: 2px;
+  background: none;
+  opacity: 1;
 }
-.openTab.shown {
-  border-color: var(--line-strong);
-  background: var(--bg);
+.tabTile.shown:not(.pair) .openTab > button:first-child {
+  padding-right: 4px;
+}
+.tabTile:not(.shown) .openTab:hover,
+.tabTile.pair .openTab:hover {
+  background: var(--bg-active);
 }
 .openTab.shown > button:first-child {
   color: var(--fg);
@@ -121,9 +159,6 @@
   height: 2px;
   border-radius: 1px;
   background: var(--accent);
-}
-.openTab.target {
-  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 /* All notebooks, beside the writing */
@@ -216,11 +251,23 @@
   place-items: center;
   border: 2px solid transparent;
 }
+/* As wide as the side it stands for */
+.side.half ~ .nbDrop > div:first-child {
+  flex: 0 0 calc(var(--split) * 100%);
+}
 .nbDrop > div.over {
   border-color: var(--accent);
   background: var(--accent-tint);
 }
+.nbDrop:has(> .over) > div:not(.over) > span {
+  visibility: hidden;
+}
 .nbDrop span {
+  pointer-events: none;
+  max-width: min(320px, 80%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 6px 12px;
   border-radius: var(--radius);
   background: var(--bg-elevated);

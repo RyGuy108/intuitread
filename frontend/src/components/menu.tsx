@@ -85,12 +85,7 @@ export function Menu({
       root.current?.querySelector<HTMLButtonElement>(":scope > button")?.focus();
       return;
     }
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    event.preventDefault();
-    const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    const next = event.key === "ArrowDown" ? index + 1 : index - 1;
-    buttons[(next + buttons.length) % buttons.length]?.focus();
+    moveFocus(event, list.current);
   }
 
   return (
@@ -110,37 +105,100 @@ export function Menu({
       </button>
       {open && (
         <div className={`menuList align-${align}`} role="menu" id={id} ref={list}>
-          {items.map((item, index) =>
-            item === "divider" ? (
-              <div key={`d${index}`} className="menuSeparator" role="separator" />
-            ) : (
-              <button
-                key={item.key ?? item.label}
-                type="button"
-                role={item.checked === undefined ? "menuitem" : "menuitemradio"}
-                aria-checked={item.checked}
-                className={`menuItem ${item.danger ? "danger" : ""}`}
-                disabled={item.disabled}
-                onClick={() => {
-                  setOpen(false);
-                  item.onSelect();
-                }}
-              >
-                {item.checked !== undefined && (
-                  <span className="menuCheck" aria-hidden>
-                    {item.checked ? "✓" : ""}
-                  </span>
-                )}
-                {item.icon}
-                <span className="menuText">
-                  <span>{item.label}</span>
-                  {item.hint && <span className="menuHint">{item.hint}</span>}
-                </span>
-              </button>
-            ),
-          )}
+          <Items items={items} onChosen={() => setOpen(false)} />
         </div>
       )}
+    </div>
+  );
+}
+
+/** The arrow keys go from item to item, and around at the ends. */
+function moveFocus(event: React.KeyboardEvent, list: HTMLElement | null) {
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  event.preventDefault();
+  const buttons = [...(list?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
+  const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+  const next = event.key === "ArrowDown" ? index + 1 : index - 1;
+  buttons[(next + buttons.length) % buttons.length]?.focus();
+}
+
+function Items({ items, onChosen }: { items: Array<MenuItem | "divider">; onChosen: () => void }) {
+  return (
+    <>
+      {items.map((item, index) =>
+        item === "divider" ? (
+          <div key={`d${index}`} className="menuSeparator" role="separator" />
+        ) : (
+          <button
+            key={item.key ?? item.label}
+            type="button"
+            role={item.checked === undefined ? "menuitem" : "menuitemradio"}
+            aria-checked={item.checked}
+            className={`menuItem ${item.danger ? "danger" : ""}`}
+            disabled={item.disabled}
+            onClick={() => {
+              onChosen();
+              item.onSelect();
+            }}
+          >
+            {item.checked !== undefined && (
+              <span className="menuCheck" aria-hidden>
+                {item.checked ? "✓" : ""}
+              </span>
+            )}
+            {item.icon}
+            <span className="menuText">
+              <span>{item.label}</span>
+              {item.hint && <span className="menuHint">{item.hint}</span>}
+            </span>
+          </button>
+        ),
+      )}
+    </>
+  );
+}
+
+/** The same list for a right click: where the pointer is, or as near as the window lets it. */
+export function MenuAt({ at, label, items, onClose }: { at: { x: number; y: number }; label: string; items: Array<MenuItem | "divider">; onClose: () => void }) {
+  const list = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
+  useLayoutEffect(() => {
+    const element = list.current!;
+    const margin = 8;
+    const { width, height } = element.getBoundingClientRect();
+    element.style.left = `${Math.max(margin, Math.min(at.x, window.innerWidth - margin - width))}px`;
+    element.style.top = `${Math.max(margin, Math.min(at.y, window.innerHeight - margin - height))}px`;
+  }, [at]);
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    const element = list.current!;
+    const onDown = (event: PointerEvent) => !element.contains(event.target as Node) && close.current();
+    window.addEventListener("pointerdown", onDown);
+    element.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    return () => {
+      window.removeEventListener("pointerdown", onDown);
+      // Back to where the keyboard was, unless it has gone elsewhere by itself.
+      if (!document.activeElement || document.activeElement === document.body || element.contains(document.activeElement)) before?.focus();
+    };
+  }, []);
+  return (
+    <div
+      ref={list}
+      className="menuList atPoint"
+      role="menu"
+      aria-label={label}
+      onKeyDown={(event) => {
+        moveFocus(event, list.current);
+        if (event.key !== "Escape" && event.key !== "Tab") return;
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }}
+    >
+      <Items items={items} onChosen={onClose} />
     </div>
   );
 }
