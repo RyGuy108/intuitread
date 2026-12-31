@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { Passage } from "./api";
-import { changeAddress, notebookPassageHref, passageHref, readPassageTarget, sourceHref } from "./passage-link";
+import { changeAddress, besideIn, notebookPassageHref, passageHref, readPassageTarget, sourceHref } from "./passage-link";
 
 const passage: Passage = {
   kind: "text",
@@ -55,6 +55,14 @@ describe("links to a passage", () => {
     expect(open(href)).toMatchObject({ page: 3, notebook: "n1", back: "/notebooks/n1", backLabel: "Back to your notebook" });
     expect(readPassageTarget("?back=q%3Dx&notebook=n2")).toMatchObject({ notebook: "n2", backLabel: "Back to search results" });
     expect(readPassageTarget("?notebook=n2")).toMatchObject({ notebook: "n2", back: "/" });
+  });
+
+  it("goes back to both notebooks when two were open beside each other", () => {
+    const place = { paperId: "p1", page: 3, quote: null };
+    const href = notebookPassageHref(place, "n2", { id: "n1", beside: "n2" });
+    expect(open(href)).toMatchObject({ notebook: "n2", back: "/notebooks/n1?beside=n2", backLabel: "Back to your notebooks" });
+    expect(besideIn("beside=n2", "n1")).toBe("n2");
+    for (const search of ["", "beside=", "beside=n1", "beside=//evil.example"]) expect(besideIn(search, "n1")).toBeNull();
   });
 
   it("changes only what it is asked to in the address", () => {

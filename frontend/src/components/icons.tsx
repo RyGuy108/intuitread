@@ -113,6 +113,21 @@ export const SidebarRight = (p: IconProps) => (
   </Icon>
 );
 
+export const SidebarLeft = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="2" y="3" width="12" height="10" rx="1.5" />
+    <path d="M6 3v10" />
+  </Icon>
+);
+
+/** Two pages beside each other. */
+export const Columns = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="2" y="3" width="12" height="10" rx="1.5" />
+    <path d="M8 3v10" />
+  </Icon>
+);
+
 /** A page that leaves for a window of its own. */
 export const PopOut = (p: IconProps) => (
   <Icon {...p}>

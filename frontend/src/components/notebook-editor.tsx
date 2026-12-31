@@ -120,7 +120,7 @@ export function NotebookEditor({ id, ...rest }: EditorProps) {
         </p>
         {rest.onGone ? (
           <button type="button" className="button" onClick={rest.onGone}>
-            Choose another
+            {rest.goneLabel ?? "Choose another"}
           </button>
         ) : (
           <Link className="button" href="/?view=notebooks">
@@ -159,21 +159,40 @@ interface EditorProps {
   lead: React.ReactNode;
   /** Beside the options, for what can be done with the page or panel itself. */
   tools?: React.ReactNode;
-  /** Kept, but not on screen. */
+  /** After the options. */
+  end?: React.ReactNode;
+  /** Kept, but not on screen, or not the one being written in. */
   away?: boolean;
+  /** Each new number above 0 puts the keyboard in the writing. */
+  focused?: number;
   /** After the notebook is deleted. */
   onDeleted?: () => void;
   /** After the notebook is deleted, or was not found. */
   onGone?: () => void;
+  /** What the button for that says when it was not found. */
+  goneLabel?: string;
+  /** Shows another notebook in place of this one. */
+  onNotebook?: (id: string) => void;
+  /** The address of a place in a paper, with the way back to here. */
+  hrefOf?: (place: Place) => string;
   /** The folder of the paper beside it, whose question the reader shows already. */
   readingFolder?: string | null;
 }
 
-function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onDeleted, onGone, readingFolder, onReload }: Omit<EditorProps, "id"> & { loaded: Loaded; onReload: () => void }) {
+function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false, focused = 0, onDeleted, onGone, onNotebook, hrefOf, readingFolder, onReload }: Omit<EditorProps, "id"> & { loaded: Loaded; onReload: () => void }) {
   const router = useRouter();
   /** To another page, which a notebook in its own window leaves to another window. */
   const go = useCallback((href: string) => void (leaveTo(href) || router.push(href)), [router]);
   const { id } = loaded.notebook;
+  const showNotebookHere = (other: string) => {
+    if (onNotebook) onNotebook(other);
+    else if (layout === "page") go(`/notebooks/${other}`);
+    else setCurrentNotebook(other);
+  };
+  const toNotebook = useRef(showNotebookHere);
+  useEffect(() => {
+    toNotebook.current = showNotebookHere;
+  });
   const [notebook, setNotebook] = useState<NotebookSummary>(loaded.notebook);
   const [title, setTitle] = useState(loaded.notebook.title);
   const [status, setStatus] = useState<SaveStatus>("saved");
@@ -201,6 +220,13 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
   const [outlined, setOutlined] = useState(layout === "page" && !!left.outline);
   const [folded, setFolded] = useState(left.folded ?? false);
   useEffect(() => keepPlace(id, layout === "page" ? { outline: outlined, folded } : {}), [id, layout, outlined, folded]);
+  // Another notebook was opened beside it, or closed. The writing is what stays in view.
+  const [laidOut, setLaidOut] = useState(layout);
+  if (laidOut !== layout) {
+    setLaidOut(layout);
+    setPart("write");
+    setOutlined(layout === "page" && !!readPlace(id).outline);
+  }
   const works = useWorks();
   const papers = libraryPapers.use();
   const folders = folderStore.use();
@@ -285,7 +311,9 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
         const clip = moved ? null : readClip(event.dataTransfer);
         const at = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos;
         if (!editorRef.current) return false;
-        const files = moved ? [] : [...(event.dataTransfer?.files ?? [])];
+        // A picture from another notebook comes as writing, with its caption, and as a file too.
+        const writing = event.dataTransfer?.getData("text/html").includes("data-pm-slice");
+        const files = moved || writing ? [] : [...(event.dataTransfer?.files ?? [])];
         if (!clip && files.length) {
           event.preventDefault();
           addFiles.current(files, at);
@@ -307,6 +335,17 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
         return true;
       },
       handleDOMEvents: {
+        beforeinput: (_view, event) => {
+          // What is dragged to another notebook is copied: the browser would take it out of this one.
+          if (event.inputType !== "deleteByDrag") return false;
+          event.preventDefault();
+          return true;
+        },
+        drop: (view) => {
+          // Tiptap would take it out too, unless the drag has ended by now.
+          if (!view.dragging) window.dispatchEvent(new Event("dragend"));
+          return false;
+        },
         contextmenu: (view, event) => {
           const { from, to } = view.state.selection;
           const text = view.state.doc.textBetween(from, to, " ", " ").trim();
@@ -348,13 +387,24 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
     editor.view.dispatch(tr.setSelection(TextSelection.between(within(left.selection.from), within(left.selection.to))).setMeta("addToHistory", false));
     placed.current = true;
   }, [editor, left]);
+  const laidOutBefore = useRef(layout);
   useEffect(() => {
     if (!editor) return;
+    // The lines break elsewhere now, so the same height is another place in the writing.
+    if (laidOutBefore.current !== layout) scrollTo.current = readPlace(id).scroll ?? null;
+    laidOutBefore.current = layout;
     const frame = requestAnimationFrame(() => {
       if (scrollTo.current && scroller.current && scrollToPlace(scroller.current, scrollTo.current)) scrollTo.current = null;
     });
     return () => cancelAnimationFrame(frame);
-  }, [editor, part]);
+  }, [editor, id, part, layout, away]);
+
+  useEffect(() => {
+    if (!editor || !focused) return;
+    // After the tab or the switcher that led here has let go of it.
+    const frame = requestAnimationFrame(() => editor.isDestroyed || editor.view.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [editor, focused]);
 
   // What was written here before and never saved goes to the server now.
   useEffect(() => {
@@ -521,8 +571,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
         return { selection: selection.slice(0, MOST_ASKED), paragraph: paragraph.slice(0, MOST_ASKED) };
       },
       onOpen,
-      hrefOf: (place) => notebookPassageHref(place, id),
-      onNotebook: (other) => (layout === "page" ? go(`/notebooks/${other}`) : setCurrentNotebook(other)),
+      hrefOf: hrefOf ?? ((place) => notebookPassageHref(place, id)),
+      onNotebook: (other) => toNotebook.current(other),
       onInsert: (source, paper) =>
         insert({
           type: "passage",
@@ -537,7 +587,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
           work: workOf(paper as Parameters<typeof workOf>[0]),
         }),
     }),
-    [id, saver, onOpen, layout, go, insert],
+    [id, saver, onOpen, hrefOf, insert],
   );
 
   const cites = useMemo<FormattedCitations>(() => {
@@ -634,8 +684,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
           .then(() => client.duplicateNotebook(id))
           .then((made) => {
             notebooks.set((all) => [made, ...(all ?? [])]);
-            setCurrentNotebook(made.id);
-            if (layout === "page") go(`/notebooks/${made.id}`);
+            showNotebookHere(made.id);
           })
           .catch(report),
     },
@@ -692,8 +741,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
       onUse={(use, paperId) => {
         goToUse({ notebookId: use.notebook_id, paperId, use });
         if (use.notebook_id === id) return;
-        if (layout === "page") go(`/notebooks/${use.notebook_id}`);
-        else setCurrentNotebook(use.notebook_id);
+        showNotebookHere(use.notebook_id);
       }}
     />
   );
@@ -767,6 +815,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
             </button>
           )}
           <Menu label="Notebook options" buttonClassName="iconButton" button={<More />} align="end" items={items} />
+          {end}
         </header>
         {layout === "pane" && parts}
         {error && (
@@ -803,8 +852,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
               await client.saveNotebook(made.id, editor!.getJSON(), made.revision);
               void notebooks.refresh().catch(() => undefined);
               forgetWriting(id);
-              setCurrentNotebook(made.id);
-              if (layout === "page") go(`/notebooks/${made.id}`);
+              showNotebookHere(made.id);
             }}
             onDrop={gone}
             onError={report}

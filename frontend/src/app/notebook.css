@@ -1,10 +1,259 @@
 /* Notebooks: the writing, the notes and references beside it, and the pane in the reader. */
 
 .nbPage {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100dvh;
   background: var(--bg);
+}
+/* The notebooks that are open, as tabs */
+.nbTabRow {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 40px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-sidebar);
+}
+.nbTabList {
+  display: flex;
+  flex: 0 1 auto;
+  align-self: stretch;
+  min-width: 0;
+  margin-left: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.nbTab {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 104px;
+  max-width: 240px;
+  border-right: 1px solid var(--line);
+}
+.nbTab:first-child {
+  border-left: 1px solid var(--line);
+}
+.nbTab > button:first-child {
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  padding: 0 4px 0 12px;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+  font-size: 13px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nbTab > .iconButton {
+  flex: none;
+  margin-right: 4px;
+  opacity: 0;
+}
+.nbTab:hover > .iconButton,
+.nbTab.shown > .iconButton,
+.nbTab > .iconButton:focus-visible {
+  opacity: 1;
+}
+.nbTab:hover {
+  background: var(--bg-hover);
+}
+.nbTab.shown {
+  background: var(--bg);
+}
+.nbTab.shown > button:first-child {
+  color: var(--fg);
+}
+.nbTab.inUse {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.nbTab.target {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.nbTabRow > .nbSwitcherButton {
+  margin-left: auto;
+}
+
+/* All notebooks, beside the writing */
+.nbWorkspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.nbExplorer {
+  flex: none;
+  width: 220px;
+  padding: 0 8px 20px;
+  overflow: auto;
+  border-right: 1px solid var(--line);
+  background: var(--bg-sidebar);
+}
+.nbExplorer header {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 44px;
+  padding-left: 8px;
+  background: var(--bg-sidebar);
+}
+.nbExplorer h2,
+.nbExplorer h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.nbExplorer h3 {
+  padding: 14px 8px 4px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.nbExplorer ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nbExplorer li {
+  display: flex;
+  align-items: flex-start;
+  border-radius: var(--radius);
+}
+.nbExplorer li:hover {
+  background: var(--bg-hover);
+}
+.nbExplorer li.shown {
+  background: var(--bg-active);
+}
+.nbExplorer li > button:first-child {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 4px 5px 8px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.nbExplorer li > .iconButton {
+  flex: none;
+  opacity: 0;
+}
+.nbExplorer li:hover > .iconButton,
+.nbExplorer li > .iconButton:focus-visible {
+  opacity: 1;
+}
+
+/* Where a tab that is being dragged can go */
+.nbDrop {
+  position: absolute;
+  z-index: 30;
+  inset: 0;
+  display: flex;
+}
+.nbDrop > div {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  border: 2px solid transparent;
+}
+.nbDrop > div.over {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+.nbDrop span {
+  padding: 6px 12px;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-float);
+  font-size: 13px;
+}
+
+/* The quick switcher */
+.nbSwitcher {
+  align-self: start;
+  width: min(560px, 100%);
+  margin-top: 8vh;
+}
+.nbSwitcher input {
+  width: 100%;
+}
+.nbSwitcher ul {
+  max-height: 46vh;
+  margin: 8px 0 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.nbSwitcher li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 7px 10px;
+  border-radius: var(--radius);
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.nbSwitcher li > span:last-child:not(:first-child) {
+  flex: none;
+  max-width: 45%;
+  margin-left: auto;
+  color: var(--fg-faint);
+  font-size: 12px;
+}
+.nbSwitcher li[aria-selected="true"] {
+  background: var(--bg-active);
+}
+.nbSwitcher .hint {
+  margin: 10px 0 0;
+}
+
+/* One notebook, or two beside each other with a line between them to drag. */
+.nbOpen {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.nbWhole,
+.nbHalf {
+  display: flex;
+  flex: 1 1 0;
+  order: 3;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.nbWhole[hidden],
+.nbHalf[hidden] {
+  display: none;
+}
+/* They stay in the order they were opened in: moving one in the page would lose its scroll. */
+.nbHalf.left {
+  flex: 0 0 calc(var(--split) * 100%);
+  order: 1;
+}
+.nbDivider {
+  position: relative;
+  order: 2;
+  flex: none;
+  width: 1px;
+  background: var(--line-strong);
 }
 .notebook {
   position: relative;
@@ -1625,8 +1874,25 @@ button.nbRefTitle:hover {
     box-shadow: var(--shadow-float);
   }
 }
-/* On a phone the notes go under the writing. */
+/* On a phone the notes go under the writing, and of two notebooks the one in use is shown. */
 @media (max-width: 760px) {
+  .nbBesideButton,
+  .nbDivider,
+  .nbExplorer li > .iconButton,
+  .nbHalf:not(.inUse) {
+    display: none;
+  }
+  .nbHalf.left {
+    flex: 1 1 0;
+  }
+  .nbExplorer {
+    position: absolute;
+    z-index: 30;
+    top: 40px;
+    bottom: 0;
+    width: min(300px, 85%);
+    box-shadow: var(--shadow-float);
+  }
   .notebook.page .nbBody {
     flex-direction: column;
   }
