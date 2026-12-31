@@ -774,23 +774,7 @@
   text-align: center;
 }
 .nbCaption {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: inherit;
-  user-select: text;
   cursor: text;
-}
-.nbCaption.empty {
-  color: var(--fg-faint);
-  opacity: 0;
-}
-.nbFigure:hover .nbCaption.empty,
-.nbFigure.selected .nbCaption.empty,
-.nbCaption.empty:focus-visible {
-  opacity: 1;
 }
 .nbCaptionField {
   field-sizing: content;
@@ -1511,8 +1495,7 @@ button.nbRefTitle:hover {
     opacity: 1;
     pointer-events: auto;
   }
-  .nbSizer,
-  .nbCaption.empty {
+  .nbSizer {
     opacity: 1;
   }
   .marginNote .noteTools {

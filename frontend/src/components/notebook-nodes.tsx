@@ -335,14 +335,18 @@ function Sized({ size, own, onSize, children }: { size: number | null | undefine
   );
 }
 
-/** A caption that is written in place. Without one, only a picture that is pointed at offers it. */
-function Caption({ text, onChange, children }: { text: string; onChange: (text: string) => void; children: React.ReactNode }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  if (draft === null)
+/** A caption that is written in place, once `editing`. */
+function Caption({ text, editing, onEdit, onChange }: { text: string; editing: boolean; onEdit: (editing: boolean) => void; onChange: (text: string) => void }) {
+  const [draft, setDraft] = useState(text);
+  if (!editing)
     return (
-      <button type="button" className={`nbCaption ${text ? "" : "empty"}`} title={text ? "Edit the caption" : undefined} onClick={() => setDraft(text)}>
-        {text ? children : "Add a caption"}
-      </button>
+      <span
+        className="nbCaption"
+        title="Edit the caption"
+        onClick={() => onEdit(true)}
+      >
+        {text}
+      </span>
     );
   return (
     <textarea
@@ -358,13 +362,21 @@ function Caption({ text, onChange, children }: { text: string; onChange: (text: 
         setDraft(next);
         onChange(next.trim());
       }}
-      onBlur={() => setDraft(null)}
+      onBlur={() => onEdit(false)}
       onKeyDown={(event) => {
         if ((event.key !== "Enter" && event.key !== "Escape") || event.nativeEvent.isComposing) return;
         event.preventDefault();
-        setDraft(null);
+        onEdit(false);
       }}
     />
+  );
+}
+
+function CaptionButton({ text, onEdit }: { text: string; onEdit: (editing: boolean) => void }) {
+  return (
+    <button type="button" className="textButton quiet" onClick={() => onEdit(true)}>
+      {text ? "Edit the caption" : "Add a caption"}
+    </button>
   );
 }
 
@@ -389,6 +401,7 @@ function useNearView(box: React.RefObject<HTMLElement | null>, onNear: () => voi
 function ImageView({ node, selected, deleteNode, updateAttributes }: NodeViewProps) {
   const { imageId, alt, caption, width, height, size } = node.attrs as ImageAttrs;
   const box = useRef<HTMLDivElement>(null);
+  const [editing, setEditing] = useState(false);
   const [near, setNear] = useState(false);
   const [src, setSrc] = useState<string | null | undefined>(undefined);
   useNearView(box, useCallback(() => setNear(true), []));
@@ -421,12 +434,14 @@ function ImageView({ node, selected, deleteNode, updateAttributes }: NodeViewPro
           )}
         </div>
       </Sized>
-      <figcaption>
-        <Caption text={caption} onChange={(next) => updateAttributes({ caption: next })}>
-          {caption}
-        </Caption>
-      </figcaption>
-      <BlockTools onDelete={deleteNode} what="picture" />
+      {(caption || editing) && (
+        <figcaption>
+          <Caption key={String(editing)} text={caption} editing={editing} onEdit={setEditing} onChange={(next) => updateAttributes({ caption: next })} />
+        </figcaption>
+      )}
+      <BlockTools onDelete={deleteNode} what="picture">
+        <CaptionButton text={caption} onEdit={setEditing} />
+      </BlockTools>
     </NodeViewWrapper>
   );
 }
@@ -437,6 +452,8 @@ function FigureView({ node, selected, deleteNode, updateAttributes }: NodeViewPr
   const [picture, setPicture] = useState<Crop | null | undefined>(undefined);
   const { onOpen } = useContext(NotebookContext);
   const box = useRef<HTMLButtonElement>(null);
+  const [editing, setEditing] = useState(false);
+  const words = withoutLabel(caption, label);
   const [near, setNear] = useState(false);
   useNearView(box, useCallback(() => setNear(true), []));
   // The same cut is a new object each time something else about the figure changes.
@@ -456,32 +473,32 @@ function FigureView({ node, selected, deleteNode, updateAttributes }: NodeViewPr
   return (
     <NodeViewWrapper as="figure" className={`nbFigure ${selected ? "selected" : ""}`}>
       <Sized size={attrs.size} own={width && Math.round(width * 1.35)} onSize={(next) => updateAttributes({ size: next })}>
-      <button
-        ref={box}
-        type="button"
-        className="nbPicture"
-        style={width && height ? { aspectRatio: `${width} / ${height}` } : undefined}
-        title={`Open ${label || "it"} on page ${page}`}
-        onClick={() => onOpen({ paperId, page, quote: null })}
-      >
-        {picture ? (
-          // eslint-disable-next-line @next/next/no-img-element -- a local data: URL, nothing to optimize
-          <img src={picture.src} alt={label || "Part of a page"} draggable={false} />
-        ) : picture === null ? (
-          <span className="hint">Its picture can’t be drawn now. Click to open page {page}.</span>
-        ) : (
-          <span className="galleryPlaceholder" aria-hidden />
-        )}
-      </button>
+        <button
+          ref={box}
+          type="button"
+          className="nbPicture"
+          style={width && height ? { aspectRatio: `${width} / ${height}` } : undefined}
+          title={`Open ${label || "it"} on page ${page}`}
+          onClick={() => onOpen({ paperId, page, quote: null })}
+        >
+          {picture ? (
+            // eslint-disable-next-line @next/next/no-img-element -- a local data: URL, nothing to optimize
+            <img src={picture.src} alt={label || "Part of a page"} draggable={false} />
+          ) : picture === null ? (
+            <span className="hint">Its picture can’t be drawn now. Click to open page {page}.</span>
+          ) : (
+            <span className="galleryPlaceholder" aria-hidden />
+          )}
+        </button>
       </Sized>
       <figcaption>
         {label && <strong>{label}</strong>}{" "}
-        <Caption text={withoutLabel(caption, label)} onChange={(next) => updateAttributes({ caption: next })}>
-          {withoutLabel(caption, label)}
-        </Caption>{" "}
+        <Caption key={String(editing)} text={words} editing={editing} onEdit={setEditing} onChange={(next) => updateAttributes({ caption: next })} />{" "}
         <CitationLink cited={cited} />
       </figcaption>
-      <BlockTools onDelete={deleteNode} what="figure" />
+      <BlockTools onDelete={deleteNode} what="figure">
+        <CaptionButton text={words} onEdit={setEditing} />
+      </BlockTools>
     </NodeViewWrapper>
   );
 }
