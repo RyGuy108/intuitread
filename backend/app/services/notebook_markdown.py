@@ -68,8 +68,8 @@ class NotebookLinks:
     papers: frozenset[str]
     # A link to the note on a paper, with these words.
     note: Callable[[str, str], str]
-    # The app shows tables that are written in Markdown.
-    tables: bool = True
+    # The app shows tables that are written in Markdown, and <sup> and <sub>.
+    rich: bool = True
 
 
 def notebook_items(
@@ -135,6 +135,9 @@ def _block(node: Node, links: NotebookLinks, depth: int) -> str:
                 caption = f"{label}: {caption}"
             words = _escaped(caption or label or "Picture")
             return f"*{words}* {_citation(attrs, links)}".rstrip()
+        case "image":
+            words = " ".join(str(attrs.get("caption") or attrs.get("alt") or "Picture").split())
+            return f"*{_escaped(words)}*"
         case "bulletList":
             return _list(node, links, depth, None)
         case "orderedList":
@@ -150,7 +153,9 @@ def _block(node: Node, links: NotebookLinks, depth: int) -> str:
         case "horizontalRule":
             return "---"
         case "table":
-            return _table(node, links)
+            caption = _escaped(" ".join(str(attrs.get("caption") or "").split()))
+            table = _table(node, links)
+            return f"*{caption}*\n\n{table}" if caption and table else table
         case _:
             return "\n".join(_not_a_mark(line) for line in _line(node, links).split("\n"))
 
@@ -180,7 +185,7 @@ def _table(node: Node, links: NotebookLinks) -> str:
     rows = [[cell.replace("  \n", " ") for cell in row] for row in rows]
     if not any(any(row) for row in rows):
         return ""
-    if not links.tables:
+    if not links.rich:
         return "  \n".join(" · ".join(cell or "–" for cell in row) for row in rows)
     lines = [f"| {' | '.join(_in_cell(cell) or ' ' for cell in row)} |" for row in rows]
     return "\n".join([lines[0], "|" + " --- |" * len(rows[0]), *lines[1:]])
@@ -197,7 +202,7 @@ def _line(node: Node, links: NotebookLinks) -> str:
         attrs = attrs_of(child)
         match child.get("type"):
             case "text":
-                parts.append(_marked(child))
+                parts.append(_marked(child, links))
             case "citation":
                 parts.append(_citation(attrs, links))
             case "inlineMath":
@@ -210,7 +215,7 @@ def _line(node: Node, links: NotebookLinks) -> str:
     return "".join(parts).strip()
 
 
-def _marked(node: Node) -> str:
+def _marked(node: Node, links: NotebookLinks) -> str:
     text = re.sub(r"\s+", " ", str(node.get("text", "")))
     marks = node.get("marks")
     found = {
@@ -233,6 +238,9 @@ def _marked(node: Node) -> str:
     for name, mark in _MARKS.items():
         if name in found:
             words = f"{mark}{words}{mark}"
+    for name, tag, sign in (("superscript", "sup", "^"), ("subscript", "sub", "\\_")):
+        if name in found:
+            words = f"<{tag}>{words}</{tag}>" if links.rich else f"{sign}{words}"
     if href := str(found.get("link", {}).get("href") or ""):
         words = f"[{words}]({_address(href)})"
     return start + words + end

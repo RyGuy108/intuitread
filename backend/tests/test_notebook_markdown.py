@@ -26,12 +26,12 @@ def para(*content: dict[str, Any] | str) -> dict[str, Any]:
     return block("paragraph", *(text(each) if isinstance(each, str) else each for each in content))
 
 
-def written(*blocks: dict[str, Any], tables: bool = True) -> list[str]:
+def written(*blocks: dict[str, Any], rich: bool = True) -> list[str]:
     notebook = Notebook(
         id="c" * 32, title="My  chapter", content={"type": "doc", "content": list(blocks)}
     )
     links = NotebookLinks(
-        "http://app", WORKS, frozenset({PAPER}), lambda _, words: f"[[Note|{words}]]", tables
+        "http://app", WORKS, frozenset({PAPER}), lambda _, words: f"[[Note|{words}]]", rich
     )
     return [i.markdown for i in notebook_items(notebook, links, [], front_matter=True)]
 
@@ -102,7 +102,14 @@ def test_tables() -> None:
         block("tableRow", block("tableCell", para("1")), block("tableCell", para())),
     )
     assert written(table)[2:] == ["| a\\|b | c |\n| --- | --- |\n| 1 |   |"]
-    assert written(table, tables=False)[2:] == ["a\\|b · c  \n1 · –"]
+    assert written(table, rich=False)[2:] == ["a\\|b · c  \n1 · –"]
+
+
+def test_pictures_and_raised_and_lowered_words() -> None:
+    line = para("x", text("2", {"type": "superscript"}), "a", text("i", {"type": "subscript"}))
+    picture = block("image", imageId="1", alt="", caption="My plot")
+    assert written(line, picture)[2:] == ["x<sup>2</sup>a<sub>i</sub>", "*My plot*"]
+    assert written(line, rich=False)[2:] == ["x^2a\\_i"]
 
 
 def test_a_document_nested_too_deep_is_still_written() -> None:

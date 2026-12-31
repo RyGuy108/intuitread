@@ -516,7 +516,7 @@ class NotesSync:
         works: dict[str, Work] = {paper.id: paper for paper in library.papers}
         works.update({source.id: source for source in library.sources})
         in_notebooks = NotebookLinks(
-            self._url, works, frozenset(library.titles), links.to_paper, tables=front_matter
+            self._url, works, frozenset(library.titles), links.to_paper, rich=front_matter
         )
         for subject in library.subjects():
             note = sent.get(subject.id)
