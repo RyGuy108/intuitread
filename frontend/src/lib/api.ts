@@ -952,6 +952,15 @@ export interface Nearby {
   passages: ConnectedPassage[];
 }
 
+/** Notes that teammates have shared on a work. */
+export interface TeamNotesOn {
+  team_paper_id: string;
+  folder_id: string;
+  team_name: string;
+  names: string[];
+  notes: number;
+}
+
 /** What the library knows of a work that a paper cites. */
 export interface KnownReference {
   paper_id: string | null;
@@ -959,6 +968,7 @@ export interface KnownReference {
   saved_note: string;
   /** How many of the other papers in the library cite it. */
   cited_by: number;
+  team_notes: TeamNotesOn[];
 }
 
 /** A work that papers cite. */
@@ -1048,6 +1058,7 @@ export interface ReviewPaper {
   decision: ReviewDecision;
   link: string | null;
   library_paper_id: string | null;
+  team_notes: TeamNotesOn[];
 }
 
 export interface ReviewSummary {

@@ -17,6 +17,7 @@ from app.api.schemas import (
     ReviewPaperOut,
     ReviewSummaryOut,
 )
+from app.api.team_notes import TeamNotes
 from app.db.models import ListMessage, LiteratureReview, RatedPaper, ReviewPaper
 from app.domain.paper import PaperMetadata
 from app.services.assisted_review import STOPPED, has_stopped, is_assisted
@@ -24,6 +25,7 @@ from app.services.literature_review import RELATED, RELEVANT
 from app.services.paper_check import LibraryEntry, import_link, library_owner
 from app.services.paper_extras import library_entries as _library
 from app.services.review_export import bibtex, ris, screening_csv
+from app.services.teams import noted_papers
 from app.services.wikilinks import safe_filename
 
 router = APIRouter(tags=["literature reviews"])
@@ -32,7 +34,11 @@ INTERRUPTED = "The search was interrupted (the app restarted). Run it again."
 
 
 def paper_out(
-    paper_id: str, paper: RatedPaper, decision: str | None, library: Sequence[LibraryEntry]
+    paper_id: str,
+    paper: RatedPaper,
+    decision: str | None,
+    library: Sequence[LibraryEntry],
+    team_notes: TeamNotes | None = None,
 ) -> ReviewPaperOut:
     record = PaperMetadata.model_validate(paper.record)
     return ReviewPaperOut(
@@ -59,11 +65,14 @@ def paper_out(
         decision=decision,
         link=import_link(record),
         library_paper_id=library_owner(library, record),
+        team_notes=team_notes.on_record(record) if team_notes else [],
     )
 
 
-def _paper_out(paper: ReviewPaper, library: Sequence[LibraryEntry]) -> ReviewPaperOut:
-    return paper_out(paper.id, paper, paper.decision, library)
+def _paper_out(
+    paper: ReviewPaper, library: Sequence[LibraryEntry], team_notes: TeamNotes
+) -> ReviewPaperOut:
+    return paper_out(paper.id, paper, paper.decision, library, team_notes)
 
 
 async def _load(session: SessionDep, runner: ReviewRunnerDep, review_id: str) -> LiteratureReview:
@@ -114,6 +123,7 @@ async def _out(
 ) -> ReviewOut:
     papers = await _papers(session, review.id)
     library = await _library(session)
+    team_notes = TeamNotes(await noted_papers(session))
     scores = [p.score for p in papers]
     counts = (
         sum(s is not None and s >= RELEVANT for s in scores),
@@ -127,7 +137,7 @@ async def _out(
         # A review that is still running also says how far its current stage is.
         stats=review.stats | (runner.live(review.id) if review.status == "running" else {}),
         themes=review.themes,
-        papers=[_paper_out(p, library) for p in papers],
+        papers=[_paper_out(p, library, team_notes) for p in papers],
     )
 
 
@@ -226,7 +236,7 @@ async def decide(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "paper not found in this review")
     paper.decision = payload.decision
     await session.commit()
-    return _paper_out(paper, await _library(session))
+    return _paper_out(paper, await _library(session), TeamNotes(await noted_papers(session)))
 
 
 @router.post("/reviews/{review_id}/check", response_model=list[ReviewPaperOut])
@@ -249,7 +259,8 @@ async def check_papers(
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
         await session.commit()
     library = await _library(session)
-    return [_paper_out(p, library) for p in papers]
+    team_notes = TeamNotes(await noted_papers(session))
+    return [_paper_out(p, library, team_notes) for p in papers]
 
 
 EXPORTS = {

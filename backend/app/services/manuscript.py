@@ -15,7 +15,7 @@ from functools import cached_property
 from operator import itemgetter
 from xml.etree import ElementTree
 
-from app.db.models import Paper
+from app.db.models import Paper, TeamPaper
 from app.domain.letters import plain_letters
 from app.services.cross_paper import surname
 from app.services.evidence_validator import page_bodies
@@ -194,7 +194,7 @@ class Record:
         return cite_key(record).lower()
 
 
-def record_of(paper: Paper) -> Record:
+def record_of(paper: Paper | TeamPaper) -> Record:
     return Record(
         paper.id,
         paper.title,

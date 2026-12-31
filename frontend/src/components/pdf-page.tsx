@@ -24,7 +24,7 @@ import { MarginIcon, Plus } from "./icons";
 import { Markdown } from "./markdown";
 import { NoteEditor } from "./note-editor";
 import { NoteToolbar, TagEditor } from "./note-tags";
-import { PersonName } from "./team-notes";
+import { PersonName, TeamNotesLinks } from "./team-notes";
 
 export type Mode = "select" | "snip";
 
@@ -754,6 +754,11 @@ function LinkTip({
         <p className="linkTipBody">{body}</p>
         {known && <p className="linkTipKnown">{knownNote(known)}</p>}
         {known?.saved_note && <p className="linkTipKnown">Why you saved it: {known.saved_note}</p>}
+        {!!known?.team_notes.length && (
+          <p className="linkTipKnown">
+            <TeamNotesLinks on={known.team_notes} />
+          </p>
+        )}
         {onCheck && (
           <button type="button" className="textButton" onClick={onCheck}>
             {known && !known.paper_id ? "Find the cited paper" : "See the cited passage"}
