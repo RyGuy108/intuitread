@@ -23,6 +23,7 @@ from app.api.schemas import (
     PapersToCiteIn,
     ReferencesIn,
     ReferenceTextIn,
+    SentenceIn,
     WantedWorkOut,
 )
 from app.api.team_notes import TeamNotes
@@ -34,6 +35,7 @@ from app.services.cited_passage import (
     claim_at,
     has_text,
     opening_of,
+    whole_sentence,
 )
 from app.services.cross_paper import Cited
 from app.services.manuscript import Record, Shelf, record_of
@@ -139,6 +141,18 @@ async def cited_passage(
         for cited in passages
     ]
     return answer
+
+
+@router.post("/papers/{paper_id}/sentence-cites", response_model=list[WantedWorkOut])
+async def sentence_cites(
+    paper_id: str, payload: SentenceIn, session: SessionDep, lists: ReferenceListsDep
+) -> list[WantedWorkOut]:
+    """The works that a sentence of the paper takes its claim from, as its reference list has
+    them."""
+    await load_paper(session, paper_id)
+    sentence = await whole_sentence(session, paper_id, payload.page, payload.quote)
+    references = (await lists.of(session, [paper_id]))[paper_id]
+    return _leads(cited_in(sentence, references))
 
 
 def _leads(cites: Sequence[Reference]) -> list[WantedWorkOut]:
