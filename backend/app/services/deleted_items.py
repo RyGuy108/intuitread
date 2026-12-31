@@ -3,6 +3,7 @@ with its PDF, highlights, notes, chat and everything the AI wrote about it."""
 
 import asyncio
 import json
+import logging
 import shutil
 import time
 from collections.abc import Iterator, Sequence
@@ -17,6 +18,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.viewer import LOCAL_USER_ID
 from app.db.base import Base
 from app.db.models import Folder, Paper, ReadingMap, WebLink
+
+logger = logging.getLogger(__name__)
 
 KEPT_DAYS = 30
 ROWS = "rows.json"
@@ -106,6 +109,15 @@ class DeletedItems:
             shutil.copyfile(file, copy)
         (place / ROWS).write_text(json.dumps(saved), encoding="utf-8")
         (place / OWNER).write_text(saved["row"].get("user_id") or "", encoding="utf-8")
+
+    async def clear_out_daily(self) -> None:
+        """Runs as long as the app does, so that the 30 days end even when nothing is deleted."""
+        while True:
+            try:
+                await asyncio.to_thread(self._clear_out)
+            except OSError:
+                logger.warning("deleted_items.not_cleared_out", exc_info=True)
+            await asyncio.sleep(24 * 3600)
 
     def _clear_out(self) -> None:
         oldest = time.time() - KEPT_DAYS * 24 * 3600

@@ -448,7 +448,7 @@ LONG = replace(
         for n in range(1, 21)
     ],
 )
-GOOD = {"answer": "It was seen.", "organize": False, "quotes": []}
+GOOD = {"answer": "It was seen.", "quotes": []}
 ASKED = ChatRequest("Which value was seen?", Level.EXPERT)
 
 

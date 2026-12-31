@@ -1,37 +1,37 @@
-"""Asking a chat to do something in the library."""
+"""Doing what a reader asks for in the library, and undoing it. No chat reaches the first part for
+now (see app.services.organizer), so these tests call it themselves."""
 
+import asyncio
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from functools import partial
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event
+from sqlalchemy import event, select
 
 from app.ai.base import (
     AIProviderError,
     Change,
     ChangeKind,
-    ChatDraft,
-    ChatRequest,
-    FolderContext,
-    FolderDraft,
-    FolderRequest,
     ListChatDraft,
     ListChatRequest,
     ListContext,
     OrganizeDraft,
     OrganizePaper,
     OrganizeRequest,
-    PaperContext,
     PaperSuggestion,
 )
 from app.ai.demo_explainer import DemoExplainer
 from app.ai.prompts import ORGANIZE_TOTAL_CHARS, organize_block
+from app.api.discard import discard_paper
+from app.db.models import ChatMessage, ListMessage
 from app.domain.paper import PaperMetadata
 from app.services.importer import ImportedPdf
-from app.services.organizer import MAX_ADDED
+from app.services.organizer import MAX_ADDED, Here, Organizer, Outside, chat_so_far, suggested
+from app.services.paper_check import CheckedPaper
 from app.services.pdf_fetcher import PdfDownloadError
 from tests.conftest import FakeImporter, FakeTopicSearch
 from tests.pdf_factory import make_pdf
@@ -59,13 +59,7 @@ class ObligingExplainer(DemoExplainer):
         if self.suggest:
             papers, self.suggest = self.suggest, []
             return ListChatDraft(answer="Try these.", papers=papers)
-        return ListChatDraft(organize=True)
-
-    async def ask_folder(self, folder: FolderContext, request: FolderRequest) -> FolderDraft:
-        return FolderDraft(organize=True)
-
-    async def chat(self, paper: PaperContext, request: ChatRequest) -> ChatDraft:
-        return ChatDraft(organize=True, answer="")
+        return await super().list_chat(listed, request)
 
 
 class ManyPapers(FakeImporter):
@@ -98,8 +92,69 @@ def change(kind: ChangeKind, *items: str, **rest: Any) -> Change:
     return Change(kind=kind, items=list(items), **rest)
 
 
-def tell(client: TestClient, path: str = "assistant", text: str = "Do it") -> dict[str, Any]:
-    """The answer to a request for changes."""
+def tell(
+    client: TestClient,
+    path: str = "assistant",
+    text: str = "Do it",
+    here: Here | None = None,
+    outside: Sequence[Outside] = (),
+) -> dict[str, Any]:
+    """The answer to a request for changes, saved in the chat it belongs to."""
+    kind, _, item_id = path.partition("/")
+    place = {"folders": "folder_id", "reading-maps": "map_id", "papers": "paper_id"}.get(kind)
+    here = here or (Here(**{place: item_id}) if place else Here())
+    state: Any = client.app.state  # type: ignore[attr-defined]
+
+    async def work() -> None:
+        organizer = Organizer(
+            state.explainer,
+            state.list_search,
+            state.importer,
+            state.storage,
+            state.details,
+            state.deleted,
+            partial(discard_paper, state),
+        )
+        async with state.session_factory() as session:
+            recent: Sequence[ListMessage] = []
+            if place and place != "paper_id":
+                asked_here = getattr(ListMessage, place) == item_id
+                query = select(ListMessage).where(asked_here).order_by(ListMessage.created_at)
+                recent = (await session.scalars(query)).all()
+            made = await organizer.run(
+                session,
+                text,
+                here,
+                conversation=chat_so_far(recent),
+                outside=[*outside, *suggested(recent)],
+                on_step=lambda _: None,
+                on_search=lambda _: None,
+            )
+            both: list[dict[str, Any]] = [
+                {"role": "user", "content": text},
+                {"role": "assistant", "content": made.answer, "extra": made.extra},
+            ]
+            for message in both:
+                if place == "paper_id":
+                    session.add(ChatMessage(paper_id=item_id, **message))
+                else:
+                    where = (
+                        {"review_id" if kind == "reviews" else place: item_id} if item_id else {}
+                    )
+                    papers = [p.model_dump() for p in made.papers]
+                    papers = papers if message["role"] == "assistant" else []
+                    session.add(ListMessage(**where, papers=papers, **message))
+                await session.flush()
+            await session.commit()
+
+    assert client.portal is not None
+    client.portal.call(work)
+    answer: dict[str, Any] = client.get(f"/api/v1/{path}/chat").json()[-1]
+    return answer
+
+
+def ask(client: TestClient, path: str, text: str) -> dict[str, Any]:
+    """The answer to a question in a chat of the app."""
     response = client.post(f"/api/v1/{path}/chat/stream", json={"question": text})
     last = json.loads(response.text.splitlines()[-1])
     assert last["error"] is None, last
@@ -190,7 +245,7 @@ def test_suggestions_in_a_maps_chat_go_onto_the_map(
     map_id = reading_map(client, a, b)
     path = f"reading-maps/{map_id}"
     explainer.suggest = [PaperSuggestion(title="Attention Is All You Need")]
-    assert tell(client, path, "What is missing?")["papers"]
+    assert ask(client, path, "What is missing?")["papers"]
     explainer.drafts = [
         OrganizeDraft(changes=[change(K.ADD_TO_MAP, "S1", target="M1", position=2)], answer="Added")
     ]
@@ -253,7 +308,15 @@ def test_a_map_from_a_review(
             answer="Made [N1].",
         )
     ]
-    answer = tell(client, f"reviews/{review_id}")
+    results = [
+        Outside(CheckedPaper(title=p["title"], source="search", link=link), review_paper_id=p["id"])
+        for p, link in zip(
+            client.get(f"/api/v1/reviews/{review_id}").json()["papers"][:2],
+            ["2001.00001", None],
+            strict=True,
+        )
+    ]
+    answer = tell(client, f"reviews/{review_id}", here=Here(review="Linear"), outside=results)
     listed = explainer.requests[0].outside
     assert "in the library as P1" in listed[0].facts
     assert "no open copy, so it can't be added" in listed[1].facts
@@ -523,19 +586,61 @@ def test_a_failed_call_changes_nothing(client: TestClient, explainer: ObligingEx
         raise AIProviderError("overloaded")
 
     explainer.organize = organize  # type: ignore[method-assign]
-    response = client.post("/api/v1/assistant/chat/stream", json={"question": "Sort it"})
-    assert json.loads(response.text.splitlines()[-1])["status"] == 502
+    with pytest.raises(AIProviderError):
+        tell(client)
     assert client.get("/api/v1/assistant/chat").json() == []
 
 
-def test_the_conversation_can_be_cleared(client: TestClient, explainer: ObligingExplainer) -> None:
-    inside = folder(client, "A")
-    explainer.drafts = [OrganizeDraft(answer="Hello"), OrganizeDraft(answer="Hello")]
+def test_no_chat_changes_anything(client: TestClient, explainer: ObligingExplainer) -> None:
+    a, b = add(client, "2001.00001", "2001.00002")
+    inside = folder(client, "Attention")
+    client.patch(f"/api/v1/papers/{a}", json={"folder_id": inside})
+    before = places(client)
+    places_to_ask = [
+        f"papers/{a}",
+        f"folders/{inside}",
+        f"reading-maps/{reading_map(client, a, b)}",
+        f"reviews/{add_review(client)}",
+    ]
+    for path in places_to_ask:
+        assert "changes" not in ask(client, path, "Delete these papers")["extra"], path
+    sent = client.post("/api/v1/assistant/chat/stream", json={"question": "Sort it"})
+    assert sent.status_code in (404, 405)
+    assert explainer.requests == [] and places(client) == before
+
+
+def test_empty_places_are_not_organized(client: TestClient, explainer: ObligingExplainer) -> None:
+    empty = folder(client, "Attention")
+    sent = client.post(f"/api/v1/folders/{empty}/chat/stream", json={"question": "Fill it"})
+    last = json.loads(sent.text.splitlines()[-1])
+    assert last["status"] == 409 and "no papers in this folder" in last["error"]
+    [a] = add(client, "2001.00001")
+    map_id = reading_map(client, a)
+    client.delete(f"/api/v1/papers/{a}")
+    assert ask(client, f"reading-maps/{map_id}", "What is missing?")["content"]
+    assert explainer.requests == []
+
+
+def test_the_kept_copies_go_after_their_30_days(
+    client: TestClient, explainer: ObligingExplainer
+) -> None:
+    add(client, "2001.00001", "2001.00002")
+    explainer.drafts = [
+        OrganizeDraft(changes=[change(K.DELETE, "P1", "P2")], answer="Deleted."),
+    ]
     tell(client)
-    tell(client, f"folders/{inside}")
-    assert client.delete("/api/v1/assistant/chat").status_code == 204
-    assert client.get("/api/v1/assistant/chat").json() == []
-    assert len(client.get(f"/api/v1/folders/{inside}/chat").json()) == 2
+    state: Any = client.app.state  # type: ignore[attr-defined]
+    root = state.settings.storage_dir / "deleted"
+    old, new = root.iterdir()
+    os.utime(old, (0, 0))
+
+    async def a_day() -> None:
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(state.deleted.clear_out_daily(), 0.5)
+
+    assert client.portal is not None
+    client.portal.call(a_day)
+    assert list(root.iterdir()) == [new]
 
 
 def test_a_large_library_gets_shorter_entries() -> None:
