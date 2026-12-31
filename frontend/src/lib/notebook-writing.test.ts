@@ -6,6 +6,7 @@ import { insertBlocks } from "./notebook-edit";
 import { Find, find, findIn, findNext, findState, replaceAll, replaceOne, stopFinding } from "./notebook-find";
 import { pastedPictures, sizeWithin } from "./notebook-images";
 import { outlineOf, sectionAt } from "./notebook-outline";
+import { listsFromWord } from "./notebook-paste";
 import { notebookSchema } from "./notebook-schema";
 
 const text = (words: string, ...marks: string[]): JSONContent => ({ type: "text", text: words, ...(marks.length ? { marks: marks.map((type) => ({ type })) } : {}) });
@@ -123,5 +124,26 @@ describe("what is kept in a copy", () => {
     editor.commands.setContent("<table><caption>Theirs</caption><tr><td>1</td></tr></table>");
     expect(editor.getJSON().content![0].content).toHaveLength(1);
     expect(editor.getText()).not.toContain("Theirs");
+  });
+});
+
+describe("lists pasted from Word", () => {
+  const item = (words: string, marker: string, level = 1) =>
+    `<p class=MsoListParagraph style='margin-left:.5in;mso-list:l0 level${level} lfo1'><![if !supportLists]><span style='font-family:Symbol'><span style='mso-list:Ignore'>${marker}<span>&nbsp;&nbsp; </span></span></span><![endif]>${words}</p>`;
+
+  it("become lists, nested as they were", () => {
+    open(p());
+    editor.commands.setContent(listsFromWord(`<p>Before</p>${item("One", "·")}${item("Within", "o", 2)}${item("Two", "·")}<p>After</p>${item("First", "1.")}${item("Second", "2.")}`));
+    const [before, bullets, after, numbers] = (editor.getJSON() as JSONContent).content!;
+    expect([before.type, bullets.type, after.type, numbers.type]).toEqual(["paragraph", "bulletList", "paragraph", "orderedList"]);
+    expect(bullets.content).toHaveLength(2);
+    expect(bullets.content![0].content!.map((node) => node.type)).toEqual(["paragraph", "bulletList"]);
+    expect(numbers.content).toHaveLength(2);
+    expect(editor.getText()).not.toMatch(/·|1\./);
+  });
+
+  it("leave anything else as it is", () => {
+    const html = "<p>Plain <b>words</b></p>";
+    expect(listsFromWord(html)).toBe(html);
   });
 });

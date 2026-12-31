@@ -276,6 +276,11 @@
   text-underline-offset: 2px;
 }
 
+.nbMore {
+  align-self: center;
+  margin: 14px auto;
+}
+
 /* Find and replace */
 .nbFind {
   position: relative;

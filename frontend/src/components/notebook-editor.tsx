@@ -19,6 +19,7 @@ import { Find } from "@/lib/notebook-find";
 import { addPicture, pastedPictures } from "@/lib/notebook-images";
 import { figureKey, toHtml, toMarkdown, type NotebookExport } from "@/lib/notebook-export";
 import { NOTHING_WRITTEN, type Writing } from "@/lib/notebook-notes";
+import { listsFromWord } from "@/lib/notebook-paste";
 import { forgetPlace, keepPlace, readPlace, scrollPlace, scrollToPlace, type NotebookPlace } from "@/lib/notebook-place";
 import { countWords, eachNode, notebookSchema, usedNotes, type FigureAttrs } from "@/lib/notebook-schema";
 import { forgetWriting, lastSave, NotebookSaver, unsavedWriting, type SaveStatus } from "@/lib/notebook-saver";
@@ -192,7 +193,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
   const [ending, setEnding] = useState(false);
   const [moving, setMoving] = useState(false);
   const [finding, setFinding] = useState(false);
-  const [outlined, setOutlined] = useState(left.outline ?? false);
+  const [outlined, setOutlined] = useState(layout === "page" && !!left.outline);
   const [folded, setFolded] = useState(left.folded ?? false);
   useEffect(() => keepPlace(id, layout === "page" ? { outline: outlined, folded } : {}), [id, layout, outlined, folded]);
   const works = useWorks();
@@ -226,7 +227,9 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
   const read = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const readAgain = useCallback((doc: JSONContent) => {
-    setUsed(usedNotes(doc));
+    const notes = usedNotes(doc);
+    // The same set while it holds the same, so that the notes beside the writing stay as they are.
+    setUsed((now) => (now.size === notes.size && [...notes].every((each) => now.has(each)) ? now : notes));
     setWords(countWords(doc));
     const text = citedSignature(doc);
     setSig((now) => (now.text === text ? now : { text, doc }));
@@ -283,6 +286,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
         insertClip(editorRef.current, clip, paperList.current, at);
         return true;
       },
+      transformPastedHTML: listsFromWord,
       handlePaste: (_view, event) => {
         const clip = readClip(event.clipboardData);
         if (!editorRef.current) return false;
@@ -403,33 +407,30 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
     [],
   );
   /** `at`: where they were dropped; otherwise they go where the writer is. */
-  const addPictures = useCallback(
-    async (chosen: File[], droppedAt?: number) => {
-      const now = editorRef.current;
-      if (!now) return;
-      // Before the writer has put the caret anywhere, new things go to the end.
-      const at = droppedAt ?? (placed.current ? undefined : now.state.doc.content.size);
-      const place = { at: at ?? now.state.selection.to };
-      const writer = { at: now.state.selection.to };
-      awaited.current.add(place).add(writer);
-      setBusy(chosen.length === 1 ? "Adding the picture…" : `Adding ${chosen.length} pictures…`);
-      const added = await Promise.allSettled(chosen.map(addPicture));
-      awaited.current.delete(place);
-      awaited.current.delete(writer);
-      setBusy(null);
-      const failed = added.find((each) => each.status === "rejected");
-      if (failed) report(failed.reason);
-      const pictures = added.flatMap((each) => (each.status === "fulfilled" ? [{ type: "image", attrs: each.value }] : []));
-      if (!pictures.length || now.isDestroyed) return;
-      // Someone who went on writing keeps the caret where it is.
-      insertBlocks(now, pictures, place.at, { dropped: at !== undefined, stay: now.state.selection.to !== writer.at });
-      placed.current = true;
-    },
-    [report],
-  );
+  async function addPictures(chosen: File[], droppedAt?: number) {
+    const now = editorRef.current;
+    if (!now) return;
+    // Before the writer has put the caret anywhere, new things go to the end.
+    const at = droppedAt ?? (placed.current ? undefined : now.state.doc.content.size);
+    const place = { at: at ?? now.state.selection.to };
+    const writer = { at: now.state.selection.to };
+    awaited.current.add(place).add(writer);
+    setBusy(chosen.length === 1 ? "Adding the picture…" : `Adding ${chosen.length} pictures…`);
+    const added = await Promise.allSettled(chosen.map(addPicture));
+    awaited.current.delete(place);
+    awaited.current.delete(writer);
+    setBusy(null);
+    const failed = added.find((each) => each.status === "rejected");
+    if (failed) report(failed.reason);
+    const pictures = added.flatMap((each) => (each.status === "fulfilled" ? [{ type: "image", attrs: each.value }] : []));
+    if (!pictures.length || now.isDestroyed) return;
+    // Someone who went on writing keeps the caret where it is.
+    insertBlocks(now, pictures, place.at, { dropped: at !== undefined, stay: now.state.selection.to !== writer.at });
+    placed.current = true;
+  }
   useEffect(() => {
     addFiles.current = (chosen, at) => void addPictures(chosen, at);
-  }, [addPictures]);
+  });
 
   useEffect(() => (editor ? receiveClips(insert) : undefined), [editor, insert]);
   useEffect(() => (editor && !away ? showNotebook(id, insert) : undefined), [editor, away, id, insert]);
@@ -655,6 +656,13 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
     </div>
   );
 
+  function gone() {
+    forgetWriting(id);
+    if (onDeleted) onDeleted();
+    else if (onGone) onGone();
+    else router.push("/?view=notebooks");
+  }
+
   return (
     <NotebookProvider value={view}>
       <div className={`notebook ${layout} part-${part}`}>
@@ -722,6 +730,20 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
               setApart(null);
               if (!apart) onReload();
             }}
+            onError={report}
+          />
+        )}
+        {status === "deleted" && (
+          <DeletedElsewhere
+            onKeep={async () => {
+              const made = await client.createNotebook(title.trim() || "Untitled notebook", null);
+              await client.saveNotebook(made.id, editor!.getJSON(), made.revision);
+              void notebooks.refresh().catch(() => undefined);
+              forgetWriting(id);
+              setCurrentNotebook(made.id);
+              if (layout === "page") go(`/notebooks/${made.id}`);
+            }}
+            onDrop={gone}
             onError={report}
           />
         )}
@@ -866,10 +888,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
           notebook={{ ...notebook, title }}
           onClose={() => setEnding(false)}
           onDeleted={() => {
-            forgetWriting(id);
-            if (onDeleted) onDeleted();
-            else if (onGone) onGone();
-            else router.push("/?view=notebooks");
+            gone();
           }}
         />
       )}
@@ -883,7 +902,31 @@ const SAID: Record<SaveStatus, string> = {
   saving: "Saving…",
   failed: "Not saved yet. Your writing is kept in this browser.",
   changed: "Not saved",
+  deleted: "Not saved",
 };
+
+function DeletedElsewhere({ onKeep, onDrop, onError }: { onKeep: () => Promise<void>; onDrop: () => void; onError: (caught: unknown) => void }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="nbChanged" role="alert">
+      <p>This notebook was deleted in another window. What is written here isn’t saved any more.</p>
+      <button
+        type="button"
+        className="button small primary"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          onKeep().catch(onError).finally(() => setBusy(false));
+        }}
+      >
+        Save it as a new notebook
+      </button>
+      <button type="button" className="button small" disabled={busy} onClick={onDrop}>
+        Close it
+      </button>
+    </div>
+  );
+}
 
 function ChangedElsewhere({ onKeepBoth, onDrop, onError }: { onKeepBoth: () => Promise<void>; onDrop: () => void; onError: (caught: unknown) => void }) {
   const [busy, setBusy] = useState(false);

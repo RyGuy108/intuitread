@@ -50,7 +50,7 @@ export function FindBar({ editor, onClose }: { editor: Editor; onClose: () => vo
 
   function close() {
     onClose();
-    editor.commands.focus();
+    editor.view.focus(); // at once: the next key belongs to the writing
   }
   const result = said || (!query ? "" : count ? `${at + 1} of ${count}` : "Not found");
   return (
@@ -120,6 +120,7 @@ export function FindBar({ editor, onClose }: { editor: Editor; onClose: () => vo
           onClick={() => {
             setSaid("");
             replaceOne(editor, words);
+            if (!findState(editor.state).found.length) box.current?.focus();
           }}
         >
           Replace
@@ -131,6 +132,7 @@ export function FindBar({ editor, onClose }: { editor: Editor; onClose: () => vo
           onClick={() => {
             const replaced = replaceAll(editor, words);
             setSaid(`${replaced} replaced`);
+            box.current?.focus(); // this button is about to be switched off
           }}
         >
           Replace all
