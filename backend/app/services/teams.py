@@ -182,6 +182,8 @@ async def add_papers(
     """Put papers of the viewer's in a team folder. One that is there already is not added again.
     ``with_pdf``: they may pass the PDFs on. The PDF of a paper on arXiv is never kept for the team:
     members' copies come from there (``open_copy``). Commits."""
+    # Two people, or two clicks, sharing the same paper at once take turns, so it is added once.
+    await session.execute(select(TeamFolder.id).where(TeamFolder.id == folder.id).with_for_update())
     there = list(
         (await session.scalars(select(TeamPaper).where(TeamPaper.folder_id == folder.id))).all()
     )
