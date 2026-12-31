@@ -10,10 +10,10 @@ from fastapi.testclient import TestClient
 
 from app.core.config import AppEnvironment, Settings
 from app.core.viewer import acting_as
-from app.db.models import User
+from app.db.models import AICall, TeamMember, User
 from app.domain.paper import PaperMetadata
 from app.services.pdf_fetcher import PdfDownloadError
-from app.services.plans import change_plan, this_month
+from app.services.plans import UsageOut, change_plan, month_so_far, this_month
 from tests.conftest import FakeImporter, wait_for_details
 from tests.pdf_factory import make_pdf
 from tests.test_accounts import ADA, API, BO, sign_in, sign_up, upload
@@ -513,12 +513,72 @@ def test_a_team_on_the_team_plan_shares_its_allowance(
     client: TestClient, ask: Ask, lab: Json
 ) -> None:
     put_on_plan(client, lab["ada"], "team")
+    sign_in(client, ADA)
+    ask("PUT", f"/teams/{lab['team']}/members/{lab['bo']}/ai", {"uses_ai": True})
     client.app.state.settings.app_env = AppEnvironment.PRODUCTION  # type: ignore[attr-defined]
     token = client.cookies["intuitread_session"]
     usage = client.get(
         f"{API}/account/usage", headers={"Cookie": f"intuitread_session={token}"}
     ).json()
     assert (usage["plan"], usage["papers_included"], usage["people"]) == ("Team", 200, 2)
+
+
+def test_only_members_who_use_ai_are_on_the_teams_plan(
+    client: TestClient, ask: Ask, lab: Json
+) -> None:
+    state = client.app.state  # type: ignore[attr-defined]
+    ai = f"/teams/{lab['team']}/members/{lab['bo']}/ai"
+
+    async def usage(who: str) -> UsageOut:
+        settings = Settings(app_env=AppEnvironment.PRODUCTION)
+        async with state.session_factory() as session:
+            with acting_as(lab[who]):
+                return await month_so_far(session, settings)
+
+    async def spend(who: str, usd: float) -> None:
+        async with state.session_factory() as session:
+            with acting_as(lab[who]):
+                session.add(
+                    AICall(
+                        task="chat",
+                        model="m",
+                        input_tokens=0,
+                        output_tokens=0,
+                        cache_write_5m_tokens=0,
+                        cache_write_1h_tokens=0,
+                        cache_read_tokens=0,
+                        cost_usd=usd,
+                    )
+                )
+                await session.commit()
+
+    # A team that shares no plan has nobody to pay for.
+    assert [m["uses_ai"] for m in ask("GET", "/teams")[0]["members"]] == [None, None]
+    ask("PUT", ai, {"uses_ai": True}, status=403)
+    put_on_plan(client, lab["ada"], "team")
+    assert [m["uses_ai"] for m in ask("GET", "/teams")[0]["members"]] == [True, False]
+
+    bo, ada = asyncio.run(usage("bo")), asyncio.run(usage("ada"))
+    assert (bo.plan, bo.people, ada.plan, ada.people, ada.included) == ("Free", 1, "Team", 1, 3810)
+
+    sign_in(client, ADA)
+    ask("PUT", ai, {"uses_ai": True})
+    asyncio.run(spend("bo", 30.0))
+    ada = asyncio.run(usage("ada"))
+    assert (ada.people, ada.included, ada.used) == (2, 7620, 3000)
+
+    # The place is paid for until the month ends, with what was used of it, and gives nobody a
+    # second allowance.
+    ask("PUT", ai, {"uses_ai": False})
+    bo, ada = asyncio.run(usage("bo")), asyncio.run(usage("ada"))
+    assert (bo.plan, ada.people, ada.included, ada.used) == ("Free", 1, 7620, 3000)
+    ask("PUT", ai, {"uses_ai": True})
+    ada = asyncio.run(usage("ada"))
+    assert (ada.included, ada.used) == (7620, 3000)
+    ask("DELETE", f"/teams/{lab['team']}/members/{lab['bo']}")
+    ada = asyncio.run(usage("ada"))
+    assert (ada.people, ada.included, ada.used) == (1, 7620, 3000)
+    ask("PUT", f"/teams/{lab['team']}/members/{lab['ada']}/ai", {"uses_ai": False}, status=409)
 
 
 def test_a_team_on_the_team_plan_has_the_months_of_its_owners_plan(
@@ -531,6 +591,7 @@ def test_a_team_on_the_team_plan_has_the_months_of_its_owners_plan(
         async with state.session_factory() as session:
             change_plan(await session.get_one(User, lab["ada"]), "team", joined)
             change_plan(await session.get_one(User, lab["bo"]), "pro", joined - timedelta(days=3))
+            (await session.get_one(TeamMember, (lab["team"], lab["bo"]))).uses_ai = True
             await session.commit()
 
     async def shares() -> list[datetime]:

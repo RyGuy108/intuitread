@@ -272,6 +272,8 @@ export interface TeamMember {
   name: string;
   email: string | null;
   role: TeamRole;
+  /** Whether they use AI on the team's plan. Null where the team shares none. */
+  uses_ai: boolean | null;
   /** New papers the AI took on for them this month. Null for those who don't own the team. */
   papers_this_month: number | null;
 }
@@ -1463,6 +1465,8 @@ export const client = {
   addTeamKey: (teamId: string, name: string, apiKey: string) =>
     request<TeamKeys>(`/teams/${teamId}/keys`, json("POST", { name, api_key: apiKey })),
   removeTeamKey: (teamId: string, keyId: string) => request<void>(`/teams/${teamId}/keys/${keyId}`, { method: "DELETE" }),
+  setUsesAI: (id: string, userId: string, usesAI: boolean) =>
+    request<Team>(`/teams/${id}/members/${userId}/ai`, json("PUT", { uses_ai: usesAI })),
   chooseLeavesNotes: (id: string, leavesNotes: boolean) =>
     request<Team>(`/teams/${id}/leaves-notes`, json("PUT", { leaves_notes: leavesNotes })),
   createTeamFolder: (teamId: string, name: string, access: TeamAccess) =>

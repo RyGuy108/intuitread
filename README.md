@@ -282,7 +282,9 @@ a team of several computers needs IntuitRead on a server ([docs/hosting.md](docs
 - Someone who leaves takes their shared notes along, unless they chose **Leave a copy with the team if I
   leave** in the team's popup. The copy keeps their name and place on the page and no longer changes; an
   owner can take it down. Papers they added stay with the team, and everyone keeps their own copies.
-- A team whose owner is on the Team plan shares one allowance (see docs/hosting.md).
+- **Free for members who don't use AI.** Reading, notes and the team's folders cost nothing. On the Team
+  plan an owner ticks **Uses AI** for each person the plan is to cover, and those share one allowance.
+  Anyone else's AI use is on their own plan (see docs/hosting.md).
 - **API keys.** Owners of a team on the Team plan can add API keys in the team's settings. They pay once
   the plan's credits are used up, one after another. Members never see them, nobody can read one back,
   and a key is removed when whoever added it leaves.
