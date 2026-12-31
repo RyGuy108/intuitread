@@ -44,6 +44,8 @@ class AIUse:
     on_plan: bool = False
     # Done overnight, at half the price.
     batch: bool = False
+    # Whose API key paid (app.ai.keys).
+    key_id: str | None = None
 
 
 UseRecorder = Callable[[AIUse], Awaitable[None]]

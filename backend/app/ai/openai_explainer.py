@@ -23,6 +23,7 @@ from app.ai.hosted_explainer import (
     Reply,
     Stop,
 )
+from app.ai.keys import KeyCannotPayError, Keys, Payer
 from app.ai.pricing import Tokens
 from app.ai.savings import Saving
 from app.core.config import SETTINGS_FILE
@@ -31,6 +32,14 @@ from app.core.config import SETTINGS_FILE
 CACHE_SECONDS = 1800.0
 # Sent before the model has read the prompt.
 NOT_YET_READING = {"response.created", "response.queued", "response.in_progress"}
+# https://developers.openai.com/api/docs/guides/error-codes
+NO_CREDIT = {"insufficient_quota", "credit_balance_exhausted"}
+AT_LIMIT = {
+    "organization_spend_limit_exceeded",
+    "organization_usage_limit_exceeded",
+    "project_spend_limit_exceeded",
+    "api_key_spend_limit_exceeded",
+}
 DECLINED = {"bio_policy", "misalignment_policy_violation", "invalid_prompt"}
 
 
@@ -41,7 +50,7 @@ class OpenAIExplainer(HostedExplainer):
 
     def __init__(
         self,
-        client: openai.AsyncOpenAI,
+        client: openai.AsyncOpenAI | Keys,
         models: Models,
         *,
         effort: str,
@@ -56,11 +65,11 @@ class OpenAIExplainer(HostedExplainer):
             max_tokens=max_tokens,
             long_term=CACHE_SECONDS,
             short_term=CACHE_SECONDS,
+            keys=client if isinstance(client, Keys) else Keys([Payer(None, "", client)]),
             record=record,
             allow=allow,
             savings=savings,
         )
-        self._client = client
 
     def _body(self, call: Call) -> dict[str, Any]:
         return {
@@ -94,6 +103,8 @@ class OpenAIExplainer(HostedExplainer):
         """An answer that broke off with an error."""
         if code in DECLINED:
             return AIRefusedError("ChatGPT declined to answer this request")
+        if (cannot_pay := _cannot_pay(code)) is not None:
+            return cannot_pay
         if code == "rate_limit_exceeded":
             return AIProviderError("ChatGPT is rate limited; try again in a moment")
         return AIProviderError(f"ChatGPT request failed ({code or 'no reason given'})")
@@ -106,8 +117,9 @@ class OpenAIExplainer(HostedExplainer):
     ) -> Reply:
         written, shown = "", ""
         response: Any = None
+        client: openai.AsyncOpenAI = call.payer.client
         try:
-            stream: Any = await self._client.responses.create(stream=True, **self._body(call))
+            stream: Any = await client.responses.create(stream=True, **self._body(call))
             async with stream:
                 async for event in stream:
                     if on_start is not None and event.type not in NOT_YET_READING:
@@ -171,14 +183,24 @@ class ChatGPTPlanExplainer(OpenAIExplainer):
         return super()._failure(code)
 
 
-def explained(error: openai.OpenAIError) -> AIProviderError:
-    """What went wrong, in words the reader can act on."""
-    code = getattr(error, "code", None)
-    if code == "insufficient_quota":
-        return AIProviderError(
+def _cannot_pay(code: str | None) -> KeyCannotPayError | None:
+    if code in NO_CREDIT:
+        return KeyCannotPayError(
             "the OpenAI account for this API key has no credit; add some at platform.openai.com. "
             "A ChatGPT subscription does not include API credit"
         )
+    if code in AT_LIMIT:
+        return KeyCannotPayError(
+            "the OpenAI account for this API key has reached its spending limit; raise it at "
+            "platform.openai.com"
+        )
+    return None
+
+
+def explained(error: openai.OpenAIError) -> AIProviderError:
+    """What went wrong, in words the reader can act on."""
+    if (cannot_pay := _cannot_pay(getattr(error, "code", None))) is not None:
+        return cannot_pay
     if isinstance(error, openai.RateLimitError):
         return AIProviderError("ChatGPT is rate limited; try again in a moment")
     if isinstance(error, openai.AuthenticationError | openai.PermissionDeniedError):

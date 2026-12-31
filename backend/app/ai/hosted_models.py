@@ -8,6 +8,7 @@ What is set in .env holds until the reader chooses in the app. Their choice is k
 """
 
 import logging
+import secrets
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -16,17 +17,18 @@ from pathlib import Path
 import anthropic
 import httpx2
 import openai
-from pydantic import BaseModel, SecretStr, ValidationError
+from pydantic import BaseModel, SecretStr, ValidationError, field_validator
 
 from app.ai.anthropic_explainer import AnthropicExplainer
 from app.ai.base import AIProviderError, Explainer, UseLimiter, UseRecorder
 from app.ai.chatgpt_plan import ChatGPTPlan
 from app.ai.demo_explainer import DemoExplainer
 from app.ai.hosted_explainer import MEDIUM, RECOMMENDED, Models
+from app.ai.keys import Keys, Payer, Troubles
 from app.ai.openai_explainer import ChatGPTPlanExplainer, OpenAIExplainer
 from app.ai.private_file import write_private
 from app.ai.savings import Savings, parse_savings
-from app.core.config import AIProviderName, Settings
+from app.core.config import SETTINGS_FILE, AIProviderName, Settings
 
 logger = logging.getLogger(__name__)
 
@@ -87,10 +89,56 @@ class Tuning(BaseModel):
     effort: str
 
 
+class SavedKey(BaseModel):
+    """An API key entered in the app. Several people's can be kept side by side."""
+
+    id: str
+    name: str
+    key: str
+
+
 class SavedAssistant(BaseModel):
     provider: Provider | None = None
     tuning: dict[Provider, Tuning] = {}
-    keys: dict[Provider, str] = {}
+    keys: dict[Provider, list[SavedKey]] = {}
+    # The id of the key that pays. Without one, the first saved key does, else the one in .env.
+    paying: dict[Provider, str] = {}
+    # Whether the other keys take over when the one that pays is out of credit. Until the reader has
+    # said so, they don't.
+    use_others: dict[Provider, bool] = {}
+
+    @field_validator("keys", mode="before")
+    @classmethod
+    def one_key_became_several(cls, value: object) -> object:
+        if not isinstance(value, dict):
+            return value
+        return {
+            provider: [{"id": f"first-{provider}", "name": "Key 1", "key": found}]
+            if isinstance(found, str)
+            else found
+            for provider, found in value.items()
+        }
+
+
+class KeyChange(BaseModel):
+    """What the reader changed about a provider's keys. An empty one changes nothing."""
+
+    # A key to add, and what to call it.
+    add: str | None = None
+    name: str | None = None
+    remove: list[str] = []
+    rename: dict[str, str] = {}
+    # The id of the key that pays from now on; NEW_KEY for the one being added.
+    paying: str | None = None
+    use_others: bool | None = None
+
+
+class KeyChangeError(ValueError):
+    """Not possible. The message is shown to the reader."""
+
+
+NEW_KEY = "new"
+MAX_KEYS = 20
 
 
 class HostedModels:
@@ -106,6 +154,7 @@ class HostedModels:
         self._record = record
         self._allow = allow
         self._http = http
+        self.troubles = Troubles()
         self._path = settings.storage_dir / "settings" / "assistant.json"
         self.plan = ChatGPTPlan(settings.storage_dir / "settings" / "chatgpt.json", http)
         chosen_path = settings.storage_dir / "settings" / "savings.json"
@@ -149,16 +198,46 @@ class HostedModels:
         )
         return found.get_secret_value() if found else None
 
+    def keys(self, provider: Provider, saved: SavedAssistant | None = None) -> list[SavedKey]:
+        """The keys that can pay: those entered in the app, then the one in .env."""
+        found = list((saved or self.saved).keys.get(provider, []))
+        if env := self.env_key(provider):
+            found.append(SavedKey(id=env_key_id(provider), name=f"Key in {SETTINGS_FILE}", key=env))
+        return found
+
+    def paying(self, provider: Provider, saved: SavedAssistant | None = None) -> SavedKey | None:
+        saved = saved or self.saved
+        found = self.keys(provider, saved)
+        chosen = saved.paying.get(provider)
+        return next((key for key in found if key.id == chosen), found[0] if found else None)
+
     def key(self, provider: Provider) -> str | None:
-        """The key entered in the app, else the one in .env."""
-        return self.saved.keys.get(provider) or self.env_key(provider)
+        paying = self.paying(provider)
+        return paying.key if paying else None
 
     def key_from(self, provider: Provider) -> str | None:
         if provider is Provider.CHATGPT:
             return "plan" if self.plan.account.tokens else None
-        if self.saved.keys.get(provider):
-            return "app"
-        return "env" if self.env_key(provider) else None
+        paying = self.paying(provider)
+        if paying is None:
+            return None
+        return "env" if paying.id == env_key_id(provider) else "app"
+
+    def _payers(self, provider: Provider) -> Keys:
+        connect = self._claude if provider is Provider.ANTHROPIC else self._chatgpt
+        paying = self.paying(provider)
+        if paying is None:
+            # A chosen provider whose key has gone is still the chosen one: its calls fail, and say
+            # why, rather than send papers to another company.
+            return Keys([Payer(None, "", connect("missing"))])
+        if not self._settings.own_model_enabled:
+            return Keys([Payer(None, "", connect(paying.key))])
+        others = [key for key in self.keys(provider) if key.id != paying.id]
+        return Keys(
+            [Payer(key.id, key.name, connect(key.key)) for key in (paying, *others)],
+            use_others=self.saved.use_others.get(provider, False),
+            troubles=self.troubles,
+        )
 
     def small_model(self, provider: Provider) -> str:
         """Writes the background notes. Set in .env, and not worth a choice in the app."""
@@ -206,20 +285,18 @@ class HostedModels:
             return DemoExplainer()
         if provider is Provider.CHATGPT:
             return self._plan_explainer()
-        key = self.key(provider)
-        if key is None and self.saved.provider is None:
+        if self.key(provider) is None and self.saved.provider is None:
             name = f"{provider.value.upper()}_API_KEY"
             raise ValueError(f"AI_PROVIDER={provider.value} needs {name}")
-        # A chosen provider whose key has gone from .env is still the chosen one: its calls fail,
-        # and say why, rather than send papers to another company.
-        return self._build(provider, key or "missing")
+        return self._build(provider)
 
-    def _build(self, provider: Provider, key: str) -> Explainer:
+    def _build(self, provider: Provider) -> Explainer:
         s = self._settings
+        keys = self._payers(provider)
         tuning = self.tuning(provider)
         if provider is Provider.ANTHROPIC:
             return AnthropicExplainer(
-                self._claude(key),
+                keys,
                 model=tuning.strong_model,
                 reader_model=tuning.reader_model,
                 notes_model=s.anthropic_notes_model,
@@ -238,7 +315,7 @@ class HostedModels:
                 savings=self.savings,
             )
         return OpenAIExplainer(
-            self._chatgpt(key),
+            keys,
             Models(
                 strong=tuning.strong_model,
                 reader=tuning.reader_model,
@@ -257,7 +334,7 @@ class HostedModels:
         screen = self._on_plan(self._settings.openai_screen_model, tuning.reader_model)
         return ChatGPTPlanExplainer(
             # Asks for the token at each request. OpenAI wants no automatic repeats here.
-            self._chatgpt(self.plan.token, max_retries=0),
+            Keys([Payer(None, "", self._chatgpt(self.plan.token, max_retries=0))]),
             Models(
                 strong=tuning.strong_model, reader=tuning.reader_model, notes=small, screen=screen
             ),
@@ -312,26 +389,74 @@ class HostedModels:
             except (anthropic.APIError, openai.APIError) as error:
                 raise AIProviderError(f"{label} could not check the key; try again") from error
 
+    def changed(
+        self, provider: Provider, change: KeyChange, saved: SavedAssistant | None = None
+    ) -> SavedAssistant:
+        """What would be saved with this change to the keys, made in ``saved`` if given. Nothing
+        is written. Raises KeyChangeError."""
+        if saved is None:
+            saved = self.saved.model_copy(deep=True)
+        keys = [key for key in saved.keys.get(provider, []) if key.id not in change.remove]
+        for key in keys:
+            key.name = change.rename.get(key.id, "").strip() or key.name
+        env = self.env_key(provider)
+        added = None
+        if change.add:
+            if len(keys) >= MAX_KEYS:
+                raise KeyChangeError(f"you can save up to {MAX_KEYS} keys")
+            if change.add == env:
+                raise KeyChangeError(f"this key is already in {SETTINGS_FILE}")
+            if twin := next((key for key in keys if key.key == change.add), None):
+                raise KeyChangeError(f"this key is already saved, as {twin.name}")
+            taken = {key.name.casefold() for key in keys}
+            numbered = (f"Key {n}" for n in range(1, MAX_KEYS + 2))
+            name = (change.name or "").strip() or next(
+                name for name in numbered if name.casefold() not in taken
+            )
+            added = SavedKey(id=secrets.token_hex(8), name=name, key=change.add)
+            keys.append(added)
+        names = [key.name.casefold() for key in keys]
+        if len(set(names)) < len(names):
+            raise KeyChangeError("two keys have the same name; give each its own")
+        saved.keys[provider] = keys
+        paying = change.paying
+        if paying == NEW_KEY:
+            paying = added.id if added else None
+        known = {key.id for key in self.keys(provider, saved)}
+        if paying is not None:
+            if paying not in known:
+                raise KeyChangeError("the key you chose is no longer saved; choose another")
+            saved.paying[provider] = paying
+        elif saved.paying.get(provider) not in known:
+            saved.paying.pop(provider, None)
+        if change.use_others is not None:
+            saved.use_others[provider] = change.use_others
+        return saved
+
     def save(
         self,
         provider: Provider | None,
         tuning: Tuning | None,
-        key: str | None,
+        change: KeyChange | None = None,
     ) -> Explainer:
-        """Keep the reader's choice and return what now answers. ``key``: None keeps the saved
-        one, "" removes it. No provider means what .env says."""
+        """Keep the reader's choice and return what now answers. No provider means what .env
+        says. Raises KeyChangeError."""
         saved = self.saved.model_copy(deep=True)
         saved.provider = provider
         if provider is not None:
             if tuning is not None:
                 saved.tuning[provider] = tuning
-            if key:
-                saved.keys[provider] = key
-            elif key == "":
-                saved.keys.pop(provider, None)
+            if change is not None:
+                self.changed(provider, change, saved)
+        if provider is not None and (paying := self.paying(provider, saved)) is not None:
+            self.troubles.clear(paying.id)  # it was checked just now
         write_private(self._path, saved.model_dump_json(indent=2))
         self.saved = saved
         return self.explainer()
+
+
+def env_key_id(provider: Provider) -> str:
+    return f"env-{provider}"
 
 
 def _env_effort(level: str) -> str:

@@ -79,6 +79,7 @@ from app.ai.base import (
     UseLimiter,
     UseRecorder,
 )
+from app.ai.keys import NOBODY, Keys, Payer
 from app.ai.overnight import tonight
 from app.ai.pricing import Tokens, cost_usd
 from app.ai.prompts import (
@@ -517,6 +518,8 @@ class Call:
     read: Callable[[str], str]
     # For this answer only, more or less thinking than ``effort``, which the cached prompt has.
     turn_effort: str | None = None
+    # Whose key pays, once that is known.
+    payer: Payer = NOBODY
 
 
 class Stop(StrEnum):
@@ -577,6 +580,7 @@ class HostedExplainer(ABC):
         max_tokens: int,
         long_term: float,
         short_term: float,
+        keys: Keys,
         record: UseRecorder | None = None,
         allow: UseLimiter | None = None,
         savings: Container[Saving] = (),
@@ -593,6 +597,7 @@ class HostedExplainer(ABC):
         self._short_term = short_term
         # Tokens used since this model was chosen, by kind.
         self.usage: Counter[str] = Counter()
+        self.keys = keys
         self._record = record
         self._allow = allow
         # Those that are switched on now; may change between calls (see app.ai.savings).
@@ -1197,10 +1202,13 @@ class HostedExplainer(ABC):
                 call = within
             allowance.hold(held)
         try:
-            reply = await self._ask_now(call, task, paper_id, on_start, on_text)
-        except asyncio.CancelledError:
-            await self._count_cut_short(call, task, paper_id, cached=cached)
-            raise
+            reply = await self.keys.pay(
+                lambda payer: self._ask_now(
+                    replace(call, payer=payer), task, paper_id, on_start, on_text, cached=cached
+                ),
+                # Another account has none of the papers cached.
+                self._used_at.clear,
+            )
         finally:
             if allowance is not None:
                 allowance.hold(-held)
@@ -1218,7 +1226,9 @@ class HostedExplainer(ABC):
         if self._record is None or (night is not None and not night.dropped):
             return  # an app that closes takes up the night's work again later, and counts it then
         tokens = replace(_prompt(call, cached=cached), output=min(call.max_tokens, USUAL_ANSWER))
-        use = AIUse(task, call.model, tokens, paper_id, self.on_plan, night is not None)
+        use = AIUse(
+            task, call.model, tokens, paper_id, self.on_plan, night is not None, call.payer.key_id
+        )
 
         async def record() -> None:
             if self._record is not None:
@@ -1236,6 +1246,22 @@ class HostedExplainer(ABC):
         paper_id: str | None,
         on_start: Callable[[], None] | None,
         on_text: AnswerWatcher | None,
+        *,
+        cached: bool,
+    ) -> Reply:
+        try:
+            return await self._ask_and_count(call, task, paper_id, on_start, on_text)
+        except asyncio.CancelledError:
+            await self._count_cut_short(call, task, paper_id, cached=cached)
+            raise
+
+    async def _ask_and_count(
+        self,
+        call: Call,
+        task: Task,
+        paper_id: str | None,
+        on_start: Callable[[], None] | None,
+        on_text: AnswerWatcher | None,
     ) -> Reply:
         reply = await self._request(call, on_start, on_text)
         self.usage["calls"] += 1
@@ -1246,7 +1272,15 @@ class HostedExplainer(ABC):
             self.usage["output"] += tokens.output
             if self._record is not None:
                 await self._record(
-                    AIUse(task, used_model, tokens, paper_id, self.on_plan, reply.batch)
+                    AIUse(
+                        task,
+                        used_model,
+                        tokens,
+                        paper_id,
+                        self.on_plan,
+                        reply.batch,
+                        call.payer.key_id,
+                    )
                 )
         return reply
 

@@ -8,14 +8,23 @@ from fastapi.responses import HTMLResponse
 from app.ai.base import AIProviderError
 from app.ai.chatgpt_plan import SignInError
 from app.ai.custom_explainer import CustomExplainer
-from app.ai.hosted_models import LABELS, HostedModels, Provider, Tuning
+from app.ai.hosted_models import (
+    LABELS,
+    HostedModels,
+    KeyChange,
+    KeyChangeError,
+    Provider,
+    Tuning,
+    env_key_id,
+)
 from app.ai.model_choice import ModelChoice, SavedModel, try_out
 from app.ai.model_server import ModelClient, ModelServer, normalize_address, origin
 from app.ai.pricing import PRICES
 from app.ai.savings import SAVINGS, Savings
-from app.api.deps import ExplainerDep
+from app.api.deps import ExplainerDep, SessionDep
 from app.api.schemas import (
     HostedIn,
+    HostedKeyOut,
     HostedModelOut,
     HostedOut,
     HostedTuning,
@@ -34,6 +43,7 @@ from app.api.schemas import (
 )
 from app.api.security import runs_this_app
 from app.core.config import SETTINGS_FILE
+from app.services.ai_costs import spent_by_key
 
 router = APIRouter(prefix="/ai/model", tags=["ai"])
 # Where OpenAI's page sends the browser back to. That visit can't carry the write key; the state in
@@ -44,6 +54,7 @@ LOOPBACK = {"localhost", "127.0.0.1", "::1"}
 
 def _hosted_out(hosted: HostedModels, provider: Provider) -> HostedOut:
     chosen, recommended = hosted.tuning(provider), hosted.recommended(provider)
+    paying = hosted.paying(provider)
     listed = {info.id: (info.name, info.note) for info in hosted.models(provider)}
     # Another model can be named in .env; it stays on the list.
     for model in (
@@ -59,7 +70,19 @@ def _hosted_out(hosted: HostedModels, provider: Provider) -> HostedOut:
         provider=provider,
         label=LABELS[provider],
         key_from=hosted.key_from(provider),
-        env_key=hosted.env_key(provider) is not None,
+        keys=[
+            HostedKeyOut(
+                id=key.id,
+                name=key.name,
+                env=key.id == env_key_id(provider),
+                pays=key.id == paying.id,
+                problem=hosted.troubles.of(key.id),
+            )
+            for key in hosted.keys(provider)
+        ]
+        if paying is not None and runs_this_app()
+        else [],
+        use_others=hosted.saved.use_others.get(provider),
         models=[
             HostedModelOut(
                 id=model,
@@ -214,6 +237,12 @@ async def choose_savings(
     return _settings_out(request, choice)
 
 
+@router.get("/keys/spent", response_model=dict[str, float])
+async def keys_spent(session: SessionDep) -> dict[str, float]:
+    """What each key paid this month, in dollars, by the key's id."""
+    return await spent_by_key(session) if runs_this_app() else {}
+
+
 @router.post("/find", response_model=ModelFoundOut)
 async def find_models(payload: ModelServerIn, choice: ExplainerDep) -> ModelFoundOut:
     """What is at an address: the models it has, and what is known of the chosen one."""
@@ -272,9 +301,20 @@ async def use_hosted_model(
     provider = payload.provider
     if provider is Provider.CHATGPT:
         return await _use_plan(request, payload, choice)
-    entered = None if payload.api_key is None else _printable(payload.api_key.strip())
-    key = entered or (hosted.env_key(provider) if entered == "" else hosted.key(provider))
-    if key is None:
+    entered = _printable((payload.api_key or "").strip())
+    change = KeyChange(
+        add=entered or None,
+        name=payload.key_name,
+        remove=payload.remove_keys,
+        rename=payload.rename_keys,
+        paying=payload.paying,
+        use_others=payload.use_others,
+    )
+    try:
+        paying = hosted.paying(provider, hosted.changed(provider, change))
+    except KeyChangeError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    if paying is None:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, f"{LABELS[provider]} needs an API key"
         )
@@ -284,10 +324,12 @@ async def use_hosted_model(
         effort=payload.effort.value,
     )
     try:
-        await hosted.check(provider, key, tuning)
+        # Any new key is checked, also when it is only there for when another can't pay.
+        for key in dict.fromkeys((paying.key, entered or paying.key)):
+            await hosted.check(provider, key, tuning)
     except AIProviderError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
-    choice.use_hosted(hosted.save(provider, tuning, entered))
+    choice.use_hosted(hosted.save(provider, tuning, change))
     return _settings_out(request, choice)
 
 
@@ -305,7 +347,7 @@ async def _use_plan(request: Request, payload: HostedIn, choice: ModelChoice) ->
     except AIProviderError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
     hosted.plan.notice = None
-    choice.use_hosted(hosted.save(Provider.CHATGPT, tuning, None))
+    choice.use_hosted(hosted.save(Provider.CHATGPT, tuning))
     return _settings_out(request, choice)
 
 
@@ -369,7 +411,7 @@ async def use_default_model(request: Request, choice: ExplainerDep) -> ModelSett
     _allowed(choice)
     hosted: HostedModels = request.app.state.hosted
     if hosted.saved.provider is not None:
-        choice.use_hosted(hosted.save(None, None, None))
+        choice.use_hosted(hosted.save(None, None))
     else:
         choice.use_default()
     return _settings_out(request, choice)

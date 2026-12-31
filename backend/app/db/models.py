@@ -384,6 +384,8 @@ class AICall(Owned, Base):
     cost_usd: Mapped[float | None] = mapped_column(Float)
     # Paid for by the reader's ChatGPT plan; its cost is then 0.
     on_plan: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # The API key that paid (app.ai.keys), which may be gone by now. Null when that is not known.
+    key_id: Mapped[str | None] = mapped_column(String(40))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

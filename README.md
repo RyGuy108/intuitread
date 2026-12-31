@@ -89,6 +89,13 @@ Open **AI model** at the bottom of the library's sidebar, or click the model's n
   [Manage usage](https://chatgpt.com/settings/usage) in ChatGPT.
 - **ChatGPT, with an API key** needs a key from [platform.openai.com](https://platform.openai.com/api-keys)
   and is billed by use. A ChatGPT subscription does not pay for this one.
+- **Several API keys** can be saved side by side, each with a name, such as one from each person's
+  account. Click **Add another key** and select the one that pays. When it runs out of credit, the
+  next one takes over and your question is sent again, unless you untick that. This happens only when
+  the account is out of credit or at its spending limit, not when the AI is busy. The dialog shows
+  what each key paid this month, and the line above a chat says who pays now. Anthropic asks people
+  not to pass their keys around: to use someone else's account, have them invite you to their
+  organization and make a key of your own there.
 - **Model for reading papers** writes the Guide, explanations and answers. **Model for harder
   work** plans and rates literature reviews and answers in the library, review and map chats. Each is
   listed with its price.
