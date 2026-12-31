@@ -29,6 +29,8 @@ export interface ObjectActions {
   onExplain: (object: PaperObject, image: string) => void;
   onAsk: (object: PaperObject, image: string) => void;
   onGo: (object: PaperObject) => void;
+  /** Put it in the notebook. */
+  onNotebook: (object: PaperObject) => void;
 }
 
 /** What each part of a preview takes up besides the picture, for working out the room left. */
@@ -47,6 +49,7 @@ export function ObjectPreview({
   onExplain,
   onAsk,
   onGo,
+  onNotebook,
 }: ObjectActions & {
   doc: PDFDocumentProxy;
   object: PaperObject;
@@ -96,13 +99,13 @@ export function ObjectPreview({
             Keep open
           </button>
         )}
-        <ObjectButtons object={object} image={crop?.src} onExplain={onExplain} onAsk={onAsk} onGo={onGo} />
+        <ObjectButtons object={object} image={crop?.src} onExplain={onExplain} onAsk={onAsk} onGo={onGo} onNotebook={onNotebook} />
       </div>
     </div>
   );
 }
 
-function ObjectButtons({ object, image, onExplain, onAsk, onGo }: ObjectActions & { object: PaperObject; image?: string }) {
+function ObjectButtons({ object, image, onExplain, onAsk, onGo, onNotebook }: ObjectActions & { object: PaperObject; image?: string }) {
   return (
     <>
       {image && (
@@ -112,6 +115,9 @@ function ObjectButtons({ object, image, onExplain, onAsk, onGo }: ObjectActions 
           </button>
           <button className="textButton" onClick={() => onAsk(object, image)}>
             Ask about it
+          </button>
+          <button className="textButton" onClick={() => onNotebook(object)}>
+            Add to notebook
           </button>
         </>
       )}

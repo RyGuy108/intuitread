@@ -14,6 +14,8 @@ export interface Crop {
   /** Its size on the page, in PDF units. */
   width: number;
   height: number;
+  /** Where on the page it is, once trimmed. */
+  box: Box;
 }
 
 /** Crops are rendered at this many pixels per PDF unit: sharp on high-density screens. */
@@ -89,7 +91,10 @@ export function crop(doc: PDFDocumentProxy, page: number, box: Box, trim: boolea
       out.width = region.w;
       out.height = region.h;
       out.getContext("2d")?.drawImage(cut, region.x, region.y, region.w, region.h, 0, 0, region.w, region.h);
-      return { src: out.toDataURL("image/png"), width: region.w / CROP_SCALE, height: region.h / CROP_SCALE };
+      const left = (x + region.x) / CROP_SCALE;
+      const top = (y + region.y) / CROP_SCALE;
+      const [width, height] = [region.w / CROP_SCALE, region.h / CROP_SCALE];
+      return { src: out.toDataURL("image/png"), width, height, box: { left, top, right: left + width, bottom: top + height } };
     });
     byDoc.set(key, found);
     // A render that failed (the paper closing, say) may work when asked again.

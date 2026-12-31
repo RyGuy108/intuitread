@@ -45,6 +45,7 @@ import { Markdown } from "./markdown";
 import { MatchingPassages } from "./matching-passages";
 import { MathText } from "./math-text";
 import { NoteEditor } from "./note-editor";
+import { NoteToolbar } from "./note-tags";
 import { PaperCodeView, type CodeProps } from "./paper-code";
 import { PaperResources } from "./paper-resources";
 import { SuggestedPapers } from "./paper-suggestions";
@@ -226,6 +227,61 @@ function spareWidth(): number {
 }
 
 /**
+ * The inner edge of a panel beside the paper, to drag. The panel stops growing once the margin notes
+ * beside the pages have shrunk to their narrowest, so it never covers them.
+ */
+export function ResizeHandle({
+  panel,
+  dock,
+  width,
+  onWidth,
+  max = MAX_PANEL,
+}: {
+  panel: React.RefObject<HTMLElement | null>;
+  dock: Dock;
+  width: number;
+  onWidth: (width: number) => void;
+  max?: number;
+}) {
+  function start(event: React.PointerEvent) {
+    event.preventDefault();
+    const box = panel.current!.getBoundingClientRect();
+    const limit = Math.max(MIN_PANEL, Math.min(max, box.width + spareWidth()));
+    const onMove = (move: PointerEvent) => {
+      const wanted = dock === "right" ? box.right - move.clientX : move.clientX - box.left;
+      onWidth(Math.round(Math.min(limit, Math.max(MIN_PANEL, wanted))));
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      document.body.classList.remove("resizing");
+    };
+    document.body.classList.add("resizing");
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+  return (
+    <div
+      className="resizeHandle"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize panel"
+      aria-valuemin={MIN_PANEL}
+      aria-valuemax={max}
+      aria-valuenow={width}
+      tabIndex={0}
+      onPointerDown={start}
+      onKeyDown={(event) => {
+        const grow = dock === "right" ? "ArrowLeft" : "ArrowRight";
+        const shrink = dock === "right" ? "ArrowRight" : "ArrowLeft";
+        if (event.key === grow) onWidth(Math.max(width, Math.min(max, width + Math.min(20, spareWidth()))));
+        if (event.key === shrink) onWidth(Math.max(MIN_PANEL, width - 20));
+      }}
+    />
+  );
+}
+
+/**
  * Which ends of a scrolling row have more in them, so the row can show arrows instead of quietly
  * cutting off tabs. Rechecks when the row resizes, scrolls or gets new children.
  */
@@ -299,26 +355,6 @@ export function SidePanel(props: SidePanelProps) {
     window.addEventListener("pointerup", onUp);
   }
 
-  // Drag the inner edge to resize. The panel stops growing once the margin notes beside the
-  // pages have shrunk to their narrowest, so it never covers them.
-  function startResize(event: React.PointerEvent) {
-    event.preventDefault();
-    const box = panel.current!.getBoundingClientRect();
-    const limit = Math.max(MIN_PANEL, Math.min(MAX_PANEL, box.width + spareWidth()));
-    const onMove = (move: PointerEvent) => {
-      const width = props.dock === "right" ? box.right - move.clientX : move.clientX - box.left;
-      props.onWidth(Math.round(Math.min(limit, Math.max(MIN_PANEL, width))));
-    };
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      document.body.classList.remove("resizing");
-    };
-    document.body.classList.add("resizing");
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-  }
-
   function onTabKey(event: React.KeyboardEvent) {
     if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
     const index = tabs.indexOf(props.tab);
@@ -336,23 +372,7 @@ export function SidePanel(props: SidePanelProps) {
       aria-label="Reading companion"
     >
       {side && <div className={`dockPreview ${side}`} style={{ top: moving!.top }} aria-hidden />}
-      <div
-        className="resizeHandle"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize panel"
-        aria-valuemin={MIN_PANEL}
-        aria-valuemax={MAX_PANEL}
-        aria-valuenow={props.width}
-        tabIndex={0}
-        onPointerDown={startResize}
-        onKeyDown={(event) => {
-          const grow = props.dock === "right" ? "ArrowLeft" : "ArrowRight";
-          const shrink = props.dock === "right" ? "ArrowRight" : "ArrowLeft";
-          if (event.key === grow) props.onWidth(Math.max(props.width, Math.min(MAX_PANEL, props.width + Math.min(20, spareWidth()))));
-          if (event.key === shrink) props.onWidth(Math.max(MIN_PANEL, props.width - 20));
-        }}
-      />
+      <ResizeHandle panel={panel} dock={props.dock} width={props.width} onWidth={props.onWidth} />
       <div className={`tabs ${overflow.before ? "moreBefore" : ""} ${overflow.after ? "moreAfter" : ""}`}>
         {overflow.before && (
           <button className="iconButton small tabScroll" onClick={() => scrollTabs(-1)} aria-label="Show earlier tabs" title="More tabs">
@@ -1721,6 +1741,7 @@ function NotesPanel({
                       </div>
                     )
                   )}
+                  <NoteToolbar id={item.id} kind={item.kind === "highlight" ? "highlight" : "margin"} tags={item.kind === "highlight" ? item.h.tags : item.n.tags} />
                 </li>
               );
             })}

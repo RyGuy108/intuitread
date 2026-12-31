@@ -70,12 +70,16 @@ def paper_items(
             written = f"> {as_written(text)} ({page})"
             if highlight.note.strip():
                 written += f"\n\n{links(highlight.note.strip())}"
+            if highlight.tags:
+                written += f"\n\nTags: {', '.join(highlight.tags)}"
             items.append(NoteItem(f"highlight:{highlight.id}", written))
     if margin_notes:
         items.append(NoteItem("margin_notes", "## Margin notes"))
         for note in sorted(margin_notes, key=lambda n: (n.page_number, n.y)):
             page = _page(paper, note.page_number, app_url)
             written = f"**{page}.** {links(note.text.strip())}".rstrip()
+            if note.tags:
+                written += f"\n\nTags: {', '.join(note.tags)}"
             items.append(NoteItem(f"margin_note:{note.id}", written))
     return items
 

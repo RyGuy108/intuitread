@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { forgetHandedDraft, handedDraft } from "@/lib/notebook-draft";
+import { notebooks } from "@/lib/notebook-store";
 import { useRouter, useSearchParams } from "next/navigation";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -55,6 +57,7 @@ import {
   SyncIcon,
   Tray,
   Upload,
+  NotebookIcon,
 } from "./icons";
 import { AccountButton } from "./account-button";
 import { CreditMeter } from "./credits";
@@ -86,6 +89,7 @@ const TeamReviewDetail = laterComponent(() => import("./team-lists").then((code)
 const TeamPopups = laterComponent(() => import("./team-dialogs").then((code) => code.TeamPopups));
 const DraftCheckDetail = laterComponent(() => import("./draft-check").then((code) => code.DraftCheckDetail));
 const DraftChecksHome = laterComponent(() => import("./draft-check").then((code) => code.DraftChecksHome));
+const NotebooksHome = laterComponent(() => import("./notebooks-home").then((code) => code.NotebooksHome));
 const ReviewDetail = laterComponent(() => import("./literature-review").then((code) => code.ReviewDetail));
 const ReviewsHome = laterComponent(() => import("./literature-review").then((code) => code.ReviewsHome));
 const ReadingMapDetail = laterComponent(() => import("./reading-maps").then((code) => code.ReadingMapDetail));
@@ -137,6 +141,7 @@ export type View =
   | { kind: "reviews" }
   | { kind: "review"; id: string }
   | { kind: "drafts" }
+  | { kind: "notebooks" }
   | { kind: "draft"; id: string; claim?: number };
 
 function viewFromParams(params: URLSearchParams): View {
@@ -156,6 +161,7 @@ function viewFromParams(params: URLSearchParams): View {
   if (draft) return { kind: "draft", id: draft, claim: Number(params.get("claim")) || undefined };
   const view = params.get("view");
   if (view === "drafts") return { kind: "drafts" };
+  if (view === "notebooks") return { kind: "notebooks" };
   if (view === "reviews") return { kind: "reviews" };
   if (view === "unfiled") return { kind: "unfiled" };
   if (view === "websites") return { kind: "websites" };
@@ -175,6 +181,7 @@ function viewToQuery(view: View): string {
   if (view.kind === "reviews") return "?view=reviews";
   if (view.kind === "review") return `?review=${view.id}`;
   if (view.kind === "drafts") return "?view=drafts";
+  if (view.kind === "notebooks") return "?view=notebooks";
   if (view.kind === "draft") return `?draft=${view.id}`;
   return "";
 }
@@ -254,7 +261,9 @@ export function Library() {
   // An earlier literature search, opened to change and run again.
   const [reviewDraft, setReviewDraft] = useState<ReviewRequest | null>(null);
   // An earlier draft, opened to change and check again.
-  const [draftAgain, setDraftAgain] = useState<DraftCheckRequest | null>(null);
+  const [draftAgain, setDraftAgain] = useState<DraftCheckRequest | null>(handedDraft);
+  useEffect(forgetHandedDraft, []);
+  const writing = notebooks.use();
   // Papers the library already has more than once.
   const [copies, setCopies] = useState<DuplicateGroup[]>([]);
   // On a narrow window the sidebar is a drawer over the page.
@@ -774,6 +783,15 @@ export function Library() {
         </div>
         <ul className="navList" aria-labelledby="write-heading">
           <NavButton
+            active={view.kind === "notebooks"}
+            onClick={() => go({ kind: "notebooks" })}
+            icon={<NotebookIcon />}
+            label="Notebooks"
+            hint="Write beside your notes"
+            count={writing?.length || undefined}
+            tour="notebooks"
+          />
+          <NavButton
             active={view.kind === "drafts" || view.kind === "draft"}
             onClick={() => {
               setDraftAgain(null);
@@ -1030,6 +1048,11 @@ export function Library() {
         </section>
       )}
 
+      {view.kind === "notebooks" && (
+        <section className="libraryMain">
+          <NotebooksHome />
+        </section>
+      )}
       {view.kind === "drafts" && (
         <section className="libraryMain">
           <DraftChecksHome
