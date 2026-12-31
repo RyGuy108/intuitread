@@ -1038,6 +1038,11 @@ class ZoteroImportOut(BaseModel):
     folder_id: str
     imported: list[PaperSummaryOut]
     skipped: list[ZoteroSkipped]
+    # Highlights and notes that came along, also for papers that were in the library before.
+    notes: int
+    noted_before: int
+    left_out: int
+    notes_failed: list[str]
 
 
 class PrereqIn(BaseModel):
