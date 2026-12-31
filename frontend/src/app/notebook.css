@@ -379,7 +379,7 @@
   max-height: 70vh;
   overflow: auto;
 }
-.nbPane .nbSwitch + .menuList .menuItem {
+.nbPane .menuList .menuItem {
   white-space: normal;
 }
 .nbPane > .emptyPanel {
@@ -2033,17 +2033,23 @@ button.nbRefTitle:hover {
 }
 /* Beside a paper there is no room for both, and whether it is saved matters more. */
 .nbPane .nbStatus {
-  flex: 1 0 auto;
+  flex: 0 0 auto;
   max-width: 45%;
   text-align: right;
 }
 .nbPane .nbBar {
-  gap: 2px;
+  container: nbBar / inline-size;
+  /* A container is a layer of its own, and its menus open over the writing. */
+  position: relative;
+  z-index: 20;
+  flex-wrap: wrap;
+  gap: 0 2px;
+  height: auto;
   padding: 0 6px 0 0;
 }
 .nbPane .nbBar > .nbParts {
-  flex: 0 1 auto;
-  align-self: stretch;
+  flex: 1 1 0;
+  height: 43px;
   min-width: 0;
   overflow-x: auto;
   border-bottom: 0;
@@ -2054,6 +2060,19 @@ button.nbRefTitle:hover {
 }
 .nbPane .nbWords {
   display: none;
+}
+/* In a narrow pane the tabs get a line to themselves, so that each can be read and reached. */
+@container nbBar (max-width: 430px) {
+  .nbPane .nbBar > .nbParts {
+    flex: 0 0 calc(100% + 6px);
+    height: 38px;
+    margin-right: -6px;
+    border-bottom: 1px solid var(--line);
+  }
+  .nbPane .nbStatus {
+    flex: 1 1 0;
+    max-width: none;
+  }
 }
 
 /* The record of how a notebook was written */
