@@ -20,7 +20,7 @@ html[data-app] body::before {
   pointer-events: none;
   -webkit-app-region: drag;
 }
-html[data-app] :is(.readerBar, .nbPage .nbBar, .pageHeader, .topBar, .listChatHead, .libSidebar > .brand) {
+html[data-app] :is(.readerBar, .nbPage .nbBar, .nbPage > .tabRow, .reader > .tabRow, .pageHeader, .topBar, .listChatHead, .libSidebar > .brand) {
   -webkit-app-region: drag;
 }
 /* What can be clicked can't move the window, and neither can what lies over a bar. */
@@ -40,6 +40,7 @@ html[data-app]
     [role="listbox"],
     [role="tooltip"],
     .readerTitle,
+    .openTab,
     .modalBackdrop,
     .drawerBackdrop,
     .tour
@@ -48,7 +49,7 @@ html[data-app]
 }
 
 /* One height for every bar, with the window's buttons in the middle of it. */
-html[data-app] :is(.nbPage .nbBar, .listChatHead) {
+html[data-app] :is(.nbPage .nbBar, .nbPage > .tabRow, .reader > .tabRow, .listChatHead) {
   height: 48px;
 }
 @media (min-width: 721px) {
@@ -66,7 +67,7 @@ html[data-app] :is(.nbPage .nbBar, .listChatHead) {
 }
 
 /* Room for the buttons at the right. */
-html[data-app] :is(.readerBar, .nbPage .nbBar) {
+html[data-app] :is(.readerBar, .nbPage .nbBar, .nbPage > .tabRow, .reader > .tabRow) {
   padding-right: calc(10px + var(--app-right));
 }
 html[data-app] .pageHeader {
@@ -86,7 +87,7 @@ html[data-app] .listChatHead {
 }
 
 /* Room for the buttons at the left. */
-html[data-app] :is(.readerBar, .nbPage .nbBar) {
+html[data-app] :is(.readerBar, .nbPage .nbBar, .nbPage > .tabRow, .reader > .tabRow) {
   padding-left: calc(10px + var(--app-left));
 }
 html[data-app] .skipLink {
@@ -97,6 +98,22 @@ html[data-app] .topBar {
 }
 html[data-app="mac"] .libSidebar > .brand {
   padding-left: max(8px, calc(var(--app-left) - 2px));
+}
+
+/* Under a row of tabs, a bar is not at the top, and needs no such room. A phone's width hides the
+   tabs over a paper. */
+html[data-app] .nbPage > .tabRow ~ * {
+  --app-left: 0px;
+  --app-right: 0px;
+}
+html[data-app] .nbPage > .tabRow ~ * .nbBar {
+  height: 44px;
+}
+@media (min-width: 761px) {
+  html[data-app] .reader > .tabRow ~ * {
+    --app-left: 0px;
+    --app-right: 0px;
+  }
 }
 
 /* The buttons stay where they are, so what scrolls goes under the bar and not under them. */

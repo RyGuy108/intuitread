@@ -316,6 +316,12 @@ test("the page's own bar is the top of the window, and nothing lies under the wi
     await expect(desk.page.getByRole("textbox", { name: "Notebook", exact: true })).toBeVisible();
     await expect.poll(under).toEqual([]);
     if (width === 1360) photograph("notebook");
+    // With a notebook open too, a paper has a row of tabs over it.
+    await go(paper);
+    await expect(desk.page.locator("canvas").first()).toBeVisible();
+    if (width > 760) await expect(desk.page.locator(".reader > .tabRow")).toBeVisible();
+    await expect.poll(under).toEqual([]);
+    if (width === 1360) photograph("tabs");
   }
   if (process.platform === "darwin") return;
   // The menu, which has no bar, is behind a button.
