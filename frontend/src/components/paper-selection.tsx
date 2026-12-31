@@ -39,9 +39,10 @@ export interface PaperSelection {
 }
 
 /**
- * Finder-style selection for the paper list. Press on an empty part of a row, or below the list, and
- * drag to select every paper the box touches; drag down the checkboxes to do the same by touch. Click
- * selects one, Command or Ctrl adds, Shift extends. Rows carry `data-paper-id`.
+ * Finder-style selection for the paper list. A row dragged from anywhere goes to a folder, with the
+ * other selected ones. Press below the list and drag to select every paper the box touches; drag down
+ * the checkboxes to do the same, also by touch. Click selects one, Command or Ctrl adds, Shift extends.
+ * Rows carry `data-paper-id`.
  *
  * `scope` names the list being shown. Changing it drops the selection, so an action never reaches
  * papers that are out of sight.
@@ -115,8 +116,8 @@ export function usePaperSelection(order: string[], scope: string, enabled: boole
     const extend = event.shiftKey;
     const add = event.metaKey || event.ctrlKey;
     const before = ids;
-    // Dragging a selected row carries the whole selection to a folder instead (the browser's own drag).
-    const carries = !onCheckbox && row !== null && before.has(row);
+    // Dragging a row carries it to a folder instead (the browser's own drag).
+    const carries = !onCheckbox && row !== null;
     let mode: CombineMode = extend || add ? "toggle" : "replace";
     if (onCheckbox) mode = row !== null && before.has(row) ? "remove" : "add";
 
@@ -171,6 +172,7 @@ export function usePaperSelection(order: string[], scope: string, enabled: boole
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("dragstart", stop);
       stopGesture.current = null;
       setBox(null);
       setSelecting(false);
@@ -202,6 +204,7 @@ export function usePaperSelection(order: string[], scope: string, enabled: boole
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("dragstart", stop);
     if (!carries) {
       holdsMouse.current = true;
       // Leave the search box, so Command-A and Delete act on the papers.
