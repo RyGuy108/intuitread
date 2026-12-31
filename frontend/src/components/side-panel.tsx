@@ -56,7 +56,7 @@ import { WorkProgress, WriteProgress } from "./work-progress";
 
 export type Tab = "overview" | "guide" | "ask" | "notes" | "team";
 const ANSWERED_AT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-const TABS: Tab[] = ["overview", "guide", "ask", "notes"];
+export const TABS: Tab[] = ["overview", "guide", "ask", "notes"];
 export type AskMode = "ask" | "cite";
 export interface AskOptions {
   outside?: boolean;
@@ -178,6 +178,9 @@ interface SidePanelProps {
   onDock: (dock: Dock) => void;
   width: number;
   onWidth: (width: number) => void;
+  /** A question typed but not sent, from before the app was closed or the panel hidden. */
+  unsent: () => string;
+  onUnsent: (question: string) => void;
   onDeleteHighlight: (highlight: Highlight) => void;
   onDeleteNote: (note: MarginNote) => void;
   onUpdateHighlightNote: (highlight: Highlight, note: string) => void;
@@ -314,7 +317,15 @@ export function SidePanel(props: SidePanelProps) {
   const tabs: Tab[] = props.places.length ? [...TABS, "team"] : TABS;
   const teamCount = props.places.reduce((sum, place) => sum + place.notes.length, 0);
   // Kept here so an unsent question survives a look at another tab.
-  const [question, setQuestion] = useState("");
+  const [question, setQuestionState] = useState(props.unsent);
+  const { onUnsent } = props;
+  const setQuestion = useCallback(
+    (next: string) => {
+      setQuestionState(next);
+      onUnsent(next);
+    },
+    [onUnsent],
+  );
   const [files, setFiles] = useState<Attachment[]>([]);
   const overflow = useOverflow(tabRow, [noteCount, teamCount, tabs.length, props.width]);
 

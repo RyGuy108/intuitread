@@ -30,6 +30,7 @@ import { laterComponent, loadTheRest } from "@/lib/later";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 import { tourSeen } from "@/lib/tour";
 import { useOnReturn } from "@/lib/use-on-return";
+import { leftPlace, scrollWhenReady, takeLibraryScroll } from "@/lib/workspace";
 import { BLOCKED, canOpenWindows, openPaperWindow } from "@/lib/windows";
 import { matchesWebLink, websiteCount } from "@/lib/web-links";
 import {
@@ -512,7 +513,14 @@ export function Library() {
   const visibleIds = useMemo(() => visible.map((p) => p.id), [visible]);
   const listScope = JSON.stringify([viewToQuery(view), query, statusFilter]);
   const selection = usePaperSelection(visibleIds, listScope, showsPapers);
-  const [firstRows] = useState(() => (before?.scrolled ? rowsToReach(before.scrolled, window.innerHeight) : undefined));
+  // Come back to after the app was closed, the page is scrolled to where it was.
+  const [returnScroll] = useState(() => (typeof window === "undefined" ? 0 : takeLibraryScroll()));
+  const [firstRows] = useState(() => {
+    const scrolled = before?.scrolled || returnScroll;
+    return scrolled ? rowsToReach(scrolled, window.innerHeight) : undefined;
+  });
+  useEffect(() => (loaded ? scrollWhenReady(returnScroll) : undefined), [loaded, returnScroll]);
+  useEffect(() => leftPlace, []);
   const rowsDrawn = useGrowingList(loaded ? visible.length : 0, listScope, firstRows);
 
   const showsTour =
