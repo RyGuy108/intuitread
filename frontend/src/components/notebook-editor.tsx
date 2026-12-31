@@ -64,6 +64,7 @@ const PAUSE_MS = 1200;
 const MOST_ASKED = 8000;
 
 const NO_PAPERS: [] = [];
+const NO_ACTIONS: [] = [];
 const WRITING_STARTERS = [
   "What in my notes and papers bears on this paragraph?",
   "What have I not considered here?",
@@ -158,15 +159,15 @@ export function NotebookEditor({ id, ...rest }: EditorProps) {
   );
 }
 
-interface EditorProps {
+export interface EditorProps {
   id: string;
   /** Alone on a page with the notes beside it, or in a panel beside a paper, one part at a time. */
   layout: "page" | "pane";
   onOpen: (place: Place) => void;
-  /** Above everything: the way back, or the choice of notebook. */
+  /** At the start of the bar. */
   lead?: React.ReactNode;
-  /** Beside the options, for what can be done with the page or panel itself. */
-  tools?: React.ReactNode;
+  /** What can be done with this side of the screen, before the notebook's own options. */
+  actions?: MenuItem[];
   /** After the options. */
   end?: React.ReactNode;
   /** Kept, but not on screen, or not the one being written in. */
@@ -181,13 +182,11 @@ interface EditorProps {
   goneLabel?: string;
   /** Shows another notebook in place of this one. */
   onNotebook?: (id: string) => void;
-  /** The address of a place in a paper, with the way back to here. */
-  hrefOf?: (place: Place) => string;
   /** The folder of the paper beside it, whose question the reader shows already. */
   readingFolder?: string | null;
 }
 
-function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false, focused = 0, onDeleted, onGone, onNotebook, hrefOf, readingFolder, onReload }: Omit<EditorProps, "id"> & { loaded: Loaded; onReload: () => void }) {
+function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, end, away = false, focused = 0, onDeleted, onGone, onNotebook, readingFolder, onReload }: Omit<EditorProps, "id"> & { loaded: Loaded; onReload: () => void }) {
   const router = useRouter();
   /** To another page, which a notebook in its own window leaves to another window. */
   const go = useCallback((href: string) => void (leaveTo(href) || router.push(href)), [router]);
@@ -509,7 +508,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
     addFiles.current = (chosen, at) => void addPictures(chosen, at);
   });
 
-  useEffect(() => (editor ? receiveClips(insert) : undefined), [editor, insert]);
+  useEffect(() => (editor && !away ? receiveClips(insert) : undefined), [editor, away, insert]);
   useEffect(() => (editor && !away ? showNotebook(id, insert) : undefined), [editor, away, id, insert]);
 
   // The same notebook in another window: what is saved there shows here too.
@@ -581,7 +580,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
         return { selection: selection.slice(0, MOST_ASKED), paragraph: paragraph.slice(0, MOST_ASKED) };
       },
       onOpen,
-      hrefOf: hrefOf ?? ((place) => notebookPassageHref(place, id)),
+      hrefOf: (place) => notebookPassageHref(place, id),
       onNotebook: (other) => toNotebook.current(other),
       onInsert: (source, paper) =>
         insert({
@@ -597,7 +596,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
           work: workOf(paper as Parameters<typeof workOf>[0]),
         }),
     }),
-    [id, saver, onOpen, hrefOf, insert],
+    [id, saver, onOpen, insert],
   );
 
   const cites = useMemo<FormattedCitations>(() => {
@@ -764,6 +763,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
   const inserting = { onPicture: () => picker.current?.click(), onMath: () => setMath({ latex: "", at: null, block: false }), onSource: findSource };
   const keys = `${commandKey()}${commandKey() === "⌘" ? "" : "+"}`;
   const items: Array<MenuItem | "divider"> = [
+    ...(actions.length ? [...actions, "divider" as const] : []),
     { label: "Find and replace", hint: `${keys}F in the writing`, icon: <FindIcon />, onSelect: () => (setPart("write"), setFinding(true)) },
     ...(layout === "pane" ? [{ label: "Outline", icon: <OutlineIcon />, checked: outlined, onSelect: () => (setOutlined(!outlined), setPart("write")) }] : []),
     "divider",
@@ -915,7 +915,6 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
             disabled={!!busy}
             items={exports}
           />
-          {tools}
           {layout === "page" && (
             <button
               type="button"

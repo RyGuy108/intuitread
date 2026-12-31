@@ -1,9 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { openPaperPdf, storedLevel, whenIdle } from "@/lib/ahead";
 import { openFeedback } from "@/lib/feedback";
@@ -40,10 +39,10 @@ import { notebookNow, rememberNotebook, useNotebookBeside } from "@/lib/notebook
 import { notebooks, refreshNotes, useNotebookUses } from "@/lib/notebook-store";
 import { goToUse, usesOfNote } from "@/lib/notebook-trail";
 import { sendClipElsewhere, useNotebookElsewhere } from "@/lib/notebook-windows";
-import { changeAddress, notebookPassageHref, readPassageTarget } from "@/lib/passage-link";
+import { changeAddress, type PassageTarget } from "@/lib/passage-link";
 import { drawFirstPage } from "@/lib/first-page";
 import { isComposing } from "@/lib/composing";
-import { afterFirstPage, pauseDrawing } from "@/lib/draw-order";
+import { afterFirstPage } from "@/lib/draw-order";
 import { dropDraft, highlightDraft, marginDraft, readDraft, remember } from "@/lib/drafts";
 import { answeredBy, hardHint, ownModelNotice } from "@/lib/model-choice";
 import { readPageSelection, snapToWords, type PageSegment } from "@/lib/page-selection";
@@ -59,8 +58,7 @@ import { useOnReturn, withNew, withSaved } from "@/lib/use-on-return";
 import { useZoom } from "@/lib/use-zoom";
 import { forgetSpot, isReturn, keepSpot, leftPlace, readSince, readSpot, type PagePlace, type Spot } from "@/lib/workspace";
 import { useRoom } from "@/lib/use-room";
-import { useWindowTitle } from "@/lib/use-window-title";
-import { beReading, beWindow, BLOCKED, canOpenWindows, hasWindow, isAlone, notebookWindow, openNotebookWindow, openPaperWindow, paperWindow, showPaper, type Place as WindowPlace } from "@/lib/windows";
+import { beReading, beWindow, BLOCKED, canOpenWindows, hasWindow, notebookWindow, openNotebookWindow, openPaperWindow, paperWindow, type Place } from "@/lib/windows";
 import { clampZoom, MAX_ZOOM, MIN_ZOOM } from "@/lib/zoom";
 import { outlineFromBlocks, type Block, type OutlineEntry } from "@/lib/structure";
 
@@ -68,6 +66,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Close,
+  Columns,
   Crop,
   Cursor,
   Download,
@@ -84,15 +83,12 @@ import {
   PopOut,
   QuoteIcon,
   SidebarRight,
-  Stack,
 } from "./icons";
 import { CiteTools, SelectionCite } from "./cite-tools";
 import { MathText } from "./math-text";
-import type { Place } from "./notebook-nodes";
 import { NoteToolsProvider, type NoteTools } from "./note-tags";
 import { KeptObject, ObjectPreview } from "./object-preview";
 import { Dialog } from "./dialog";
-import { ReaderTabs } from "./reader-tabs";
 import { Menu } from "./menu";
 import { CreditMeter } from "./credits";
 import { ContentsPanel } from "./contents-panel";
@@ -122,7 +118,6 @@ import { READER_TOUR, READER_TOUR_NARROW, Tour } from "./tour";
 const PaperDetailsDialog = laterComponent(() => import("./paper-details").then((code) => code.PaperDetailsDialog));
 const ModelSettingsDialog = laterComponent(() => import("./model-settings").then((code) => code.ModelSettingsDialog));
 const NotebookChoice = laterComponent(() => import("./notebook-choice").then((code) => code.NotebookChoice));
-const NotebookPane = laterComponent(() => import("./notebook-pane").then((code) => code.NotebookPane));
 const FiguresView = laterComponent(() => import("./gallery-panel").then((code) => code.FiguresView));
 const ShortcutsDialog = laterComponent(() => import("./shortcuts-dialog").then((code) => code.ShortcutsDialog));
 
@@ -132,12 +127,10 @@ interface Layout {
   margin: boolean;
   /** Teammates' shared notes on the pages. */
   team: boolean;
-  /** How wide the notebook beside the paper is. */
-  notebook: number;
 }
 
 const LAYOUT_KEY = "intuitread.layout";
-const DEFAULT_LAYOUT: Layout = { dock: "right", width: 380, margin: true, team: true, notebook: 480 };
+const DEFAULT_LAYOUT: Layout = { dock: "right", width: 380, margin: true, team: true };
 
 /** Panel side, width and margin notes are remembered in this browser. */
 function loadLayout(): Layout {
@@ -149,7 +142,6 @@ function loadLayout(): Layout {
       width: Math.min(MAX_PANEL, Math.max(MIN_PANEL, Number(saved.width) || DEFAULT_LAYOUT.width)),
       margin: saved.margin !== false,
       team: saved.team !== false,
-      notebook: Math.min(900, Math.max(MIN_PANEL, Number(saved.notebook) || DEFAULT_LAYOUT.notebook)),
     };
   } catch {
     return DEFAULT_LAYOUT;
@@ -196,20 +188,46 @@ const CITE_HINT = "Copy this passage with its citation, or only the citation";
 /** How high the page in a row is. The margin beside it can be higher while notes in it are open. */
 const pageHeight = (row: HTMLElement) => row.querySelector<HTMLElement>(".pdfPage")?.offsetHeight ?? row.offsetHeight;
 
+/** Reloading the page later should open it where the reader is by then. */
+const AT_NO_PLACE = { page: null, quote: null };
 const SUMMARY_NOT_SAVED = "Your summary is not saved yet, and is kept in this browser until it is.";
 const TEAM_REFRESH_MS = 30_000;
 
 const windowWidth = () => (typeof window === "undefined" ? 1440 : window.innerWidth);
 
-/** 120%, or on a narrow window the largest size at which a Letter page (612 pt) fits its width. */
-function startingScale(spot: Spot | null): number {
+/** 120%, or with little room the largest size at which a Letter page (612 pt) fits its width. */
+function startingScale(spot: Spot | null, width: number): number {
   const usual = spot ? clampZoom(spot.scale) : 1.2;
-  if (windowWidth() > 720) return usual;
-  const room = windowWidth() - 64; // the contents rail and the padding around the page
+  if (width > 720) return usual;
+  const room = width - 64; // the contents rail and the padding around the page
   return Math.min(usual, clampZoom(Math.floor((room / 612) * 100) / 100));
 }
 
-export function Reader({ paperId }: { paperId: string }) {
+export interface ReaderProps {
+  paperId: string;
+  /** Where in the paper to start. Another one, once it is open, brings it to that place. */
+  arrival: PassageTarget;
+  /** It has a window to itself, beside the one with the library. */
+  alone: boolean;
+  /** What is beside it: a notebook, `CHOOSE` for as long as none is chosen, or nothing. */
+  beside: string | null;
+  /** The part of the window's width that it starts with. */
+  share: number;
+  /** At the start of the bar, and at its end. */
+  lead: React.ReactNode;
+  end: React.ReactNode;
+  /** To open something beside it. */
+  onBeside: () => void;
+  /** Shows a notebook beside it, or the choice of one. The paper can stay the one in use. */
+  onNotebook: (notebookId: string | null, stays: boolean) => void;
+  onCloseNotebook: () => void;
+  /** It has its own window now, or was deleted: it has no more business here. */
+  onLeave: () => void;
+  onTitle: (title: string) => void;
+}
+
+/** A paper. It is drawn again only for what changes in it, and not for each change on the screen. */
+export const Reader = memo(function Reader({ paperId, arrival, alone, beside, share, lead, end, onBeside, onNotebook, onCloseNotebook, onLeave, onTitle }: ReaderProps) {
   // How the paper was left. Its place and zoom come back whenever it is opened; the panel, its tab
   // and what was open in it only when the app itself was closed or reloaded with the paper in it.
   const [spot] = useState(() => readSpot(paperId));
@@ -288,39 +306,28 @@ export function Reader({ paperId }: { paperId: string }) {
   const [aiStatus, setAiStatus] = useState<AIStatus | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
   const [openHighlight, setOpenHighlight] = useState<string | null>(null);
-  // Opened from a search result: the passage to show, and the results to go back to.
-  const address = useSearchParams();
-  const [arrival] = useState(() => readPassageTarget(address.toString()));
-  // The paper has this window to itself, beside the one with the library.
-  const [alone] = useState(() => isAlone(address.toString()));
-  const router = useRouter();
-  const { measure, className: roomClass, narrow } = useRoom(windowWidth);
-  // On narrow screens the panel covers the paper, so it starts closed there,
-  // unless the reader came for their summary, which is in it.
-  const [panelOpen, setPanelShown] = useState(() => {
-    if (arrival.notebook || arrival.summary) return true;
-    // Beside the paper before, it would now lie over it, or the other way round.
-    return returned && returned.narrow === narrow ? returned.panelOpen : !narrow;
-  });
-  // The notebook takes the companion's place beside the paper. Once open it stays mounted, so the
-  // writer's place in it is kept.
-  const [beside, setBeside] = useState<"companion" | "notebook">(arrival.notebook ? "notebook" : "companion");
-  const [notebookUsed, setNotebookUsed] = useState(!!arrival.notebook);
+  // Opened from a search result, say: the passage to show first.
+  const [start] = useState(arrival);
+  const room = () => windowWidth() * share;
+  const { measure, className: roomClass, narrow } = useRoom(room);
+  // With little room, or a notebook beside the paper, the panel starts closed, unless the reader came
+  // for their summary, which is in it. It is as it was once there is room again.
+  const tight = narrow || beside !== null;
+  const [panel, setPanel] = useState(() => ({
+    tight: start.summary || (!!returned?.narrow && returned.panelOpen),
+    roomy: start.summary || !returned || returned.narrow || returned.panelOpen,
+  }));
+  const panelOpen = tight ? panel.tight : panel.roomy;
   // Closed, the companion leaves a strip with its tabs. Only the strip's cross takes that away too,
   // until the companion is opened again.
   const [panelHidden, setPanelHidden] = useState(returned?.panelHidden ?? false);
-  /** Everything but the notebook opens in the companion. */
-  const setPanelOpen = useCallback((next: boolean | ((open: boolean) => boolean)) => {
-    setPanelShown(next);
-    setPanelHidden(false);
-    setBeside("companion");
-  }, []);
-  const notebookOpen = panelOpen && beside === "notebook";
-  const openNotebook = useCallback((open = true) => {
-    if (open) setNotebookUsed(true);
-    setBeside(open ? "notebook" : "companion");
-    setPanelShown(open);
-  }, []);
+  const setPanelOpen = useCallback(
+    (open: boolean) => {
+      setPanel((now) => ({ ...now, [tight ? "tight" : "roomy"]: open }));
+      setPanelHidden(false);
+    },
+    [tight],
+  );
   // "auto" opens the first-time guide once the first paper is on screen; the ⋯ menu opens it again.
   const [tour, setTour] = useState<"auto" | "open" | "closed">("auto");
   const showsTour = !!doc && (tour === "open" || (tour === "auto" && !tourSeen("reader")));
@@ -340,7 +347,7 @@ export function Reader({ paperId }: { paperId: string }) {
   const [structure, setStructure] = useState<Block[][] | null>(null);
   const [outline, setOutline] = useState<OutlineEntry[] | null>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
-  const { scale, step: zoomStep, fit: zoomToFit } = useZoom(pagesRef, !!doc, () => startingScale(spot));
+  const { scale, step: zoomStep, fit: zoomToFit } = useZoom(pagesRef, !!doc, () => startingScale(spot, room()));
   // Citing: the Cite panel under its button, the Cite list on a selection, and the details screen.
   const [citeOpen, setCiteOpen] = useState(false);
   const [selectionCite, setSelectionCite] = useState(false);
@@ -362,7 +369,7 @@ export function Reader({ paperId }: { paperId: string }) {
   // A page to go to once the pages are on screen: where the reader left off last time, or the
   // page a figure is on after the Figures view closes.
   const [pendingPage, setPendingPage] = useState<number | null>(null);
-  const pendingQuote = useRef(arrival.quote);
+  const pendingQuote = useRef(start.quote);
   // The exact place on that page, and whether the pages have been put there yet.
   const pendingSpot = useRef<PagePlace | null>(null);
   const placed = useRef(false);
@@ -398,17 +405,17 @@ export function Reader({ paperId }: { paperId: string }) {
         setBacklinks(backlinkData);
         setChat({ messages: chatData, queue: [], failed: [], images: {} });
         // Mark it opened (In progress, for Continue reading) at the page it was left on.
-        const here = !arrival.page && spot && !readSince(spot, paperData) ? spot : null;
-        const page = Math.min(arrival.page ?? here?.page ?? paperData.last_page ?? 1, Math.max(1, paperData.page_count));
+        const here = !start.page && spot && !readSince(spot, paperData) ? spot : null;
+        const page = Math.min(start.page ?? here?.page ?? paperData.last_page ?? 1, Math.max(1, paperData.page_count));
         pendingSpot.current = here;
-        if (page > 1 || arrival.quote || here) setPendingPage(page);
+        if (page > 1 || start.quote || here) setPendingPage(page);
         else placed.current = true;
         client.opened(paperId, page).then(
           (updated) => !cancelled && setPaper((current) => (current ? { ...current, reading_status: updated.reading_status } : updated)),
           () => undefined,
         );
         const loaded = await opening;
-        if (!cancelled) drawFirstPage(loaded.doc, Math.min(page, loaded.doc.numPages), startingScale(spot));
+        if (!cancelled) drawFirstPage(loaded.doc, Math.min(page, loaded.doc.numPages), startingScale(spot, windowWidth() * share));
         if (!cancelled) setDoc({ pdf: loaded.doc, sizes: loaded.sizes });
       })
       .catch((caught: Error) => {
@@ -418,13 +425,13 @@ export function Reader({ paperId }: { paperId: string }) {
         // Deleted since the app was closed: there is nothing to come back to.
         forgetSpot(paperId);
         if (alone) window.close();
-        else if (isReturn(paperId)) router.replace("/");
+        else if (isReturn(paperId)) onLeave();
       });
     return () => {
       cancelled = true;
       void opening.then((opened) => opened.destroy(), () => undefined);
     };
-  }, [paperId, arrival, spot, alone, router]);
+  }, [paperId, start, spot, share, alone, onLeave]);
 
   const loadPlaces = useCallback(() => client.paperTeams(paperId).then(setPlaces, () => undefined), [paperId]);
   useEffect(() => void loadPlaces(), [loadPlaces]);
@@ -523,41 +530,27 @@ export function Reader({ paperId }: { paperId: string }) {
   // While none is open here, one in view in another window is where things go.
   const inOtherWindow = useNotebookElsewhere();
   const allNotebooks = notebooks.use();
-  const notebook = (!notebookOpen && allNotebooks?.find((each) => each.id === inOtherWindow)) || chosenNotebook;
+  const notebook = allNotebooks?.find((each) => each.id === (beside ?? inOtherWindow)) ?? chosenNotebook;
   const [sent, setSent] = useState<{ notebookId: string; title: string } | null>(null);
   useEffect(() => {
     if (!sent) return;
     const timer = setTimeout(() => setSent(null), 5000);
     return () => clearTimeout(timer);
   }, [sent]);
-  /** The button and its key: a notebook that has its own window comes forward instead. */
-  const toggleNotebook = useCallback(() => {
-    if (!notebookOpen && notebook && hasWindow(notebookWindow(notebook.id))) openNotebookWindow(notebook.id);
-    else openNotebook(!notebookOpen);
-  }, [notebook, notebookOpen, openNotebook]);
-  useEffect(() => {
-    const wanted = arrival.notebook;
-    if (!wanted) return;
-    rememberNotebook(wanted, { paperId });
-    // Deleted since this address was kept: the paper opens without it.
-    void notebooks.refresh().then(() => {
-      if (notebooks.now()?.some((each) => each.id === wanted)) return;
-      openNotebook(false);
-    }, () => undefined);
-  }, [arrival, paperId, openNotebook]);
+  /** Opens the notebook of this paper, or asks for one. One that has its own window comes forward instead. */
+  const openNotebook = async (stays = false) => {
+    if (!notebooks.now()) await notebooks.refresh().catch(() => undefined);
+    const id = (notebook ?? notebookNow(paperId, paper?.folder_id))?.id ?? null;
+    if (id && hasWindow(notebookWindow(id))) openNotebookWindow(id);
+    else onNotebook(id, stays);
+  };
+  const toggleNotebook = () => (beside ? onCloseNotebook() : void openNotebook());
   // The one that is open is where this paper and its folder come back to.
-  const openId = notebookOpen && notebook?.id;
+  const openId = allNotebooks?.some((each) => each.id === beside) ? beside : null;
   const inFolder = paper?.folder_id;
   useEffect(() => {
     if (openId && inFolder !== undefined) rememberNotebook(openId, { paperId, folderId: inFolder });
   }, [openId, paperId, inFolder]);
-  // The address says which notebook is open, so that it comes back with the page.
-  const inAddress = notebookOpen ? (notebook?.id ?? arrival.notebook) : null;
-  useEffect(() => changeAddress({ notebook: inAddress }), [inAddress]);
-  const showNotebookBeside = (id: string) => {
-    rememberNotebook(id, { paperId });
-    openNotebook();
-  };
   useEffect(() => (doc ? shareOpenPaper(paperId, doc.pdf) : undefined), [paperId, doc]);
   // The notebook lists every note, so it hears of the ones made here.
   const notesNow = useRef<unknown>(null);
@@ -583,18 +576,18 @@ export function Reader({ paperId }: { paperId: string }) {
       try {
         const id = await whichNotebook();
         if (!id) return;
-        if (!notebookOpen && (await sendClipElsewhere(id, clip))) {
+        if (!beside && (await sendClipElsewhere(id, clip))) {
           setSent({ notebookId: id, title: notebooks.now()?.find((each) => each.id === id)?.title || "your notebook" });
           return;
         }
         rememberNotebook(id, { paperId });
         sendClip(clip);
-        openNotebook();
+        onNotebook(id, true);
       } catch (caught) {
         reportError(caught);
       }
     },
-    [whichNotebook, notebookOpen, openNotebook, paperId, reportError],
+    [whichNotebook, beside, onNotebook, paperId, reportError],
   );
   const addObject = (object: PaperObject) => {
     setPreview(null);
@@ -619,8 +612,7 @@ export function Reader({ paperId }: { paperId: string }) {
         return found ? usesOfNote(uses, { id, page: found.page_number, quote: "quote" in found ? found.quote : "" }) : [];
       },
       onUse: (use) => {
-        rememberNotebook(use.notebook_id, { paperId });
-        openNotebook();
+        onNotebook(use.notebook_id, false);
         goToUse({ notebookId: use.notebook_id, paperId, use });
       },
       onAdd: ({ id, kind }) => {
@@ -630,7 +622,7 @@ export function Reader({ paperId }: { paperId: string }) {
         void addToNotebook(noteClip({ quote: "", color: null, ...found, paper_id: paperId, kind, text } as unknown as ReaderNote, workOf(paper)));
       },
     }),
-    [notebook, highlights, notes, paper, paperId, uses, openNotebook, addToNotebook, whichNotebook, reportError],
+    [notebook, highlights, notes, paper, paperId, uses, onNotebook, addToNotebook, whichNotebook, reportError],
   );
   /** The selected words with their place in the paper, for a drag, a copy or the notebook. */
   const passageOf = (segments: PageSegment[], text: string): Clip => ({
@@ -651,24 +643,6 @@ export function Reader({ paperId }: { paperId: string }) {
     writeClip(data, passageOf(read.segments, read.text), read.text);
     return true;
   }
-  /** From the notebook: to a passage in this paper, or to another paper with the notebook beside it. */
-  function openPlace(place: Place) {
-    if (place.paperId !== paperId) {
-      // A window of its own stays with its paper.
-      const where = showPaper(place.paperId, place);
-      if (where === "blocked") setError(BLOCKED);
-      else if (where === "here" && notebook) router.push(notebookPassageHref(place, notebook.id));
-      return;
-    }
-    // Over the paper on a narrow screen, the notebook makes way for it.
-    if (narrow) openNotebook(false);
-    setFiguresOpen(false);
-    if (figuresOpen) {
-      pendingQuote.current = place.quote;
-      setPendingPage(place.page ?? 1);
-    } else jumpTo(place.page ?? 1, true, place.quote ?? undefined);
-  }
-
   /** Open the Ask tab in a mode: a question or explanation, or Cite. */
   const openAsk = useCallback((mode: AskMode) => {
     setTab("ask");
@@ -718,15 +692,12 @@ export function Reader({ paperId }: { paperId: string }) {
       }
       placed.current = true;
       if (pendingQuote.current) setFlash({ page: pendingPage, quote: pendingQuote.current, key: Date.now() });
-      if (arrival.page) {
-        // Reloading the page later should open it where the reader was by then.
-        changeAddress({ page: null, quote: null });
-      }
+      changeAddress(AT_NO_PLACE);
       pendingQuote.current = null;
       setPendingPage(null);
     });
     return () => cancelAnimationFrame(frame);
-  }, [doc, pendingPage, figuresOpen, arrival, alone, returnTo]);
+  }, [doc, pendingPage, figuresOpen, returnTo]);
 
   // Everything about how the paper is open is kept as it changes, so that not even a crash loses it.
   const lastSpot = useRef<PagePlace>(spot ?? { page: 1, fraction: 0, left: 0 });
@@ -754,7 +725,7 @@ export function Reader({ paperId }: { paperId: string }) {
         ...lastSpot.current,
         at: Date.now(),
         scale,
-        narrow,
+        narrow: tight,
         panelOpen,
         panelHidden,
         tab,
@@ -1127,7 +1098,7 @@ export function Reader({ paperId }: { paperId: string }) {
     setFiguresOpen(!figuresOpen);
   }
 
-  const togglePanel = () => setPanelOpen((open) => !open || notebookOpen);
+  const togglePanel = () => setPanelOpen(!panelOpen);
 
   function turnPage(by: 1 | -1) {
     const page = currentPage + by;
@@ -1360,8 +1331,8 @@ export function Reader({ paperId }: { paperId: string }) {
     setFlash(box ? { page: target.page, box, key: Date.now() } : null);
   }
 
-  // In its own window, the paper is brought to the passages that links in other windows name.
-  const showPlace = useRef<(place: WindowPlace) => void>(() => {});
+  // The paper is brought to the passages that citations beside it, and links in other windows, name.
+  const showPlace = useRef<(place: Place) => void>(() => {});
   useEffect(() => {
     showPlace.current = ({ page, quote }) => {
       if (!page) return;
@@ -1373,18 +1344,26 @@ export function Reader({ paperId }: { paperId: string }) {
     };
   });
   useEffect(() => {
-    const onShow = (place: WindowPlace) => showPlace.current(place);
+    const onShow = (place: Place) => showPlace.current(place);
     return alone ? beWindow(paperWindow(paperId), onShow) : beReading(paperId, onShow);
   }, [alone, paperId]);
+  const shownPlace = useRef(arrival);
+  useEffect(() => {
+    if (shownPlace.current === arrival) return;
+    shownPlace.current = arrival;
+    showPlace.current(arrival);
+    changeAddress(AT_NO_PLACE);
+  }, [arrival]);
 
-  useWindowTitle(paper?.title);
+  const title = paper?.title;
+  useEffect(() => (title ? onTitle(title) : undefined), [title, onTitle]);
 
   /** Move the paper to its own window, which leaves this one free for something else. */
   function popOut() {
     keepNow.current(); // it opens there as it is here
     if (!openPaperWindow(paperId)) return setError(BLOCKED);
     // An answer on its way is shown here once it is written.
-    if (!chat.queue.length && !citing.length) router.push(arrival.back);
+    if (!chat.queue.length && !citing.length) onLeave();
   }
 
   /** Leave the preview up for a moment, so the pointer can get from the words to it. */
@@ -1484,7 +1463,6 @@ export function Reader({ paperId }: { paperId: string }) {
   if (!paper) return <p className="status loadingPage">Opening paper…</p>;
 
   const railHidden = panelHidden && !panelShown;
-  const backLabel = alone ? "Show the library" : arrival.backLabel;
 
   const ownModel = aiStatus && ownModelNotice(aiStatus);
 
@@ -1500,11 +1478,8 @@ export function Reader({ paperId }: { paperId: string }) {
 
   return (
     <div className={`reader ${roomClass}`} ref={measure}>
-      {!alone && <ReaderTabs paperId={paperId} folderId={paper.folder_id} title={paper.title} beside={inAddress} onBeside={showNotebookBeside} onError={reportError} />}
       <div className="readerBar">
-        <Link href={arrival.back} className="iconButton" aria-label={backLabel} title={backLabel} onNavigate={pauseDrawing}>
-          {alone ? <Stack /> : <ChevronLeft />}
-        </Link>
+        {lead}
         <div className="readerHeading">
           <div className="readerPlace">
             <FolderTrail folderId={paper.folder_id} places={places} />
@@ -1654,13 +1629,13 @@ export function Reader({ paperId }: { paperId: string }) {
           <span>Figures</span>
         </button>
         <button
-          className={`barButton ${notebookOpen ? "on" : ""}`}
+          className={`barButton ${beside ? "on" : ""}`}
           data-tour="notebook"
-          aria-pressed={notebookOpen}
+          aria-pressed={!!beside}
           onClick={toggleNotebook}
           // Text or a note can be dragged here while the notebook is closed.
-          onDragEnter={() => openNotebook()}
-          title={withKey(notebookOpen ? "Close the notebook" : "Write beside the paper", "notebook")}
+          onDragEnter={() => beside || void openNotebook(true)}
+          title={withKey(beside ? "Close the notebook" : "Write beside the paper", "notebook")}
         >
           <NotebookIcon />
           <span>Notebook</span>
@@ -1680,6 +1655,9 @@ export function Reader({ paperId }: { paperId: string }) {
           button={<More />}
           align="end"
           items={[
+            ...(alone ? [] : [{ label: "Open something beside this", hint: "A notebook, to write while you read", icon: <Columns />, onSelect: onBeside }]),
+            ...(!alone && canOpenWindows() ? [{ label: "Open in its own window", hint: "To read beside something else", icon: <PopOut />, onSelect: popOut }] : []),
+            ...(alone ? [] : ["divider" as const]),
             {
               label: paper.reading_status === "read" ? "Mark as in progress" : "Mark as read",
               onSelect: () => setStatus(paper.reading_status === "read" ? "in_progress" : "read"),
@@ -1726,23 +1704,19 @@ export function Reader({ paperId }: { paperId: string }) {
             },
           ]}
         />
-        {!alone && canOpenWindows() && (
-          <button className="iconButton popOut" aria-label="Open in its own window" title="Open in its own window, to read beside something else" onClick={popOut}>
-            <PopOut />
-          </button>
-        )}
         <button
-          className={`${railHidden ? "barButton" : "iconButton"} panelButton ${panelOpen && !notebookOpen ? "on" : ""}`}
+          className={`${railHidden ? "barButton" : "iconButton"} panelButton ${panelOpen ? "on" : ""}`}
           data-tour="panel"
-          aria-pressed={panelOpen && !notebookOpen}
-          aria-label={panelOpen && !notebookOpen ? "Collapse panel" : "Show panel"}
+          aria-pressed={panelOpen}
+          aria-label={panelOpen ? "Collapse panel" : "Show panel"}
           onClick={togglePanel}
-          title={withKey(panelOpen && !notebookOpen ? "Collapse panel" : "Show panel", "panel")}
+          title={withKey(panelOpen ? "Collapse panel" : "Show panel", "panel")}
         >
           <SidebarRight />
           {/* With nothing left of the panel beside the paper, its button says what it brings back. */}
           {railHidden && <span>Show panel</span>}
         </button>
+        {end}
       </div>
       <QuestionText now={questionNow} />
       {modelOpen && <ModelSettingsDialog onClose={() => setModelOpen(false)} />}
@@ -1936,7 +1910,7 @@ export function Reader({ paperId }: { paperId: string }) {
             </div>
           )}
         </div>
-        <FoldsProvider key={paperId} start={arrival.summary ? { "my-summary": true } : returned?.folds} onChange={keepFolds}>
+        <FoldsProvider key={paperId} start={start.summary ? { "my-summary": true } : returned?.folds} onChange={keepFolds}>
         {!panelShown && !panelHidden && (
           <PanelRail
             tab={tab}
@@ -1949,7 +1923,7 @@ export function Reader({ paperId }: { paperId: string }) {
             onHide={() => setPanelHidden(true)}
           />
         )}
-        {panelShown && !notebookOpen && (
+        {panelShown && (
         <SharingProvider value={sharing}>
         <SidePanel
           pageLabels={pageLabels}
@@ -2048,20 +2022,6 @@ export function Reader({ paperId }: { paperId: string }) {
           onWidth={(width) => setLayout({ width })}
         />
         </SharingProvider>
-        )}
-        {notebookUsed && (
-          <NotebookPane
-            paperId={paperId}
-            folderId={paper.folder_id}
-            hidden={!notebookOpen}
-            dock={layout.dock}
-            width={layout.notebook}
-            onWidth={(notebook) => setLayout({ notebook })}
-            onOpen={openPlace}
-            onClose={() => openNotebook(false)}
-            onPopOut={(id) => (openNotebookWindow(id) ? openNotebook(false) : setError(BLOCKED))}
-            onError={reportError}
-          />
         )}
         </FoldsProvider>
       </div>
@@ -2276,7 +2236,7 @@ export function Reader({ paperId }: { paperId: string }) {
       {showsTour && <Tour id="reader" steps={narrow ? READER_TOUR_NARROW : READER_TOUR} onClose={() => setTour("closed")} />}
     </div>
   );
-}
+});
 
 function regionOnPage({ region }: PaperObject, size: PageSize): Rect {
   return {

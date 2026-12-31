@@ -1,6 +1,6 @@
-/* Notebooks: the writing, the notes and references beside it, and the pane in the reader. */
+/* The screen that papers and notebooks share, and notebooks: the writing, and the notes and references beside it. */
 
-.nbPage {
+.screen {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -17,6 +17,9 @@
   padding: 0 10px;
   border-bottom: 1px solid var(--line);
   background: var(--bg-sidebar);
+}
+.tabRow > .iconButton {
+  flex: none;
 }
 .tabStrip {
   display: flex;
@@ -74,15 +77,6 @@
 .openTab.inUse > button > svg {
   color: var(--accent-text);
 }
-.tabRow > .menuRoot {
-  flex: none;
-}
-.tabRowEnd {
-  display: flex;
-  flex: none;
-  gap: 2px;
-  margin-left: auto;
-}
 .openTab > .iconButton {
   flex: none;
   margin-right: 4px;
@@ -110,7 +104,7 @@
 }
 
 /* All notebooks, beside the writing */
-.nbWorkspace {
+.screenBody {
   display: flex;
   flex: 1;
   min-height: 0;
@@ -295,27 +289,27 @@
 .nbChoice > .hint {
   margin: 6px 0 0;
 }
-.nbPane .nbChoice .openList ul {
+.notebook.pane .nbChoice .openList ul {
   max-height: none;
 }
 /* In the pane nothing is chosen until the list is used */
-.nbPane .openList:not(:focus-within) [aria-selected="true"]:not(:hover) {
+.notebook.pane .openList:not(:focus-within) [aria-selected="true"]:not(:hover) {
   background: none;
 }
 .tabSwitcher .hint {
   margin: 10px 0 0;
 }
 
-/* One notebook, or two beside each other with a line between them to drag. */
-.nbOpen {
+/* A paper or a notebook, or two of them beside each other with a line between them to drag. */
+.sides {
   position: relative;
   display: flex;
   flex: 1;
   min-width: 0;
   min-height: 0;
 }
-.nbWhole,
-.nbHalf {
+.side {
+  position: relative;
   display: flex;
   flex: 1 1 0;
   order: 3;
@@ -323,21 +317,43 @@
   min-width: 0;
   min-height: 0;
 }
-.nbWhole[hidden],
-.nbHalf[hidden] {
+.side[hidden] {
   display: none;
 }
 /* They stay in the order they were opened in: moving one in the page would lose its scroll. */
-.nbHalf.left {
+.side.left {
   flex: 0 0 calc(var(--split) * 100%);
   order: 1;
 }
-.nbDivider {
+/* The one used last, which the next tab opens in */
+.side.inUse::before {
+  content: "";
+  position: absolute;
+  z-index: 46;
+  inset: 0 0 auto;
+  height: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.sideDivider {
   position: relative;
   order: 2;
   flex: none;
   width: 1px;
   background: var(--line-strong);
+}
+.sideTitle {
+  flex: 1;
+  padding-left: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+/* The way back is over the tabs, or in the bar where there are none. */
+.screen:not(.alone) .sideLead {
+  display: none;
+}
+.screen > .tabRow > .sideLead {
+  display: inline-grid;
 }
 .notebook {
   position: relative;
@@ -399,48 +415,15 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.nbPane .menuRoot:has(.nbSwitch) {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-.nbSwitch {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  max-width: 100%;
-  padding: 4px 6px;
-  border: 0;
-  border-radius: var(--radius);
-  background: none;
-  color: var(--fg);
-  font-size: 13px;
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-}
-.nbSwitch:hover {
-  background: var(--bg-hover);
-}
-.nbSwitch > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.nbSwitch svg {
-  flex: none;
-  width: 12px;
-  color: var(--fg-muted);
-}
-.nbPane .menuList {
+.notebook.pane .menuList {
   max-width: min(320px, 80vw);
   max-height: 70vh;
   overflow: auto;
 }
-.nbPane .menuList .menuItem {
+.notebook.pane .menuList .menuItem {
   white-space: normal;
 }
-.nbPane > .emptyPanel {
+.notebook.pane > .emptyPanel {
   min-height: 0;
   padding: 8px 24px 24px;
   overflow: auto;
@@ -2218,12 +2201,6 @@ button.nbRefTitle:hover {
     opacity: 1;
   }
 }
-:where(.upTo960) .sidePanel.nbPane {
-  width: min(560px, 100%);
-}
-.reader:where(.upTo760) > .tabRow {
-  display: none;
-}
 @media (max-width: 1000px) {
   .notebook.page .nbOutline {
     position: absolute;
@@ -2235,18 +2212,30 @@ button.nbRefTitle:hover {
     box-shadow: var(--shadow-float);
   }
 }
-/* On a phone the notes go under the writing, and of two notebooks the one in use is shown. */
+/* On a phone the notes go under the writing, and of two sides the one in use is shown. The other keeps
+   its size, and with it its place. One paper or notebook alone needs no tabs. */
 @media (max-width: 760px) {
-  .nbBesideButton,
   .nbCrumbs,
   .nbBar .nbWords,
-  .nbDivider,
+  .sideDivider,
+  .side.inUse::before,
   .nbExplorer li > .iconButton,
-  .nbHalf:not(.inUse) {
+  .screen.single > .tabRow {
     display: none;
   }
-  .nbHalf.left {
+  .side.left {
     flex: 1 1 0;
+  }
+  .side.half:not(.inUse) {
+    position: absolute;
+    inset: 0;
+    visibility: hidden;
+  }
+  .screen.single .side .sideLead {
+    display: inline-grid;
+  }
+  .screen.single .reader {
+    --bar-lead: calc(var(--bar-back) + var(--bar-gap));
   }
   .nbExplorer {
     position: absolute;
@@ -2277,12 +2266,12 @@ button.nbRefTitle:hover {
   display: none;
 }
 /* Beside a paper there is no room for both, and whether it is saved matters more. */
-.nbPane .nbStatus {
+.notebook.pane .nbStatus {
   flex: 0 0 auto;
   max-width: 45%;
   text-align: right;
 }
-.nbPane .nbBar {
+.notebook.pane .nbBar {
   container: nbBar / inline-size;
   /* A container is a layer of its own, and its menus open over the writing. */
   position: relative;
@@ -2290,9 +2279,10 @@ button.nbRefTitle:hover {
   flex-wrap: wrap;
   gap: 0 2px;
   height: auto;
+  min-height: 44px;
   padding: 0 6px 0 0;
 }
-.nbPane .nbBar > .nbParts {
+.notebook.pane .nbBar > .nbParts {
   flex: 1 1 0;
   height: 43px;
   min-width: 0;
@@ -2300,21 +2290,21 @@ button.nbRefTitle:hover {
   border-bottom: 0;
   scrollbar-width: none;
 }
-.nbPane .nbBar > .nbParts button {
+.notebook.pane .nbBar > .nbParts button {
   height: 100%;
 }
-.nbPane .nbWords {
+.notebook.pane .nbWords {
   display: none;
 }
 /* In a narrow pane the tabs get a line to themselves, so that each can be read and reached. */
 @container nbBar (max-width: 430px) {
-  .nbPane .nbBar > .nbParts {
+  .notebook.pane .nbBar > .nbParts {
     flex: 0 0 calc(100% + 6px);
     height: 38px;
     margin-right: -6px;
     border-bottom: 1px solid var(--line);
   }
-  .nbPane .nbStatus {
+  .notebook.pane .nbStatus {
     flex: 1 1 0;
     max-width: none;
   }

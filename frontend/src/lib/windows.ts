@@ -6,7 +6,7 @@
 import { forget, keep } from "./durable";
 
 /** In the address of a page that has a window to itself, so that it still does after a reload. */
-const ALONE = "window";
+export const ALONE = "window";
 /** The window that others are opened from: the one with the library. */
 const MAIN = "main";
 const SIZE_KEY = "intuitread.window";

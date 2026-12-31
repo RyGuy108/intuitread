@@ -30,7 +30,7 @@ function useEntries(): Entry[] {
   );
 }
 
-export interface TabListProps {
+interface TabListProps {
   /** `place` is its folder, for two that go by the same name. */
   tabs: Array<{ id: string; title: string; place?: string }>;
   /** Those in view. */
@@ -38,36 +38,35 @@ export interface TabListProps {
   active: string;
   onOpen: (id: string) => void;
   onClose: (id: string) => void;
-  onMove?: (id: string, to: string) => void;
-  dragged?: string | null;
-  onDrag?: (id: string | null) => void;
-  label: string;
+  onMove: (id: string, to: string) => void;
+  dragged: string | null;
+  onDrag: (id: string | null) => void;
 }
 
-/** Tabs with a cross each. With `onDrag` one can be dragged to another place in the row, or out of it. */
-export function TabList({ tabs, shown, active, onOpen, onClose, onMove, dragged = null, onDrag, label }: TabListProps) {
+/** Tabs with a cross each. One can be dragged to another place in the row, or out of it. */
+function TabList({ tabs, shown, active, onOpen, onClose, onMove, dragged, onDrag }: TabListProps) {
   const row = useRef<HTMLDivElement>(null);
   const [over, setOver] = useState<string | null>(null);
   useEffect(() => {
     row.current?.querySelector(".inUse")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [active, tabs.length]);
   const done = () => {
-    onDrag?.(null);
+    onDrag(null);
     setOver(null);
   };
   return (
-    <div ref={row} className="tabStrip" role="group" aria-label={label}>
+    <div ref={row} className="tabStrip" role="group" aria-label="Open notebooks and papers">
       {tabs.map(({ id, title, place }) => (
         <div
           key={id}
           className={`openTab ${shown.includes(id) ? "shown" : ""} ${id === active ? "inUse" : ""} ${dragged && over === id && dragged !== id ? "target" : ""}`}
-          draggable={!!onDrag}
+          draggable
           onDragStart={(event) => {
             event.dataTransfer.effectAllowed = "move";
             // Its name isn’t text to put in the writing.
             event.dataTransfer.setData("application/x-intuitread-tab", id);
             // Chrome gives up the drag when the page changes while it starts.
-            setTimeout(() => onDrag?.(id), 0);
+            setTimeout(() => onDrag(id), 0);
           }}
           onDragEnd={done}
           onDragOver={(event) => {
@@ -79,7 +78,7 @@ export function TabList({ tabs, shown, active, onOpen, onClose, onMove, dragged 
           onDrop={(event) => {
             if (!dragged) return;
             event.preventDefault();
-            onMove?.(dragged, id);
+            onMove(dragged, id);
             done();
           }}
           // The middle button closes a tab, as in a browser.
@@ -104,13 +103,13 @@ export function TabList({ tabs, shown, active, onOpen, onClose, onMove, dragged 
 
 export type Switching = "here" | "beside" | null;
 
-/** The row over a notebook or a paper: all that is open, and a way to open more. */
+/** The row over papers and notebooks: all that is open, and a way to open more. */
 export function OpenTabsRow({
   open,
   shown,
   active,
   folderId,
-  title,
+  named,
   lead,
   onOpen,
   onNew,
@@ -126,8 +125,8 @@ export function OpenTabsRow({
   active: string;
   /** The folder that the active one is in. */
   folderId: string | null;
-  /** What the active one is called while the lists are loading. */
-  title?: string;
+  /** What one of them is called, when that is known better than from the lists. */
+  named: { id: string; title: string } | null;
   lead?: React.ReactNode;
   onOpen: (id: string, beside: boolean) => void;
   onNew: (title: string, beside: boolean) => void;
@@ -157,29 +156,19 @@ export function OpenTabsRow({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   // What was deleted, or is someone else's, has no tab.
-  const named = open.tabs.flatMap((id) => {
-    const name = known.get(id)?.title ?? (id === active ? title : undefined) ?? (shown.includes(id) ? (paperIn(id) ? "Paper" : "Notebook") : null);
+  const titled = open.tabs.flatMap((id) => {
+    const name = (named?.id === id ? named.title : known.get(id)?.title) ?? (shown.includes(id) ? (paperIn(id) ? "Paper" : "Notebook") : null);
     return name ? [{ id, title: name }] : [];
   });
-  const tabs = named.map((tab) => {
-    const alike = named.some((other) => other.id !== tab.id && other.title === tab.title);
+  const tabs = titled.map((tab) => {
+    const alike = titled.some((other) => other.id !== tab.id && other.title === tab.title);
     return alike ? { ...tab, place: folderPath(folders ?? [], known.get(tab.id)?.folderId ?? null).at(-1)?.name ?? "no folder" } : tab;
   });
   return (
     <>
       <div className="tabRow">
         {lead}
-        <TabList
-          label="Open notebooks and papers"
-          tabs={tabs}
-          shown={shown}
-          active={active}
-          onOpen={(id) => onOpen(id, false)}
-          onClose={onClose}
-          onMove={onMove}
-          dragged={dragged}
-          onDrag={onDrag}
-        />
+        <TabList tabs={tabs} shown={shown} active={active} onOpen={(id) => onOpen(id, false)} onClose={onClose} onMove={onMove} dragged={dragged} onDrag={onDrag} />
         <button type="button" className="iconButton small" aria-label="Open a notebook or paper" title={`Open a notebook or paper (${commandKey()}+P)`} onClick={() => onSwitching("here")}>
           <Plus />
         </button>

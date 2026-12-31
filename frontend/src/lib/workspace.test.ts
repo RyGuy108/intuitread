@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { canReturnTo, readSince, type Spot } from "./workspace";
+import { canReturnTo, isReturn, leftPlace, readSince, returning, returnToPaper, type Last, type Spot } from "./workspace";
 
 describe("canReturnTo", () => {
   it("comes back to the library as it was, and to a paper", () => {
@@ -9,6 +9,19 @@ describe("canReturnTo", () => {
 
   it("does not take the main window to a page that is over, or that has its own window", () => {
     for (const path of ["/join?token=x", "/reset", "/papers/a1?window=1", "//evil.example/papers/a1", "https://evil.example/"]) expect(canReturnTo(path)).toBe(false);
+  });
+});
+
+describe("isReturn", () => {
+  it("knows the paper that the app came back to, on either side of the screen", () => {
+    for (const path of ["/papers/a1", "/papers/a1/?back=q%3Dx", "/papers/a1?notebook=n1", "/notebooks/n1?paper=a1"]) {
+      returning({ path } as Last);
+      expect([isReturn("a1"), isReturn("n1"), isReturn("b2")]).toEqual([true, false, false]);
+    }
+    returnToPaper("b2");
+    expect([isReturn("a1"), isReturn("b2")]).toEqual([false, true]);
+    leftPlace();
+    expect(isReturn("b2")).toBe(false);
   });
 });
 

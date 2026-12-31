@@ -3,6 +3,8 @@
 // for other devices is just the last page of each paper.
 
 import { forget, keep } from "./durable";
+import { paperTab } from "./notebook-tabs";
+import { screenIn } from "./passage-link";
 import { isAlone, wasPoppedOut } from "./windows";
 
 const LAST_KEY = "intuitread.last";
@@ -54,7 +56,11 @@ let returnedTo: string | null = null;
 let libraryScroll = 0;
 
 /** Whether this is the paper the app came back to, rather than one just opened. */
-export const isReturn = (paperId: string) => returnedTo?.replace(/\/$/, "") === `/papers/${paperId}`;
+export function isReturn(paperId: string): boolean {
+  const [path, search = ""] = (returnedTo ?? "").split("?");
+  const shown = screenIn(path, search);
+  return !!shown && [shown.first, shown.second].includes(paperTab(paperId));
+}
 /** A paper is opened again from its tab: as it was left, not at its start. */
 export const returnToPaper = (paperId: string) => void (returnedTo = `/papers/${paperId}`);
 export const leftPlace = () => void (returnedTo = null);
@@ -98,7 +104,7 @@ export function knownTab(): boolean {
  */
 export function placeToReturnTo(user: string | null | undefined): Last | null {
   const { pathname, search } = window.location;
-  returnedTo = pathname;
+  returnedTo = pathname + search;
   const last = lastPlace(user);
   if (last?.path === pathname + search) libraryScroll = last.scrolled;
   // The desktop app adds `fresh` to ask for the library itself, to show papers that were just added
@@ -110,8 +116,8 @@ export function placeToReturnTo(user: string | null | undefined): Last | null {
 
 /** Goes there, as far as this module is concerned. */
 export function returning(last: Last): void {
-  returnedTo = last.path.split("?")[0];
-  libraryScroll = returnedTo === "/" ? last.scrolled : 0;
+  returnedTo = last.path;
+  libraryScroll = last.path.split("?")[0] === "/" ? last.scrolled : 0;
 }
 
 /** Whether the app is open in another tab: this one is then for something else. */

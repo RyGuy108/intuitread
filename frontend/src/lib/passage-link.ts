@@ -1,15 +1,15 @@
 import type { Passage, PassageSource } from "./api";
+import { CHOOSE, paperIn, paperTab } from "./notebook-tabs";
+import { ALONE } from "./windows";
 
 /** Where a search result opens its paper, and how to get back to the results. */
 export interface PassageTarget {
   page: number | null;
   /** The sentence to scroll to and flash. */
   quote: string | null;
-  /** The notebook to open beside the paper. */
-  notebook: string | null;
   /** Open at the reader's own summary, to edit it. */
   summary: boolean;
-  /** The library's address with the search, for the reader's back button. */
+  /** The library's address, with the search or folder the reader came from. */
   back: string;
   /** What the back button says. */
   backLabel: string;
@@ -27,29 +27,35 @@ export function sourceHref({ paper_id, page_number, quote, kind }: PassageSource
   return paperHref(paper_id, page_number, kind === "note" || kind === "summary" ? "" : quote, libraryQuery);
 }
 
-/** Notebooks on their own page: one, or two beside each other. */
-export const notebooksHref = (id: string, beside?: string | null): string => `/notebooks/${id}${beside ? `?beside=${beside}` : ""}`;
+const id = (text: string | null) => (text && /^[\w-]+$/.test(text) ? text : null);
 
-/** The notebook that an address asks for beside the page's own. */
-export function besideIn(search: URLSearchParams | string, id: string): string | null {
-  const beside = new URLSearchParams(search).get("beside") ?? "";
-  return /^[\w-]+$/.test(beside) && beside !== id ? beside : null;
+/** What an address shows: a paper or a notebook, and what is beside it. Null for other pages. */
+export function screenIn(pathname: string, search: URLSearchParams | string): { first: string; second: string | null } | null {
+  const [, kind, name] = /^\/(papers|notebooks)\/([\w-]+)\/?$/.exec(pathname) ?? [];
+  if (!name) return null;
+  const params = new URLSearchParams(search);
+  const paper = kind === "notebooks" && id(params.get("paper"));
+  const first = kind === "papers" ? paperTab(name) : name;
+  const second = paper ? paperTab(paper) : id(params.get(kind === "papers" ? "notebook" : "beside"));
+  return { first, second: second === first ? null : second };
 }
 
-/**
- * Where a citation in a notebook leads: the paper at that sentence, with the notebook beside it.
- * `from` is the page it is on, when that has two notebooks, to come back to both.
- */
-export function notebookPassageHref(
-  place: { paperId: string; page: number | null; quote: string | null },
-  notebookId: string,
-  from: { id: string; beside: string | null } = { id: notebookId, beside: null },
-): string {
-  const href = paperHref(place.paperId, place.page, place.quote ?? "", "");
-  const id = encodeURIComponent(notebookId);
-  const back = `from=${encodeURIComponent(from.id)}${from.beside ? `&beside=${encodeURIComponent(from.beside)}` : ""}`;
-  return `${href}${href.includes("?") ? "&" : "?"}notebook=${id}&${back}`;
+/** The address of that. `kept` is what stays of the address before it: the way back, and the window. */
+export function screenHref(first: string, second: string | null = null, kept: URLSearchParams | string = "", place?: { page: number | null; quote: string | null }): string {
+  const before = new URLSearchParams(kept);
+  const params = new URLSearchParams();
+  if (place?.page) params.set("page", String(place.page));
+  if (place?.quote) params.set("quote", place.quote);
+  for (const name of ["back", ALONE]) if (before.has(name)) params.set(name, before.get(name)!);
+  const paper = paperIn(first);
+  const beside = second && paperIn(second);
+  if (beside) params.set("paper", beside);
+  else if (second && second !== CHOOSE) params.set(paper ? "notebook" : "beside", second);
+  return `${paper ? `/papers/${paper}` : `/notebooks/${first}`}${params.size ? `?${params}` : ""}`;
 }
+
+/** Where a citation in a notebook leads: the paper at that sentence, with the notebook beside it. */
+export const notebookPassageHref = (place: { paperId: string; page: number | null; quote: string | null }, notebookId: string): string => screenHref(paperTab(place.paperId), notebookId, "", place);
 
 function paperHref(paperId: string, page: number | null, quote: string, libraryQuery: string): string {
   const params = new URLSearchParams();
@@ -76,18 +82,12 @@ export function readPassageTarget(search: string): PassageTarget {
   const page = Number(params.get("page"));
   const back = params.get("back");
   const from = new URLSearchParams(back ?? "");
-  const notebookIn = (name: string) => (/^[\w-]+$/.test(params.get(name) ?? "") ? params.get(name) : null);
-  // Beside the paper, and the one whose link led here: a notebook can be opened, changed or closed
-  // on a page that was reached from the library.
-  const notebook = notebookIn("notebook");
-  const origin = notebookIn("from");
   return {
     page: Number.isInteger(page) && page > 0 ? page : null,
     quote: params.get("quote"),
     summary: params.has("summary"),
-    notebook,
     // Always a query on the library's own page, whatever the address says.
-    back: back ? `/?${from}` : origin ? notebooksHref(origin, besideIn(params, origin)) : "/",
-    backLabel: !back && origin ? (besideIn(params, origin) ? "Back to your notebooks" : "Back to your notebook") : from.has("q") ? "Back to search results" : from.has("draft") ? "Back to your draft" : from.has("ask") ? "Back to your question" : "Back to library",
+    back: back ? `/?${from}` : "/",
+    backLabel: from.has("q") ? "Back to search results" : from.has("draft") ? "Back to your draft" : from.has("ask") ? "Back to your question" : "Back to library",
   };
 }
