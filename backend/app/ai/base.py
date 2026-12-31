@@ -25,6 +25,7 @@ class Task(StrEnum):
     CONNECT = "connect"
     CONCEPT = "concept"
     FOLDER = "folder"
+    NOTEBOOK = "notebook"
     LIBRARY = "library"
     ORGANIZE = "organize"
     MAP = "map"
@@ -479,6 +480,42 @@ class FolderContext:
 
 
 @dataclass(frozen=True)
+class LibraryContext(FolderContext):
+    """The whole library, by title only, as a question asked from a notebook sees it."""
+
+    # What else there is, as Markdown: folders with their research questions, reading maps,
+    # literature reviews, websites.
+    outline: str = ""
+    # The titles of the reader's notebooks, which answers name as "[N2]".
+    notebooks: Sequence[str] = ()
+
+
+@dataclass(frozen=True)
+class NotebookText:
+    """Something the reader has written in a notebook."""
+
+    # Its number in ``LibraryContext.notebooks``, from 1.
+    notebook: int
+    text: str
+
+
+@dataclass(frozen=True)
+class Writing:
+    """The notebook a question is asked from."""
+
+    notebook: NotebookText
+    # What the reader has selected in it, and the paragraph they are at.
+    selection: str = ""
+    paragraph: str = ""
+    # Parts of their other notebooks that share words with the question.
+    others: Sequence[NotebookText] = ()
+    # What changes as they read: which papers are read, by number.
+    state: str = ""
+    # Papers of a very large library that ``LibraryContext`` leaves out and a passage is from.
+    unlisted: Sequence[tuple[int, SourcePaper]] = ()
+
+
+@dataclass(frozen=True)
 class FolderRequest:
     question: str
     level: Level
@@ -490,6 +527,8 @@ class FolderRequest:
     # Set after a reply with no answer in it: there is then no field but the answer to fill in.
     must_answer: bool = False
     on_text: AnswerWatcher | None = None
+    # Set with a ``LibraryContext``.
+    writing: Writing | None = None
 
 
 class FolderDraft(BaseModel):

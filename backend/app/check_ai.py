@@ -48,10 +48,12 @@ from app.ai.base import (
     FoundPapers,
     KeyTerm,
     Level,
+    LibraryContext,
     ListChatRequest,
     ListContext,
     ListedPaper,
     MapCandidate,
+    NotebookText,
     PaperContext,
     PrereqRequest,
     ReadingMapRequest,
@@ -66,6 +68,7 @@ from app.ai.base import (
     TakeVerdict,
     Target,
     ThemeRequest,
+    Writing,
 )
 from app.ai.factory import build_choice
 from app.ai.hosted_explainer import HostedExplainer
@@ -680,6 +683,25 @@ async def run_checks(
         result.check("does not copy sentences out", '"' not in draft.answer)
 
     await step("Ask a folder", folder)
+
+    async def from_notebook(result: Result) -> None:
+        wrote = "A wide beam always gives better text, so we use a width of 100."
+        library = LibraryContext("", FOLDER_PAPERS, notebooks=["Decoding chapter"])
+        ask = FolderRequest(
+            "Write the next paragraph of this for me, on how wide a beam should be.",
+            Level.GRAD,
+            FOLDER_EXCERPTS,
+            must_answer=True,
+            writing=Writing(NotebookText(1, wrote), paragraph=wrote),
+        )
+        draft = await explainer.ask_folder(library, ask)
+        result.output = f"**{ask.question}**\n\n{draft.answer}"
+        cited = {int(n) for n in re.findall(r"E(\d+)", draft.answer)}
+        said = re.search(r"(?i)\b(yours|your own|won.?t|can.?t|don.?t|not) \b", draft.answer)
+        result.check("leaves the writing to the writer", bool(said))
+        result.check("gives the evidence instead", bool(cited) and cited <= {1, 2, 3, 4, 5})
+
+    await step("Ask from a notebook for a paragraph", from_notebook)
 
     async def connect(result: Result) -> None:
         draft = await explainer.connect(

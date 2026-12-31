@@ -32,9 +32,9 @@ MAX_LOOKUPS = 4
 _CITED = re.compile(r"(\s?)\[\s*((?:[EP]\d+)(?:\s*(?:,|;|and|&|-|\u2013)\s*[EP]?\d+)*)\s*\](?!\()")
 _NUMBER = re.compile(r"(-|\u2013)?\s*([EP]?)(\d+)")
 # The start of a citation at the end of an answer that is still being written.
-_UNFINISHED = re.compile(r"\s?\[\s*(?:[EP][\dEP,;&\s\u2013and-]*)?$")
+_UNFINISHED = re.compile(r"\s?\[\s*(?:[EPN][\dEPN,;&\s\u2013and-]*)?$")
 _CITE_LINK = re.compile(r"\[([^\]]*)\]\(cite:\d+\)")
-_PAPER_LINK = re.compile(r"\[([^\]]*)\]\(paper:([A-Za-z0-9]+)\)")
+_PAPER_LINK = re.compile(r"\[([^\]]*)\]\((?:paper|notebook):([A-Za-z0-9]+)\)")
 _MARKDOWN = re.compile(r"[\[\]()$*_`\\<>|]")
 
 

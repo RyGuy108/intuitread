@@ -9,6 +9,8 @@ export interface MarkdownProps {
   /** Draws a link to a paper of the list the text is about, given its id and title. Without it,
    * the link opens the paper in the library. */
   renderPaper?: (id: string, title: React.ReactNode) => React.ReactNode;
+  /** Draws a link to a notebook, given its id and title. */
+  renderNotebook?: (id: string, title: React.ReactNode) => React.ReactNode;
   /** Draws a link to the nth passage the text cites. */
   renderCitation?: (index: number, label: React.ReactNode) => React.ReactNode;
   /** Draws a block quote, given its Markdown; null leaves it as it is. */

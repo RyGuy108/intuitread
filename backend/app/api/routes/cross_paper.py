@@ -1,6 +1,6 @@
 """Questions about all the papers in a folder, and what other papers say about a passage."""
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -102,12 +102,63 @@ async def _opened(
     return FolderContext(folder.name, opened, f"folder:{folder_id}"), scope, sources, shown
 
 
-def _query(question: str, earlier: Sequence[ListMessage]) -> str:
+def search_query(question: str, earlier: Sequence[ListMessage]) -> str:
     words = query_words(question)
     if len(words) < SHORT_QUESTION:
         before = [m.content for m in earlier if m.role == "user"][-1:]
         question = " ".join([question, *before])
     return question if query_words(question) else GENERAL_QUERY
+
+
+async def look_in(
+    session: AsyncSession,
+    sources: Sources,
+    scope: Scope,
+    shown: set[tuple[str, str]],
+    queries: Sequence[str],
+    max_chars: int = QUESTION_CHARS,
+) -> list[Excerpt]:
+    """What each search brings up that is not among ``shown``, which it joins."""
+    excerpts: list[Excerpt] = []
+    room = max_chars // max(1, len(queries))
+    for query in queries:
+        for found in await find_passages(session, query, scope, max_chars=room):
+            if any((found.paper_id, text) not in shown for text in found.sentences):
+                shown.update((found.paper_id, text) for text in found.sentences)
+                excerpts.append(sources.add(found))
+    return excerpts
+
+
+async def answered(
+    session: AsyncSession,
+    explainer: Explainer,
+    context: FolderContext,
+    ask: FolderRequest,
+    look: Callable[[Sequence[str]], Awaitable[list[Excerpt]]],
+    on_search: SearchWatcher,
+) -> tuple[str, list[str]]:
+    """The answer, and what was looked for again before it: one AI call, or two when the first
+    asks for other words. A reply without an answer is asked for once more."""
+    await session.commit()  # hold no database connection while the answer is written
+    looked_for: list[str] = []
+    try:
+        draft = await explainer.ask_folder(context, ask)
+        looked_for = clean_lookups(draft.look_for)
+        if looked_for:
+            on_search(looked_for)
+            more = [*await look(looked_for), *ask.excerpts]
+            await session.commit()
+            ask = replace(ask, excerpts=more, looked_for=looked_for)
+            draft = await explainer.ask_folder(context, ask)
+        if not draft.answer.strip():
+            draft = await explainer.ask_folder(context, replace(ask, must_answer=True))
+        if not draft.answer.strip():
+            raise AIProviderError("the AI wrote no answer. Try asking again")
+    except AIRefusedError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    except AIProviderError as error:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
+    return draft.answer, looked_for
 
 
 async def _ask(
@@ -128,43 +179,18 @@ async def _ask(
     earlier = await _messages(session, folder_id)
 
     async def look(queries: Sequence[str]) -> list[Excerpt]:
-        excerpts: list[Excerpt] = []
-        for query in queries:
-            room = QUESTION_CHARS // len(queries)
-            for found in await find_passages(session, query, scope, max_chars=room):
-                if any((found.paper_id, text) not in shown for text in found.sentences):
-                    shown.update((found.paper_id, text) for text in found.sentences)
-                    excerpts.append(sources.add(found))
-        return excerpts
+        return await look_in(session, sources, scope, shown, queries)
 
     ask = FolderRequest(
         question=payload.question,
         level=payload.level,
-        excerpts=await look([_query(payload.question, earlier)]),
+        excerpts=await look([search_query(payload.question, earlier)]),
         conversation=conversation(latest(earlier, history_limit)),
         on_text=linking_watcher(on_text, sources),
     )
-    await session.commit()  # hold no database connection while the answer is written
-    looked_for: list[str] = []
-    try:
-        draft = await explainer.ask_folder(context, ask)
-        looked_for = clean_lookups(draft.look_for)
-        if looked_for:
-            on_search(looked_for)
-            more = [*await look(looked_for), *ask.excerpts]
-            await session.commit()
-            ask = replace(ask, excerpts=more, looked_for=looked_for)
-            draft = await explainer.ask_folder(context, ask)
-        if not draft.answer.strip():
-            draft = await explainer.ask_folder(context, replace(ask, must_answer=True))
-        if not draft.answer.strip():
-            raise AIProviderError("the AI wrote no answer. Try asking again")
-    except AIRefusedError as error:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
-    except AIProviderError as error:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
-    await sources.check(session, sources.cited_in(draft.answer))
-    content, cited = sources.link(draft.answer)
+    answer_text, looked_for = await answered(session, explainer, context, ask, look, on_search)
+    await sources.check(session, sources.cited_in(answer_text))
+    content, cited = sources.link(answer_text)
     await _folder(session, folder_id)  # it may have been deleted meanwhile
     extra: dict[str, Any] = {"searched": looked_for} if looked_for else {}
     # A scan has no text to look in. The answer can't take it into account, so the reader is told.

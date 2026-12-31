@@ -182,9 +182,42 @@
   flex: 1;
   min-width: 0;
 }
+.nbAsk {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.nbAsk .listChatHead {
+  height: 44px;
+  border-bottom: 0;
+}
+.nbAsk .listChatIntro {
+  margin-top: 0;
+}
+.nbAsk .passage {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.nbAsk .passage:hover {
+  background: var(--bg-row-hover);
+}
+.nbAsk .passages li {
+  padding-bottom: 8px;
+}
+.nbAsk .passages .button {
+  margin-left: 52px;
+}
 /* Hidden, not taken down, so that the caret and the place on the page are kept. */
 .notebook.pane.part-notes .nbMain,
-.notebook.pane.part-references .nbMain {
+.notebook.pane.part-references .nbMain,
+.notebook.pane.part-ask .nbMain,
+.nbSide[hidden],
+.nbAsk[hidden] {
   display: none;
 }
 

@@ -601,7 +601,7 @@ class ReadingMap(Owned, Base):
 
 
 class ListMessage(Owned, Base):
-    """A message in the chat of one literature review, one reading map or one folder."""
+    """A message in the chat of one literature review, reading map, folder or notebook."""
 
     __tablename__ = "list_messages"
 
@@ -615,6 +615,9 @@ class ListMessage(Owned, Base):
     )
     folder_id: Mapped[str | None] = mapped_column(
         ForeignKey("folders.id", ondelete="CASCADE"), index=True
+    )
+    notebook_id: Mapped[str | None] = mapped_column(
+        ForeignKey("notebooks.id", ondelete="CASCADE"), index=True
     )
     role: Mapped[str] = mapped_column(String(20))
     # Markdown. A paper of the list is a link to "paper:<its id>" (app.services.list_chat).
