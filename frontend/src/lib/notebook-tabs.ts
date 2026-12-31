@@ -132,7 +132,8 @@ export function keepReady(ready: string[], view: string[], tabs: string[]): stri
 export function inOrderOfUse<T extends { id: string }>(all: T[], { recent }: OpenTabs): T[] {
   const age = new Map(recent.map((id, at) => [id, at]));
   const now = recent.at(-1);
-  return all.filter((each) => each.id !== now).sort((a, b) => (age.get(b.id) ?? -1) - (age.get(a.id) ?? -1));
+  const rank = (id: string) => (id === now ? -2 : (age.get(id) ?? -1));
+  return [...all].sort((a, b) => rank(b.id) - rank(a.id));
 }
 
 const KEY = "intuitread.notebooks.open";

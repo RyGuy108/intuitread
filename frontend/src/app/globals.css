@@ -3879,7 +3879,6 @@ a.button {
 }
 .chipCount {
   font-variant-numeric: tabular-nums;
-  opacity: 0.7;
 }
 .noteCards {
   margin: 0;

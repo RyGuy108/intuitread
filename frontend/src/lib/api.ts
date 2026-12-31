@@ -1272,9 +1272,9 @@ interface Refused {
 
 /** Why the server refused what was typed, in words that say what to do. */
 export function refusal({ type, msg, ctx }: Refused): string {
-  if (type === "string_too_long" && ctx?.max_length)
+  if ((type === "string_too_long" || type === "too_long") && ctx?.max_length)
     return `This text is too long. Shorten it to ${ctx.max_length.toLocaleString("en-US")} characters or fewer.`;
-  if (type === "string_too_short" && ctx?.min_length)
+  if ((type === "string_too_short" || type === "too_short") && ctx?.min_length)
     return ctx.min_length === 1 ? "Fill in every field. One is empty or only has spaces." : `This text is too short. Write at least ${ctx.min_length} characters.`;
   return msg;
 }
