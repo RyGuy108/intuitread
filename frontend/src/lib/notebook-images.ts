@@ -25,6 +25,39 @@ export function notebookImage(id: string): Promise<Blob> {
   return file;
 }
 
+const LARGEST = 3000;
+
+/**
+ * A picture for a file that leaves the app. Word and LaTeX take PNG and JPEG but not the rest, and
+ * neither turns a photo the way its camera says, so all but plain PNGs are drawn anew.
+ */
+export async function pictureToExport(id: string): Promise<{ src: string; width: number; height: number }> {
+  const file = await notebookImage(id);
+  const picture = await createImageBitmap(file);
+  const shrink = Math.min(1, LARGEST / Math.max(picture.width, picture.height));
+  const { width, height } = picture;
+  try {
+    if (file.type === "image/png" && shrink === 1) return { src: await addressOfFile(file), width, height };
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width * shrink));
+    canvas.height = Math.max(1, Math.round(height * shrink));
+    const pen = canvas.getContext("2d");
+    if (!pen) throw new Error("This picture can’t be drawn.");
+    pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    return { src: file.type === "image/jpeg" ? canvas.toDataURL("image/jpeg", 0.95) : canvas.toDataURL("image/png"), width, height };
+  } finally {
+    picture.close();
+  }
+}
+
+const addressOfFile = (file: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+
 async function sizeOf(file: File): Promise<{ width: number; height: number }> {
   const src = URL.createObjectURL(file);
   try {

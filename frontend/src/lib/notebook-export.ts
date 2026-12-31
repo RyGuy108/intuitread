@@ -1,19 +1,30 @@
 /** A notebook as Markdown, as rich text for Google Docs and Word, and as plain text. */
 import type { JSONContent } from "@tiptap/core";
 
+import { workAddress } from "./citation";
+import { captionOf, escapeHtml, quoted } from "./copy";
 import { signature, textOf, workFor, type FormattedCitations, type Works } from "./notebook-citations";
-import { plainCitation, type CitationAttrs, type FigureAttrs, type PassageAttrs } from "./notebook-schema";
+import { eachNode, plainCitation, type CitationAttrs, type FigureAttrs, type ImageAttrs, type PassageAttrs } from "./notebook-schema";
 
 export interface NotebookExport {
   title: string;
   doc: JSONContent;
   cites: FormattedCitations;
   works: Works;
-  /** The pictures of its figures, by `figureKey`. */
+  /** Its pictures, by `figureKey` and `imageKey`: PNG or JPEG, as every format takes those. */
   pictures: ReadonlyMap<string, { src: string; width: number; height: number }>;
 }
 
 export const figureKey = ({ paperId, page, cut }: Pick<FigureAttrs, "paperId" | "page" | "cut">) => JSON.stringify([paperId, page, cut]);
+export const imageKey = ({ imageId }: Pick<ImageAttrs, "imageId">) => `own:${imageId}`;
+
+/** A PDF's points are shown a little larger, as in the notebook. */
+export const FIGURE_SCALE = 1.35;
+/** How wide a picture is, where the writing is `widest`: the size it was given, or its own if that fits. */
+export const pictureWidth = (size: number | null | undefined, own: number, widest: number) => Math.round(size ? (widest * size) / 100 : Math.min(widest, own));
+
+/** What the writer called a table, if anything. */
+export const tableCaption = (table: JSONContent) => String(table.attrs?.caption ?? "").trim();
 
 type AnyCited = Pick<CitationAttrs, "paperId" | "sourceId" | "work" | "page"> & Partial<CitationAttrs>;
 
@@ -27,21 +38,60 @@ export function citedHtml({ cites, works }: Pick<NotebookExport, "cites" | "work
 /** The work's own address, so that a citation can still be followed outside the app. */
 export function addressOf({ works }: Pick<NotebookExport, "works">, cited: AnyCited): string | null {
   const work = workFor(cited, works);
-  if (!work) return null;
-  return work.doi ? `https://doi.org/${work.doi}` : work.arxiv_id ? `https://arxiv.org/abs/${work.arxiv_id}` : (work.published_url ?? work.source_url);
+  return work && workAddress(work);
 }
 
-export const captionOf = ({ label, caption }: FigureAttrs): string => (caption.toLowerCase().startsWith(label.toLowerCase()) ? caption : [label, caption].filter(Boolean).join(": "));
 
-const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+/** The places of a table. A cell that reaches over others has all of their places: `across` and
+ * `down` tell how far from its own. */
+export function tableGrid(table: JSONContent): Array<Array<{ cell: JSONContent; across: number; down: number } | undefined>> {
+  const rows = children(table);
+  const grid: ReturnType<typeof tableGrid> = rows.map(() => []);
+  rows.forEach((row, y) => {
+    let x = 0;
+    for (const cell of children(row)) {
+      while (grid[y][x]) x += 1;
+      for (let down = 0; down < Number(cell.attrs?.rowspan ?? 1) && y + down < rows.length; down += 1)
+        for (let across = 0; across < Number(cell.attrs?.colspan ?? 1); across += 1) grid[y + down][x + across] = { cell, across, down };
+    }
+  });
+  return grid;
+}
+
+/** The pictures of a document as files in a folder, by `figureKey`. Two crops can share a label. */
+export function figureFiles({ doc, pictures }: Pick<NotebookExport, "doc" | "pictures">, folder: string): Map<string, { path: string; src: string }> {
+  const files = new Map<string, { path: string; src: string }>();
+  const taken = new Set<string>();
+  for (const { type, attrs } of eachNode(doc)) {
+    if (type !== "figure" && type !== "image") continue;
+    const figure = attrs as FigureAttrs;
+    const key = type === "image" ? imageKey(attrs as ImageAttrs) : figureKey(figure);
+    const picture = pictures.get(key);
+    if (!picture || files.has(key)) continue;
+    const name = type === "image" ? "picture" : figure.label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `page-${figure.page}`;
+    let unique = name;
+    for (let n = 2; taken.has(unique); n += 1) unique = `${name}-${n}`;
+    taken.add(unique);
+    files.set(key, { path: `${folder}/${unique}.${picture.src.startsWith("data:image/jpeg") ? "jpg" : "png"}`, src: picture.src });
+  }
+  return files;
+}
+
 const children = (node: JSONContent) => node.content ?? [];
 
 // Markdown ------------------------------------------------------------------
 
 /** Characters that Markdown would take for marks. */
-const plain = (text: string) => text.replace(/([\\`*_<>$]|\[(?=\[)|\](?=\())/g, "\\$1").replace(/^(\s*)([#+-]|\d+\.)(?=\s)/, "$1\\$2");
+const plain = (text: string) => text.replace(/([\\`*_<>$~]|\[(?=\[)|\](?=\())/g, "\\$1").replace(/^(\s*)([#+-]|\d+\.)(?=\s)/, "$1\\$2");
 
-export function toMarkdown(source: NotebookExport): string {
+interface MarkdownOptions {
+  /** Link each citation to its work. Left out where the text is read or pasted without them. */
+  links?: boolean;
+  /** Where the pictures are, by `figureKey` and `imageKey`. */
+  images?: ReadonlyMap<string, { path: string }>;
+}
+
+export function toMarkdown(source: NotebookExport, { links = false, images }: MarkdownOptions = {}): string {
   const line = (node: JSONContent): string =>
     children(node)
       .map((child) => {
@@ -52,7 +102,12 @@ export function toMarkdown(source: NotebookExport): string {
         return line(child);
       })
       .join("");
-  const cite = (cited: AnyCited) => plain(textOf(citedHtml(source, cited)));
+  const cite = (cited: AnyCited) => {
+    const words = plain(textOf(citedHtml(source, cited)));
+    const address = links && words && addressOf(source, cited);
+    // Brackets of a numbered citation are escaped, or Obsidian would read [[1]] as a link to a note.
+    return address ? `[${words.replace(/\\?([[\]])/g, "\\$1")}](${markdownAddress(address)})` : words;
+  };
   const block = (node: JSONContent): string => {
     switch (node.type) {
       case "heading":
@@ -61,11 +116,18 @@ export function toMarkdown(source: NotebookExport): string {
         return prefixed(blocks(children(node)), "> ");
       case "passage": {
         const attrs = node.attrs as PassageAttrs;
-        return `> ${plain(attrs.quote)} ${cite(passageCite(attrs))}`;
+        return `> ${plain(quoted(attrs.quote))} ${cite(passageCite(attrs))}`;
       }
       case "figure": {
         const attrs = node.attrs as FigureAttrs;
-        return `*${plain(captionOf(attrs) || `Page ${attrs.page}`)}* ${cite(figureCite(attrs))}`;
+        const picture = images?.get(figureKey(attrs));
+        const image = picture ? `![${pictureName(attrs.label || `Page ${attrs.page}`)}](${picture.path})\n\n` : "";
+        return `${image}*${plain(captionOf(attrs) || `Page ${attrs.page}`)}* ${cite(figureCite(attrs))}`;
+      }
+      case "image": {
+        const attrs = node.attrs as ImageAttrs;
+        const picture = images?.get(imageKey(attrs));
+        return [picture && `![${pictureName(attrs.alt || attrs.caption)}](${picture.path})`, attrs.caption.trim() && `*${plain(attrs.caption.trim())}*`].filter(Boolean).join("\n\n");
       }
       case "bulletList":
         return children(node).map((item) => listItem(item, "- ")).join("\n");
@@ -74,11 +136,13 @@ export function toMarkdown(source: NotebookExport): string {
       case "codeBlock":
         return `\`\`\`${(node.attrs?.language as string) ?? ""}\n${children(node).map((child) => child.text ?? "").join("")}\n\`\`\``;
       case "blockMath":
-        return `$$\n${node.attrs?.latex as string}\n$$`;
+        return `$$\n${String(node.attrs?.latex ?? "").trim().replace(/\n\s*\n/g, "\n")}\n$$`;
       case "horizontalRule":
         return "---";
-      case "table":
-        return table(node);
+      case "table": {
+        const caption = tableCaption(node);
+        return [caption && `*${plain(caption)}*`, table(node)].filter(Boolean).join("\n\n");
+      }
       default:
         return line(node);
     }
@@ -88,15 +152,29 @@ export function toMarkdown(source: NotebookExport): string {
     const text = blocks(children(item)).replace(/\n\n(?=\s*(?:- |\d+\. ))/g, "\n");
     return mark + text.replace(/\n(?!\n)/g, `\n${" ".repeat(mark.length)}`);
   };
+  /** A row is one line, so what is in a cell is too. */
+  const inCell = (node: JSONContent): string => {
+    if (node.type === "blockMath") return `$${String(node.attrs?.latex ?? "").replace(/\s+/g, " ").trim()}$`;
+    if (!/^(?:passage|figure|image|bulletList|orderedList)$/.test(node.type ?? "")) return line(node);
+    return block(node).replace(/^> /gm, "").replace(/\s*\n\s*/g, " ");
+  };
   const table = (node: JSONContent) => {
-    const rows = children(node).map((row) => children(row).map((cell) => children(cell).map(line).join(" ").replace(/\|/g, "\\|") || " "));
-    if (!rows.length) return "";
-    const [head, ...rest] = rows.map((cells) => `| ${cells.join(" | ")} |`);
-    return [head, `|${rows[0].map(() => " --- |").join("")}`, ...rest].join("\n");
+    const grid = tableGrid(node);
+    const columns = Math.max(0, ...grid.map((row) => row.length));
+    if (!columns) return "";
+    const words = (cell: JSONContent) => children(cell).map(inCell).join(" ").replace(/\|/g, "\\|") || " ";
+    const [head, ...rest] = grid.map((row) => {
+      const places = Array.from({ length: columns }, (_, index) => row[index]);
+      return `| ${places.map((place) => (place && !place.across && !place.down ? words(place.cell) : " ")).join(" | ")} |`;
+    });
+    return [head, `|${" --- |".repeat(columns)}`, ...rest].join("\n");
   };
   const references = source.cites.references.map(({ label, text }) => (label ? `${label} ${text}` : text));
-  return `${[`# ${plain(source.title)}`, blocks(children(source.doc)), references.length ? `## References\n\n${references.map(plain).join("\n\n")}` : ""].filter(Boolean).join("\n\n")}\n`;
+  return `${[source.title && `# ${plain(source.title)}`, blocks(children(source.doc)), references.length ? `## References\n\n${references.map(plain).join("\n\n")}` : ""].filter(Boolean).join("\n\n")}\n`;
 }
+
+const pictureName = (words: string) => words.replace(/[[\]\s]+/g, " ").trim();
+const markdownAddress = (address: string) => address.replace(/[()<>\s]/g, (char) => `%${char.charCodeAt(0).toString(16)}`);
 
 const prefixed = (text: string, mark: string) => text.split("\n").map((each) => (mark + each).trimEnd()).join("\n");
 
@@ -110,15 +188,24 @@ function marked({ text = "", marks = [] }: JSONContent): string {
   if (names.has("bold")) out = `**${out}**`;
   if (names.has("italic")) out = `*${out}*`;
   if (names.has("strike")) out = `~~${out}~~`;
+  // Markdown has no marks for these, and its readers take the HTML.
+  if (names.has("superscript")) out = `<sup>${out}</sup>`;
+  if (names.has("subscript")) out = `<sub>${out}</sub>`;
   const href = marks.find((mark) => mark.type === "link")?.attrs?.href as string | undefined;
   return before + (href ? `[${out}](${href})` : out) + after;
 }
 
 // Rich text -----------------------------------------------------------------
 
-const MARKS: Record<string, string> = { bold: "strong", italic: "em", strike: "s", code: "code", underline: "u" };
+const spans = ({ attrs }: JSONContent) =>
+  ["colspan", "rowspan"].map((name) => (Number(attrs?.[name] ?? 1) > 1 ? ` ${name}="${Number(attrs?.[name])}"` : "")).join("");
 
-export function toHtml(source: NotebookExport): string {
+const MARKS: Record<string, string> = { bold: "strong", italic: "em", strike: "s", code: "code", underline: "u", superscript: "sup", subscript: "sub" };
+/** The width of the writing on a page of Google Docs or Word, in pixels. */
+const PAGE = 600;
+
+/** `math` writes an equation as HTML. Without it its LaTeX is shown, as other editors can't draw it. */
+export function toHtml(source: NotebookExport, math?: (latex: string, display: boolean) => string): string {
   const inner = (node: JSONContent): string => children(node).map(html).join("");
   const cite = (cited: AnyCited) => {
     const address = addressOf(source, cited);
@@ -136,9 +223,9 @@ export function toHtml(source: NotebookExport): string {
       case "citation":
         return cite(node.attrs as CitationAttrs);
       case "inlineMath":
-        return `<i>${escapeHtml(node.attrs?.latex as string)}</i>`;
+        return math?.(node.attrs?.latex as string, false) ?? `<i>${escapeHtml(node.attrs?.latex as string)}</i>`;
       case "blockMath":
-        return `<p style="text-align:center"><i>${escapeHtml(node.attrs?.latex as string)}</i></p>`;
+        return math?.(node.attrs?.latex as string, true) ?? `<p style="text-align:center"><i>${escapeHtml(node.attrs?.latex as string)}</i></p>`;
       case "hardBreak":
         return "<br>";
       case "heading": {
@@ -149,13 +236,20 @@ export function toHtml(source: NotebookExport): string {
         return `<blockquote style="margin-left:36pt">${inner(node)}</blockquote>`;
       case "passage": {
         const attrs = node.attrs as PassageAttrs;
-        return `<blockquote style="margin-left:36pt"><p>${escapeHtml(attrs.quote)} ${cite(passageCite(attrs))}</p></blockquote>`;
+        return `<blockquote style="margin-left:36pt"><p>${escapeHtml(quoted(attrs.quote))} ${cite(passageCite(attrs))}</p></blockquote>`;
       }
       case "figure": {
         const attrs = node.attrs as FigureAttrs;
         const picture = source.pictures.get(figureKey(attrs));
-        const image = picture ? `<p><img src="${picture.src}" width="${Math.min(600, Math.round(picture.width * 1.35))}"></p>` : "";
-        return `${image}<p><i>${escapeHtml(captionOf(attrs))}</i> ${cite(figureCite(attrs))}</p>`;
+        const image = picture ? `<p><img src="${picture.src}" width="${pictureWidth(attrs.size, picture.width * FIGURE_SCALE, PAGE)}"></p>` : "";
+        return `<figure style="margin:0">${image}<p><i>${escapeHtml(captionOf(attrs))}</i> ${cite(figureCite(attrs))}</p></figure>`;
+      }
+      case "image": {
+        const attrs = node.attrs as ImageAttrs;
+        const picture = source.pictures.get(imageKey(attrs));
+        const image = picture ? `<p><img src="${picture.src}" alt="${escapeHtml(attrs.alt)}" width="${pictureWidth(attrs.size, picture.width, PAGE)}"></p>` : "";
+        const caption = attrs.caption.trim() ? `<p><i>${escapeHtml(attrs.caption.trim())}</i></p>` : "";
+        return image || caption ? `<figure style="margin:0">${image}${caption}</figure>` : "";
       }
       case "bulletList":
         return `<ul>${inner(node)}</ul>`;
@@ -168,13 +262,14 @@ export function toHtml(source: NotebookExport): string {
       case "horizontalRule":
         return "<hr>";
       case "table":
-        return `<table border="1" style="border-collapse:collapse">${inner(node)}</table>`;
+        // A paragraph of its own, as other editors drop a <caption>.
+        return `${tableCaption(node) ? `<p class="tableCaption"><i>${escapeHtml(tableCaption(node))}</i></p>` : ""}<table border="1" style="border-collapse:collapse">${inner(node)}</table>`;
       case "tableRow":
         return `<tr>${inner(node)}</tr>`;
       case "tableHeader":
-        return `<th>${inner(node)}</th>`;
+        return `<th${spans(node)}>${inner(node)}</th>`;
       case "tableCell":
-        return `<td>${inner(node)}</td>`;
+        return `<td${spans(node)}>${inner(node)}</td>`;
       default:
         return `<p>${inner(node)}</p>`;
     }

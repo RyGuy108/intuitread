@@ -194,6 +194,10 @@ export function entryType(paper: CitablePaper): string {
 
 export type CslItem = Record<string, unknown> & { id: string; type: string };
 
+/** Where the work itself is, so that a citation can still be followed outside the app. */
+export const workAddress = (paper: CitablePaper): string | null =>
+  paper.doi ? `https://doi.org/${paper.doi}` : (paper.published_url ?? (paper.arxiv_id ? `https://arxiv.org/abs/${paper.arxiv_id}` : paper.source_url));
+
 /** The paper as CSL-JSON, the data format every citation style reads. */
 export function toCsl(paper: CitablePaper): CslItem {
   const type = entryType(paper);
