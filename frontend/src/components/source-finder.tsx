@@ -3,13 +3,9 @@
 import { useEffect, useState } from "react";
 
 import { client, type ConnectedPassage, type Nearby } from "@/lib/api";
-import { pageLocator } from "@/lib/citation";
-import { loadFormatter } from "@/lib/citation-engine";
-import { useCitePrefs } from "@/lib/cite-prefs";
 import { authorsAndYear } from "@/lib/format";
 import { claimWords } from "@/lib/note-sources";
 import { sourceHref } from "@/lib/passage-link";
-import { wikiCitation } from "@/lib/wikilinks";
 
 import { Check, Close, Plus } from "./icons";
 import { MathText } from "./math-text";
@@ -23,10 +19,10 @@ export function SourceFinder({
 }: {
   /** The sentence as it was when the search was asked for. */
   claim: string;
-  onCite: (citation: string) => void;
+  /** Puts the citation in the writing. */
+  onCite: (passage: ConnectedPassage) => Promise<void>;
   onClose: () => void;
 }) {
-  const prefs = useCitePrefs();
   const [found, setFound] = useState<Nearby | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cited, setCited] = useState<string[]>([]);
@@ -45,15 +41,7 @@ export function SourceFinder({
   async function cite(passage: ConnectedPassage) {
     setError(null);
     try {
-      const [paper, format] = await Promise.all([client.paper(passage.paper_id), loadFormatter(prefs.style)]);
-      const page = passage.page_number;
-      const locator = page
-        ? pageLocator([page, passage.page_end ?? page], { pageRange: paper.page_range, pageCount: paper.page_count })
-        : null;
-      const styled = format.inText(paper, prefs.style, locator);
-      // A number means nothing in a note, and a footnote style writes out the whole reference.
-      const citation = /^\(\D/.test(styled) ? styled : format.inText(paper, "apa", locator);
-      onCite(wikiCitation(paper, page, citation));
+      await onCite(passage);
       setCited((now) => [...now, keyOf(passage)]);
     } catch {
       setError("The citation could not be written. Try again.");

@@ -7,7 +7,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Response, status
-from sqlalchemy import String, cast, func, or_, select, update
+from sqlalchemy import ColumnElement, String, cast, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.ai.base import Task
@@ -40,7 +40,9 @@ from app.db.models import (
     Notebook,
     NotebookPin,
     OutsideSource,
+    Paper,
 )
+from app.services.folders import family
 from app.services.link_parser import LinkKind, UnsupportedLinkError, parse_link
 from app.services.notebooks import cited_papers, excerpt_of, own_pictures, plain_text, uses_of
 from app.services.pdf_fetcher import PdfDownloadError
@@ -60,21 +62,47 @@ EMPTY = {"type": "doc", "content": [{"type": "paragraph"}]}
 @router.get("/notes", response_model=list[ReaderNoteOut])
 async def list_notes(session: SessionDep) -> list[ReaderNoteOut]:
     """Every highlight and margin note in the library, newest first."""
+    return await _notes(session)
+
+
+@router.get("/notebooks/{notebook_id}/notes", response_model=list[ReaderNoteOut])
+async def list_notebook_notes(
+    notebook_id: str, session: SessionDep, own_folder: bool = False
+) -> list[ReaderNoteOut]:
+    """The notes to write a notebook with, newest first: those of the same research, which is all
+    that is in the outermost folder around the notebook, or of its `own_folder` alone. A notebook in
+    no folder has the notes of the papers that are in none."""
+    folder_id = (await _load(session, notebook_id)).folder_id
+    if folder_id is None:
+        return await _notes(session, Paper.folder_id.is_(None))
+    if own_folder:
+        return await _notes(session, Paper.folder_id == folder_id)
+    folders = list(await session.scalars(select(Folder)))
+    return await _notes(session, Paper.folder_id.in_(family(folders, folder_id)))
+
+
+async def _notes(
+    session: SessionDep, of_papers: ColumnElement[bool] | None = None
+) -> list[ReaderNoteOut]:
     # Only the columns that are listed: the places on the page are most of a highlight.
-    highlights = await session.execute(
-        select(
-            Highlight.id,
-            Highlight.paper_id,
-            Highlight.page_number,
-            Highlight.quote,
-            Highlight.note,
-            Highlight.color,
-            Highlight.tags,
-            Highlight.created_at,
-            Highlight.updated_at,
-        )
+    marked = select(
+        Highlight.id,
+        Highlight.paper_id,
+        Highlight.page_number,
+        Highlight.quote,
+        Highlight.note,
+        Highlight.color,
+        Highlight.tags,
+        Highlight.created_at,
+        Highlight.updated_at,
     )
-    margins = await session.scalars(select(MarginNote))
+    written = select(MarginNote)
+    if of_papers is not None:
+        papers = select(Paper.id).where(of_papers)
+        marked = marked.where(Highlight.paper_id.in_(papers))
+        written = written.where(MarginNote.paper_id.in_(papers))
+    highlights = await session.execute(marked)
+    margins = await session.scalars(written)
     notes = [
         ReaderNoteOut(
             id=row.id,

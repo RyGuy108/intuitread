@@ -1,12 +1,14 @@
 "use client";
 
-import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useId, useMemo, useRef, useState } from "react";
 
-import type { ReaderNote } from "@/lib/api";
+import type { Folder, ReaderNote } from "@/lib/api";
+import { folderFamily, folderPath } from "@/lib/folder-path";
 import { authorsAndYear } from "@/lib/format";
 import { useGrowingList } from "@/lib/growing-list";
 import { noteClip, clipText, workOf, writeClip } from "@/lib/notebook-clips";
 import {
+  byFolder,
   countTags,
   filterNotes,
   keepFilter,
@@ -17,16 +19,17 @@ import {
   relevantNotes,
   sameTag,
   searchNotes,
+  within,
   type NoteFilter,
   type NotePaper,
   type Writing,
 } from "@/lib/notebook-notes";
 import { plainCitation } from "@/lib/notebook-schema";
-import { COLOR_NAMES, folders as folderStore, libraryPapers, readerNotes, tagNote, useFreshNotes, type Pins } from "@/lib/notebook-store";
+import { COLOR_NAMES, folders as folderStore, libraryPapers, tagNote, useFreshNotes, useNotebookNotes, type Pins } from "@/lib/notebook-store";
 import { readPlace, keepPlace } from "@/lib/notebook-place";
 import { loadMeanings, type WordMeanings } from "@/lib/word-meanings";
 
-import { Close, FilterIcon, PinIcon, Search } from "./icons";
+import { Close, FilterIcon, FolderIcon, PinIcon, Search } from "./icons";
 import { Markdown } from "./markdown";
 import { MathText } from "./math-text";
 import type { Place } from "./notebook-nodes";
@@ -48,9 +51,11 @@ const DATES = [
 /** Notes drawn at once. Thousands would make every key that is typed wait for them. */
 const MOST_CARDS = 150;
 
-/** Every note the reader has made, beside their writing. */
+/** The reader's notes for the research a notebook is part of, beside their writing. */
 export function NotesPanel({
   notebookId,
+  folderId,
+  onMove,
   used,
   pins,
   tab,
@@ -63,6 +68,10 @@ export function NotesPanel({
   onError,
 }: {
   notebookId: string;
+  /** The folder the notebook is in. */
+  folderId: string | null;
+  /** Choose another one. */
+  onMove: () => void;
   /** The notes that are in the notebook already. */
   used: ReadonlySet<string>;
   pins: Pins;
@@ -78,21 +87,24 @@ export function NotesPanel({
   onError: (caught: unknown) => void;
 }) {
   useFreshNotes();
-  const notes = readerNotes.use();
   const papers = libraryPapers.use();
   const folders = folderStore.use();
+  const family = useMemo(() => folderFamily(folders ?? [], folderId), [folders, folderId]);
+  const [ownOnly, setOwnOnly] = useState(() => !!readPlace(notebookId).ownFolder);
+  useEffect(() => keepPlace(notebookId, { ownFolder: ownOnly }), [notebookId, ownOnly]);
+  const notes = useNotebookNotes(notebookId, folderId, ownOnly);
+  // The notebook's own folder comes first.
+  const inUse = useMemo(() => {
+    const own = family.filter(({ id }) => id === folderId);
+    return ownOnly ? own : [...own, ...family.filter(({ id }) => id !== folderId)];
+  }, [family, folderId, ownOnly]);
   const [q, setQ] = useState(() => readPlace(notebookId).search ?? "");
   useEffect(() => keepPlace(notebookId, { search: q }), [notebookId, q]);
-  const [filter, setFilterState] = useState(() => readFilter(notebookId));
+  const [chosen, setFilterState] = useState(() => readFilter(notebookId));
   const [filtering, setFiltering] = useState(false);
   const [meanings, setMeanings] = useState<WordMeanings | null>(null);
   const [now] = useState(() => Date.now());
   const id = useId();
-  const setFilter = (change: Partial<NoteFilter>) => {
-    const next = { ...filter, ...change };
-    setFilterState(next);
-    keepFilter(notebookId, next);
-  };
 
   // Fetched once it is of use: the words themselves are found without it.
   const wants = !!q.trim() || tab === "relevant";
@@ -106,13 +118,25 @@ export function NotesPanel({
   }, [wants, meanings]);
 
   const byId = useMemo(() => new Map<string, NotePaper>((papers ?? []).map((paper) => [paper.id, paper])), [papers]);
+  const filter = useMemo(
+    () => (papers && folders ? within(chosen, byId, new Set(folderId ? inUse.map(({ id }) => id) : [null])) : chosen),
+    [chosen, papers, folders, byId, folderId, inUse],
+  );
+  const setFilter = (change: Partial<NoteFilter>) => {
+    const next = { ...filter, ...change };
+    setFilterState(next);
+    keepFilter(notebookId, next);
+  };
   const context = useMemo(() => ({ papers: byId, folders: folders ?? [], used, now }), [byId, folders, used, now]);
-  const inTab = useMemo(() => {
-    if (tab !== "pinned") return notes ?? [];
+  const pinned = useMemo(() => {
     const known = new Map((notes ?? []).map((note) => [note.id, note]));
     return pins.ids.flatMap((noteId) => known.get(noteId) ?? []);
-  }, [tab, notes, pins.ids]);
-  const filtered = useMemo(() => filterNotes(inTab, filter, context), [inTab, filter, context]);
+  }, [notes, pins.ids]);
+  const inTab = useMemo(() => (tab === "pinned" ? pinned : (notes ?? [])), [tab, pinned, notes]);
+  const filtered = useMemo(
+    () => byFolder(filterNotes(inTab, filter, context), byId, inUse.map(({ id }) => id)),
+    [inTab, filter, context, byId, inUse],
+  );
   const about = useMemo(() => (asked ? { selection: asked, paragraph: "", heading: "", question: "" } : writing), [asked, writing]);
   const found = useMemo(() => searchNotes(filtered, q, byId, meanings), [filtered, q, byId, meanings]);
   const relevant = useMemo(
@@ -120,7 +144,7 @@ export function NotesPanel({
     [tab, q, found, filtered, about, meanings],
   );
   const chips = activeChips(filter, setFilter, { byId, folders: folders ?? [] });
-  const listed = `${tab}|${q}|${JSON.stringify(filter)}`;
+  const listed = `${tab}|${q}|${ownOnly}|${JSON.stringify(filter)}`;
   const [shownFor, setMore] = useState({ listed, most: MOST_CARDS });
   const most = shownFor.listed === listed ? shownFor.most : MOST_CARDS;
   const rows = useGrowingList(Math.min(found.exact.length, most), listed);
@@ -141,7 +165,17 @@ export function NotesPanel({
     onInsert: (note) => latest.current?.onInsert(note),
     onOpen: (note) => latest.current?.onOpen(note),
   }));
-  const card = (note: ReaderNote, shared?: string[]) => (
+  const folderOf = (note: ReaderNote) => byId.get(note.paper_id)?.folder_id ?? null;
+  const inFolder = useMemo(() => {
+    const counts = new Map<string | null, number>();
+    for (const note of found.exact) {
+      const id = byId.get(note.paper_id)?.folder_id ?? null;
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    return counts;
+  }, [found, byId]);
+  // Where the folders are mixed, each note says which one it is from.
+  const card = (note: ReaderNote, shared?: string[], mixed = true) => (
     <NoteCard
       key={note.id}
       note={note}
@@ -149,12 +183,17 @@ export function NotesPanel({
       used={used.has(note.id)}
       pinned={pins.has(note.id)}
       shared={shared?.join(", ")}
+      folder={mixed && inUse.length > 1 ? inUse.find(({ id }) => id === folderOf(note))?.name : undefined}
       actions={actions}
     />
   );
 
+  const where = !folderId ? "in no folder" : ownOnly ? `in ${inUse[0]?.name ?? "this folder"}` : `in ${family[0]?.name ?? "this folder"}`;
+  const pinnedElsewhere = notes ? pins.ids.length - pinned.length : 0;
+
   return (
     <div className="nbNotes">
+      <Scope folders={folders} family={family} folderId={folderId} ownOnly={ownOnly} onOwnOnly={setOwnOnly} onMove={onMove} />
       <div className="nbSearch">
         <Search />
         <input
@@ -183,7 +222,7 @@ export function NotesPanel({
             onChange={setFilter}
             notes={notes ?? []}
             papers={byId}
-            folders={folders ?? []}
+            folders={inUse.length > 1 ? inUse : []}
             onClose={() => setFiltering(false)}
           />
         )}
@@ -209,7 +248,7 @@ export function NotesPanel({
         {TABS.map(({ id: value, label }) => (
           <button key={value} type="button" role="tab" id={`${id}-${value}`} aria-selected={tab === value} aria-controls={`${id}-list`} onClick={() => onTab(value)}>
             {label}
-            {value === "pinned" && !!pins.ids.length && <span className="foldCount">{pins.ids.length}</span>}
+            {value === "pinned" && !!pinned.length && <span className="foldCount">{pinned.length}</span>}
           </button>
         ))}
       </div>
@@ -238,7 +277,16 @@ export function NotesPanel({
                 </select>
               </div>
             )}
-            {found.exact.slice(0, rows).map((note) => card(note))}
+            {found.exact.slice(0, rows).map((note, index, all) => {
+              const from = folderOf(note);
+              const starts = inUse.length > 1 && (!index || folderOf(all[index - 1]) !== from);
+              return (
+                <Fragment key={note.id}>
+                  {starts && <FolderHead path={folderPath(family, from)} notes={inFolder.get(from) ?? 0} />}
+                  {card(note, undefined, false)}
+                </Fragment>
+              );
+            })}
             {found.exact.length > most && rows >= most && (
               <button type="button" className="button small nbMore" onClick={() => setMore({ listed, most: most + MOST_CARDS })}>
                 Show {Math.min(MOST_CARDS, found.exact.length - most)} more
@@ -246,13 +294,13 @@ export function NotesPanel({
             )}
             {!!found.close.length && <p className="nbListHead">{found.exact.length ? "Close in meaning" : "None has these words. Close in meaning:"}</p>}
             {found.close.map((note) => card(note))}
-            {!found.exact.length && !found.close.length && (
+            {!found.exact.length && !found.close.length && !(tab === "pinned" && !inTab.length && pinnedElsewhere > 0) && (
               <p className="nbEmpty">
                 {inTab.length
                   ? "No note matches."
                   : tab === "pinned"
                     ? "Notes you set aside for this notebook are kept here. Pin one with the pin on any note, here or while you read."
-                    : "Highlights and margin notes from all your papers appear here. Open a paper and select some text to make the first."}{" "}
+                    : `Highlights and margin notes on the papers ${where} appear here. Open one and select some text to make the first.`}{" "}
                 {!!chips.length && !!inTab.length && (
                   <button type="button" className="textButton" onClick={() => setFilter({ ...NO_FILTER, sort: filter.sort })}>
                     Clear the filters
@@ -260,10 +308,71 @@ export function NotesPanel({
                 )}
               </p>
             )}
+            {tab === "pinned" && pinnedElsewhere > 0 && (
+              <p className="nbEmpty">
+                {pinnedElsewhere}
+                {pinned.length ? " more" : ""} pinned {pinnedElsewhere === 1 ? "note is" : "notes are"} on papers that are not {where}.
+              </p>
+            )}
           </>
         )}
       </div>
     </div>
+  );
+}
+
+/** Which folders the notes are from, and the choice of the notebook's own one alone. */
+function Scope({
+  folders,
+  family,
+  folderId,
+  ownOnly,
+  onOwnOnly,
+  onMove,
+}: {
+  folders: Folder[] | null;
+  family: Folder[];
+  folderId: string | null;
+  ownOnly: boolean;
+  onOwnOnly: (ownOnly: boolean) => void;
+  onMove: () => void;
+}) {
+  const own = family.find(({ id }) => id === folderId);
+  // Its room is kept while the folders are on their way.
+  if (!folders || (folderId && !own)) return <div className="nbScope" />;
+  return (
+    <div className="nbScope">
+      <FolderIcon />
+      {!own ? (
+        <>
+          <span>Papers in no folder</span>
+          <button type="button" className="textButton" onClick={onMove} title="Put this notebook in a folder, to write with the notes of its papers">
+            Choose a folder
+          </button>
+        </>
+      ) : family.length > 1 ? (
+        <select aria-label="Notes from" value={ownOnly ? "own" : "all"} onChange={(event) => onOwnOnly(event.target.value === "own")}>
+          <option value="all">All of {family[0].name}</option>
+          <option value="own">Only {own.name}</option>
+        </select>
+      ) : (
+        <span>{own.name}</span>
+      )}
+    </div>
+  );
+}
+
+/** Starts the notes of one folder. The folders around it are named too, up to the outermost. */
+function FolderHead({ path, notes }: { path: Folder[]; notes: number }) {
+  const around = path.slice(1, -1);
+  const name = path.at(-1)?.name ?? "No folder";
+  return (
+    <h3 className="nbFolderHead" title={path.map((folder) => folder.name).join(" › ")}>
+      <FolderIcon />
+      {!!around.length && <span className="around">{around.map((folder) => folder.name).join(" › ")} ›</span>}
+      <span>{name}</span>
+      <span className="foldCount">{notes}</span>
+    </h3>
   );
 }
 
@@ -305,6 +414,7 @@ const NoteCard = memo(function NoteCard({
   used,
   pinned,
   shared,
+  folder,
   actions,
 }: {
   note: ReaderNote;
@@ -313,6 +423,8 @@ const NoteCard = memo(function NoteCard({
   pinned: boolean;
   /** The words it shares with what is written. */
   shared?: string;
+  /** The name of the folder its paper is in. */
+  folder?: string;
   actions: NoteActions;
 }) {
   const [whole, setWhole] = useState(false);
@@ -344,6 +456,11 @@ const NoteCard = memo(function NoteCard({
         <button type="button" className="nbSource" onClick={() => actions.onOpen(note)} title={paper ? `Open “${paper.title}” at this passage` : "Open the paper"}>
           {paper ? <MathText text={authorsAndYear(paper.authors.length ? paper.authors : [paper.title], paper.year)} /> : "Open the paper"}, p. {note.page_number}
         </button>
+        {folder && (
+          <span className="nbFrom">
+            <FolderIcon /> {folder}
+          </span>
+        )}
         {used && <span className="nbUsed">In this notebook</span>}
       </p>
       <footer>

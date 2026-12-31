@@ -1,13 +1,13 @@
 "use client";
 
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { findQuote, findQuotePart } from "@/lib/anchors";
 import type { Highlight, KnownReference, MarginNote, Rect, SharedNote } from "@/lib/api";
 import { takeFirstPage } from "@/lib/first-page";
 import { afterPagesInView, drawFirst, drawOn } from "@/lib/draw-order";
-import { dropDraft, highlightDraft, keepDraft, keepNewNote, marginDraft, newMarginDraft, readDraft, readNewNote } from "@/lib/drafts";
+import { dropDraft, highlightDraft, keepDraft, readDraft } from "@/lib/drafts";
 import { textInside, toPageRects, type Box, type TextBox } from "@/lib/geometry";
 import type { PaperObject } from "@/lib/objects";
 import type { PageSize } from "@/lib/pdf";
@@ -16,14 +16,14 @@ import { knownNote, markOf } from "@/lib/cited-passage";
 import type { LinkTarget, PageLink } from "@/lib/references";
 import { blockAt, inkBlocks, inkGrid } from "@/lib/regions";
 import type { Block } from "@/lib/structure";
-import { personColor } from "@/lib/teams";
+import { personColor, replyCount } from "@/lib/teams";
 import { enhanceTextLayer } from "@/lib/text-selection";
 import { canvasRatio } from "@/lib/zoom";
 
-import { MarginIcon, Plus } from "./icons";
+import { MarginNotes } from "./margin-notes";
 import { Markdown } from "./markdown";
 import { NoteEditor } from "./note-editor";
-import { NoteToolbar, TagEditor } from "./note-tags";
+import { NoteToolbar } from "./note-tags";
 import { PersonName, TeamNotesLinks } from "./team-notes";
 
 export type Mode = "select" | "snip";
@@ -53,6 +53,11 @@ interface PdfPageProps extends PageActions {
   /** This page's text blocks, once read; used to find a whole display equation from a click. */
   blocks?: Block[];
   showMargin: boolean;
+  /** The page being read. */
+  current: boolean;
+  /** A margin note was asked for from the keyboard, to start on this page. */
+  startsNote: boolean;
+  onNoteStarted: () => void;
   pulse: boolean;
   /** A sentence to find, flash and scroll to (from a citation). It may run on to `pageEnd`. */
   flash?: { page: number; pageEnd?: number | null; quote?: string; box?: Rect; key: number } | null;
@@ -685,13 +690,16 @@ export function PdfPage(props: PdfPageProps) {
         </span>
       </div>
       {props.showMargin && (
-        <MarginColumn
+        <MarginNotes
           paperId={props.paperId}
           pageNumber={pageNumber}
           height={height}
           cssHeight={atZoom(size.height)}
           notes={notes}
           teamNotes={props.teamNotes.filter((note) => note.y !== null)}
+          current={props.current}
+          starts={props.startsNote}
+          onStarted={props.onNoteStarted}
           onTeamNote={props.onTeamNote}
           onCreate={props.onNoteCreate}
           onUpdate={props.onNoteUpdate}
@@ -701,8 +709,6 @@ export function PdfPage(props: PdfPageProps) {
     </div>
   );
 }
-
-const replyCount = ({ replies }: SharedNote) => `${replies.length} ${replies.length === 1 ? "reply" : "replies"}`;
 
 /** What a link leads to, shown under it while the pointer rests there. */
 function LinkTip({
@@ -896,237 +902,6 @@ function HighlightTip({
 
 /** A length on the page, given in the PDF's own units, at the zoom of the moment. */
 const atZoom = (length: number) => `calc(var(--zoom) * ${length}px)`;
-
-function NoteLabel({ text = "Margin note" }: { text?: string }) {
-  return (
-    <p className="marginNoteLabel">
-      <MarginIcon />
-      {text}
-    </p>
-  );
-}
-
-function MarginColumn({
-  paperId,
-  pageNumber,
-  height,
-  cssHeight,
-  notes,
-  teamNotes,
-  onTeamNote,
-  onCreate,
-  onUpdate,
-  onDelete,
-}: {
-  paperId: string;
-  pageNumber: number;
-  height: number;
-  /** The same as CSS, which follows a pinch as it happens. */
-  cssHeight: string;
-  notes: MarginNote[];
-  /** Teammates' margin notes, to read. */
-  teamNotes: SharedNote[];
-  onTeamNote: (note: SharedNote) => void;
-  onCreate: (page: number, y: number, text: string, tags: string[]) => Promise<void>;
-  onUpdate: (note: MarginNote, text: string) => void;
-  onDelete: (note: MarginNote) => void;
-}) {
-  const newKey = newMarginDraft(paperId, pageNumber);
-  // A note typed here before a reload and never saved comes back open.
-  const [draft, setDraftState] = useState(() => readNewNote(newKey));
-  const [restored, setRestored] = useState(draft !== null);
-  const [tags, setTags] = useState<string[]>([]);
-  const saving = useRef(false);
-  const setDraft = (next: { y: number; text: string } | null) => {
-    if (next) keepNewNote(newKey, next);
-    else {
-      dropDraft(newKey);
-      setRestored(false);
-    }
-    setDraftState(next);
-  };
-  /** Once, however often Save is pressed. A note that can't be saved stays open; the reader is told. */
-  async function create() {
-    if (!draft?.text.trim() || saving.current) return;
-    saving.current = true;
-    try {
-      await onCreate(pageNumber, draft.y, draft.text, tags);
-      setDraft(null);
-      setTags([]);
-    } catch {
-      // said by the reader, and the note is still here
-    } finally {
-      saving.current = false;
-    }
-  }
-  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
-  const column = useRef<HTMLDivElement>(null);
-  // How far down the pointer is on an empty part of the margin, where a click adds a note.
-  const [pointed, setPointed] = useState<number | null>(null);
-
-  const anchors = [
-    ...notes.map((n) => ({ id: n.id, y: n.y })),
-    ...teamNotes.map((n) => ({ id: n.id, y: n.y ?? 0 })),
-    ...(draft ? [{ id: "draft", y: draft.y }] : []),
-  ].sort((a, b) => a.y - b.y);
-  const layoutKey = anchors.map((a) => `${a.id}:${a.y}`).join("|") + `|${editing?.id}|${height}`;
-
-  // Place each note beside its anchor, pushing it down only as far as needed to avoid overlap.
-  // Positions are written straight to the DOM because they depend on rendered note heights,
-  // which change whenever the column gets narrower or wider (e.g. when the side panel is resized).
-  useLayoutEffect(() => {
-    const element = column.current;
-    if (!element) return;
-    const place = () => {
-      let floor = 0;
-      const placed = Array.from(element.querySelectorAll<HTMLElement>("[data-note]")).sort(
-        (a, b) => Number(a.dataset.y) - Number(b.dataset.y),
-      );
-      for (const note of placed) {
-        const top = Math.max(Number(note.dataset.y) * element.offsetHeight, floor);
-        note.style.top = `${top}px`;
-        floor = top + note.offsetHeight + 8;
-      }
-    };
-    place();
-    const observer = new ResizeObserver(place);
-    observer.observe(element);
-    element.querySelectorAll("[data-note]").forEach((note) => observer.observe(note));
-    return () => observer.disconnect();
-  }, [layoutKey, height]);
-
-  return (
-    <div
-      ref={column}
-      className="marginColumn"
-      style={{ height: cssHeight }}
-      aria-label={`Margin notes for page ${pageNumber}`}
-      onClick={(event) => {
-        if (event.target !== event.currentTarget || draft) return;
-        const rect = event.currentTarget.getBoundingClientRect();
-        setDraft({ y: Math.min(0.98, Math.max(0, (event.clientY - rect.top) / height)), text: "" });
-      }}
-      onMouseMove={(event) => {
-        const free = event.target === event.currentTarget && !draft;
-        setPointed(free ? event.clientY - event.currentTarget.getBoundingClientRect().top : null);
-      }}
-      onMouseLeave={() => setPointed(null)}
-    >
-      <span className="marginHeading" aria-hidden>
-        <MarginIcon />
-        Margin notes
-      </span>
-      {pointed !== null && !draft && (
-        <span className="marginAdd" style={{ top: pointed }} aria-hidden>
-          <Plus />
-          Add margin note
-        </span>
-      )}
-      {notes.map((note) => (
-        <article key={note.id} data-note={note.id} data-y={note.y} className={`marginNote ${editing?.id === note.id ? "editing" : ""}`} style={{ top: note.y * height }}>
-          <NoteLabel />
-          {editing?.id === note.id ? (
-            <>
-              <NoteEditor
-                label="Edit margin note"
-                value={editing.text}
-                onChange={(text) => {
-                  setEditing({ id: note.id, text });
-                  keepDraft(marginDraft(note.id), text, note.text);
-                }}
-                autoFocus
-                rows={4}
-                onSubmit={() => {
-                  if (editing.text.trim()) onUpdate(note, editing.text);
-                  setEditing(null);
-                }}
-                onCancel={() => {
-                  dropDraft(marginDraft(note.id));
-                  setEditing(null);
-                }}
-              />
-              <div className="tipActions">
-                <button
-                  className="button small primary"
-                  onClick={() => {
-                    if (editing.text.trim()) onUpdate(note, editing.text);
-                    setEditing(null);
-                  }}
-                >
-                  Save
-                </button>
-                <button className="textButton danger" onClick={() => onDelete(note)}>
-                  Delete
-                </button>
-              </div>
-            </>
-          ) : (
-            <div
-              role="button"
-              tabIndex={0}
-              className="marginNoteBody"
-              onClick={(event) => {
-                if ((event.target as HTMLElement).closest("a")) return;
-                setEditing({ id: note.id, text: readDraft(marginDraft(note.id)) ?? note.text });
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") setEditing({ id: note.id, text: readDraft(marginDraft(note.id)) ?? note.text });
-              }}
-            >
-              <Markdown text={note.text} />
-            </div>
-          )}
-          <NoteToolbar id={note.id} kind="margin" tags={note.tags} />
-        </article>
-      ))}
-      {teamNotes.map((note) => (
-        <article
-          key={note.id}
-          data-note={note.id}
-          data-y={note.y}
-          className="marginNote teamMarginNote"
-          style={{ top: (note.y ?? 0) * height, "--person": personColor(note.user_id) } as React.CSSProperties}
-        >
-          <NoteLabel />
-          <PersonName userId={note.user_id} name={note.name} />
-          <Markdown text={note.text} />
-          <button type="button" className="textButton" onClick={() => onTeamNote(note)}>
-            {note.replies.length ? replyCount(note) : "Reply"}
-          </button>
-        </article>
-      ))}
-      {draft && (
-        <article data-note="draft" data-y={draft.y} className="marginNote draft editing" style={{ top: draft.y * height }}>
-          <NoteLabel text="New margin note" />
-          <NoteEditor
-            label="New margin note"
-            value={draft.text}
-            onChange={(text) => setDraft({ ...draft, text })}
-            autoFocus={!restored}
-            rows={4}
-            placeholder="Write a note. Markdown and [[links]] work."
-            onSubmit={() => void create()}
-            onCancel={() => setDraft(null)}
-          />
-          {restored && <p className="hint">You typed this earlier but didn’t save it.</p>}
-          <TagEditor tags={tags} onChange={setTags} />
-          <div className="tipActions">
-            <button
-              className="button small primary"
-              disabled={!draft.text.trim()}
-              onClick={() => void create()}
-            >
-              Save
-            </button>
-            <button className="button small" onClick={() => setDraft(null)}>
-              Cancel
-            </button>
-          </div>
-        </article>
-      )}
-    </div>
-  );
-}
 
 /** Which part of a quote that runs over a page break stands on this page. */
 function flashPart(flash: { page: number; pageEnd?: number | null }, page: number): "start" | "end" | null {

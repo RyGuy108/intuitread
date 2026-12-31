@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { findInserts } from "@/components/notebook-insert";
 
-import { insertBlocks, moveBlock, openSlash } from "./notebook-edit";
+import { citationNode } from "./notebook-clips";
+import { citeSentence, insertBlocks, moveBlock, openSlash, sentenceAt } from "./notebook-edit";
 import { Find, find, findIn, findNext, findState, replaceAll, replaceOne, stopFinding } from "./notebook-find";
 import { pastedPictures, sizeWithin } from "./notebook-images";
 import { outlineOf, sectionAt } from "./notebook-outline";
@@ -185,5 +186,65 @@ describe("moving a block", () => {
     expect([wordsOf(0), wordsOf(1), wordsOf(2)]).toEqual(["Two", "One", "Three"]);
     expect(moveBlock(editor, editor.state.doc.child(0).nodeSize, -1)).toBe(true);
     expect(kinds()).toEqual(["heading", "paragraph", "paragraph"]);
+  });
+});
+
+describe("finding a source for a sentence", () => {
+  const cite = (paperId: string) => citationNode({ paperId, page: 2 });
+  /** The line, with each citation as [paper]. */
+  const line = (index: number) => {
+    let words = "";
+    editor.state.doc.child(index).forEach((node) => (words += node.isText ? node.text : node.type.name === "citation" ? `[${node.attrs.paperId}]` : "|"));
+    return words;
+  };
+  const caretAfter = (words: string) => {
+    let at = 0;
+    editor.state.doc.descendants((node, pos) => {
+      const index = node.isText ? node.text!.indexOf(words) : -1;
+      if (index >= 0) at = pos + index + words.length;
+    });
+    editor.commands.setTextSelection(at);
+  };
+
+  it("takes the sentence the caret is in, across formatting and past what it cites", () => {
+    open(p(text("One came first. The "), text("second", "bold"), text(" holds "), cite("a"), text(" too. A third.")));
+    caretAfter("The ");
+    expect(sentenceAt(editor)?.text).toBe("The second holds too.");
+    caretAfter("One");
+    expect(sentenceAt(editor)?.text).toBe("One came first.");
+  });
+
+  it("takes the words selected, and nothing where there are none or in code", () => {
+    open(p(text("Readers who write remember more.")), p(), { type: "codeBlock", content: [text("let a = one")] });
+    editor.commands.setTextSelection({ from: 9, to: 18 });
+    expect(sentenceAt(editor)).toEqual({ text: "who write", end: 18 });
+    editor.commands.setTextSelection(editor.state.doc.child(0).nodeSize + 1);
+    expect(sentenceAt(editor)).toBeNull();
+    editor.commands.setTextSelection(editor.state.doc.content.size - 3);
+    expect(sentenceAt(editor)).toBeNull();
+  });
+
+  it("cites before the full stop, after what is cited there, and leaves the caret where the writer goes on", () => {
+    open(p(text("It holds. It fails.")));
+    caretAfter("It holds.");
+    editor.commands.insertContent(" Now");
+    const caret = () => editor.state.doc.textBetween(0, editor.state.selection.from, "", (node) => (node.type.name === "citation" ? "[]" : ""));
+    citeSentence(editor, cite("a"), 10);
+    expect(line(0)).toBe("It holds [a]. Now It fails.");
+    citeSentence(editor, cite("b"), 12);
+    expect(line(0)).toBe("It holds [a] [b]. Now It fails.");
+    expect(caret()).toBe("It holds [] []. Now");
+  });
+
+  it("cites at the end of a sentence that has no full stop yet", () => {
+    open(p(text("It holds")), p(text("Next.")));
+    citeSentence(editor, cite("a"), 9);
+    citeSentence(editor, cite("b"), 9);
+    expect(line(0).trim()).toBe("It holds [a] [b]");
+    expect(line(1)).toBe("Next.");
+  });
+
+  it("is in the list that opens at a slash", () => {
+    expect(findInserts("source").map((each) => each.key)).toContain("source");
   });
 });

@@ -5,7 +5,7 @@ const GROUPS = [
     keys: [
       ["explain", "E", "Explain it"],
       ["highlight", "H", "Highlight it in yellow"],
-      ["note", "A", "Highlight it and add a note"],
+      ["note", "A", "Highlight it and add a note. With nothing selected, start a margin note"],
       ["citeText", "Shift+C", "Copy or cite it"],
       ["keepText", "Shift+N", "Add it to your notebook"],
     ],

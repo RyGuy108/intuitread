@@ -8,13 +8,13 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { openFeedback } from "@/lib/feedback";
-import { client, type Notebook, type NotebookSummary } from "@/lib/api";
+import { client, type ConnectedPassage, type Notebook, type NotebookSummary } from "@/lib/api";
 import { useCitePrefs } from "@/lib/cite-prefs";
 import { folderPath } from "@/lib/folder-path";
 import { citationsIn, citedSignature, formatCitations, NO_CITATIONS, textOf, workKey, type FormattedCitations } from "@/lib/notebook-citations";
-import { noteClip, readClip, receiveClips, workOf, type Clip } from "@/lib/notebook-clips";
+import { citationNode, noteClip, readClip, receiveClips, workOf, type Clip } from "@/lib/notebook-clips";
 import { handDraft } from "@/lib/notebook-draft";
-import { insertBlocks, insertClip, takeOver, writingAt } from "@/lib/notebook-edit";
+import { citeSentence, insertBlocks, insertClip, sentenceAt, takeOver, writingAt } from "@/lib/notebook-edit";
 import { drawFigure } from "@/lib/notebook-figures";
 import { citedHtml, figureFiles, figureKey, imageKey, toHtml, toMarkdown, type NotebookExport } from "@/lib/notebook-export";
 import { Find } from "@/lib/notebook-find";
@@ -54,6 +54,7 @@ import { OutsideSourceDialog } from "./outside-source";
 import { ReferenceList } from "./reference-list";
 import { ResearchQuestion } from "./research-question";
 
+const SourceFinder = laterComponent(() => import("./source-finder").then((code) => code.SourceFinder));
 const EquationBuilder = laterComponent(() => import("./equation-builder").then((code) => code.EquationBuilder));
 
 /** Writing is still for this long before the notes that go with it are looked up. */
@@ -216,6 +217,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
   const [used, setUsed] = useState(() => usedNotes(loaded.content));
   const [math, setMath] = useState<{ latex: string; at: number | null; block: boolean } | null>(null);
   const [linking, setLinking] = useState(false);
+  /** The sentence a source is looked for, and where it ends, moved along with what is written meanwhile. */
+  const [sought, setSought] = useState<{ key: string; text: string; end: { at: number } } | "nothing" | null>(null);
   const [source, setSource] = useState<{ query: string; at: { from: number; to: number } } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; text: string } | null>(null);
   const [ending, setEnding] = useState(false);
@@ -738,7 +741,27 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
     },
   ];
   const picker = useRef<HTMLInputElement>(null);
-  const inserting = { onPicture: () => picker.current?.click(), onMath: () => setMath({ latex: "", at: null, block: false }) };
+  function stopSourcing() {
+    if (sought && sought !== "nothing") awaited.current.delete(sought.end);
+    setSought(null);
+  }
+  function findSource() {
+    const sentence = editor && sentenceAt(editor);
+    stopSourcing();
+    if (!sentence) return setSought("nothing");
+    const end = { at: sentence.end };
+    awaited.current.add(end);
+    setSought({ key: `${sentence.end} ${sentence.text}`, text: sentence.text, end });
+  }
+  async function citePassage(passage: ConnectedPassage) {
+    const paper = libraryPapers.now()?.find(({ id }) => id === passage.paper_id) ?? (await client.paper(passage.paper_id));
+    if (!editor || editor.isDestroyed || !sought || sought === "nothing") return;
+    const page = passage.page_number;
+    const pageEnd = passage.page_end && passage.page_end !== page ? passage.page_end : null;
+    citeSentence(editor, citationNode({ paperId: paper.id, page, pageEnd, quote: passage.quote, work: workOf(paper) }), sought.end.at);
+    placed.current = true;
+  }
+  const inserting = { onPicture: () => picker.current?.click(), onMath: () => setMath({ latex: "", at: null, block: false }), onSource: findSource };
   const keys = `${commandKey()}${commandKey() === "⌘" ? "" : "+"}`;
   const items: Array<MenuItem | "divider"> = [
     { label: "Find and replace", hint: `${keys}F in the writing`, icon: <FindIcon />, onSelect: () => (setPart("write"), setFinding(true)) },
@@ -796,6 +819,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
   const notesPanel = (
     <NotesPanel
       notebookId={id}
+      folderId={notebook.folder_id}
+      onMove={() => setMoving(true)}
       used={used}
       pins={pins}
       tab={tab}
@@ -962,6 +987,20 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
           <div className="nbMain">
             {editor && <Toolbar editor={editor} tools={inserting} onLink={() => setLinking(true)} onRelated={related} />}
             {editor && finding && <FindBar editor={editor} onClose={() => setFinding(false)} />}
+            {sought && (
+              <div className="nbSources" onKeyDown={(event) => event.key === "Escape" && stopSourcing()}>
+                {sought === "nothing" ? (
+                  <p className="hint" role="status">
+                    Write a sentence first, or select one, then look for its source.{" "}
+                    <button type="button" className="textButton" onClick={stopSourcing}>
+                      Close
+                    </button>
+                  </p>
+                ) : (
+                  <SourceFinder key={sought.key} claim={sought.text} onCite={citePassage} onClose={stopSourcing} />
+                )}
+              </div>
+            )}
             <div ref={scroller} className="nbScroll" onScroll={keepSoon} onMouseDown={(event) => event.target === event.currentTarget && editor && setTimeout(() => editor.commands.focus("end"), 0)}>
               {editor && <BlockHandle editor={editor} scroller={scroller} />}
               <div className="nbSheet">
@@ -1048,6 +1087,10 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
         <SelectionMenu
           {...menu}
           onRelated={() => related(menu.text)}
+          onSource={() => {
+            setMenu(null);
+            findSource();
+          }}
           onCopy={(cut) => {
             setMenu(null);
             editor?.commands.focus();
@@ -1189,6 +1232,7 @@ function SelectionMenu({
   x,
   y,
   onRelated,
+  onSource,
   onCopy,
   onCopyAs,
   onClose,
@@ -1196,6 +1240,7 @@ function SelectionMenu({
   x: number;
   y: number;
   onRelated: () => void;
+  onSource: () => void;
   onCopy: (cut: boolean) => void;
   /** For another app: `rich` is for Google Docs and Word. */
   onCopyAs: (kind: "rich" | "latex" | "markdown") => void;
@@ -1216,9 +1261,12 @@ function SelectionMenu({
     };
   }, [onClose]);
   return (
-    <div className="menuList nbContextMenu" role="menu" ref={root} style={{ left: Math.min(x, window.innerWidth - 230), top: Math.min(y, window.innerHeight - 270) }}>
+    <div className="menuList nbContextMenu" role="menu" ref={root} style={{ left: Math.min(x, window.innerWidth - 230), top: Math.min(y, window.innerHeight - 300) }}>
       <button type="button" role="menuitem" className="menuItem" onClick={onRelated}>
         <Search /> <span className="menuText">Find related thoughts</span>
+      </button>
+      <button type="button" role="menuitem" className="menuItem" onClick={onSource}>
+        <QuoteIcon /> <span className="menuText">Find a source</span>
       </button>
       <div className="menuSeparator" role="separator" />
       <button type="button" role="menuitem" className="menuItem" onClick={() => onCopy(true)}>

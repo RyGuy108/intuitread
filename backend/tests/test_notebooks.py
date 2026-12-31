@@ -124,6 +124,52 @@ def test_notes_of_every_paper_are_listed(client: TestClient, paper_id: str) -> N
     assert highlight["paper_id"] == paper_id and highlight["page_number"] == 1
 
 
+def test_a_notebook_has_the_notes_of_its_own_research(client: TestClient) -> None:
+    def folder(name: str, parent_id: str | None = None) -> str:
+        made = client.post(f"{API}/folders", json={"name": name, "parent_id": parent_id})
+        return str(made.json()["id"])
+
+    thesis = folder("Thesis")
+    chapter = folder("Chapter 2", thesis)
+    places: dict[str, str | None] = {
+        "above": thesis,
+        "own": chapter,
+        "inside": folder("Methods", folder("Reading", chapter)),
+        "beside": folder("Chapter 3", thesis),
+        "elsewhere": folder("Another project"),
+        "unfiled": None,
+    }
+    for name, folder_id in places.items():
+        paper = client.post(
+            f"{API}/papers/upload",
+            files={"file": (f"{name}.pdf", make_pdf([[name, "Some words."]]), "application/pdf")},
+            data={"allow_duplicate": "true"},
+        ).json()["id"]
+        client.patch(f"{API}/papers/{paper}", json={"folder_id": folder_id})
+        margin = {"page_number": 1, "y": 0.2, "text": name}
+        assert client.post(f"{API}/papers/{paper}/margin-notes", json=margin).status_code == 201
+        quote = {"page_number": 1, "quote": "Some words.", "note": name}
+        assert client.post(f"{API}/papers/{paper}/highlights", json=quote).status_code == 201
+
+    def notes(notebook: dict[str, Any], **params: Any) -> list[str]:
+        listed = client.get(f"{API}/notebooks/{notebook['id']}/notes", params=params).json()
+        assert {note["kind"] for note in listed} == {"margin", "highlight"}
+        return sorted({note["text"] for note in listed})
+
+    notebook = _new(client, folder_id=chapter)
+    assert notes(notebook) == ["above", "beside", "inside", "own"]
+    assert notes(notebook, own_folder=True) == ["own"]
+    loose = _new(client)
+    assert notes(loose) == notes(loose, own_folder=True) == ["unfiled"]
+    # It follows the notebook to another folder.
+    elsewhere = places["elsewhere"]
+    client.patch(f"{API}/notebooks/{notebook['id']}", json={"folder_id": elsewhere})
+    assert notes(notebook) == ["elsewhere"]
+    # What is in a notebook already is looked up among all notes.
+    assert len(client.get(f"{API}/notes").json()) == 12
+    assert client.get(f"{API}/notebooks/nowhere/notes").status_code == 404
+
+
 def test_merging_copies_moves_the_citations(client: TestClient, paper_id: str) -> None:
     pages = [["A Cover Page", "With nothing on it to cite."], *PAPER_PAGES]
     other = client.post(

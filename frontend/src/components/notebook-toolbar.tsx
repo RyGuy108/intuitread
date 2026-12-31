@@ -3,7 +3,7 @@
 import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
 
-import { ChevronDown, LinkIcon, ListIcon, NumbersIcon, RedoIcon, Search, UndoIcon } from "./icons";
+import { ChevronDown, LinkIcon, ListIcon, NumbersIcon, QuoteIcon, RedoIcon, Search, UndoIcon } from "./icons";
 import { Menu } from "./menu";
 import { INSERTS, startCiting, STYLES, type InsertTools } from "./notebook-insert";
 
@@ -132,6 +132,7 @@ export function Toolbar({ editor, tools, onLink, onRelated }: ToolbarProps) {
         items={INSERTS.map((each) => ({ label: each.label, hint: each.hint, icon: each.icon, onSelect: () => each.run(editor, tools) }))}
       />
       {button("Cite a source", <b className="nbLetter">@</b>, undefined, () => startCiting(editor), "Cite a paper, figure or outside source. You can also type @.")}
+      {button("Find a source", <QuoteIcon />, undefined, tools.onSource, "Find a passage in your papers to cite for the sentence you select, or the one you are in")}
       {now.table && (
         <Menu
           label="Table"

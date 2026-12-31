@@ -48,6 +48,22 @@ export interface NoteContext {
 const fold = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 export const sameTag = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
+/** The notes folder by folder, in the order of `folders`, and within each as they were. */
+export function byFolder(notes: ReaderNote[], papers: NoteContext["papers"], folders: readonly string[]): ReaderNote[] {
+  const rank = new Map(folders.map((id, index) => [id, index]));
+  const at = (note: ReaderNote) => rank.get(papers.get(note.paper_id)?.folder_id ?? "") ?? folders.length;
+  return [...notes].sort((a, b) => at(a) - at(b));
+}
+
+/** A filter without the papers and folders that are not among `folders`: nothing of theirs is listed. */
+export function within(filter: NoteFilter, papers: NoteContext["papers"], folders: ReadonlySet<string | null>): NoteFilter {
+  return {
+    ...filter,
+    papers: filter.papers.filter((id) => papers.has(id) && folders.has(papers.get(id)!.folder_id)),
+    folders: filter.folders.filter((id) => folders.has(id)),
+  };
+}
+
 /** A folder and everything under it. */
 export function folderTree(id: string, folders: NoteContext["folders"]): Set<string> {
   const inside = new Set([id]);

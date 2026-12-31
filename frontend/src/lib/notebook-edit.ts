@@ -4,6 +4,7 @@ import { NodeSelection, Selection } from "@tiptap/pm/state";
 import { dropPoint } from "@tiptap/pm/transform";
 
 import { clipNodes, type Clip } from "./notebook-clips";
+import { claimAt } from "./note-sources";
 import type { Writing } from "./notebook-notes";
 
 type Papers = ReadonlyArray<{ id: string; title: string }>;
@@ -64,7 +65,7 @@ export function takeOver(editor: Editor, content: JSONContent): void {
 }
 
 /** Something within a line, with a space on each side where there is none. */
-export function insertInline(editor: Editor, nodes: JSONContent[], from: number, to = from): void {
+export function insertInline(editor: Editor, nodes: JSONContent[], from: number, to = from, { stay = false } = {}): void {
   const { doc } = editor.state;
   const $from = doc.resolve(from);
   const before = $from.parent.isTextblock ? doc.textBetween($from.start(), from, "\n", "\ufffc").at(-1) : undefined;
@@ -72,11 +73,15 @@ export function insertInline(editor: Editor, nodes: JSONContent[], from: number,
   editor
     .chain()
     .focus()
-    .insertContentAt({ from, to }, [
-      ...(before && !/[\s(“"‘]/.test(before) ? [{ type: "text", text: " " }] : []),
-      ...nodes,
-      ...(!after || /[\p{L}\p{N}\ufffc]/u.test(after) ? [{ type: "text", text: " " }] : []),
-    ])
+    .insertContentAt(
+      { from, to },
+      [
+        ...(before && !/[\s(“"‘]/.test(before) ? [{ type: "text", text: " " }] : []),
+        ...nodes,
+        ...(!after || /[\p{L}\p{N}\ufffc]/u.test(after) ? [{ type: "text", text: " " }] : []),
+      ],
+      { updateSelection: !stay },
+    )
     .run();
 }
 
@@ -93,6 +98,34 @@ export function writingAt(editor: Editor): Omit<Writing, "question"> {
   // On an empty line the paragraph before it is what the writer has in mind.
   const before = paragraph.trim() || $from.depth === 0 ? "" : (doc.childBefore($from.before(1)).node?.textContent ?? "");
   return { selection: doc.textBetween(from, to, " ", " ").trim(), paragraph: paragraph.trim() || before, heading };
+}
+
+/** What is selected, or else the sentence at the caret, to find a source for, and where that ends. */
+export function sentenceAt(editor: Editor): { text: string; end: number } | null {
+  const { doc, selection } = editor.state;
+  const { from, to, $from, $to } = selection;
+  if (!$to.parent.isTextblock || $to.parent.type.name === "codeBlock") return null;
+  const start = $to.start();
+  // One character for each place in the line, so that the two count alike.
+  const line = doc.textBetween(start, $to.end(), "\n", (node) => (node.type.name === "hardBreak" ? "\n" : "\ufffc"));
+  const claim = claimAt(line, $from.sameParent($to) ? from - start : 0, to - start);
+  if (!claim) return null;
+  const said = $from.sameParent($to) ? claim.text : doc.textBetween(from, to, " ", " ");
+  return { text: said.replace(/\ufffc/g, " ").replace(/\s+/g, " ").trim(), end: start + claim.end };
+}
+
+/** Cites a work for the sentence that ends at `end`: before its full stop, after what it cites already.
+ * The caret stays, so that the writer goes on where they were. */
+export function citeSentence(editor: Editor, citation: JSONContent, end: number): void {
+  const { doc } = editor.state;
+  const $end = doc.resolve(Math.min(end, doc.content.size));
+  if (!$end.parent.isTextblock) return insertInline(editor, [citation], editor.state.selection.to);
+  const cited = (node: { type: { name: string } }) => (node.type.name === "citation" ? "\ufffc" : "\ufffd");
+  const before = doc.textBetween($end.start(), $end.pos, "\n", cited);
+  const at = $end.pos - /[.!?,;:]*$/.exec(before)![0].length;
+  const after = doc.textBetween(at, $end.end(), "\n", cited);
+  const place = at + /^(?:\s*\ufffc)*/.exec(after)![0].length;
+  insertInline(editor, [citation], place, place, { stay: true });
 }
 
 export interface OpenCite {

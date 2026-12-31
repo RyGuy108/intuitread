@@ -95,7 +95,7 @@ export function BlockHandle({ editor, scroller }: { editor: Editor; scroller: Re
                     icon: style.icon,
                     onSelect: () => {
                       select();
-                      style.run(editor, { onMath: () => undefined, onPicture: () => undefined });
+                      style.run(editor, { onMath: () => undefined, onPicture: () => undefined, onSource: () => undefined });
                     },
                   })),
                   "divider" as const,

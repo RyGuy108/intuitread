@@ -2,11 +2,15 @@
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { client, type ConnectedPassage } from "@/lib/api";
+import { pageLocator } from "@/lib/citation";
+import { loadFormatter } from "@/lib/citation-engine";
+import { useCitePrefs } from "@/lib/cite-prefs";
 import { isComposing } from "@/lib/composing";
 import { laterComponent } from "@/lib/later";
 import { claimAt, insertCitation, type NoteClaim } from "@/lib/note-sources";
 import { usePaperTitles } from "@/lib/paper-titles";
-import { openWikiQuery } from "@/lib/wikilinks";
+import { openWikiQuery, wikiCitation } from "@/lib/wikilinks";
 
 import { ListIcon, QuoteIcon } from "./icons";
 
@@ -39,6 +43,7 @@ export function NoteEditor({
   sources = true,
 }: NoteEditorProps) {
   const papers = usePaperTitles();
+  const prefs = useCitePrefs();
   const ref = useRef<HTMLTextAreaElement>(null);
   const [caret, setCaret] = useState(0);
   const [active, setActive] = useState(0);
@@ -137,12 +142,24 @@ export function NoteEditor({
     setSought(claim ? { asked: claim.text, claim } : null);
   }
 
-  function cite(citation: string) {
-    if (!sought) return;
-    const next = insertCitation(value, sought.claim, citation);
+  async function cite(passage: ConnectedPassage) {
+    const [paper, format] = await Promise.all([client.paper(passage.paper_id), loadFormatter(prefs.style)]);
+    const page = passage.page_number;
+    const locator = page ? pageLocator([page, passage.page_end ?? page], { pageRange: paper.page_range, pageCount: paper.page_count }) : null;
+    const styled = format.inText(paper, prefs.style, locator);
+    // A number means nothing in a note, and a footnote style writes out the whole reference.
+    const citation = /^\(\D/.test(styled) ? styled : format.inText(paper, "apa", locator);
+    // What was written while it was fetched stays.
+    const now = latest.current;
+    if (!now.sought) return;
+    const next = insertCitation(now.value, now.sought.claim, wikiCitation(paper, page, citation));
     onChange(next.value);
-    setSought({ ...sought, claim: next.claim });
+    setSought({ ...now.sought, claim: next.claim });
   }
+  const latest = useRef({ value, sought });
+  useEffect(() => {
+    latest.current = { value, sought };
+  });
 
   // Selected "$...$" text opens in the builder so it can be edited.
   const selectedMath = (() => {
@@ -242,12 +259,13 @@ export function NoteEditor({
           className="toolButton"
           onMouseDown={(event) => event.preventDefault()}
           onClick={openEquation}
+          aria-label="Equation"
           title="Insert an equation (Ctrl+Shift+E)"
         >
           <span aria-hidden="true" className="sigma">
             ∑
           </span>
-          Equation
+          <span className="toolLabel">Equation</span>
         </button>
         {sources && (
           <button

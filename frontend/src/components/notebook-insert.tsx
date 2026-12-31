@@ -13,6 +13,8 @@ import { LineIcon, CodeIcon, ListIcon, NumbersIcon, PictureIcon, QuoteIcon, Tabl
 export interface InsertTools {
   onPicture: () => void;
   onMath: () => void;
+  /** Looks for a source for the sentence at the caret. */
+  onSource: () => void;
 }
 
 export interface Insert {
@@ -59,7 +61,15 @@ export function startCiting(editor: Editor): void {
 }
 
 const CITE: Insert = { key: "cite", label: "Cite a source", hint: "A paper, a figure in it, or an outside source", icon: letter("@"), words: "reference citation paper figure", run: startCiting };
-const ALL = [...STYLES, ...INSERTS, CITE];
+const SOURCE: Insert = {
+  key: "source",
+  label: "Find a source",
+  hint: "In your papers, for the sentence before it",
+  icon: <QuoteIcon />,
+  words: "evidence passage support citation",
+  run: (_editor, { onSource }) => onSource(),
+};
+const ALL = [...STYLES, ...INSERTS, CITE, SOURCE];
 
 /** Those whose name has every word, or that go by one of them. */
 export function findInserts(query: string): Insert[] {
