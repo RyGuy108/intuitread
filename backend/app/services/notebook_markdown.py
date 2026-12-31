@@ -15,7 +15,9 @@ from uuid import uuid4
 
 from app.db.models import Notebook
 from app.services.markdown_export import FORMATTING, STARTS_BLOCK, NoteItem, as_written, paper_url
-from app.services.notebooks import Node, attrs_of, children_of, plain_text
+from app.services.notebooks import Node, plain_text
+from app.services.notebooks import _attrs as attrs_of
+from app.services.notebooks import _children as children_of
 
 # Lists in lists in quotes: far more than anyone writes, and fewer than Python can follow.
 _DEEPEST = 40

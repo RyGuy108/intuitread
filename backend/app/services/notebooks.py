@@ -18,14 +18,14 @@ _INLINE = {"text", "citation", "inlineMath", "hardBreak"}
 Node = dict[str, Any]
 
 
-def children_of(node: Node) -> list[Node]:
+def _children(node: Node) -> list[Node]:
     inside = node.get("content")
     return (
         [child for child in inside if isinstance(child, dict)] if isinstance(inside, list) else []
     )
 
 
-def attrs_of(node: Node) -> dict[str, Any]:
+def _attrs(node: Node) -> dict[str, Any]:
     attrs = node.get("attrs")
     return attrs if isinstance(attrs, dict) else {}
 
@@ -36,7 +36,7 @@ def _nodes(document: Node) -> Iterator[Node]:
     while waiting:
         node = waiting.pop()
         yield node
-        waiting.extend(reversed(children_of(node)))
+        waiting.extend(reversed(_children(node)))
 
 
 def plain_text(document: Node) -> str:
@@ -49,7 +49,7 @@ def plain_text(document: Node) -> str:
         if kind == "text":
             parts.append(str(node.get("text", "")))
         elif kind == "passage":
-            parts.append(str(attrs_of(node).get("quote", "")))
+            parts.append(str(_attrs(node).get("quote", "")))
         elif kind == "hardBreak":
             parts.append(" ")
     return " ".join("".join(parts).split())
@@ -72,7 +72,7 @@ def excerpt_of(text: str) -> str:
 
 
 def cited_papers(document: Node) -> set[str]:
-    return {str(paper) for node in _nodes(document) if (paper := attrs_of(node).get("paperId"))}
+    return {str(paper) for node in _nodes(document) if (paper := _attrs(node).get("paperId"))}
 
 
 SOURCES = {"passage", "figure", "citation"}
@@ -171,7 +171,7 @@ def with_attrs(document: Node, change: Callable[[dict[str, Any]], dict[str, Any]
             node["content"] = [
                 dict(child) if isinstance(child, dict) else child for child in node["content"]
             ]
-            waiting.extend(children_of(node))
+            waiting.extend(_children(node))
     return root
 
 
@@ -200,7 +200,7 @@ def written(document: Node, numbers: Mapping[str, int]) -> list[str]:
             blocks.append(mark + text)
 
     for node in _nodes(document):
-        kind, attrs = node.get("type"), attrs_of(node)
+        kind, attrs = node.get("type"), _attrs(node)
         if kind == "text":
             add(str(node.get("text", "")))
         elif kind == "citation":
