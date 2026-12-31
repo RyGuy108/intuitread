@@ -221,6 +221,45 @@ test("a paper popped out has a window of its own, which comes back where it was"
   await expect(zoom(desk.app.windows().find((each) => !popped().includes(each))!)).toHaveText(larger);
 });
 
+test("a notebook is written in its own window, beside a paper", async () => {
+  test.setTimeout(150_000);
+  await desk.open([desk.file("paper.pdf", PAPER)]);
+  await desk.page.waitForURL(/\/papers\/[0-9a-f]{32}$/);
+  await skipTour();
+  const paper = desk.page.url();
+  const alone = () => desk.app.windows().find((each) => /\/notebooks\/.*window=1/.test(each.url()));
+  await desk.page.evaluate(() => (window.location.href = "/?view=notebooks"));
+  await desk.page.waitForURL(/view=notebooks/);
+  const skip = desk.page.getByRole("button", { name: "Skip" });
+  await desk.page.getByRole("button", { name: "New notebook" }).or(skip).first().waitFor();
+  if (await skip.isVisible()) await skip.click();
+  await desk.page.getByRole("button", { name: "New notebook" }).click();
+  await desk.page.getByRole("button", { name: "Open in its own window" }).click();
+  await expect.poll(alone).toBeTruthy();
+  const notebook = alone()!;
+  const writing = notebook.getByRole("textbox", { name: "Notebook", exact: true });
+  await writing.click();
+  await notebook.keyboard.type("What long inputs cost.");
+
+  // A passage goes from the paper's window into the notebook's.
+  await desk.page.evaluate((url) => (window.location.href = url), paper);
+  await desk.page.waitForURL(paper);
+  await desk.page.locator(".textLayer").getByText("reduces memory use").first().click({ clickCount: 3 });
+  await desk.page.getByRole("button", { name: "Add to notebook" }).first().click();
+  await expect(writing).toContainText("reduces memory use");
+  await expect(writing).toContainText("What long inputs cost.");
+  await notebook.bringToFront();
+  await writing.press("ControlOrMeta+End");
+  await notebook.keyboard.type("Written last.");
+  // Closed at once, before the page saves by itself.
+  await desk.quit();
+
+  await desk.open();
+  await expect.poll(alone).toBeTruthy();
+  const again = alone()!.getByRole("textbox", { name: "Notebook", exact: true });
+  for (const words of ["What long inputs cost.", "reduces memory use", "Written last."]) await expect(again).toContainText(words);
+});
+
 test("a figure is previewed, a journal's style is fetched, and a paper is matched to its code", async () => {
   test.setTimeout(180_000);
   const figure = "0.8 0.1 0.1 rg 120 430 370 240 re f\nBT /F1 10 Tf 120 400 Td (Figure 1: Memory use falls as attention gets sparser.) Tj ET";

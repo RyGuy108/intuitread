@@ -13,7 +13,7 @@ import { folderPath } from "@/lib/folder-path";
 import { citationsIn, citedSignature, formatCitations, NO_CITATIONS, workKey, type FormattedCitations } from "@/lib/notebook-citations";
 import { noteClip, readClip, receiveClips, workOf, type Clip } from "@/lib/notebook-clips";
 import { handDraft } from "@/lib/notebook-draft";
-import { insertClip, writingAt } from "@/lib/notebook-edit";
+import { insertClip, takeOver, writingAt } from "@/lib/notebook-edit";
 import { drawFigure } from "@/lib/notebook-figures";
 import { figureKey, toHtml, toMarkdown, type NotebookExport } from "@/lib/notebook-export";
 import { NOTHING_WRITTEN, type Writing } from "@/lib/notebook-notes";
@@ -21,8 +21,11 @@ import { forgetPlace, keepPlace, readPlace, scrollPlace, scrollToPlace, type Not
 import { countWords, eachNode, notebookSchema, usedNotes, type FigureAttrs } from "@/lib/notebook-schema";
 import { forgetWriting, lastSave, NotebookSaver, unsavedWriting, type SaveStatus } from "@/lib/notebook-saver";
 import { changeNotebook, folders as folderStore, libraryPapers, notebooks, outsideSources, setCurrentNotebook, usePins, useWorks } from "@/lib/notebook-store";
+import { followWriting, showNotebook } from "@/lib/notebook-windows";
+import { notebookPassageHref } from "@/lib/passage-link";
 import { folderQuestion } from "@/lib/research-topic";
 import { fileName, saveFile } from "@/lib/save-file";
+import { isAlone, leaveTo } from "@/lib/windows";
 import { useFormatter, useCopy, StyleSelect } from "./cite-tools";
 import { Dialog } from "./dialog";
 import { Copy, Download, FolderIcon, LinkIcon, ListIcon, More, NumbersIcon, QuoteIcon, Search, TableIcon, Trash } from "./icons";
@@ -30,6 +33,7 @@ import { laterComponent } from "@/lib/later";
 import { Menu, type MenuItem } from "./menu";
 import { CiteMenu } from "./notebook-cite-menu";
 import { CitationWithView, FigureWithView, NotebookProvider, PassageWithView, type Place } from "./notebook-nodes";
+import { ListChat, type AskedFrom } from "./list-chat";
 import { NotesPanel, type NotesTab } from "./notebook-notes";
 import { ReferencesPanel } from "./notebook-references";
 import { OutsideSourceDialog } from "./outside-source";
@@ -39,8 +43,27 @@ const EquationBuilder = laterComponent(() => import("./equation-builder").then((
 
 /** Writing is still for this long before the notes that go with it are looked up. */
 const PAUSE_MS = 1200;
+/** Characters of a selection or paragraph that go with a question. */
+const MOST_ASKED = 8000;
 
-export type NotebookPart = "write" | "notes" | "references";
+const NO_PAPERS: [] = [];
+const WRITING_STARTERS = [
+  "What in my notes and papers bears on this paragraph?",
+  "What have I not considered here?",
+  "Which claims in this notebook have no source yet?",
+  "Where do my papers disagree on this?",
+];
+const QUESTION_STARTERS = [
+  "What have I noted so far on my research question?",
+  "Where do my papers disagree on my research question?",
+  "What does my research question still leave open?",
+];
+const BLANK_STARTERS = ["Which of my papers disagree with each other, and on what?", "Which of my notes have to do with one another?"];
+
+export type NotebookPart = "write" | Beside;
+type Beside = "notes" | "references" | "ask";
+
+const BESIDE: Record<Beside, string> = { notes: "Notes", references: "References", ask: "Ask" };
 
 interface Loaded {
   notebook: Notebook;
@@ -125,14 +148,22 @@ interface EditorProps {
   onOpen: (place: Place) => void;
   /** Above everything: the way back, or the choice of notebook. */
   lead: React.ReactNode;
+  /** Beside the options, for what can be done with the page or panel itself. */
+  tools?: React.ReactNode;
+  /** Kept, but not on screen. */
+  away?: boolean;
+  /** After the notebook is deleted. */
+  onDeleted?: () => void;
   /** After the notebook is deleted, or was not found. */
   onGone?: () => void;
   /** The folder of the paper beside it, whose question the reader shows already. */
   readingFolder?: string | null;
 }
 
-function LoadedNotebook({ loaded, layout, onOpen, lead, onGone, readingFolder, onReload }: Omit<EditorProps, "id"> & { loaded: Loaded; onReload: () => void }) {
+function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onDeleted, onGone, readingFolder, onReload }: Omit<EditorProps, "id"> & { loaded: Loaded; onReload: () => void }) {
   const router = useRouter();
+  /** To another page, which a notebook in its own window leaves to another window. */
+  const go = useCallback((href: string) => void (leaveTo(href) || router.push(href)), [router]);
   const { id } = loaded.notebook;
   const [notebook, setNotebook] = useState<NotebookSummary>(loaded.notebook);
   const [title, setTitle] = useState(loaded.notebook.title);
@@ -143,7 +174,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, onGone, readingFolder, o
   // Everything opens as it was left in this browser.
   const [left] = useState(() => readPlace(id));
   const [part, setPart] = useState<NotebookPart>(left.part ?? "write");
-  const [side, setSide] = useState<"notes" | "references">(left.side ?? "notes");
+  const [side, setSide] = useState<Beside>(left.side ?? "notes");
   const [tab, setTab] = useState<NotesTab>(left.tab ?? "all");
   useEffect(() => keepPlace(id, layout === "pane" ? { part, tab } : { side, tab }), [id, layout, part, side, tab]);
   const [asked, setAsked] = useState<string | null>(null);
@@ -179,6 +210,13 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, onGone, readingFolder, o
   const pause = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [sig, setSig] = useState(() => ({ text: citedSignature(loaded.content), doc: loaded.content }));
   const read = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const readAgain = useCallback((doc: JSONContent) => {
+    setUsed(usedNotes(doc));
+    setWords(countWords(doc));
+    const text = citedSignature(doc);
+    setSig((now) => (now.text === text ? now : { text, doc }));
+  }, []);
 
   const editorRef = useRef<Editor | null>(null);
   const placed = useRef(false);
@@ -244,13 +282,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, onGone, readingFolder, o
     onUpdate: ({ editor }) => {
       saver.change(() => editor.getJSON());
       if (read.current) clearTimeout(read.current);
-      read.current = setTimeout(() => {
-        const doc = editor.getJSON();
-        setUsed(usedNotes(doc));
-        setWords(countWords(doc));
-        const text = citedSignature(doc);
-        setSig((now) => (now.text === text ? now : { text, doc }));
-      }, 150);
+      read.current = setTimeout(() => readAgain(editor.getJSON()), 150);
     },
     onTransaction: ({ editor, transaction }) => {
       if (!transaction.docChanged && !transaction.selectionSet) return;
@@ -332,8 +364,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, onGone, readingFolder, o
       const now = editorRef.current;
       if (!now) return;
       setPart("write");
-      // The writing has to be on screen to be scrolled to.
-      requestAnimationFrame(() => {
+      // The writing has to be on screen to be scrolled to. Behind other windows, nothing is drawn.
+      (document.hidden ? setTimeout : requestAnimationFrame)(() => {
         // Before the writer has put the caret anywhere, new things go to the end.
         if (!placed.current) now.commands.setTextSelection(now.state.doc.content.size);
         placed.current = true;
@@ -343,6 +375,57 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, onGone, readingFolder, o
     [],
   );
   useEffect(() => (editor ? receiveClips(insert) : undefined), [editor, insert]);
+  useEffect(() => (editor && !away ? showNotebook(id, insert) : undefined), [editor, away, id, insert]);
+
+  // The same notebook in another window: what is saved there shows here too.
+  useEffect(() => {
+    if (!editor) return;
+    let stopped = false;
+    const stop = followWriting(id, saver.at, () => {
+      if (saver.behind) return; // both were written in: the save finds out
+      void client.notebook(id).then((fresh) => {
+        if (stopped || saver.behind || fresh.revision <= saver.at) return;
+        takeOver(editor, fresh.content as JSONContent);
+        saver.follow(fresh.revision);
+        readAgain(editor.getJSON());
+        setNotebook(fresh);
+        setTitle(fresh.title);
+      }, () => undefined);
+    });
+    return () => {
+      stopped = true;
+      stop();
+    };
+  }, [editor, id, saver, readAgain]);
+
+  const asking = useMemo<AskedFrom>(
+    () => ({
+      writing: async () => {
+        await saver.flush();
+        const now = editorRef.current;
+        if (!now || !placed.current) return { selection: "", paragraph: "" };
+        const { selection, paragraph } = writingAt(now);
+        return { selection: selection.slice(0, MOST_ASKED), paragraph: paragraph.slice(0, MOST_ASKED) };
+      },
+      onOpen,
+      hrefOf: (place) => notebookPassageHref(place, id),
+      onNotebook: (other) => (layout === "page" ? go(`/notebooks/${other}`) : setCurrentNotebook(other)),
+      onInsert: (source, paper) =>
+        insert({
+          type: "passage",
+          paperId: source.paper_id,
+          page: source.page_number ?? 1,
+          pageEnd: source.page_end,
+          quote: source.quote,
+          color: null,
+          noteId: null,
+          noteKind: null,
+          note: source.note,
+          work: workOf(paper as Parameters<typeof workOf>[0]),
+        }),
+    }),
+    [id, saver, onOpen, layout, go, insert],
+  );
 
   const cites = useMemo<FormattedCitations>(() => {
     if (!format) return NO_CITATIONS;
@@ -417,12 +500,12 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, onGone, readingFolder, o
     const what = await exported(false);
     await saver.flush();
     try {
-      handDraft({ title: title.trim(), text: toMarkdown(what), folder_id: notebook.folder_id });
+      handDraft({ title: title.trim(), text: toMarkdown(what), folder_id: notebook.folder_id }, isAlone(window.location.search));
     } catch {
       report(new Error("This browser blocks storage, so the draft can’t be handed over. Copy it and paste it under Check a draft."));
       return;
     }
-    router.push("/?view=drafts");
+    go("/?view=drafts");
   }
 
   const items: Array<MenuItem | "divider"> = [
@@ -446,7 +529,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, onGone, readingFolder, o
           .then((made) => {
             notebooks.set((all) => [made, ...(all ?? [])]);
             setCurrentNotebook(made.id);
-            if (layout === "page") router.push(`/notebooks/${made.id}`);
+            if (layout === "page") go(`/notebooks/${made.id}`);
           })
           .catch(report),
     },
@@ -458,9 +541,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, onGone, readingFolder, o
       {(
         [
           ["write", "Write"],
-          ["notes", "Notes"],
-          ["references", "References"],
-        ] as const
+          ...Object.entries(BESIDE),
+        ] as Array<[NotebookPart, string]>
       ).map(([value, label]) => (
         <button
           key={value}
@@ -495,6 +577,27 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, onGone, readingFolder, o
   );
   const referencesPanel = <ReferencesPanel folderId={notebook.folder_id} cited={cited} onInsert={insert} onOpen={onOpen} onError={report} />;
 
+  const showsAsk = (layout === "page" ? side : part) === "ask";
+  // Made the first time it is opened and then only hidden: an answer being written goes on.
+  const [askOpened, setAskOpened] = useState(showsAsk);
+  if (showsAsk && !askOpened) setAskOpened(true);
+  const selected = writing.selection;
+  const askPanel = askOpened && (
+    <div className="nbAsk" hidden={!showsAsk}>
+      <ListChat
+        path={`notebooks/${id}`}
+        open={showsAsk}
+        papers={papers ?? NO_PAPERS}
+        notebook={asking}
+        intro="Ask about anything in your papers, notes, folders and notebooks. It finds what bears on your question, links every claim to its passage and asks what you may have missed. The writing stays yours: it doesn’t write or change your notebook."
+        sees={selected ? `About “${selected.length > 40 ? `${selected.slice(0, 40).trimEnd()}…` : selected}”` : "Sees this notebook and where you are in it."}
+        starters={words ? WRITING_STARTERS : question ? QUESTION_STARTERS : BLANK_STARTERS}
+        onShowPaper={(paperId) => onOpen({ paperId, page: null, quote: null })}
+        onAdded={() => void libraryPapers.refresh().catch(() => undefined)}
+      />
+    </div>
+  );
+
   return (
     <NotebookProvider value={view}>
       <div className={`notebook ${layout} part-${part}`}>
@@ -509,6 +612,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, onGone, readingFolder, o
             </button>
           )}
           <span className="nbWords">{words.toLocaleString("en-US")} words</span>
+          {tools}
           <Menu label="Notebook options" buttonClassName="iconButton" button={<More />} align="end" items={items} />
         </header>
         {layout === "pane" && parts}
@@ -584,18 +688,26 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, onGone, readingFolder, o
             </div>
           </div>
           {layout === "page" ? (
-            <aside className="nbSide" aria-label="Notes and references">
+            <aside className="nbSide" aria-label="Notes, references and questions">
               <div className="nbParts" role="tablist" aria-label="Beside your writing">
-                {(["notes", "references"] as const).map((value) => (
+                {(Object.keys(BESIDE) as Beside[]).map((value) => (
                   <button key={value} type="button" role="tab" aria-selected={side === value} onClick={() => setSide(value)}>
-                    {value === "notes" ? "Notes" : "References"}
+                    {BESIDE[value]}
                   </button>
                 ))}
               </div>
-              {side === "references" ? referencesPanel : notesPanel}
+              {side === "references" && referencesPanel}
+              {side === "notes" && notesPanel}
+              {askPanel}
             </aside>
           ) : (
-            part !== "write" && <div className="nbSide">{part === "notes" ? notesPanel : referencesPanel}</div>
+            (part !== "write" || askOpened) && (
+              <div className="nbSide" hidden={part === "write"}>
+                {part === "notes" && notesPanel}
+                {part === "references" && referencesPanel}
+                {askPanel}
+              </div>
+            )
           )}
         </div>
       </div>
@@ -660,7 +772,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, onGone, readingFolder, o
           onClose={() => setEnding(false)}
           onDeleted={() => {
             forgetWriting(id);
-            if (onGone) onGone();
+            if (onDeleted) onDeleted();
+            else if (onGone) onGone();
             else router.push("/?view=notebooks");
           }}
         />

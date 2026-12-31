@@ -63,6 +63,18 @@ describe("NotebookSaver", () => {
     expect(unsavedWriting("n")?.content).toEqual(doc("mine"));
   });
 
+  it("goes on when the version saved elsewhere is the same writing", async () => {
+    const send = vi.fn().mockRejectedValueOnce(new ApiError("changed", 409)).mockResolvedValue({ revision: 6, words: 1 });
+    const saving = new NotebookSaver("n", 1, (now) => status.push(now), send, async () => ({ content: doc("same"), revision: 5 }));
+    saving.change(() => doc("same"));
+    await vi.runAllTimersAsync();
+    expect(status.at(-1)).toBe("saved");
+    expect(unsavedWriting("n")).toBeNull();
+    saving.change(() => doc("more"));
+    await vi.runAllTimersAsync();
+    expect(send).toHaveBeenLastCalledWith("n", doc("more"), 5);
+  });
+
   it("tries again by itself when the connection fails", async () => {
     const send = vi.fn().mockRejectedValueOnce(new TypeError("offline")).mockResolvedValue({ revision: 2, words: 1 });
     saver(send).change(() => doc("a"));

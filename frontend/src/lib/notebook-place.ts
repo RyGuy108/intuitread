@@ -1,3 +1,5 @@
+import { forget, keep } from "./durable";
+
 /**
  * Where the writer was in a notebook, kept in this browser as it changes, so that leaving the app,
  * or a crash, never loses it. The scroll is kept as the block at the top of the view, which holds
@@ -9,8 +11,8 @@ export interface NotebookPlace {
   /** The block at the top, counted from 0, and how far into it the view starts; -1 is the title. */
   scroll?: { block: number; offset: number };
   /** What was open: the part of the panel beside a paper, and what stands beside the writing. */
-  part?: "write" | "notes" | "references";
-  side?: "notes" | "references";
+  part?: "write" | "notes" | "references" | "ask";
+  side?: "notes" | "references" | "ask";
   tab?: "all" | "pinned" | "relevant";
   search?: string;
 }
@@ -27,20 +29,10 @@ export function readPlace(id: string): NotebookPlace {
 }
 
 export function keepPlace(id: string, change: NotebookPlace): void {
-  try {
-    window.localStorage.setItem(key(id), JSON.stringify({ ...readPlace(id), ...change }));
-  } catch {
-    // storage is full or blocked: the place lasts until the page is closed
-  }
+  keep(key(id), { ...readPlace(id), ...change, at: Date.now() });
 }
 
-export function forgetPlace(id: string): void {
-  try {
-    window.localStorage.removeItem(key(id));
-  } catch {
-    // storage is blocked, so nothing was kept
-  }
-}
+export const forgetPlace = (id: string) => forget(key(id));
 
 const blocksIn = (view: HTMLElement) => [...(view.querySelector(".nbWriting")?.children ?? [])];
 

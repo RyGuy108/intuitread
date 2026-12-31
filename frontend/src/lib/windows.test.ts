@@ -7,12 +7,13 @@ const screen = { left: 0, top: 25, width: 2000, height: 1000 };
 
 describe("linkTarget", () => {
   it("reads the paper and the passage a link names", () => {
-    expect(linkTarget("/papers/a1?page=3&quote=We%20show", HERE)).toEqual({ paperId: "a1", place: { page: 3, quote: "We show" } });
-    expect(linkTarget("/papers/a1", HERE)).toEqual({ paperId: "a1", place: { page: null, quote: null } });
+    expect(linkTarget("/papers/a1?page=3&quote=We%20show", HERE)).toEqual({ paperId: "a1", notebookId: null, place: { page: 3, quote: "We show" } });
+    expect(linkTarget("/papers/a1", HERE)).toEqual({ paperId: "a1", notebookId: null, place: { page: null, quote: null } });
   });
 
   it("knows the library, and leaves every other link alone", () => {
-    expect(linkTarget("/?view=maps", HERE)?.paperId).toBeNull();
+    expect(linkTarget("/?view=maps", HERE)).toMatchObject({ paperId: null, notebookId: null });
+    expect(linkTarget("/notebooks/n1?window=1", HERE)).toMatchObject({ paperId: null, notebookId: "n1" });
     expect(linkTarget("https://arxiv.org/papers/a1", HERE)).toBeUndefined();
     expect(linkTarget("/api/v1/papers/a1/export.md", HERE)).toBeUndefined();
   });

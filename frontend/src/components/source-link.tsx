@@ -15,27 +15,22 @@ const OWN: Partial<Record<PassageSource["kind"], string>> = {
 /** A passage in the paper's own words, or the reader's, that opens its paper there. */
 export function SourceLink({
   source,
-  href,
+  href = "",
+  onOpen,
   newTab = false,
   children,
 }: {
   source: PassageSource;
-  href: string;
+  href?: string;
+  /** Opens it instead of the address. */
+  onOpen?: () => void;
   newTab?: boolean;
   /** Which paper it is from, shown above it. */
   children?: React.ReactNode;
 }) {
   const own = source.kind === "note" || source.kind === "summary";
-  return (
-    <Link
-      className="passage"
-      href={href}
-      prefetch={false}
-      target={newTab ? "_blank" : undefined}
-      title={newTab ? "Opens the paper at this passage, in a new tab" : undefined}
-      onMouseEnter={() => fetchPdfAhead(source.paper_id)}
-      onFocus={() => fetchPdfAhead(source.paper_id)}
-    >
+  const inner = (
+    <>
       <span className="passagePage">{source.page_number ? `p. ${source.page_number}` : ""}</span>
       <span className="passageText">
         {children && <span className="passageLabel">{children}</span>}
@@ -45,6 +40,26 @@ export function SourceLink({
         </span>
         {source.note && <span className="passageNote">You noted: {source.note}</span>}
       </span>
+    </>
+  );
+  const ahead = { onMouseEnter: () => fetchPdfAhead(source.paper_id), onFocus: () => fetchPdfAhead(source.paper_id) };
+  if (onOpen) {
+    return (
+      <button type="button" className="passage" onClick={onOpen} {...ahead}>
+        {inner}
+      </button>
+    );
+  }
+  return (
+    <Link
+      className="passage"
+      href={href}
+      prefetch={false}
+      target={newTab ? "_blank" : undefined}
+      title={newTab ? "Opens the paper at this passage, in a new tab" : undefined}
+      {...ahead}
+    >
+      {inner}
     </Link>
   );
 }
