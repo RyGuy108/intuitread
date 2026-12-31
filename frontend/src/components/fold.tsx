@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 import { ChevronDown } from "./icons";
 
@@ -12,9 +12,19 @@ interface Folds {
 const FoldsContext = createContext<Folds>({ states: {}, setOpen: () => undefined });
 
 /** Remembers which folds are open while a paper is on screen, so another tab or a hidden panel does
- * not close them. Nothing is saved: every paper opens with its folds closed, but for the one named. */
-export function FoldsProvider({ open, children }: { open?: string; children: React.ReactNode }) {
-  const [states, setStates] = useState<Record<string, boolean>>(open ? { [open]: true } : {});
+ * not close them. Every paper opens with its folds closed, but for the ones in `start`: the one
+ * asked for, or those that were open when the app was closed. */
+export function FoldsProvider({
+  start,
+  onChange,
+  children,
+}: {
+  start?: Record<string, boolean>;
+  onChange?: (states: Record<string, boolean>) => void;
+  children: React.ReactNode;
+}) {
+  const [states, setStates] = useState<Record<string, boolean>>(start ?? {});
+  useEffect(() => onChange?.(states), [onChange, states]);
   const setOpen = useCallback((ids: string[], open: boolean) => {
     setStates((now) => (ids.every((id) => now[id] === open) ? now : { ...now, ...Object.fromEntries(ids.map((id) => [id, open])) }));
   }, []);

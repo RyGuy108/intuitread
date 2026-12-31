@@ -244,10 +244,28 @@ export interface Usage {
   trial: boolean;
   /** How many share the papers included: more than one in a team on a plan of its own. */
   people: number;
+  /** Whether the team has API keys of its own, which pay once the plan is used up. */
+  team_keys: boolean;
 }
 
 export type TeamRole = "owner" | "member";
 export type TeamAccess = "edit" | "view";
+
+/** An API key of a team. The key itself never comes back from the server. */
+export interface TeamKey {
+  id: string;
+  name: string;
+  added_by: string;
+  /** In dollars. */
+  spent_this_month: number;
+  problem: string | null;
+}
+export interface TeamKeys {
+  /** "plan": the team isn't on the Team plan. "off": this copy of IntuitRead has none. */
+  available: "yes" | "plan" | "off";
+  provider: "anthropic" | "openai" | null;
+  keys: TeamKey[];
+}
 
 export interface TeamMember {
   user_id: string;
@@ -1360,6 +1378,10 @@ export const client = {
   setTeamRole: (id: string, userId: string, role: TeamRole) =>
     request<Team>(`/teams/${id}/members/${userId}`, json("PATCH", { role })),
   removeFromTeam: (id: string, userId: string) => request<void>(`/teams/${id}/members/${userId}`, { method: "DELETE" }),
+  teamKeys: (teamId: string) => request<TeamKeys>(`/teams/${teamId}/keys`),
+  addTeamKey: (teamId: string, name: string, apiKey: string) =>
+    request<TeamKeys>(`/teams/${teamId}/keys`, json("POST", { name, api_key: apiKey })),
+  removeTeamKey: (teamId: string, keyId: string) => request<void>(`/teams/${teamId}/keys/${keyId}`, { method: "DELETE" }),
   createTeamFolder: (teamId: string, name: string, access: TeamAccess) =>
     request<TeamFolder>(`/teams/${teamId}/folders`, json("POST", { name, access })),
   updateTeamFolder: (
