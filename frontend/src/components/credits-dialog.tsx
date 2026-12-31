@@ -94,7 +94,7 @@ function Balance({ usage }: { usage: Usage }) {
             The AI has worked on {usage.papers} of {usage.papers_included} new papers{usage.trial ? "" : " this month"}.
             {usage.extra > 0 && " Your extra credits also cover papers beyond that."}
           </p>
-          {meter.state === "out" && <p className="creditNotice">{usage.trial ? "The AI is paused, as the trial’s credits are used up." : "The AI is paused until then."} Your papers, notes and saved answers stay open to you.</p>}
+          {meter.state === "out" && <p className="creditNotice">{usage.team_keys ? "Until then your team’s own API keys pay." : usage.trial ? "The AI is paused, as the trial’s credits are used up." : "The AI is paused until then."} Your papers, notes and saved answers stay open to you.</p>}
           {meter.state === "low" && <p className="creditNotice">Running low: {amountLeft(usage.left ?? 0)} credits left.</p>}
         </>
       ) : (

@@ -158,7 +158,6 @@ def _fields(*names: str) -> dict[str, Any]:
 
 
 class _Output(BaseModel):
-    organize: bool = False
     answer: str = ""
     key_terms: list[KeyTerm] = []
     quotes: list[str] = []
@@ -215,11 +214,11 @@ class CustomExplainer:
         out = await self._on_paper(
             paper,
             chat_instruction(replace(request, memory=_recent(request.memory))),
-            _fields("organize", "answer", "quotes"),
+            _fields("answer", "quotes"),
             Focus(text=f"{request.question} {request.focus_text or ''}"),
             on_text=request.on_text,
         )
-        return ChatDraft(organize=out.organize, answer=out.answer, quotes=out.quotes)
+        return ChatDraft(answer=out.answer, quotes=out.quotes)
 
     async def digest(self, paper: PaperContext, request: DigestRequest) -> str:
         out = await self._on_paper(

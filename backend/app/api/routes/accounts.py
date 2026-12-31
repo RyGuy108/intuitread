@@ -46,6 +46,7 @@ from app.services.bot_check import NOT_PASSED, BotCheck
 from app.services.browser_name import browser_name
 from app.services.mailer import Mailer, code_mail, email_changed_mail, reset_mail
 from app.services.plans import HistoryOut, UsageOut, history, month_so_far
+from app.services.team_keys import TeamKeys
 from app.services.teams import is_last_owner
 
 router = APIRouter(prefix="/account", tags=["account"])
@@ -438,7 +439,11 @@ async def forgot_password(
 @router.get("/usage", response_model=UsageOut, dependencies=[Depends(require_viewer)])
 async def usage(request: Request, session: SessionDep) -> UsageOut:
     """The credits used and left this month."""
-    return await month_so_far(session, request.app.state.settings)
+    used = await month_so_far(session, request.app.state.settings)
+    team_keys: TeamKeys | None = request.app.state.team_keys
+    if team_keys is not None and await team_keys.for_viewer() is not None:
+        used.team_keys = True
+    return used
 
 
 @router.get("/usage/history", response_model=HistoryOut, dependencies=[Depends(require_viewer)])

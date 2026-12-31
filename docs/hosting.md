@@ -199,11 +199,21 @@ TURNSTILE_SECRET_KEY=
 Someone who owns a domain can still make as many mailboxes as they like, slowly. The monthly limit is
 what stops them.
 
+## API keys of teams
+
+Owners of a team on the Team plan can add API keys of their own under the team's settings. The plan's
+credits are used first. Then the keys pay, one after another as each runs out of credit. They have to
+be for the company whose AI answers on this copy, Claude or ChatGPT.
+
+Keys are saved encrypted with `TEAM_KEYS_SECRET`, which the install script makes and puts in `.env`.
+Nobody can read one back, and backups don't have the secret, so keep a copy of `.env` somewhere safe
+too. With another secret than before, teams have to add their keys again. Without one, they can't add any.
+
 ## Room for papers
 
 On a hosted copy one person can store 5 GB of papers, about 2,500 of the usual size. Past that they
 are asked to delete some. PDFs they passed on to a team count for them too, and so do papers the
-assistant deleted, until their 30 days for Undo are over. Whatever anyone has left, nobody can add
+AI assistant deleted before it was taken out of the app, until their 30 days for Undo are over. Whatever anyone has left, nobody can add
 papers once the disk has less than 2 GB free, so that the database can go on. Change the limit in
 `.env` with `STORAGE_PER_PERSON_GB`, then `prod up -d`. Only PDFs are counted, not text such as notes.
 

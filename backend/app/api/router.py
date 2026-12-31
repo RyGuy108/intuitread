@@ -24,6 +24,7 @@ from app.api.routes import (
     reading_maps,
     reviews,
     take,
+    team_keys,
     team_lists,
     teams,
     web_links,
@@ -58,6 +59,7 @@ for part in (
     list_chat,
     assistant,
     own_assistant,
+    team_keys,
     team_lists,
     teams,
 ):

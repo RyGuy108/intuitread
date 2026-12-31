@@ -29,6 +29,7 @@ import { laterComponent, loadTheRest } from "@/lib/later";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 import { tourSeen } from "@/lib/tour";
 import { useOnReturn } from "@/lib/use-on-return";
+import { BLOCKED, canOpenWindows, openPaperWindow } from "@/lib/windows";
 import { matchesWebLink, websiteCount } from "@/lib/web-links";
 import {
   ArrowRight,
@@ -73,6 +74,7 @@ import type { TeamPopup } from "./team-dialogs";
 import { TeamFolderView, TeamList } from "./team-folder";
 import { paperCount, SelectAll, SelectionBar, usePaperSelection } from "./paper-selection";
 import { AskButton, ListChat, WithListChat } from "./list-chat";
+import { PastChanges } from "./past-changes";
 import { LIBRARY_TOUR, Tour } from "./tour";
 import { AddedAt, WhySavedForm } from "./why-saved";
 import { WebLinkDialog, WebLinkList, type WebLinkDraft } from "./web-links";
@@ -119,13 +121,6 @@ const FOLDER_STARTERS = [
   "What do these papers agree on, and where do they disagree?",
   "What method does each paper use, and what does it assume?",
   "What limitations do the authors admit to?",
-  "Sort these papers into folders by topic",
-];
-
-const LIBRARY_STARTERS = [
-  "Sort my unfiled papers into folders by topic",
-  "Make a reading map of the papers I have not started",
-  "Put my small folders inside broader ones",
 ];
 
 export type View =
@@ -279,7 +274,7 @@ export function Library() {
   const [tour, setTour] = useState<"auto" | "open" | "closed">("auto");
 
   // Kept in the address too, so that coming back from a passage finds the answer still open.
-  const canAsk = (view.kind === "folder" && folders.some((f) => f.id === view.id)) || ((view.kind === "all" || view.kind === "unfiled") && papers.length > 0);
+  const canAsk = view.kind === "folder" && folders.some((f) => f.id === view.id);
   const asking = canAsk && params.get("ask") === "1";
   function setAsking(open: boolean) {
     const address = new URLSearchParams(window.location.search);
@@ -683,6 +678,7 @@ export function Library() {
       move: (id, folderId) =>
         void run("Moving…", () => client.updatePaper(id, folderId ? { folder_id: folderId } : { move_to_root: true })),
       moveToNew: (id) => newFolder(null, [id]),
+      window: (id) => void (openPaperWindow(id) || setError(BLOCKED)),
       why: (id, note) => saveWhy([id], note),
       share: (id) => shareWithTeam([id]),
       status: (id, status) => void run("Saving…", () => client.updatePaper(id, { reading_status: status })),
@@ -1060,9 +1056,9 @@ export function Library() {
       {showsPapers && (
         <WithListChat
           open={asking}
-          label={view.kind === "folder" ? "Ask this folder" : "AI assistant"}
+          label="Ask this folder"
           chat={
-            view.kind === "folder" ? (
+            view.kind === "folder" && (
               <ListChat
                 key={view.id}
                 path={`folders/${view.id}`}
@@ -1071,29 +1067,12 @@ export function Library() {
                 intro={
                   folderPapers.length
                     ? `Ask one question of ${folderPapers.length === 1 ? "the paper" : `all ${folderPapers.length} papers`} in this folder, and of your notes and highlights in them. Every claim links to its passage.`
-                    : "This folder has no papers yet. Say what should go in it."
+                    : "This folder has no papers yet. Once it does, you can ask about them here."
                 }
                 sees="Looks inside every paper here, and in your notes."
-                starters={folderPapers.length ? FOLDER_STARTERS : ["Move my papers on this topic here"]}
+                starters={folderPapers.length ? FOLDER_STARTERS : []}
                 passagesBack={`folder=${view.id}&ask=1`}
                 onShowPaper={(id) => router.push(`/papers/${id}?${new URLSearchParams({ back: `folder=${view.id}&ask=1` })}`)}
-                onAdded={() => void load()}
-                onChanged={reload}
-                onClose={() => setAsking(false)}
-              />
-            ) : (
-              <ListChat
-                key="library"
-                path="assistant"
-                open={asking}
-                papers={papers}
-                sees="You can undo what it changes."
-                starters={LIBRARY_STARTERS}
-                onShowPaper={(id) => {
-                  const back = new URLSearchParams(viewToQuery(view));
-                  back.set("ask", "1");
-                  router.push(`/papers/${id}?${new URLSearchParams({ back: back.toString() })}`);
-                }}
                 onAdded={() => void load()}
                 onChanged={reload}
                 onClose={() => setAsking(false)}
@@ -1220,9 +1199,8 @@ export function Library() {
                 ]}
               />
             )}
-            {canAsk && (
-              <AskButton label={view.kind === "folder" ? "Ask this folder" : "AI assistant"} open={asking} onToggle={() => setAsking(!asking)} />
-            )}
+            {canAsk && <AskButton label="Ask this folder" open={asking} onToggle={() => setAsking(!asking)} />}
+            {view.kind !== "folder" && <PastChanges onUndone={reload} />}
             <span data-tour="add-paper">
               <Menu
                 label="Add a paper or website"
@@ -1805,6 +1783,8 @@ interface RowActions {
   move: (id: string, folderId: string | null) => void;
   /** Make a folder, then move the paper into it. */
   moveToNew: (id: string) => void;
+  /** Open it in its own window. */
+  window: (id: string) => void;
   /** Save why the paper was saved. */
   why: (id: string, note: string) => Promise<unknown>;
   /** Put it in a team folder. */
@@ -1924,6 +1904,9 @@ const PaperRow = memo(function PaperRow({
             button={<More />}
             align="end"
             items={[
+              ...(canOpenWindows()
+                ? [{ label: "Open in its own window", hint: "To read beside another paper", onSelect: () => actions.current?.window(paper.id) }, "divider" as const]
+                : []),
               { label: "Move to folder…", onSelect: () => setMode("move") },
               { label: paper.saved_note ? "Edit why I saved it…" : "Add why I saved it…", onSelect: () => setMode("why") },
               ...(canShare ? [{ label: "Share with team…", onSelect: () => actions.current?.share(paper.id) }] : []),

@@ -23,7 +23,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 
 from pydantic import BaseModel
-from sqlalchemy import Table, delete, func, select
+from sqlalchemy import ColumnElement, Table, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
@@ -38,6 +38,9 @@ logger = logging.getLogger(__name__)
 
 # What the AI is counted in: one credit is a cent of what the models charge.
 CREDIT_USD = 0.01
+# How the keys that a team added are named in AICall.key_id (app.services.team_keys). What they pay
+# is no use of the plan.
+TEAM_KEY = "team:"
 # How far back the history goes, this month included.
 MONTHS = 6
 
@@ -93,6 +96,8 @@ class UsageOut(BaseModel):
     renews_at: datetime | None = None
     # Whether this is a trial, which ends then instead.
     trial: bool = False
+    # Whether the team has API keys of its own, which pay once the plan is used up.
+    team_keys: bool = False
     # What a credit is worth in dollars, for someone who pays the AI's maker themselves.
     usd_per_credit: float | None = None
 
@@ -198,6 +203,11 @@ _STARTS: Table = PaperStart.__table__  # type: ignore[assignment]
 _CALLS: Table = AICall.__table__  # type: ignore[assignment]
 
 
+def by_plan() -> ColumnElement[bool]:
+    """The calls that count towards a plan: those not paid for with a team's own key."""
+    return or_(_CALLS.c.key_id.is_(None), _CALLS.c.key_id.not_like(f"{TEAM_KEY}%"))
+
+
 async def papers_used(
     session: AsyncSession, user_ids: Collection[str], since: datetime
 ) -> dict[str, int]:
@@ -216,7 +226,7 @@ async def _used(
     papers = await papers_used(session, user_ids, since)
     spent = await session.scalar(
         select(func.coalesce(func.sum(_CALLS.c.cost_usd), 0.0)).where(
-            _CALLS.c.user_id.in_(user_ids), _CALLS.c.created_at >= since
+            _CALLS.c.user_id.in_(user_ids), _CALLS.c.created_at >= since, by_plan()
         )
     )
     return sum(papers.values()), spent or 0.0
@@ -241,20 +251,38 @@ class _Share:
         return self.plan is PLANS["free"]
 
 
-async def _share(session: AsyncSession, user: User) -> _Share:
-    """A team whose owner is on the Team plan has one allowance together: so much for each
-    member, whoever uses it, in the months of the owner's plan."""
-    now = datetime.now(UTC)
+async def plan_team(session: AsyncSession, user_id: str) -> tuple[str, datetime | None] | None:
+    """The team whose Team plan someone is on, and when that plan began: the first they joined that
+    has an owner with the plan."""
     owner, me = aliased(TeamMember), aliased(TeamMember)
     found = await session.execute(
         select(me.team_id, User.plan_since)
         .join(owner, owner.team_id == me.team_id)
         .join(User, User.id == owner.user_id)
-        .where(me.user_id == user.id, owner.role == "owner", User.plan == "team")
+        .where(me.user_id == user_id, owner.role == "owner", User.plan == "team")
         .order_by(me.joined_at, me.team_id, owner.joined_at, owner.user_id)
         .limit(1)
     )
     team = found.first()
+    return None if team is None else (team[0], team[1])
+
+
+async def has_team_plan(session: AsyncSession, team_id: str) -> bool:
+    """Whether an owner of the team is on the Team plan."""
+    found = await session.scalar(
+        select(TeamMember.user_id)
+        .join(User, User.id == TeamMember.user_id)
+        .where(TeamMember.team_id == team_id, TeamMember.role == "owner", User.plan == "team")
+        .limit(1)
+    )
+    return found is not None
+
+
+async def _share(session: AsyncSession, user: User) -> _Share:
+    """A team whose owner is on the Team plan has one allowance together: so much for each
+    member, whoever uses it, in the months of the owner's plan."""
+    now = datetime.now(UTC)
+    team = await plan_team(session, user.id)
     if team is None:
         name, since = _plan_now(user, now)
         share = _Share(PLANS[name], [user.id], *month_of(now, since), since)
@@ -342,7 +370,7 @@ async def history(session: AsyncSession, offset: timedelta) -> HistoryOut:
     start, since = await this_month(session)
     calls = await session.execute(
         select(AICall.task, AICall.paper_id, AICall.created_at, AICall.cost_usd).where(
-            AICall.created_at >= start
+            AICall.created_at >= start, by_plan()
         )
     )
     tasks: defaultdict[str, float] = defaultdict(float)
@@ -375,7 +403,7 @@ async def history(session: AsyncSession, offset: timedelta) -> HistoryOut:
         until, before = before, month_of(before - timedelta(microseconds=1), since)[0]
         spent = await session.scalar(
             select(func.sum(AICall.cost_usd)).where(
-                AICall.created_at >= before, AICall.created_at < until
+                AICall.created_at >= before, AICall.created_at < until, by_plan()
             )
         )
         months.append(MonthUse(month=before.date(), credits=in_credits(spent or 0.0)))

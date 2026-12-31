@@ -215,7 +215,7 @@ def test_a_key_saved_by_an_earlier_version_still_pays(
 
 def test_a_key_that_failed_is_tried_first_again_after_a_while() -> None:
     now = [0.0]
-    troubles, asked, changes = Troubles(lambda: now[0]), [], []  # type: ignore[var-annotated]
+    troubles, asked = Troubles(lambda: now[0]), []  # type: ignore[var-annotated]
     keys = Keys([Payer("a", "A", None), Payer("b", "B", None)], use_others=True, troubles=troubles)
 
     async def request(payer: Payer) -> str:
@@ -227,12 +227,10 @@ def test_a_key_that_failed_is_tried_first_again_after_a_while() -> None:
     async def run() -> None:
         for at in (0.0, 1.0, REST_SECONDS + 1):
             now[0] = at
-            await keys.pay(request, lambda: changes.append(now[0]))
+            await keys.pay(request)
 
     asyncio.run(run())
     assert asked == ["a", "b", "b", "a"]
-    # The papers cached with one account are not there on the other.
-    assert changes == [0.0, REST_SECONDS + 1]
     assert troubles.of("a") is None
 
 
@@ -262,3 +260,25 @@ def test_spending_limits_of_claude_are_told_from_rate_limits() -> None:
         error(anthropic.BadRequestError, 400, "bad schema"),
     ]
     assert not any(isinstance(_explained(e), KeyCannotPayError) for e in can)
+
+
+def test_a_paper_is_loaded_again_on_another_account(app: TestClient, server: TwoAccounts) -> None:
+    keys = _both(app)
+    explainer = app.app.state.explainer.current  # type: ignore[attr-defined]
+    _ask(app)
+    [(paper, first)] = explainer._used_at.items()
+
+    async def keep() -> None:
+        async def load() -> Any:
+            return PAPER
+
+        # As if it was last read some minutes ago, and is about to be forgotten.
+        explainer._used_at[paper] = first - explainer._everyday_term * 0.8
+        await explainer.keep_ready(PAPER.paper_id, load)
+
+    asyncio.run(keep())
+    assert server.paid == [RYAN, RYAN]
+    explainer.keys._payers.reverse()
+    asyncio.run(keep())
+    assert server.paid == [RYAN, RYAN] and not explainer._used_at
+    assert set(keys) == {"Ryan", "Atharv"}

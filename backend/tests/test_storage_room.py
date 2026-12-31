@@ -18,7 +18,16 @@ from tests.conftest import PAPER_PAGES, FakeImporter
 from tests.pdf_factory import make_pdf
 from tests.test_accounts import ADA, API, sign_in
 from tests.test_hosting import HOSTED
-from tests.test_organizer import K, ManyPapers, ObligingExplainer, add, change, reading_map, tell
+from tests.test_organizer import (
+    K,
+    ManyPapers,
+    ObligingExplainer,
+    add,
+    change,
+    reading_map,
+    tell,
+)
+from tests.test_organizer import ask as question
 from tests.test_teams import Ask, Json, ask, lab
 from tests.test_zotero import KEY, zclient
 
@@ -137,7 +146,7 @@ class TestTheAssistant:
         [paper] = add(client, "2001.00001")
         path = f"reading-maps/{reading_map(client, paper)}"
         explainer.suggest = [PaperSuggestion(title="Attention Is All You Need")]
-        tell(client, path, "What is missing?")
+        question(client, path, "What is missing?")
         _room_for(client, 0.1)
         explainer.drafts = [
             OrganizeDraft(changes=[change(K.ADD_TO_MAP, "S1", target="M1")], answer="Added.")
