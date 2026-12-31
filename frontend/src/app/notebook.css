@@ -157,6 +157,7 @@
 }
 
 .nbBody {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
@@ -265,6 +266,131 @@
 .nbSigma {
   font-size: 15px;
   line-height: 1;
+}
+
+.nbToolbar .barButton svg {
+  width: 11px;
+}
+.nbToolbar .iconButton u {
+  font-size: 14px;
+  text-underline-offset: 2px;
+}
+
+/* Find and replace */
+.nbFind {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  padding: 7px 44px 7px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-sidebar);
+}
+.nbFindRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.nbFindRow > input {
+  width: 190px;
+  min-width: 80px;
+  height: 28px;
+  margin-right: 4px;
+  font-size: 13px;
+}
+.nbFindCount {
+  min-width: 62px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.nbFindCase {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 6px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.nbFindClose {
+  position: absolute;
+  top: 7px;
+  right: 10px;
+}
+.nbWriting .nbFound {
+  border-radius: 2px;
+  background: var(--accent-tint);
+}
+.nbWriting .nbFound.now {
+  background: var(--hl-yellow);
+}
+
+/* The outline */
+.nbOutline {
+  flex: none;
+  width: 230px;
+  padding: 0 8px 20px;
+  overflow: auto;
+  border-right: 1px solid var(--line);
+  background: var(--bg);
+}
+.nbOutline header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 38px;
+  padding: 0 0 0 10px;
+  background: var(--bg);
+}
+.nbOutline h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.nbOutline ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nbOutline li button {
+  width: 100%;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.nbOutline li button:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.nbOutline li button[aria-current] {
+  color: var(--fg);
+  font-weight: 600;
+}
+.nbOutline .hint {
+  margin: 4px 10px;
+}
+/* Beside a paper there is no room for it, so it lies over the writing until a heading is chosen. */
+.notebook.pane .nbOutline {
+  position: absolute;
+  z-index: 20;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: min(280px, 85%);
+  box-shadow: var(--shadow-float);
 }
 
 /* The writing */
@@ -577,14 +703,51 @@
 .nbFigure.selected {
   background: var(--accent-tint);
 }
-.nbPicture {
-  display: block;
+.nbSized {
+  position: relative;
   max-width: 100%;
   margin: 0 auto 8px;
+}
+.nbSizer {
+  position: absolute;
+  top: 0;
+  right: -7px;
+  bottom: 0;
+  width: 14px;
+  border-radius: 4px;
+  opacity: 0;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.nbSizer::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  width: 6px;
+  height: min(44px, 60%);
+  border: 1px solid var(--bg);
+  border-radius: 3px;
+  background: var(--accent);
+  transform: translateY(-50%);
+}
+.nbFigure:hover .nbSizer,
+.nbFigure.selected .nbSizer,
+.nbSizer:focus-visible,
+.nbSizer:active {
+  opacity: 1;
+}
+.nbPicture {
+  display: block;
+  width: 100%;
+  margin: 0;
   padding: 0;
   border: 0;
   background: none;
   cursor: pointer;
+}
+.nbOwn .nbPicture {
+  cursor: default;
 }
 .nbPicture img {
   display: block;
@@ -601,6 +764,53 @@
   color: var(--fg-muted);
   font-size: 13px;
   line-height: 1.5;
+}
+.nbOwn figcaption {
+  text-align: center;
+}
+.nbCaption {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  user-select: text;
+  cursor: text;
+}
+.nbCaption.empty {
+  color: var(--fg-faint);
+  opacity: 0;
+}
+.nbFigure:hover .nbCaption.empty,
+.nbFigure.selected .nbCaption.empty,
+.nbCaption.empty:focus-visible {
+  opacity: 1;
+}
+.nbCaptionField {
+  field-sizing: content;
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 13px/1.5 var(--font);
+  text-align: inherit;
+  resize: none;
+}
+.nbCaptionField.nbTableCaption {
+  margin: 0 0 4px;
+  padding: 2px 0;
+  border-color: transparent;
+  outline: none;
+  background: none;
+}
+.nbCaptionField.nbTableCaption:focus {
+  border-bottom-color: var(--line-strong);
+  border-radius: 0;
 }
 .nbFigure figcaption strong {
   color: var(--fg);
@@ -1296,6 +1506,10 @@ button.nbRefTitle:hover {
     opacity: 1;
     pointer-events: auto;
   }
+  .nbSizer,
+  .nbCaption.empty {
+    opacity: 1;
+  }
   .marginNote .noteTools {
     display: flex;
   }
@@ -1303,6 +1517,17 @@ button.nbRefTitle:hover {
 @media (max-width: 960px) {
   .sidePanel.nbPane {
     width: min(560px, 100%);
+  }
+}
+@media (max-width: 1000px) {
+  .notebook.page .nbOutline {
+    position: absolute;
+    z-index: 20;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(280px, 85%);
+    box-shadow: var(--shadow-float);
   }
 }
 /* On a phone the notes go under the writing. */

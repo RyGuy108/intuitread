@@ -1,0 +1,127 @@
+// @vitest-environment jsdom
+import { Editor, type JSONContent } from "@tiptap/core";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { insertBlocks } from "./notebook-edit";
+import { Find, find, findIn, findNext, findState, replaceAll, replaceOne, stopFinding } from "./notebook-find";
+import { pastedPictures, sizeWithin } from "./notebook-images";
+import { outlineOf, sectionAt } from "./notebook-outline";
+import { notebookSchema } from "./notebook-schema";
+
+const text = (words: string, ...marks: string[]): JSONContent => ({ type: "text", text: words, ...(marks.length ? { marks: marks.map((type) => ({ type })) } : {}) });
+const p = (...content: JSONContent[]): JSONContent => ({ type: "paragraph", content });
+const h = (level: number, words: string): JSONContent => ({ type: "heading", attrs: { level }, content: words ? [text(words)] : [] });
+const image = (imageId: string): JSONContent => ({ type: "image", attrs: { imageId, caption: "" } });
+
+let editor: Editor;
+function open(...content: JSONContent[]): Editor {
+  return (editor = new Editor({ extensions: [...notebookSchema(), Find], content: { type: "doc", content } }));
+}
+afterEach(() => editor?.destroy());
+const wordsOf = (index: number) => editor.state.doc.child(index).textContent;
+const kinds = () => editor.getJSON().content!.map((node) => node.type);
+
+describe("find and replace", () => {
+  it("finds words across formatting, in any case, and with either kind of quotes", () => {
+    open(p(text("Sparse "), text("atten", "bold"), text("tion is the reader’s ATTENTION.")));
+    expect(findIn(editor.state.doc, "attention")).toHaveLength(2);
+    expect(findIn(editor.state.doc, "attention", true)).toHaveLength(1);
+    expect(findIn(editor.state.doc, "reader's")).toHaveLength(1);
+    expect(findIn(editor.state.doc, "a.t")).toHaveLength(0);
+  });
+
+  it("starts where the writer is, and goes round", () => {
+    open(p(text("one one one")));
+    find(editor, "one", false, 4);
+    expect(findState(editor.state).at).toBe(1);
+    findNext(editor, 1);
+    findNext(editor, 1);
+    expect(findState(editor.state).at).toBe(0);
+    findNext(editor, -1);
+    expect(findState(editor.state).at).toBe(2);
+    stopFinding(editor);
+    expect(findState(editor.state).found).toEqual([]);
+  });
+
+  it("replaces one and goes to the next, keeping how the words look", () => {
+    open(p(text("cat", "bold"), text(" and cat")));
+    find(editor, "cat", false, 0);
+    replaceOne(editor, "category");
+    expect(editor.getJSON().content![0].content![0]).toEqual(text("category", "bold"));
+    expect(findState(editor.state).at).toBe(1); // not the one inside what was just put in
+    replaceOne(editor, "");
+    expect(editor.getText()).toBe("category and ");
+  });
+
+  it("replaces all in one step to undo, but never a paper's words", () => {
+    open(p(text("cat, cat")), { type: "passage", attrs: { paperId: "a", quote: "The cat sat." } }, p(text("cat")));
+    find(editor, "cat", false, 0);
+    expect(findState(editor.state).found).toHaveLength(4);
+    expect(replaceAll(editor, "$& dog")).toBe(3);
+    expect(wordsOf(0)).toBe("$& dog, $& dog");
+    expect(editor.getJSON().content![1].attrs!.quote).toBe("The cat sat.");
+    editor.commands.undo();
+    expect(wordsOf(0)).toBe("cat, cat");
+  });
+});
+
+describe("the outline", () => {
+  it("nests headings by those above them and leaves out empty ones", () => {
+    open(h(1, "Start"), h(3, "Detail"), h(2, "Part"), h(2, ""), p(text("x")), h(1, "End"));
+    expect(outlineOf(editor.state.doc).map(({ text, depth }) => [text, depth])).toEqual([["Start", 0], ["Detail", 1], ["Part", 1], ["End", 0]]);
+  });
+  it("knows the section at the top of the view", () => {
+    expect(sectionAt([60, 300], 50)).toBe(-1);
+    expect(sectionAt([-400, 20, 300], 50)).toBe(1);
+  });
+});
+
+describe("pictures", () => {
+  it("go after the paragraph being written, in order, or in place of an empty one", () => {
+    open(p(text("Before")), p(text("After")));
+    insertBlocks(editor, [image("a"), image("b")], 3);
+    expect(kinds()).toEqual(["paragraph", "image", "image", "paragraph"]);
+    open(p());
+    insertBlocks(editor, [image("a")], 1);
+    expect(kinds()).toEqual(["image", "paragraph"]);
+  });
+
+  it("leave the caret of someone who went on writing", () => {
+    open(p(text("First")), p(text("Second")));
+    editor.commands.setTextSelection(10);
+    insertBlocks(editor, [image("a")], 3, { stay: true });
+    const { $from } = editor.state.selection;
+    expect([$from.parent.textContent, $from.parentOffset]).toEqual(["Second", 2]);
+  });
+
+  it("are not pasted when it is words that were copied", () => {
+    const file = new File(["x"], "a.png", { type: "image/png" });
+    const clipboard = (html: string, ...files: File[]) => ({ files, getData: () => html }) as unknown as DataTransfer;
+    expect(pastedPictures(clipboard("", file))).toEqual([file]);
+    expect(pastedPictures(clipboard('<img src="https://example.org/a.png">', file))).toEqual([file]);
+    expect(pastedPictures(clipboard("<table><tr><td>12</td></tr></table>", file))).toEqual([]);
+    expect(pastedPictures(clipboard("", new File(["x"], "a.pdf", { type: "application/pdf" })))).toEqual([]);
+  });
+
+  it("stay between a tenth of the writing and all of it", () => {
+    expect([sizeWithin(3), sizeWithin(44.6), sizeWithin(180)]).toEqual([10, 45, 100]);
+  });
+});
+
+describe("what is kept in a copy", () => {
+  it("brings pictures, captions and raised letters back as they were", () => {
+    const table = { type: "table", attrs: { caption: "Scores" }, content: [{ type: "tableRow", content: [{ type: "tableCell", content: [p(text("1"))] }] }] };
+    open(p(text("x"), text("2", "superscript"), text("i", "subscript")), { ...image("a"), attrs: { imageId: "a", caption: "Setup", size: 40, width: 800, height: 600 } }, table, p());
+    const before = editor.getJSON();
+    const html = editor.getHTML();
+    editor.commands.setContent(html);
+    expect(editor.getJSON()).toEqual(before);
+  });
+
+  it("does not turn a caption from elsewhere into a cell", () => {
+    open(p());
+    editor.commands.setContent("<table><caption>Theirs</caption><tr><td>1</td></tr></table>");
+    expect(editor.getJSON().content![0].content).toHaveLength(1);
+    expect(editor.getText()).not.toContain("Theirs");
+  });
+});

@@ -15,6 +15,9 @@ export interface NotebookPlace {
   side?: "notes" | "references" | "ask";
   tab?: "all" | "pinned" | "relevant";
   search?: string;
+  /** Whether the outline is shown, and the notes beside the writing are folded away. */
+  outline?: boolean;
+  folded?: boolean;
 }
 
 const key = (id: string) => `intuitread.notebook.place.${id}`;
