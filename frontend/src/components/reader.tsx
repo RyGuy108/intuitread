@@ -1012,8 +1012,17 @@ export function Reader({ paperId }: { paperId: string }) {
   const title = paper?.title;
   useEffect(() => {
     // What tells the windows apart in the system's own list of them.
-    if (title) document.title = `${title} - IntuitRead`;
-    return () => void (document.title = "IntuitRead");
+    if (!title) return;
+    const name = `${title} - IntuitRead`;
+    const put = () => void (document.title !== name && (document.title = name));
+    put();
+    // The page's own title, the same for every paper, can arrive after this one.
+    const watch = new MutationObserver(put);
+    watch.observe(document.head, { childList: true, subtree: true, characterData: true });
+    return () => {
+      watch.disconnect();
+      document.title = "IntuitRead";
+    };
   }, [title]);
 
   /** Move the paper to its own window, which leaves this one free for something else. */
