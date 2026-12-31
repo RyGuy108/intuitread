@@ -32,7 +32,7 @@ const isVisit = ({ headers }: IncomingMessage) =>
   // Not a picture or a frame in some website, which could move the reader's window at will.
   (headers["sec-fetch-dest"] ?? "document") === "document" && (headers["sec-fetch-mode"] ?? "navigate") === "navigate";
 /** Pages that links from Claude or from exported notes lead to. */
-const LINK = /^\/(papers\/[0-9a-f]{32})?(\?[^#]*)?$/;
+const LINK = /^\/((?:papers|notebooks)\/[0-9a-f]{32})?(\?[^#]*)?$/;
 
 export async function openFront(behind: Behind): Promise<Front> {
   let saving = 0;

@@ -37,8 +37,26 @@ export interface ChatPaper {
 /** Windows this narrow show the chat over the page and not beside it (see .listChat). */
 export const CHAT_COVERS = "(max-width: 960px)";
 
-const paperName = (paper?: ChatPaper) =>
-  paper ? authorsAndYear(paper.authors, paper.year) : "A paper no longer in this folder";
+interface CitedPlace {
+  paperId: string;
+  page: number | null;
+  quote: string | null;
+}
+
+/** A chat beside a notebook. It is about everything the reader has. */
+export interface AskedFrom {
+  /** What the writer is at as they ask, once it is saved. */
+  writing: () => Promise<{ selection: string; paragraph: string }>;
+  /** Open a cited passage, or a paper. */
+  onOpen: (place: CitedPlace) => void;
+  hrefOf: (place: CitedPlace) => string;
+  onNotebook: (id: string) => void;
+  /** Put the paper's own words where they are writing. An answer is never put there. */
+  onInsert: (source: PassageSource, paper: ChatPaper | undefined) => void;
+}
+
+const paperName = (paper: ChatPaper | undefined, whole = false) =>
+  paper ? authorsAndYear(paper.authors, paper.year) : `A paper no longer in ${whole ? "your library" : "this folder"}`;
 
 /** The button in a page's header that opens and closes the chat beside it. */
 export function AskButton({ open, onToggle, label = "Ask AI" }: { open: boolean; onToggle: () => void; label?: string }) {
@@ -80,8 +98,9 @@ export function WithListChat({
 }
 
 /**
- * Questions about the papers in one literature review or folder. In a folder the
- * papers themselves are read, so its answers link to passages inside them.
+ * Questions about the papers in one literature review or folder, or from a notebook
+ * about everything. In a folder or a notebook the papers themselves are read, so its answers link
+ * to passages inside them.
  */
 export function ListChat({
   path,
@@ -92,6 +111,7 @@ export function ListChat({
   starters,
   folderId = null,
   passagesBack,
+  notebook,
   onShowPaper,
   onAdded,
   onChanged,
@@ -109,11 +129,13 @@ export function ListChat({
   folderId?: string | null;
   /** For a folder: the library's address, which a cited passage's page leads back to. */
   passagesBack?: string;
+  notebook?: AskedFrom;
   onShowPaper: (id: string) => void;
   onAdded: () => void;
   /** Something the AI once changed in the library was undone. */
-  onChanged: () => void;
-  onClose: () => void;
+  onChanged?: () => void;
+  /** Left out where the chat is one of several tabs. */
+  onClose?: () => void;
 }) {
   const [messages, setMessages] = useState<ListMessage[] | null>(null);
   const [question, setQuestion] = useState("");
@@ -156,7 +178,7 @@ export function ListChat({
 
   useEffect(() => {
     const area = scroller.current;
-    if (area && following.current) area.scrollTop = area.scrollHeight;
+    if (area && following.current && (asking || messages?.length)) area.scrollTop = area.scrollHeight;
   }, [messages, asking, open]);
 
   async function ask(text: string) {
@@ -172,6 +194,7 @@ export function ListChat({
         storedLevel(),
         (soFar) => setAsking((now) => now && { ...now, text: soFar }),
         (searches) => setAsking((now) => now && { ...now, searches }),
+        await notebook?.writing(),
       );
       setMessages((now) => [...(now ?? []), ...added]);
     } catch (caught) {
@@ -184,7 +207,7 @@ export function ListChat({
 
   function undone(id: string, changes: ChangesMade) {
     setMessages((now) => now && now.map((m) => (m.id === id ? { ...m, extra: { ...m.extra, changes } } : m)));
-    onChanged();
+    onChanged?.();
   }
 
   const library = usePaperTitles();
@@ -210,12 +233,37 @@ export function ListChat({
     },
     [papers, library, onShowPaper],
   );
+  const notebookLink = (id: string, title: React.ReactNode) =>
+    path === `notebooks/${id}` ? (
+      <>this notebook</>
+    ) : (
+      <button type="button" className="paperRef" onClick={() => notebook?.onNotebook(id)}>
+        {title}
+      </button>
+    );
 
-  const inside = passagesBack !== undefined;
+  const inside = passagesBack !== undefined || !!notebook;
   // Nothing in an empty folder can be asked about. In a map or review, the AI can search for papers.
-  const nothingToAsk = inside && !papers.length;
+  const nothingToAsk = passagesBack !== undefined && !papers.length;
   const citation = (source: PassageSource | undefined, label: React.ReactNode) => {
     if (!source) return label;
+    if (notebook) {
+      return (
+        <Link
+          className="citeRef"
+          href={notebook.hrefOf(placeOf(source))}
+          prefetch={false}
+          title={shownQuote(source.quote)}
+          onClick={(event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+            event.preventDefault();
+            notebook.onOpen(placeOf(source));
+          }}
+        >
+          {label}
+        </Link>
+      );
+    }
     return (
       <Link className="citeRef" href={sourceHref(source, passagesBack)} prefetch={false} title={shownQuote(source.quote)}>
         {label}
@@ -229,7 +277,7 @@ export function ListChat({
   return (
     <>
       <header className="listChatHead">
-        <h2>{inside ? "Ask this folder" : "Ask AI"}</h2>
+        <h2>{notebook ? "Ask about your work" : inside ? "Ask this folder" : "Ask AI"}</h2>
         <span className="headerSpacer" />
         {!!messages?.length && !asking && (
           <ConfirmButton
@@ -239,9 +287,11 @@ export function ListChat({
             onConfirm={() => void client.clearListChat(path).then(() => setMessages([]), (caught: Error) => setError(caught.message))}
           />
         )}
-        <button className="iconButton" onClick={onClose} aria-label="Close the chat" title="Close">
-          <Close />
-        </button>
+        {onClose && (
+          <button className="iconButton" onClick={onClose} aria-label="Close the chat" title="Close">
+            <Close />
+          </button>
+        )}
       </header>
       <div
         ref={scroller}
@@ -277,6 +327,7 @@ export function ListChat({
                 <Markdown
                   text={message.content}
                   renderPaper={paperLink}
+                  renderNotebook={notebookLink}
                   renderCitation={(index, label) => citation(message.quotes[index], label)}
                 />
                 {inside && message.quotes.length > 0 && (
@@ -287,9 +338,7 @@ export function ListChat({
                     <ul className="passages">
                       {message.quotes.map((source, index) => (
                         <li key={index}>
-                          <SourceLink source={source} href={sourceHref(source, passagesBack)}>
-                            {paperName(papers.find((p) => p.id === source.paper_id))}
-                          </SourceLink>
+                          <CitedPassage source={source} paper={papers.find((p) => p.id === source.paper_id)} back={passagesBack} notebook={notebook} />
                         </li>
                       ))}
                     </ul>
@@ -352,7 +401,7 @@ export function ListChat({
             </div>
             {live && (
               <div className="message assistant" aria-live="off">
-                <Markdown text={live} renderPaper={paperLink} />
+                <Markdown text={live} renderPaper={paperLink} renderNotebook={notebookLink} />
               </div>
             )}
             <p className="turnStatus listChatStatus" role="status">
@@ -365,7 +414,9 @@ export function ListChat({
                   ? inside
                     ? `Looking in the papers again, for ${asking.searches.join("; ")}…`
                     : `Not settled by this list. Searching for ${asking.searches.join("; ")}…`
-                  : `Looking through ${papers.length === 1 ? "1 paper" : `${papers.length} papers`}…`}
+                  : notebook
+                    ? "Looking through your papers, notes and notebooks…"
+                    : `Looking through ${papers.length === 1 ? "1 paper" : `${papers.length} papers`}…`}
             </p>
           </>
         )}
@@ -386,7 +437,7 @@ export function ListChat({
         <div className="composer">
           <textarea
             ref={box}
-            aria-label="Ask about these papers"
+            aria-label={notebook ? "Ask about your work" : "Ask about these papers"}
             rows={2}
             value={question}
             maxLength={4000}
@@ -414,6 +465,45 @@ export function ListChat({
           </div>
         </div>
       </form>
+    </>
+  );
+}
+
+const placeOf = (source: PassageSource): CitedPlace => ({
+  paperId: source.paper_id,
+  page: source.page_number,
+  quote: source.kind === "note" || source.kind === "summary" ? null : source.quote,
+});
+
+function CitedPassage({
+  source,
+  paper,
+  back,
+  notebook,
+}: {
+  source: PassageSource;
+  paper: ChatPaper | undefined;
+  back?: string;
+  notebook?: AskedFrom;
+}) {
+  const name = paperName(paper, !!notebook);
+  if (!notebook) {
+    return (
+      <SourceLink source={source} href={sourceHref(source, back)}>
+        {name}
+      </SourceLink>
+    );
+  }
+  return (
+    <>
+      <SourceLink source={source} onOpen={() => notebook.onOpen(placeOf(source))}>
+        {name}
+      </SourceLink>
+      {placeOf(source).quote && source.page_number && (
+        <button type="button" className="button small" onClick={() => notebook.onInsert(source, paper)} title="Put the paper’s words where you are writing">
+          Insert
+        </button>
+      )}
     </>
   );
 }

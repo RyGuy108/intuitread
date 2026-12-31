@@ -350,6 +350,15 @@ def question_passages(
     return [(f.page_number or 0, f.text) for f in _spread(close, max_chars)]
 
 
+def rank_texts(query: str, texts: Sequence[str]) -> list[int]:
+    """Which of the texts share words with the query, the closest first, by their place."""
+    if not query_words(query):
+        return []
+    ranker = _Ranker(query, [], texts)
+    scores = [ranker.sentence(text) for text in texts]
+    return sorted((n for n, score in enumerate(scores) if score > 0), key=lambda n: -scores[n])
+
+
 def _cut(
     ranker: _Ranker, best: Iterable[tuple[str, int]], texts: dict[str, list[tuple[int, str]]]
 ) -> list[Found]:
