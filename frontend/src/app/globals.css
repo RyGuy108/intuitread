@@ -8054,6 +8054,34 @@ section > .keyList .signInWay:last-child {
 }
 
 /* The windows that were open when the browser was closed */
+/* What was sent to a notebook in another window. */
+.sentAway {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(440px, calc(100vw - 32px));
+  padding: 10px 14px;
+  background: var(--toast-bg);
+  color: var(--toast-fg);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-float);
+  font-size: 13px;
+  transform: translateX(-50%);
+}
+.sentAway > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sentAway .textButton {
+  flex: none;
+  color: var(--toast-fg);
+  font-weight: 500;
+}
 .reopen {
   position: fixed;
   left: 16px;

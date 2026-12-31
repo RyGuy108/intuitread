@@ -85,11 +85,16 @@ function Reopen() {
       // The desktop app opens its windows again itself. What is left was closed after the last one.
       if (inDesktopApp()) return found.forEach(({ name }) => forgetWindow(name));
       if (!found.length || !canOpenWindows()) return;
-      const papers = await client.papers().catch(() => null);
-      if (gone || !papers) return;
-      const titled = found.flatMap((popped) => {
-        const id = linkTarget(popped.path, window.location.origin)?.paperId;
-        const title = papers.find((paper) => paper.id === id)?.title;
+      const targets = found.map((popped) => linkTarget(popped.path, window.location.origin));
+      const [papers, notebooks] = await Promise.all([
+        targets.some((target) => target?.paperId) ? client.papers().catch(() => null) : [],
+        targets.some((target) => target?.notebookId) ? client.notebooks().catch(() => null) : [],
+      ]);
+      if (gone || !papers || !notebooks) return;
+      const titled = found.flatMap((popped, index) => {
+        const target = targets[index];
+        const notebook = notebooks.find((each) => each.id === target?.notebookId);
+        const title = notebook ? notebook.title || "Untitled notebook" : papers.find((paper) => paper.id === target?.paperId)?.title;
         if (title === undefined) forgetWindow(popped.name); // deleted since
         return title === undefined ? [] : [{ ...popped, title }];
       });
@@ -108,7 +113,7 @@ function Reopen() {
   return (
     <div className="reopen" role="status">
       <p>
-        {closed.length === 1 ? "This paper was open in its own window:" : `These ${closed.length} papers were open in their own windows:`}
+        {closed.length === 1 ? "This was open in its own window:" : "These were open in their own windows:"}
       </p>
       <ul>
         {closed.map((each) => (
