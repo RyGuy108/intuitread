@@ -8,6 +8,7 @@ import { gained } from "./credits";
 const own: Usage = {
   papers: 1,
   people: 1,
+  team_keys: false,
   used: 28,
   usd_per_credit: 0.01,
   plan: null,

@@ -23,7 +23,7 @@ from app.ai.anthropic_explainer import AnthropicExplainer
 from app.ai.base import AIProviderError, Explainer, UseLimiter, UseRecorder
 from app.ai.chatgpt_plan import ChatGPTPlan
 from app.ai.demo_explainer import DemoExplainer
-from app.ai.hosted_explainer import MEDIUM, RECOMMENDED, Models
+from app.ai.hosted_explainer import MEDIUM, RECOMMENDED, Models, MoreKeys
 from app.ai.keys import Keys, Payer, Troubles
 from app.ai.openai_explainer import ChatGPTPlanExplainer, OpenAIExplainer
 from app.ai.private_file import write_private
@@ -154,6 +154,8 @@ class HostedModels:
         self._record = record
         self._allow = allow
         self._http = http
+        # Set where a plan's credits run out, and other keys can take over (app.services.team_keys).
+        self.more_keys: MoreKeys | None = None
         self.troubles = Troubles()
         self._path = settings.storage_dir / "settings" / "assistant.json"
         self.plan = ChatGPTPlan(settings.storage_dir / "settings" / "chatgpt.json", http)
@@ -224,17 +226,16 @@ class HostedModels:
         return "env" if paying.id == env_key_id(provider) else "app"
 
     def _payers(self, provider: Provider) -> Keys:
-        connect = self._claude if provider is Provider.ANTHROPIC else self._chatgpt
         paying = self.paying(provider)
         if paying is None:
             # A chosen provider whose key has gone is still the chosen one: its calls fail, and say
             # why, rather than send papers to another company.
-            return Keys([Payer(None, "", connect("missing"))])
+            return Keys([Payer(None, "", self.connect(provider, "missing"))])
         if not self._settings.own_model_enabled:
-            return Keys([Payer(None, "", connect(paying.key))])
+            return Keys([Payer(None, "", self.connect(provider, paying.key))])
         others = [key for key in self.keys(provider) if key.id != paying.id]
         return Keys(
-            [Payer(key.id, key.name, connect(key.key)) for key in (paying, *others)],
+            [Payer(key.id, key.name, self.connect(provider, key.key)) for key in (paying, *others)],
             use_others=self.saved.use_others.get(provider, False),
             troubles=self.troubles,
         )
@@ -312,6 +313,7 @@ class HostedModels:
                 cache_ttl=s.anthropic_cache_ttl,
                 record=self._record,
                 allow=self._allow,
+                more_keys=self.more_keys,
                 savings=self.savings,
             )
         return OpenAIExplainer(
@@ -326,6 +328,7 @@ class HostedModels:
             max_tokens=s.ai_max_output_tokens,
             record=self._record,
             allow=self._allow,
+            more_keys=self.more_keys,
             savings=self.savings,
         )
 
@@ -344,6 +347,12 @@ class HostedModels:
             allow=self._allow,
             savings=self.savings,
         )
+
+    def connect(
+        self, provider: Provider, key: str
+    ) -> anthropic.AsyncAnthropic | openai.AsyncOpenAI:
+        """The maker's own client, with this key."""
+        return self._claude(key) if provider is Provider.ANTHROPIC else self._chatgpt(key)
 
     def _claude(self, key: str) -> anthropic.AsyncAnthropic:
         return anthropic.AsyncAnthropic(
@@ -374,7 +383,7 @@ class HostedModels:
         """Make sure the key works and may use both models. Free: it asks about the models, and
         nothing of them. Raises AIProviderError."""
         label = LABELS[provider]
-        client = self._claude(key) if provider is Provider.ANTHROPIC else self._chatgpt(key)
+        client = self.connect(provider, key)
         for model in dict.fromkeys((tuning.reader_model, tuning.strong_model)):
             try:
                 await client.with_options(timeout=20.0, max_retries=1).models.retrieve(model)

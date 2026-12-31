@@ -6,6 +6,7 @@ import "@fontsource-variable/source-serif-4/wght-italic.css";
 import "katex/dist/katex.min.css";
 import "./globals.css";
 import { AccountGate } from "@/components/account-gate";
+import { WindowLinks } from "@/components/window-links";
 import { api } from "@/lib/api";
 import { earlyScript } from "@/lib/early";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
@@ -28,6 +29,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <script dangerouslySetInnerHTML={{ __html: earlyScript(api) }} />
       </head>
       <body>
+        <WindowLinks />
         <a className="skipLink" href="#content">
           Skip to content
         </a>

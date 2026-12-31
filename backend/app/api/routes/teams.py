@@ -205,7 +205,7 @@ def missing(what: str) -> HTTPException:
     return HTTPException(status.HTTP_404_NOT_FOUND, f"{what} not found")
 
 
-async def _member(session: AsyncSession, team_id: str, *, owner: bool = False) -> TeamMember:
+async def member_of(session: AsyncSession, team_id: str, *, owner: bool = False) -> TeamMember:
     member = await teams.membership(session, team_id)
     if member is None:
         raise missing("team")
@@ -343,7 +343,7 @@ async def create_team(payload: TeamIn, session: SessionDep, accounts: AccountsDe
 
 @router.patch("/teams/{team_id}", response_model=TeamOut)
 async def rename_team(team_id: str, payload: TeamIn, session: SessionDep) -> TeamOut:
-    me = await _member(session, team_id, owner=True)
+    me = await member_of(session, team_id, owner=True)
     team = await session.get_one(Team, team_id)
     team.name = payload.name
     await session.commit()
@@ -353,7 +353,7 @@ async def rename_team(team_id: str, payload: TeamIn, session: SessionDep) -> Tea
 @router.delete("/teams/{team_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_team(team_id: str, session: SessionDep, storage: StorageDep) -> Response:
     """Members keep their own copies of the papers, and their notes."""
-    await _member(session, team_id, owner=True)
+    await member_of(session, team_id, owner=True)
     papers = await teams.team_papers_of(session, team_id)
     await teams.delete_team_papers(session, storage, papers)
     await session.flush()
@@ -368,7 +368,7 @@ async def delete_team(team_id: str, session: SessionDep, storage: StorageDep) ->
 async def invite_member(
     team_id: str, payload: InviteIn, request: Request, session: SessionDep, accounts: AccountsDep
 ) -> SentInviteOut:
-    await _member(session, team_id, owner=True)
+    await member_of(session, team_id, owner=True)
     team = await session.get_one(Team, team_id)
     email = payload.email.strip().lower()
     people = await session.scalar(select(func.count()).where(TeamMember.team_id == team_id))
@@ -401,7 +401,7 @@ async def invite_member(
 
 @router.delete("/teams/{team_id}/invites/{invite_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def withdraw_invite(team_id: str, invite_id: str, session: SessionDep) -> Response:
-    await _member(session, team_id, owner=True)
+    await member_of(session, team_id, owner=True)
     invite = await session.get(Invite, invite_id)
     if invite is None or invite.team_id != team_id:
         raise missing("invitation")
@@ -427,12 +427,12 @@ async def join_team(payload: JoinIn, session: SessionDep, accounts: AccountsDep)
     team = await session.get_one(Team, invite.team_id)
     await accounts.use_invite(session, invite, user)
     await session.commit()
-    return await _team_out(session, team, await _member(session, team.id))
+    return await _team_out(session, team, await member_of(session, team.id))
 
 
 @router.patch("/teams/{team_id}/members/{user_id}", response_model=TeamOut)
 async def change_role(team_id: str, user_id: str, payload: RoleIn, session: SessionDep) -> TeamOut:
-    me = await _member(session, team_id, owner=True)
+    me = await member_of(session, team_id, owner=True)
     member = await session.get(TeamMember, (team_id, user_id))
     if member is None:
         raise missing("member")
@@ -446,7 +446,7 @@ async def change_role(team_id: str, user_id: str, payload: RoleIn, session: Sess
 @router.delete("/teams/{team_id}/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def remove_member(team_id: str, user_id: str, session: SessionDep) -> Response:
     """Take someone out of the team, or leave it."""
-    await _member(session, team_id, owner=user_id != viewer_id())
+    await member_of(session, team_id, owner=user_id != viewer_id())
     member = await session.get(TeamMember, (team_id, user_id))
     if member is None:
         raise missing("member")
@@ -468,7 +468,7 @@ async def remove_member(team_id: str, user_id: str, session: SessionDep) -> Resp
 async def create_team_folder(
     team_id: str, payload: TeamFolderIn, session: SessionDep
 ) -> TeamFolderOut:
-    me = await _member(session, team_id)
+    me = await member_of(session, team_id)
     folder = TeamFolder(
         team_id=team_id, name=payload.name, access=payload.access, people={}, created_by=me.user_id
     )
@@ -496,7 +496,7 @@ async def update_team_folder(
         folder.people = {k: v for k, v in changed.items() if v is not None and k in members}
     await session.commit()
     papers = await session.scalar(select(func.count()).where(TeamPaper.folder_id == team_folder_id))
-    return _folder_out(folder, papers or 0, await _member(session, folder.team_id))
+    return _folder_out(folder, papers or 0, await member_of(session, folder.team_id))
 
 
 @router.delete("/team-folders/{team_folder_id}", status_code=status.HTTP_204_NO_CONTENT)

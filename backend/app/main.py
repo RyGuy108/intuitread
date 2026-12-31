@@ -50,6 +50,7 @@ from app.services.storage import PdfStorage
 from app.services.storage_room import GB, NoRoomError
 from app.services.structured_summary import SummaryStore
 from app.services.take_comparison import ComparisonStore
+from app.services.team_keys import KeyLock, TeamKeys
 from app.services.web_page import WebPageReader
 
 USER_AGENT = "IntuitRead/0.1 (paper import)"
@@ -158,6 +159,16 @@ def create_app(
         http=hosted_http,
     )
     application.state.hosted = hosted
+    application.state.team_keys = None
+    if resolved.in_production and resolved.team_keys_secret and hosted.provider is not None:
+        team_keys = TeamKeys(
+            application.state.session_factory,
+            KeyLock(resolved.team_keys_secret),
+            hosted.provider,
+            hosted.connect,
+        )
+        hosted.more_keys = team_keys.for_viewer
+        application.state.team_keys = team_keys
     choice = build_choice(resolved, model_client, explainer or hosted.explainer())
     application.state.explainer = choice
     arxiv = ArxivProvider(arxiv_client)

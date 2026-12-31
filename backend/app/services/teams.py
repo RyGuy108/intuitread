@@ -30,6 +30,7 @@ from app.db.models import (
     Reference,
     TeamCopy,
     TeamFolder,
+    TeamKey,
     TeamMember,
     TeamPaper,
     User,
@@ -356,8 +357,8 @@ async def is_last_owner(session: AsyncSession, member: TeamMember) -> bool:
 
 
 async def remove_member(session: AsyncSession, member: TeamMember) -> None:
-    """The papers they added stay with the team. Their notes go with them, as they are theirs.
-    Commits."""
+    """The papers they added stay with the team. Their notes go with them, and so do their
+    API keys, as they are theirs. Commits."""
     papers = [p.id for p in await team_papers_of(session, member.team_id)]
     for shared in (NoteShare, TeamCopy):
         await session.execute(
@@ -368,6 +369,9 @@ async def remove_member(session: AsyncSession, member: TeamMember) -> None:
         folder.people = {k: v for k, v in folder.people.items() if k != member.user_id}
         if folder.created_by == member.user_id:
             folder.created_by = None
+    await session.execute(
+        delete(TeamKey).where(TeamKey.team_id == member.team_id, TeamKey.added_by == member.user_id)
+    )
     await session.delete(member)
     await session.commit()
 
