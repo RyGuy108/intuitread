@@ -5,6 +5,7 @@ prompt, a quote rule or a saving made here holds for both.
 """
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -48,6 +49,7 @@ from app.ai.base import (
     FolderContext,
     FolderDraft,
     FolderRequest,
+    Kept,
     KeyTerm,
     ListChatDraft,
     ListChatRequest,
@@ -484,6 +486,11 @@ def needs_working_out(request: ChatRequest) -> bool:
     return bool(_WORK_OUT.search(asked)) or len(_NUMBER.findall(asked)) > 1
 
 
+# How often a list or folder is renewed after a question: about half an hour. Every renewal costs a
+# twenty-fifth of loading it, so all of them together cost less than loading it once more.
+LIST_RENEWALS = 6
+
+
 class Keep(StrEnum):
     """How long the prompt up to the end of a block should stay in the model's cache."""
 
@@ -503,6 +510,21 @@ class Block:
 class Question:
     text: str
     image_png: bytes | None = None
+    # The conversation so far, turn by turn, which goes before the text. The next question sends
+    # the same turns and one more, so it reads these from the cache.
+    earlier: tuple[str, ...] = ()
+
+
+_NEXT_TURN = re.compile(r"(?=\n\nReader: )")
+
+
+def with_turns(asked: str) -> Question:
+    """An instruction that begins with a <conversation>, cut where a turn ends. The words sent
+    are the same; the cuts are the places up to which a cache can hold them."""
+    said, end, rest = asked.partition("\n</conversation>\n")
+    if not end or not said.startswith("<conversation>"):
+        return Question(asked)
+    return Question(end + rest, earlier=tuple(_NEXT_TURN.split(said)))
 
 
 @dataclass(frozen=True)
@@ -607,6 +629,9 @@ class HostedExplainer(ABC):
         self._used_at: dict[tuple[str, str, str], float] = {}
         self._loading: dict[tuple[str, str, str], asyncio.Event] = {}
         self._late: set[asyncio.Task[None]] = set()
+        # By list or folder: its text when it was last asked about, and how often it was renewed
+        # since.
+        self._lists: dict[str, tuple[str, int]] = {}
 
     async def explain(self, paper: PaperContext, request: ExplainRequest) -> ExplainDraft:
         question = Question(
@@ -680,10 +705,16 @@ class HostedExplainer(ABC):
             out = await self._call(paper, question, Task.NOTES, on_start=request.on_start)
         return out.answer
 
-    async def keep_ready(self, paper_id: str, load: Callable[[], Awaitable[PaperContext]]) -> None:
+    async def keep_ready(self, saved_as: str, load: Callable[[], Awaitable[Kept]]) -> None:
         """Use the cached paper once more when it is about to be forgotten. Each use, at a small
-        fraction of the price of loading it, keeps it for another full term."""
-        key = (self._reader_model, self._effort_for(self._reader_model), paper_id)
+        fraction of the price of loading it, keeps it for another full term. The same for a list
+        or folder, but only so many times after a question: people go on reading a list long after
+        they are done asking about it."""
+        model = self._model if saved_as.startswith(("review:", "map:")) else self._reader_model
+        text, renewed = self._lists.get(saved_as, ("", 0))
+        if renewed >= LIST_RENEWALS:
+            return
+        key = (model, self._effort_for(model), saved_as)
         term = self._everyday_term
         idle = time.monotonic() - self._used_at.get(key, float("-inf"))
         if not term * 0.7 <= idle < term * 0.97:
@@ -693,14 +724,22 @@ class HostedExplainer(ABC):
         try:
             # The request must match the others up to the cached part, output format included;
             # that rules out asking for no output at all, so it asks for as little as it may.
-            paper = await load()
+            kept = await load()
+            if isinstance(kept, PaperContext):
+                system, schema = self._paper_system(kept, self._everyday_keep), self.output_schema
+            else:
+                system, schema = self._list_system(kept)
+                if _print_of(system) != text:
+                    return  # it has changed since: there is nothing to renew
+                self._lists[saved_as] = (text, renewed + 1)
             await self._ask(
-                self._reader_model,
-                self._paper_system(paper, self._everyday_keep),
+                model,
+                system,
                 Question("Reply with an empty answer."),
-                self.output_schema,
+                schema,
                 Task.KEEP_READY,
-                paper_id=paper_id,
+                paper_id=kept.paper_id if isinstance(kept, PaperContext) else None,
+                saved_as=saved_as,
                 max_tokens=self._least_tokens,
             )
         except BaseException:
@@ -756,7 +795,7 @@ class HostedExplainer(ABC):
         return await self._send_as(
             ConceptDraft,
             CONCEPT_SCHEMA,
-            [Block(CONCEPT_SYSTEM_PROMPT)],
+            _rules(CONCEPT_SYSTEM_PROMPT),
             Question(concept_instruction(request)),
             Task.CONCEPT,
             effort=self.usual_effort if request.earlier else LOW,
@@ -795,37 +834,86 @@ class HostedExplainer(ABC):
         out = await self._call(paper, Question(usual), task, light=light, on_start=request.on_start)
         return out, False
 
+    def _list_system(
+        self, listed: ListContext | FolderContext
+    ) -> tuple[list[Block], dict[str, Any]]:
+        """What stays the same between questions about a list or folder: the papers. What the
+        reader has done with them, and the passages found, go with the question."""
+        keep = self._everyday_keep
+        if isinstance(listed, FolderContext):
+            rules, papers, schema = FOLDER_SYSTEM_PROMPT, folder_block(listed), FOLDER_SCHEMA
+        else:
+            rules, papers, schema = LIST_SYSTEM_PROMPT, list_block(listed), LIST_SCHEMA
+        return [Block(rules, keep), Block(papers, keep)], schema
+
+    async def _on_list[Draft: (ListChatDraft, FolderDraft)](
+        self,
+        shape: type[Draft],
+        listed: ListContext | FolderContext,
+        question: Question,
+        task: Task,
+        model: str,
+        *,
+        must_answer: bool,
+        on_text: AnswerWatcher | None,
+    ) -> Draft:
+        system, schema = self._list_system(listed)
+        key = (model, self._effort_for(model), listed.saved_as)
+        started = time.monotonic()
+
+        def begun() -> None:
+            if listed.saved_as:
+                self._used_at[key] = max(started, self._used_at.get(key, started))
+                self._lists[listed.saved_as] = (_print_of(system), 0)
+
+        async def ask(schema: dict[str, Any], on_start: Callable[[], None] | None) -> Draft:
+            return await self._send_as(
+                shape,
+                schema,
+                system,
+                question,
+                task,
+                model=model,
+                saved_as=listed.saved_as or None,
+                on_start=on_start,
+                on_text=on_text,
+            )
+
+        draft = await ask(schema, begun)
+        if must_answer and not draft.answer.strip():
+            # It put the answer off all the same. A format without the ways to do so can't fail,
+            # but it loses the cached papers, so it is only the last resort.
+            draft = await ask(answer_only(schema), None)
+        return draft
+
     async def list_chat(self, listed: ListContext, request: ListChatRequest) -> ListChatDraft:
-        # The list stays the same between questions; what the reader has done with it does not,
-        # so that goes with the question.
-        system = [Block(LIST_SYSTEM_PROMPT), Block(list_block(listed), Keep.LONG)]
-        question = Question(list_chat_instruction(request))
-        task = Task.REVIEW if listed.kind == "review" else Task.MAP
-        return await self._send_as(
+        return await self._on_list(
             ListChatDraft,
-            answer_only(LIST_SCHEMA) if request.must_answer else LIST_SCHEMA,
-            system,
-            question,
-            task,
+            listed,
+            with_turns(list_chat_instruction(request)),
+            Task.REVIEW if listed.kind == "review" else Task.MAP,
+            self._model,
+            must_answer=request.must_answer,
             on_text=request.on_text,
         )
 
     async def ask_folder(self, folder: FolderContext, request: FolderRequest) -> FolderDraft:
-        # The papers' openings stay the same between questions; the passages found do not.
-        system = [Block(FOLDER_SYSTEM_PROMPT), Block(folder_block(folder), Keep.LONG)]
-        return await self._send_as(
+        return await self._on_list(
             FolderDraft,
-            answer_only(FOLDER_SCHEMA) if request.must_answer else FOLDER_SCHEMA,
-            system,
-            Question(folder_instruction(request)),
+            folder,
+            with_turns(folder_instruction(request)),
             Task.FOLDER,
-            model=self._reader_model,
+            self._reader_model,
+            must_answer=request.must_answer,
             on_text=request.on_text,
         )
 
     async def organize(self, request: OrganizeRequest) -> OrganizeDraft:
         # Several requests tend to come in a row, and the papers stay the same between them.
-        system = [Block(ORGANIZE_SYSTEM_PROMPT), Block(organize_block(request), Keep.SHORT)]
+        system = [
+            Block(ORGANIZE_SYSTEM_PROMPT, Keep.SHORT),
+            Block(organize_block(request), Keep.SHORT),
+        ]
         return await self._send_as(
             OrganizeDraft,
             ORGANIZE_SCHEMA,
@@ -841,7 +929,7 @@ class HostedExplainer(ABC):
         return await self._send_as(
             ConnectDraft,
             CONNECT_SCHEMA,
-            [Block(CONNECT_SYSTEM_PROMPT)],
+            _rules(CONNECT_SYSTEM_PROMPT),
             Question(connect_instruction(request)),
             Task.CONNECT,
             effort=LOW,
@@ -886,7 +974,7 @@ class HostedExplainer(ABC):
             first = await self._send_as(
                 FirstChecks,
                 FIRST_CHECKS_SCHEMA,
-                [Block(CHECK_CLAIMS_SYSTEM_PROMPT + ONLY_IF_SURE)],
+                _rules(CHECK_CLAIMS_SYSTEM_PROMPT + ONLY_IF_SURE),
                 Question(check_claims_instruction(request)),
                 Task.DRAFT_CHECK,
                 effort=MEDIUM,
@@ -909,7 +997,7 @@ class HostedExplainer(ABC):
         return await self._send_as(
             ClaimChecksDraft,
             CHECKS_SCHEMA,
-            [Block(CHECK_CLAIMS_SYSTEM_PROMPT)],
+            _rules(CHECK_CLAIMS_SYSTEM_PROMPT),
             Question(check_claims_instruction(request)),
             Task.DRAFT_CHECK,
             effort=self.usual_effort,
@@ -934,7 +1022,7 @@ class HostedExplainer(ABC):
         return await self._send_as(ReviewPlanDraft, PLAN_SCHEMA, system, question, Task.REVIEW)
 
     async def screen_papers(self, request: ScreenRequest) -> ScreenDraft:
-        system = [Block(SCREEN_SYSTEM_PROMPT)]
+        system = _rules(SCREEN_SYSTEM_PROMPT)
         question = Question(screen_instruction(request))
 
         async def rate(model: str) -> ScreenDraft:
@@ -994,14 +1082,15 @@ class HostedExplainer(ABC):
 
     def _paper_system(self, paper: PaperContext, keep: Keep) -> list[Block]:
         # The instructions and the paper text form a stable prefix shared by every call on the
-        # same paper, so the first cache breakpoint sits right after the paper. The Guide and
+        # same paper, so a cache breakpoint sits right after the paper. The one after the
+        # instructions lets the next paper read those from the cache. The Guide and
         # summary written on upload fill it, so the reader's first question reads the paper from
-        # cache. The reading notes get a second breakpoint: they change once or twice per paper.
+        # cache. The reading notes get a breakpoint too: they change once or twice per paper.
         # All of them get the shorter text, or they could not share that copy.
         if Saving.COMPLETE in self.savings:
             paper = replace(paper, pages=shorter(paper.pages))
         return [
-            Block(SYSTEM_PROMPT),
+            Block(SYSTEM_PROMPT, keep),
             Block(paper_block(paper), keep),
             Block(record_block(paper), keep if paper.digest.strip() else None),
         ]
@@ -1116,6 +1205,7 @@ class HostedExplainer(ABC):
         turn_effort: str | None = None,
         model: str | None = None,
         paper_id: str | None = None,
+        saved_as: str | None = None,
         on_start: Callable[[], None] | None = None,
         on_text: AnswerWatcher | None = None,
         read: Callable[[str], str] | None = None,
@@ -1130,6 +1220,7 @@ class HostedExplainer(ABC):
                 effort=effort,
                 turn_effort=turn_effort,
                 paper_id=paper_id,
+                saved_as=saved_as,
                 on_start=on_start,
                 on_text=on_text,
                 read=read,
@@ -1167,6 +1258,7 @@ class HostedExplainer(ABC):
         effort: str | None = None,
         turn_effort: str | None = None,
         paper_id: str | None = None,
+        saved_as: str | None = None,
         max_tokens: int | None = None,
         on_start: Callable[[], None] | None = None,
         on_text: AnswerWatcher | None = None,
@@ -1191,7 +1283,7 @@ class HostedExplainer(ABC):
             read or answer_so_far,
             turn_effort,
         )
-        loaded = self._used_at.get((model, effort, paper_id or ""), float("-inf"))
+        loaded = self._used_at.get((model, effort, saved_as or paper_id or ""), float("-inf"))
         cached = time.monotonic() - loaded < self._short_term
         whole = call.max_tokens
         held = 0.0
@@ -1305,7 +1397,8 @@ SHORTEST_ANSWER = 300
 def _prompt(call: Call, *, cached: bool) -> Tokens:
     """About what the call sends."""
     saved = sum(len(block.text) for block in call.system) / CHARS_A_TOKEN
-    asked = len(call.question.text) / CHARS_A_TOKEN
+    question = call.question
+    asked = (len(question.text) + sum(map(len, question.earlier))) / CHARS_A_TOKEN
     if call.question.image_png is not None:
         asked += PICTURE_TOKENS
     return Tokens(
@@ -1328,6 +1421,16 @@ def _within(call: Call, allowance: Allowance, *, cached: bool) -> tuple[Call, fl
         raise AILimitError(allowance.too_few)
     most = min(call.max_tokens, room)
     return replace(call, max_tokens=most), reading + min(most, USUAL_ANSWER) * each / 1_000
+
+
+def _rules(text: str) -> list[Block]:
+    """Instructions that are the same for whatever is asked, for requests that tend to come several
+    at a time. At night all of them are sent at once, so none could read what another wrote."""
+    return [Block(text, Keep.SHORT if tonight() is None else None)]
+
+
+def _print_of(system: list[Block]) -> str:
+    return hashlib.sha256("\0".join(block.text for block in system).encode()).hexdigest()
 
 
 def _partial(text: str) -> dict[str, Any] | None:

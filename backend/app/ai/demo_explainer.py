@@ -34,6 +34,7 @@ from app.ai.base import (
     FolderDraft,
     FolderRequest,
     FoundClaim,
+    Kept,
     KeyTerm,
     Level,
     ListChatDraft,
@@ -206,7 +207,7 @@ class DemoExplainer:
         terms = _key_terms(" ".join(text for _, text in paper.pages))
         return "## Key terms\n\n" + "\n".join(f"- {t}" for t in terms) if terms else ""
 
-    async def keep_ready(self, paper_id: str, load: Callable[[], Awaitable[PaperContext]]) -> None:
+    async def keep_ready(self, saved_as: str, load: Callable[[], Awaitable[Kept]]) -> None:
         return None
 
     async def prerequisites(self, paper: PaperContext, request: PrereqRequest) -> PrereqDraft:

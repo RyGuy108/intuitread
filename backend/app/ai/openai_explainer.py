@@ -10,7 +10,7 @@ from app.ai.base import (
     AIProviderError,
     AIRefusedError,
     AnswerWatcher,
-    PaperContext,
+    Kept,
     UseLimiter,
     UseRecorder,
 )
@@ -19,6 +19,7 @@ from app.ai.hosted_explainer import (
     Block,
     Call,
     HostedExplainer,
+    Keep,
     Models,
     Reply,
     Stop,
@@ -157,11 +158,12 @@ class ChatGPTPlanExplainer(OpenAIExplainer):
         body = super()._body(call)
         # A plan's requests can't set these.
         del body["max_output_tokens"], body["prompt_cache_options"]
-        for part in body["input"][0]["content"]:
-            part.pop("prompt_cache_breakpoint", None)
+        for message in body["input"]:
+            for part in message["content"]:
+                part.pop("prompt_cache_breakpoint", None)
         return body
 
-    async def keep_ready(self, paper_id: str, load: Callable[[], Awaitable[PaperContext]]) -> None:
+    async def keep_ready(self, saved_as: str, load: Callable[[], Awaitable[Kept]]) -> None:
         """Nothing: it would use up the plan in the background, with no cache to keep."""
 
     def _problem(self, error: openai.OpenAIError) -> AIProviderError:
@@ -227,7 +229,12 @@ def _block(block: Block) -> dict[str, Any]:
 
 
 def _content(call: Call) -> list[dict[str, Any]]:
-    content: list[dict[str, Any]] = [{"type": "input_text", "text": call.question.text}]
+    earlier = call.question.earlier
+    content = [
+        _block(Block(turn, Keep.SHORT if n == len(earlier) else None))
+        for n, turn in enumerate(earlier, 1)
+    ]
+    content.append({"type": "input_text", "text": call.question.text})
     if call.question.image_png is not None:
         data = base64.b64encode(call.question.image_png).decode("ascii")
         url = f"data:image/png;base64,{data}"

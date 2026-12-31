@@ -369,6 +369,14 @@ Nearly all the cost of a paper is loading it into Claude and what Claude writes.
 - **The paper is loaded once.** Calls made at the same moment wait for the first to load it. While you
   are reading, it is used once more shortly before Claude would forget it (five minutes), which costs
   about a fortieth of loading it again. This stops ten minutes after you leave the page alone.
+- **So are the papers of a review, map or folder you ask about**, for five minutes at a time and up to
+  about half an hour after your last question. The conversation so far is read from the cache too.
+  To see what share of each feature's prompts came from the cache, and what that saved (free):
+
+  ```bash
+  docker compose exec backend python -m app.cache_report
+  ```
+
 - **Reviews rate twice, on two models.** Haiku (`ANTHROPIC_SCREEN_MODEL`) rates every abstract, then
   Opus rates the strongest again: 30 of about 90 in a quick review, 60 of 180 in a thorough one. The
   rest are listed with their first ratings, marked **First rating only**, and Opus checks more of them

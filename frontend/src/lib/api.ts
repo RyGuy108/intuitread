@@ -1631,6 +1631,8 @@ export const client = {
     request<OftenCited>(`/often-cited${inFolder(folderId)}`),
   /** The record of the work that a reference names, from the paper databases. */
   findReference: (reference: string) => request<CheckedPaper | null>("/references/find", json("POST", { reference })),
+  /** Its chat is still open: keep the papers quick to ask about. Costs nothing most of the time. */
+  keepListReady: (path: ListPath) => request<void>(`/${path}/keep-ready`, { method: "POST" }),
   clearListChat: (path: ListPath) => request<void>(`/${path}/chat`, { method: "DELETE" }),
 
   previewReadingMap,

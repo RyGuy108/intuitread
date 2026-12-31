@@ -297,6 +297,14 @@ def listed(paper: Paper) -> Listed:
     return Listed(paper.id, paper.title, list(paper.authors), paper.year)
 
 
+def latest(messages: Sequence[ListMessage], limit: int) -> Sequence[ListMessage]:
+    """The latest messages, at least ``limit`` of them if there are as many. Where they begin moves
+    on in steps and not with every question: a conversation that begins elsewhere can't be read
+    from the model's cache."""
+    step = max(2, limit // 4 * 2)
+    return messages[max(0, len(messages) - limit) // step * step :]
+
+
 def conversation(messages: Sequence[ListMessage]) -> str:
     """The chat so far, with its links as plain names: numbers change from question to question."""
 

@@ -38,6 +38,7 @@ from app.ai.base import (
     FolderContext,
     FolderDraft,
     FolderRequest,
+    Kept,
     Level,
     ListChatDraft,
     ListChatRequest,
@@ -170,8 +171,8 @@ class ModelChoice:
     async def digest(self, paper: PaperContext, request: DigestRequest) -> str:
         return await self.current.digest(paper, request)
 
-    async def keep_ready(self, paper_id: str, load: Callable[[], Awaitable[PaperContext]]) -> None:
-        await self.current.keep_ready(paper_id, load)
+    async def keep_ready(self, saved_as: str, load: Callable[[], Awaitable[Kept]]) -> None:
+        await self.current.keep_ready(saved_as, load)
 
     async def cite(self, paper: PaperContext, request: CiteRequest) -> CiteDraft:
         return await self.current.cite(paper, request)

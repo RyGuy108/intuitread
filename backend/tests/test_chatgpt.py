@@ -142,7 +142,8 @@ def test_a_question_is_answered_with_the_paper_cached_and_nothing_stored() -> No
     assert body["text"]["format"]["strict"] is True
     developer, user = body["input"]
     marked = [part["text"] for part in developer["content"] if "prompt_cache_breakpoint" in part]
-    assert len(marked) == 1 and "First page." in marked[0]
+    # The instructions, which any other paper shares, and the paper.
+    assert len(marked) == 2 and "First page." in marked[1]
     assert "Why?" in user["content"][0]["text"]
 
 
