@@ -4,8 +4,9 @@ import { ApiError, client } from "./api";
 import { forget, keep } from "./durable";
 import { announceWriting } from "./notebook-windows";
 
-/** Where the writing stands: "changed" means someone wrote in another window meanwhile. */
-export type SaveStatus = "saved" | "unsaved" | "saving" | "failed" | "changed";
+/** Where the writing stands: "changed" means someone wrote in another window meanwhile, and
+ * "deleted" that the notebook is no longer there. */
+export type SaveStatus = "saved" | "unsaved" | "saving" | "failed" | "changed" | "deleted";
 
 const WAIT_MS = 800;
 /** Someone who never stops typing is saved this often. */
@@ -134,6 +135,11 @@ export class NotebookSaver {
           }
           this.stopped = true;
           this.onStatus("changed");
+          return;
+        }
+        if (caught instanceof ApiError && caught.status === 404) {
+          this.stopped = true;
+          this.onStatus("deleted");
           return;
         }
         this.onStatus("failed");

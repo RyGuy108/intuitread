@@ -24,6 +24,7 @@ img { max-width: 100%; max-height: 190mm; height: auto; }
 table { width: 100%; margin: 0 0 10pt; border-collapse: collapse; }
 th, td { border: 0.5pt solid #888; padding: 3pt 5pt; text-align: left; vertical-align: top; }
 tr { break-inside: avoid; }
+.tableCaption { margin-bottom: 4pt; font-size: 9.5pt; break-after: avoid; }
 pre { white-space: pre-wrap; font: 9.5pt/1.4 ui-monospace, Menlo, Consolas, monospace; }
 code { font: 0.9em ui-monospace, Menlo, Consolas, monospace; }
 hr { border: 0; border-top: 0.5pt solid #888; margin: 12pt 0; }

@@ -22,9 +22,9 @@ import {
 
 import { latexToOmml } from "./math-omml";
 import { captionOf, quoted } from "./copy";
-import { addressOf, citedHtml, figureCite, figureKey, passageCite, type NotebookExport } from "./notebook-export";
+import { addressOf, citedHtml, FIGURE_SCALE, figureCite, figureKey, imageKey, passageCite, pictureWidth, tableCaption, tableGrid, type NotebookExport } from "./notebook-export";
 import { textOf } from "./notebook-citations";
-import type { CitationAttrs, FigureAttrs, PassageAttrs } from "./notebook-schema";
+import type { CitationAttrs, FigureAttrs, ImageAttrs, PassageAttrs } from "./notebook-schema";
 import { pictureBytes } from "./save-file";
 
 type Style = Partial<Pick<IRunOptions, "bold" | "italics" | "strike" | "superScript" | "subScript" | "font" | "style">> & { underline?: Record<string, never> };
@@ -37,6 +37,7 @@ const INDENT = 720;
 const NUMBERS = "numbers";
 const BULLETS = "bullets";
 const WIDEST = 600;
+const TALLEST = 800;
 
 /** Words with only the simple marks that references have. */
 export function htmlRuns(html: string, base: Style = {}): TextRun[] {
@@ -79,6 +80,8 @@ export async function toWord(source: NotebookExport): Promise<Blob> {
         else if (mark.type === "italic") style.italics = true;
         else if (mark.type === "strike") style.strike = true;
         else if (mark.type === "underline") style.underline = {};
+        else if (mark.type === "superscript") style.superScript = true;
+        else if (mark.type === "subscript") style.subScript = true;
         else if (mark.type === "code") style.font = "Consolas";
         else if (mark.type === "link") link = String(mark.attrs?.href ?? "");
       }
@@ -102,6 +105,25 @@ export async function toWord(source: NotebookExport): Promise<Blob> {
     );
   };
 
+  /** The room that a picture has, which is less in a table. */
+  let widest = WIDEST;
+  const pictured = (picture: { src: string; width: number; height: number }, own: number, size: number | null | undefined, name: string, description: string, keepNext: boolean) => {
+    const width = Math.min(pictureWidth(size, own, widest), (TALLEST * picture.width) / picture.height);
+    return new Paragraph({
+      alignment: AlignmentType.CENTER,
+      keepNext,
+      ...(keepNext ? {} : { spacing: { after: 160 } }),
+      children: [
+        new ImageRun({
+          type: picture.src.startsWith("data:image/jpeg") ? "jpg" : "png",
+          data: pictureBytes(picture.src),
+          transformation: { width: Math.round(width), height: Math.max(1, Math.round((width * picture.height) / picture.width)) },
+          altText: { name, title: name, description },
+        }),
+      ],
+    });
+  };
+
   const block = (node: JSONContent, left = 0, base: Style = {}): Array<Paragraph | Table> => {
     const indent = left ? { left } : undefined;
     const spacing = { after: 160 };
@@ -117,25 +139,18 @@ export async function toWord(source: NotebookExport): Promise<Blob> {
       case "figure": {
         const attrs = node.attrs as FigureAttrs;
         const picture = source.pictures.get(figureKey(attrs));
-        const shrink = picture ? Math.min(1.35, WIDEST / picture.width, 800 / picture.height) : 1;
         return [
-          ...(picture
-            ? [
-                new Paragraph({
-                  alignment: AlignmentType.CENTER,
-                  keepNext: true,
-                  children: [
-                    new ImageRun({
-                      type: "png",
-                      data: pictureBytes(picture.src),
-                      transformation: { width: Math.round(picture.width * shrink), height: Math.round(picture.height * shrink) },
-                      altText: { name: attrs.label || "Figure", title: attrs.label || "Figure", description: attrs.caption },
-                    }),
-                  ],
-                }),
-              ]
-            : []),
+          ...(picture ? [pictured(picture, picture.width * FIGURE_SCALE, attrs.size, attrs.label || "Figure", attrs.caption, true)] : []),
           new Paragraph({ alignment: AlignmentType.CENTER, spacing, children: [new TextRun({ text: `${captionOf(attrs)} `, italics: true }), ...cite(figureCite(attrs))] }),
+        ];
+      }
+      case "image": {
+        const attrs = node.attrs as ImageAttrs;
+        const picture = source.pictures.get(imageKey(attrs));
+        const caption = attrs.caption.trim();
+        return [
+          ...(picture ? [pictured(picture, picture.width, attrs.size, "Picture", attrs.alt || caption, !!caption)] : []),
+          ...(caption ? [new Paragraph({ alignment: AlignmentType.CENTER, spacing, children: [new TextRun({ text: caption, italics: true })] })] : []),
         ];
       }
       case "bulletList":
@@ -151,26 +166,29 @@ export async function toWord(source: NotebookExport): Promise<Blob> {
         return [new Paragraph({ alignment: AlignmentType.CENTER, spacing, children: [equation(node.attrs?.latex as string, true)] })];
       case "horizontalRule":
         return [new Paragraph({ thematicBreak: true })];
-      case "table":
-        return [
-          new Table({
-            width: { size: 100, type: WidthType.PERCENTAGE },
-            rows: (node.content ?? []).map(
-              (row) =>
-                new TableRow({
-                  children: (row.content ?? []).map(
-                    (cell) =>
-                      new TableCell({
-                        columnSpan: Number(cell.attrs?.colspan ?? 1),
-                        rowSpan: Number(cell.attrs?.rowspan ?? 1),
-                        children: (cell.content ?? []).flatMap((child) => block(child, 0, cell.type === "tableHeader" ? { bold: true } : {})),
-                      }),
-                  ),
-                }),
-            ),
-          }),
-          new Paragraph({}),
-        ];
+      case "table": {
+        const caption = tableCaption(node);
+        const room = widest;
+        widest = room / Math.max(1, ...tableGrid(node).map((row) => row.length)) - 15;
+        const table = new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          rows: (node.content ?? []).map(
+            (row) =>
+              new TableRow({
+                children: (row.content ?? []).map(
+                  (cell) =>
+                    new TableCell({
+                      columnSpan: Number(cell.attrs?.colspan ?? 1),
+                      rowSpan: Number(cell.attrs?.rowspan ?? 1),
+                      children: (cell.content ?? []).flatMap((child) => block(child, 0, cell.type === "tableHeader" ? { bold: true } : {})),
+                    }),
+                ),
+              }),
+          ),
+        });
+        widest = room;
+        return [...(caption ? [new Paragraph({ keepNext: true, spacing: { after: 80 }, children: [new TextRun({ text: caption, italics: true })] })] : []), table, new Paragraph({})];
+      }
       default:
         return [new Paragraph({ indent, spacing, children: inline(node, base) })];
     }

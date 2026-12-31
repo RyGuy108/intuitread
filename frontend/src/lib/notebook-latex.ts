@@ -6,9 +6,9 @@ import { citeKey, latexCite, withUniqueKeys } from "./citation";
 import type { Formatter } from "./citation-engine";
 import { findStyle } from "./cite-styles";
 import { captionOf, quoted } from "./copy";
-import { figureCite, figureFiles, figureKey, passageCite, tableGrid, type NotebookExport } from "./notebook-export";
+import { FIGURE_SCALE, figureCite, figureFiles, figureKey, imageKey, passageCite, tableCaption, tableGrid, type NotebookExport } from "./notebook-export";
 import { locatorOf, workFor, workKey, type CitedWork } from "./notebook-citations";
-import type { CitationAttrs, FigureAttrs, PassageAttrs } from "./notebook-schema";
+import type { CitationAttrs, FigureAttrs, ImageAttrs, PassageAttrs } from "./notebook-schema";
 
 /** Signs that pdfLaTeX has no letter for, as commands of its math. */
 const SIGNS: Record<string, string> = Object.fromEntries(
@@ -114,11 +114,24 @@ export function latexBody(source: NotebookExport, style: string): LatexParts {
     return out;
   };
 
+  /** `points` is how large a pixel of the picture is, when it has its own size. */
+  const included = (key: string, size: number | null | undefined, points: number, widest: number): string => {
+    const picture = source.pictures.get(key);
+    const file = images.get(key);
+    if (!picture || !file) return "";
+    if (size) return `\\includegraphics[width=${(size / 100).toFixed(2)}\\linewidth,height=560bp,keepaspectratio]{${file.path}}`;
+    return `\\includegraphics[width=${Math.round(picture.width * Math.min(points, widest / picture.width, 560 / picture.height))}bp]{${file.path}}`;
+  };
+  const image = (attrs: ImageAttrs, floats: boolean): string => {
+    const drawn = included(imageKey(attrs), attrs.size, 0.75, floats ? 460 : 380);
+    const caption = attrs.caption.trim() && `\\textit{${escapeTex(attrs.caption.trim())}}`;
+    if (!drawn && !caption) return "";
+    return floats && drawn && caption
+      ? `\\begin{figure}[!htbp]\n\\centering\n${drawn}\n\\caption*{${caption}}\n\\end{figure}`
+      : `\\begin{center}\n${[drawn, caption].filter(Boolean).join("\\par\n")}\n\\end{center}`;
+  };
   const figure = (attrs: FigureAttrs, floats: boolean): string => {
-    const picture = source.pictures.get(figureKey(attrs));
-    const file = images.get(figureKey(attrs));
-    const shrink = picture ? Math.min(1.35, (floats ? 460 : 380) / picture.width, 560 / picture.height) : 1;
-    const image = picture && file ? `\\includegraphics[width=${Math.round(picture.width * shrink)}bp]{${file.path}}` : "";
+    const image = included(figureKey(attrs), attrs.size, FIGURE_SCALE, floats ? 460 : 380);
     // The paper's own number is in the caption, so LaTeX adds none.
     const caption = [captionOf(attrs) && `\\textit{${escapeTex(captionOf(attrs))}}`, cite(figureCite(attrs))].filter(Boolean).join(" ");
     return floats && image
@@ -143,11 +156,17 @@ export function latexBody(source: NotebookExport, style: string): LatexParts {
       });
       return `${texts.join(" & ")} \\\\ \\hline`;
     });
-    return `\\begin{longtable}{|${`${width(1)}|`.repeat(columns)}}\n\\hline\n${rows.join("\n")}\n\\end{longtable}`;
+    const caption = tableCaption(node) && `\\caption*{\\textit{${escapeTex(tableCaption(node))}}}\\\\\n`;
+    return `\\begin{longtable}{|${`${width(1)}|`.repeat(columns)}}\n${caption}\\hline\n${rows.join("\n")}\n\\end{longtable}`;
   };
   /** Lists and quotes in a cell as lines: their environments don't fit in every column. */
   const inCell = (node: JSONContent): string => {
     if (node.type === "passage" || node.type === "figure") return node.type === "passage" ? passage(node.attrs as PassageAttrs) : cite(figureCite(node.attrs as FigureAttrs));
+    if (node.type === "image") {
+      const attrs = node.attrs as ImageAttrs;
+      const drawn = images.has(imageKey(attrs)) ? `\\includegraphics[width=\\linewidth,height=300bp,keepaspectratio]{${images.get(imageKey(attrs))!.path}}` : "";
+      return [drawn, escapeTex(attrs.caption.trim())].filter(Boolean).join("\\newline ");
+    }
     if (/List$|^listItem$|^blockquote$/.test(node.type ?? "")) return (node.content ?? []).map((child) => (child.type === "listItem" ? `\\textbullet{} ${inCell(child)}` : inCell(child))).join("\\newline ");
     if (node.type === "table") return (node.content ?? []).map((row) => (row.content ?? []).map(inCell).join(" ")).join("\\newline ");
     return node.type === "codeBlock" ? `\\texttt{${inline(node)}}` : inline(node);
@@ -166,6 +185,8 @@ export function latexBody(source: NotebookExport, style: string): LatexParts {
         return `\\begin{quote}\n${passage(node.attrs as PassageAttrs)}\n\\end{quote}`;
       case "figure":
         return figure(node.attrs as FigureAttrs, top);
+      case "image":
+        return image(node.attrs as ImageAttrs, top);
       case "bulletList":
       case "orderedList": {
         const name = node.type === "bulletList" ? "itemize" : "enumerate";
@@ -208,6 +229,8 @@ function marked({ text = "", marks = [] }: JSONContent): string {
   if (names.has("italic")) out = `\\textit{${out}}`;
   if (names.has("underline")) out = `\\uline{${out}}`;
   if (names.has("strike")) out = `\\sout{${out}}`;
+  if (names.has("superscript")) out = `\\textsuperscript{${out}}`;
+  if (names.has("subscript")) out = `\\textsubscript{${out}}`;
   const href = marks.find((mark) => mark.type === "link")?.attrs?.href as string | undefined;
   return href ? `\\href{${href.replace(/[\\{}\s]/g, encodeURIComponent).replace(/([%#&_~^$])/g, "\\$1").replace(/\\([_~^$&])/g, "$1")}}{${out}}` : out;
 }

@@ -4,10 +4,10 @@ import { strFromU8, unzipSync } from "fflate";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { loadFormatter, registerStyle, type Formatter } from "./citation-engine";
-import { DOC, FIGURE, PIXEL, WORKS } from "./export-fixture";
+import { DOC, FIGURE, PICTURE, PIXEL, WORKS } from "./export-fixture";
 import { latexToOmml } from "./math-omml";
 import { citationsIn, formatCitations } from "./notebook-citations";
-import { figureFiles, figureKey, toMarkdown, type NotebookExport } from "./notebook-export";
+import { figureFiles, figureKey, imageKey, toHtml, toMarkdown, type NotebookExport } from "./notebook-export";
 import { escapeTex, toLatex } from "./notebook-latex";
 import { toWord } from "./notebook-word";
 
@@ -20,7 +20,10 @@ const source = (style: string, works = WORKS): NotebookExport => ({
   title: "On *this* & that_1",
   doc: DOC,
   works,
-  pictures: new Map([[figureKey(FIGURE), { src: PIXEL, width: 200, height: 100 }]]),
+  pictures: new Map([
+    [figureKey(FIGURE), { src: PIXEL, width: 200, height: 100 }],
+    [imageKey(PICTURE), { src: PIXEL, width: 900, height: 300 }],
+  ]),
   cites: formatCitations(citationsIn(DOC), works, format, style),
 });
 
@@ -31,7 +34,7 @@ describe("toLatex", () => {
     expect(main).toContain("\\citep[p.~4]{wang2020attention}. \\citet[p.~771]{young2020second} agrees, see \\citep[Figure 3]{wang2020attention}");
     expect(main).toContain("“Exact words, with 5\\% \\& efficient \\ensuremath{\\alpha}.” \\citep[pp.~4--5]{wang2020attention}");
     for (const [, key] of main.matchAll(/\\cite\w*(?:\[[^\]]*\])?\{([^}]+)\}/g)) expect(files["references.bib"]).toContain(`{${key},`);
-    expect(images.map(({ path }) => path)).toEqual(["figures/figure-3.png"]);
+    expect(images.map(({ path }) => path)).toEqual(["figures/figure-3.png", "figures/picture.png"]);
     expect(main).toContain("{figures/figure-3.png}");
     expect(needsXeLatex).toBe(false);
   });
@@ -89,4 +92,24 @@ it("reads sums, fences, accents and matrices into Word's equations", () => {
   const xml = latexToOmml("\\left(\\sum_{i=1}^n x_i\\right) = \\bar{y} + \\begin{matrix}a&b\\end{matrix} < \\mathrm{max}", true)!;
   for (const tag of ["m:d>", '<m:chr m:val="∑"/>', "<m:bar>", "<m:mr>", "&lt;", ">max<"]) expect(xml).toContain(tag);
   expect(latexToOmml("\\frac{a", false)).toBeNull();
+});
+
+it("every format has the writer's own pictures, table captions, superscript and subscript", async () => {
+  const what = source("apa");
+  const main = toLatex(what, format, "apa").files["main.tex"];
+  expect(main).toContain("width=0.50\\linewidth,height=560bp,keepaspectratio]{figures/picture.png}\n\\caption*{\\textit{My 50\\% sketch}}");
+  expect(main).toContain("\\caption*{\\textit{Scores \\& costs}}\\\\\n\\hline");
+  expect(main).toContain("E=mc\\textsuperscript{2} H\\textsubscript{2}O");
+
+  const markdown = toMarkdown(what, { images: figureFiles(what, "images") });
+  expect(markdown).toContain("![A sketch](images/picture.png)\n\n*My 50% sketch*");
+  expect(markdown).toContain("*Scores & costs*\n\n| A |");
+  expect(markdown).toContain("E=mc<sup>2</sup> H<sub>2</sub>O");
+
+  const html = toHtml(what);
+  expect(html).toContain('width="300"></p><p><i>My 50% sketch</i></p>');
+  expect(html).toContain("<i>Scores &amp; costs</i></p><table");
+
+  const document = strFromU8(unzipSync(new Uint8Array(await (await toWord(what)).arrayBuffer()))["word/document.xml"]);
+  for (const words of ["My 50% sketch", "Scores &amp; costs", '<w:vertAlign w:val="superscript"/>', '<w:vertAlign w:val="subscript"/>', `cx="${300 * 9525}" cy="${100 * 9525}"`]) expect(document).toContain(words);
 });

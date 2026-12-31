@@ -1663,6 +1663,12 @@ export const client = {
   pins: (id: string) => request<{ note_ids: string[] }>(`/notebooks/${id}/pins`),
   setPinned: (id: string, noteId: string, pinned: boolean) =>
     request<{ note_ids: string[] }>(`/notebooks/${id}/pins/${noteId}`, { method: pinned ? "PUT" : "DELETE" }),
+  addNotebookImage: (file: File) => {
+    const body = new FormData();
+    body.set("file", file);
+    return request<{ id: string }>("/notebook-images", { method: "POST", body });
+  },
+  notebookImage: async (id: string) => (await send(`/notebook-images/${id}`)).blob(),
   deleteNotebook: (id: string) => request<void>(`/notebooks/${id}`, { method: "DELETE" }),
   outsideSources: () => request<OutsideSource[]>("/outside-sources"),
   addOutsideSource: (details: OutsideSourcePatch & { title: string }) =>
