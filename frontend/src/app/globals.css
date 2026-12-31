@@ -573,6 +573,11 @@ textarea {
   text-align: left;
   cursor: pointer;
 }
+/* A row that is lit up doesn't run into the next one. */
+.navList > li + li,
+.folderTree .folderTree {
+  margin-top: 2px;
+}
 .navLink {
   color: var(--fg-muted);
 }
@@ -620,7 +625,7 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 18px 0 2px;
+  margin: 18px 0 4px;
   padding-left: 8px;
 }
 .sectionHead h2 {
@@ -641,6 +646,9 @@ textarea {
 
 /* Stays in view under a long list of folders. */
 .sidebarFoot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   position: sticky;
   bottom: -12px;
   margin: auto 0 -12px;
@@ -933,6 +941,7 @@ textarea {
   display: grid;
   flex: none;
   grid-template-columns: 1fr 1fr;
+  gap: 2px;
   padding: 2px;
   border-radius: var(--radius);
   background: var(--bg-hover);
@@ -941,14 +950,14 @@ textarea {
   content: "";
   position: absolute;
   inset: 2px auto 2px 2px;
-  width: calc(50% - 2px);
+  width: calc(50% - 3px);
   border-radius: 4px;
   background: var(--bg);
   box-shadow: var(--shadow-raised);
   transition: transform 180ms ease;
 }
 .modeSwitch:has(> button:last-child.active)::before {
-  transform: translateX(100%);
+  transform: translateX(calc(100% + 2px));
 }
 @media (prefers-reduced-motion: reduce) {
   .modeSwitch::before {
@@ -1000,6 +1009,7 @@ textarea {
 .zoom {
   display: flex;
   align-items: center;
+  gap: 4px;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   color: var(--fg-muted);
@@ -1139,7 +1149,7 @@ textarea {
 }
 .contentsTabs {
   display: flex;
-  gap: 2px;
+  gap: 4px;
 }
 .contentsTabs button {
   height: 26px;
@@ -1593,7 +1603,7 @@ textarea {
 }
 .swatches {
   display: flex;
-  gap: 2px;
+  gap: 4px;
 }
 .swatch {
   width: 22px;
@@ -1679,7 +1689,6 @@ body.resizing {
 .tabs .collapse {
   align-self: center;
   flex: none;
-  margin-left: -4px;
 }
 .tabs .grip {
   align-self: center;
@@ -2002,7 +2011,7 @@ body.resizing {
 }
 .noteItemActions {
   display: flex;
-  gap: 2px;
+  gap: 4px;
   opacity: 0;
   color: var(--fg-muted);
 }
@@ -2141,7 +2150,7 @@ body.resizing {
 .symbolGroups {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px;
+  gap: 4px;
   border-bottom: 1px solid var(--line);
 }
 .symbolGroups button {
@@ -2769,6 +2778,7 @@ a.button {
 }
 .segmented {
   display: inline-flex;
+  gap: 2px;
   padding: 2px;
   background: var(--bg-sidebar);
   border-radius: var(--radius);
@@ -3419,7 +3429,7 @@ a.button {
 .pageNav {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 }
 .pageNav .pageCounter {
   gap: 4px;
@@ -4140,7 +4150,7 @@ a.button {
 .editorTools {
   flex-wrap: wrap;
   justify-content: flex-start;
-  gap: 2px;
+  gap: 4px;
 }
 .toolButton.icon {
   width: 26px;
@@ -6139,7 +6149,7 @@ kbd {
 }
 .starters button {
   width: 100%;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   padding: 9px 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius);

@@ -14,7 +14,7 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   height: 40px;
   padding: 0 10px;
   border-bottom: 1px solid var(--line);
@@ -26,9 +26,9 @@
 .tabStrip {
   display: flex;
   flex: 0 1 auto;
-  align-self: stretch;
+  gap: 4px;
   min-width: 0;
-  margin-left: 6px;
+  margin-inline: 4px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -37,12 +37,19 @@
   display: flex;
   flex: 0 1 auto;
   align-items: center;
-  min-width: 104px;
+  /* With less room than this the row scrolls, so that names can still be read */
+  min-width: 128px;
   max-width: 240px;
-  border-right: 1px solid var(--line);
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--bg-hover);
 }
-.openTab:first-child {
-  border-left: 1px solid var(--line);
+.openTab.shown {
+  min-width: 156px;
+}
+.openTab:has(.tabPlace) {
+  min-width: 196px;
 }
 .openTab > button:first-child {
   display: flex;
@@ -51,7 +58,7 @@
   align-self: stretch;
   gap: 7px;
   min-width: 0;
-  padding: 0 4px 0 12px;
+  padding: 0 4px 0 10px;
   border: 0;
   background: none;
   color: var(--fg-muted);
@@ -72,7 +79,7 @@
 .openTab > button > .tabPlace {
   /* Tells it from the other of its name, so the name gives way first */
   flex: none;
-  max-width: 50%;
+  max-width: 40%;
   color: var(--fg-faint);
   font-size: 12px;
 }
@@ -81,28 +88,42 @@
 }
 .openTab > .iconButton {
   flex: none;
-  margin-right: 4px;
+  margin-right: 2px;
+}
+/* The name has all the room until its cross is needed, which then lies over the end of it. */
+.openTab:not(.shown) > button:first-child {
+  padding-right: 10px;
+}
+.openTab:not(.shown) > .iconButton {
+  position: absolute;
+  right: 0;
+  background: var(--bg-active);
   opacity: 0;
 }
 .openTab:hover > .iconButton,
-.openTab.shown > .iconButton,
 .openTab > .iconButton:focus-visible {
   opacity: 1;
 }
 .openTab:hover {
-  background: var(--bg-hover);
+  background: var(--bg-active);
 }
 .openTab.shown {
+  border-color: var(--line-strong);
   background: var(--bg);
 }
 .openTab.shown > button:first-child {
   color: var(--fg);
 }
-.openTab.inUse {
-  box-shadow: inset 0 2px 0 var(--accent);
+.openTab.inUse::after {
+  content: "";
+  position: absolute;
+  inset: auto 10px -1px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
 }
 .openTab.target {
-  box-shadow: inset 2px 0 0 var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 /* All notebooks, beside the writing */
@@ -150,6 +171,9 @@
   display: flex;
   align-items: flex-start;
   border-radius: var(--radius);
+}
+.nbExplorer li + li {
+  margin-top: 2px;
 }
 .nbExplorer li:hover {
   background: var(--bg-hover);
@@ -548,7 +572,7 @@
   flex: none;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   padding: 3px 10px;
   border-bottom: 1px solid var(--line);
 }
@@ -2312,7 +2336,7 @@ button.nbRefTitle:hover {
   position: relative;
   z-index: 20;
   flex-wrap: wrap;
-  gap: 0 2px;
+  gap: 0 4px;
   height: auto;
   min-height: var(--bar-height);
   padding: 0 6px 0 0;
