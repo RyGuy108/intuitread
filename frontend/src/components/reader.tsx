@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -44,8 +44,9 @@ import { readPaperLinks, type PaperObject } from "@/lib/objects";
 import type { Anchor } from "@/lib/preview-place";
 import type { LinkReader, LinkTarget, PageLink } from "@/lib/references";
 import { tourSeen } from "@/lib/tour";
-import { useOnReturn, withNew } from "@/lib/use-on-return";
+import { useOnReturn, withNew, withSaved } from "@/lib/use-on-return";
 import { useZoom } from "@/lib/use-zoom";
+import { beWindow, BLOCKED, canOpenWindows, isAlone, openPaperWindow, paperWindow, type Place } from "@/lib/windows";
 import { clampZoom, MAX_ZOOM, MIN_ZOOM } from "@/lib/zoom";
 import { outlineFromBlocks, type Block, type OutlineEntry } from "@/lib/structure";
 
@@ -63,8 +64,10 @@ import {
   More,
   Pencil,
   Plus,
+  PopOut,
   QuoteIcon,
   SidebarRight,
+  Stack,
 } from "./icons";
 import { CiteTools, SelectionCite } from "./cite-tools";
 import { MathText } from "./math-text";
@@ -249,6 +252,9 @@ export function Reader({ paperId }: { paperId: string }) {
   // Opened from a search result: the passage to show, and the results to go back to.
   const address = useSearchParams();
   const [arrival] = useState(() => readPassageTarget(address.toString()));
+  // The paper has this window to itself, beside the one with the library.
+  const [alone] = useState(() => isAlone(address.toString()));
+  const router = useRouter();
   // On narrow screens the panel covers the paper, so it starts closed there,
   // unless the reader came for their summary, which is in it.
   const [panelOpen, setPanelOpen] = useState(
@@ -369,12 +375,19 @@ export function Reader({ paperId }: { paperId: string }) {
     return layout.team ? [...new Map(notes.map((note) => [note.note_id, note])).values()] : [];
   }, [places, layout.team]);
 
-  // Notes and answers added meanwhile outside this page. Only new ones: what is being written here
-  // stays as it is.
+  // Notes and answers added, changed or deleted meanwhile outside this page. What is being written
+  // here stays as it is.
   useOnReturn(() => {
+    libraryChanged();
     void loadPlaces();
-    client.highlights(paperId).then((saved) => setHighlights((now) => withNew(now, saved)), () => undefined);
-    client.marginNotes(paperId).then((saved) => setNotes((now) => withNew(now, saved)), () => undefined);
+    client.highlights(paperId).then(
+      (saved) => setHighlights((now) => withSaved(highlights, now, saved, (id) => readDraft(highlightDraft(id)) !== null)),
+      () => undefined,
+    );
+    client.marginNotes(paperId).then(
+      (saved) => setNotes((now) => withSaved(notes, now, saved, (id) => readDraft(marginDraft(id)) !== null)),
+      () => undefined,
+    );
     client.chat(paperId).then(
       // Not while an answer is on its way: it is saved before this page has it.
       (saved) => setChat((now) => (now.queue.length ? now : { ...now, messages: withNew(now.messages, saved) })),
@@ -465,14 +478,15 @@ export function Reader({ paperId }: { paperId: string }) {
       if (pendingQuote.current) setFlash({ page: pendingPage, quote: pendingQuote.current, key: Date.now() });
       if (arrival.page) {
         // Reloading the page later should open it where the reader was by then.
-        const back = arrival.back === "/" ? "" : `?${new URLSearchParams({ back: arrival.back.slice(2) })}`;
+        const kept: Record<string, string> | null = alone ? { window: "1" } : arrival.back === "/" ? null : { back: arrival.back.slice(2) };
+        const back = kept ? `?${new URLSearchParams(kept)}` : "";
         window.history.replaceState(null, "", `${window.location.pathname}${back}`);
       }
       pendingQuote.current = null;
       setPendingPage(null);
     });
     return () => cancelAnimationFrame(frame);
-  }, [doc, pendingPage, figuresOpen, arrival]);
+  }, [doc, pendingPage, figuresOpen, arrival, alone]);
 
   // Deleting shows an Undo in the Notes tab for a few seconds, which re-creates the item.
   const [undo, setUndo] = useState<{ label: string; run: () => void } | null>(null);
@@ -672,7 +686,7 @@ export function Reader({ paperId }: { paperId: string }) {
     });
   }
 
-  /** The AI has moved or marked papers, perhaps this one, or that was undone. */
+  /** Papers were moved or marked, perhaps this one: by the AI, by an undo, or in another window. */
   function libraryChanged() {
     void refreshPaperTitles();
     client.paper(paperId).then(
@@ -981,6 +995,34 @@ export function Reader({ paperId }: { paperId: string }) {
     setFlash(box ? { page: target.page, box, key: Date.now() } : null);
   }
 
+  // In its own window, the paper is brought to the passages that links in other windows name.
+  const showPlace = useRef<(place: Place) => void>(() => {});
+  useEffect(() => {
+    showPlace.current = ({ page, quote }) => {
+      if (!page) return;
+      if (!doc || figuresOpen) {
+        pendingQuote.current = quote;
+        setFiguresOpen(false);
+        setPendingPage(page);
+      } else jumpTo(Math.min(page, doc.sizes.length), true, quote ?? undefined);
+    };
+  });
+  useEffect(() => (alone ? beWindow(paperWindow(paperId), (place) => showPlace.current(place)) : undefined), [alone, paperId]);
+
+  const title = paper?.title;
+  useEffect(() => {
+    // What tells the windows apart in the system's own list of them.
+    if (title) document.title = `${title} - IntuitRead`;
+    return () => void (document.title = "IntuitRead");
+  }, [title]);
+
+  /** Move the paper to its own window, which leaves this one free for something else. */
+  function popOut() {
+    if (!openPaperWindow(paperId, { page: currentPage, quote: null })) return setError(BLOCKED);
+    // An answer on its way is shown here once it is written.
+    if (!chat.queue.length && !citing.length) router.push(arrival.back);
+  }
+
   /** Leave the preview up for a moment, so the pointer can get from the words to it. */
   function closePreviewSoon() {
     if (previewTimer.current) clearTimeout(previewTimer.current);
@@ -1073,7 +1115,7 @@ export function Reader({ paperId }: { paperId: string }) {
   }
   if (!paper) return <p className="status loadingPage">Opening paper…</p>;
 
-  const { backLabel } = arrival;
+  const backLabel = alone ? "Show the library" : arrival.backLabel;
 
   const ownModel = aiStatus && ownModelNotice(aiStatus);
 
@@ -1081,7 +1123,7 @@ export function Reader({ paperId }: { paperId: string }) {
     <div className="reader">
       <div className="readerBar">
         <Link href={arrival.back} className="iconButton" aria-label={backLabel} title={backLabel} onNavigate={pauseDrawing}>
-          <ChevronLeft />
+          {alone ? <Stack /> : <ChevronLeft />}
         </Link>
         <div className="readerHeading">
           <div className="readerPlace">
@@ -1286,6 +1328,11 @@ export function Reader({ paperId }: { paperId: string }) {
             },
           ]}
         />
+        {!alone && canOpenWindows() && (
+          <button className="iconButton popOut" aria-label="Open in its own window" title="Open in its own window, to read beside something else" onClick={popOut}>
+            <PopOut />
+          </button>
+        )}
         <button
           className={`iconButton ${panelOpen ? "on" : ""}`}
           data-tour="panel"

@@ -5714,6 +5714,7 @@ kbd {
   }
   /* The margin column is hidden at this width, so its button would do nothing. */
   .barDivider,
+  .readerBar > .popOut,
   .readerBar > .marginToggle {
     display: none;
   }
