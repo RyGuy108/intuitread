@@ -653,6 +653,9 @@ class TeamMember(Base):
     # "owner" (invites and removes people, may change everything) or "member".
     role: Mapped[str] = mapped_column(String(20), default="member")
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # Whether they use AI on the team's plan, which is paid for by the person. Everyone else is in
+    # the team for free, and has their own plan. Only a team on the Team plan makes a difference.
+    uses_ai: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Whether the team keeps a copy of the notes they shared when they leave. Theirs to say.
     leaves_notes: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
@@ -672,6 +675,23 @@ class TeamKey(Base):
     # Goes with them when they leave the team.
     added_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class EndedSeat(Base):
+    """Someone who used AI on their team's plan and no longer does. The month is paid for, so until
+    it ends the team keeps their part of the allowance, and what they used of it still counts.
+    Without this, passing one place around a team would give each person a new allowance."""
+
+    __tablename__ = "ended_seats"
+
+    team_id: Mapped[str] = mapped_column(
+        ForeignKey("teams.id", ondelete="CASCADE"), primary_key=True
+    )
+    # Not a foreign key: it still counts when the account is deleted.
+    user_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    papers: Mapped[int] = mapped_column(Integer)
+    usd: Mapped[float] = mapped_column(Float)
+    until: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class TeamFolder(Base):

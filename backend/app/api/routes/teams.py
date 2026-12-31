@@ -30,7 +30,7 @@ from app.db.models import (
 from app.services import teams
 from app.services.accounts import AccountError, TooManyTriesError
 from app.services.mailer import Mailer, join_link, team_invite_mail
-from app.services.plans import papers_used, this_month
+from app.services.plans import ai_users, end_seat, papers_used, this_month
 from app.services.teams import ArxivCopyError, Found, NotSharedError, SharedNote
 
 router = APIRouter(tags=["teams"])
@@ -48,6 +48,8 @@ class MemberOut(BaseModel):
     name: str
     email: str | None
     role: Role
+    # Whether they use AI on the team's plan. Null where the team shares none.
+    uses_ai: bool | None = None
     # New papers the AI took on for them this month. Only owners are told.
     papers_this_month: int | None = None
 
@@ -103,6 +105,10 @@ class JoinIn(BaseModel):
 
 class LeavesNotesIn(BaseModel):
     leaves_notes: bool
+
+
+class UsesAIIn(BaseModel):
+    uses_ai: bool
 
 
 class RoleIn(BaseModel):
@@ -291,6 +297,7 @@ async def _team_out(session: AsyncSession, team: Team, me: TeamMember) -> TeamOu
             .order_by(TeamMember.joined_at)
         )
     ).all()
+    on_plan = await ai_users(session, team.id)
     used: dict[str, int] = {}
     if owner:
         start, _ = await this_month(session)
@@ -326,6 +333,7 @@ async def _team_out(session: AsyncSession, team: Team, me: TeamMember) -> TeamOu
                 name=user.name,
                 email=user.email,
                 role=_role(member),
+                uses_ai=user.id in on_plan if on_plan else None,
                 papers_this_month=used.get(user.id, 0) if owner else None,
             )
             for member, user in rows
@@ -356,7 +364,7 @@ async def create_team(payload: TeamIn, session: SessionDep, accounts: AccountsDe
     team = Team(name=payload.name)
     session.add(team)
     await session.flush()
-    me = TeamMember(team_id=team.id, user_id=viewer_id(), role=teams.OWNER)
+    me = TeamMember(team_id=team.id, user_id=viewer_id(), role=teams.OWNER, uses_ai=True)
     session.add(me)
     await session.commit()
     return await _team_out(session, team, me)
@@ -460,6 +468,26 @@ async def change_role(team_id: str, user_id: str, payload: RoleIn, session: Sess
     if payload.role != teams.OWNER and await teams.is_last_owner(session, member):
         raise HTTPException(status.HTTP_409_CONFLICT, "A team needs an owner.")
     member.role = payload.role
+    await session.commit()
+    return await _team_out(session, await session.get_one(Team, team_id), me)
+
+
+@router.put("/teams/{team_id}/members/{user_id}/ai", response_model=TeamOut)
+async def choose_ai(team_id: str, user_id: str, payload: UsesAIIn, session: SessionDep) -> TeamOut:
+    """Say whether a member uses AI on the team's plan. The team pays only for those who do."""
+    me = await member_of(session, team_id, owner=True)
+    member = await session.get(TeamMember, (team_id, user_id))
+    if member is None:
+        raise missing("member")
+    if payload.uses_ai:
+        member.uses_ai = True
+    elif (await session.get_one(User, user_id)).plan == "team":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "The Team plan is on this person’s account, so it covers them",
+        )
+    else:
+        await end_seat(session, member)
     await session.commit()
     return await _team_out(session, await session.get_one(Team, team_id), me)
 

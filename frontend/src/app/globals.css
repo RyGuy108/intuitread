@@ -7061,6 +7061,16 @@ section > .keyList .signInWay:last-child {
   display: block;
   margin-top: 2px;
 }
+.usesAI {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.usesAI input {
+  margin: 0;
+  accent-color: var(--accent);
+}
 .leavesNotes {
   display: flex;
   align-items: flex-start;

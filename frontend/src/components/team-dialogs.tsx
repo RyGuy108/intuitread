@@ -153,6 +153,7 @@ function TeamDialog({
               me={member.user_id === me}
               owns={owns}
               onRole={(role) => void attempt(() => client.setTeamRole(team.id, member.user_id, role))}
+              onAI={(usesAI) => void attempt(() => client.setUsesAI(team.id, member.user_id, usesAI))}
               onRemove={() => void attempt(() => client.removeFromTeam(team.id, member.user_id))}
             />
           ))}
@@ -173,6 +174,12 @@ function TeamDialog({
             </li>
           ))}
         </ul>
+        {owns && team.members.some((member) => member.uses_ai !== null) && (
+          <p className="folderAbout">
+            The Team plan is paid for each person who uses AI. Everyone else is free: they read, take notes and share here, and any AI they use
+            is on their own plan. Switching someone off counts from next month.
+          </p>
+        )}
         {owns && <p className="folderAbout">Owners see how many new papers the AI worked on for each person, and none of their private notes.</p>}
       </section>
       {error && (
@@ -235,12 +242,14 @@ function MemberRow({
   me,
   owns,
   onRole,
+  onAI,
   onRemove,
 }: {
   member: TeamMember;
   me: boolean;
   owns: boolean;
   onRole: (role: TeamMember["role"]) => void;
+  onAI: (usesAI: boolean) => void;
   onRemove: () => void;
 }) {
   const [removing, setRemoving] = useState(false);
@@ -269,6 +278,12 @@ function MemberRow({
         </span>
       ) : owns ? (
         <span className="memberActions">
+          {member.uses_ai !== null && (
+            <label className="usesAI">
+              <input type="checkbox" checked={member.uses_ai} aria-label={`${member.name} uses AI on the team’s plan`} onChange={(event) => onAI(event.target.checked)} />
+              Uses AI
+            </label>
+          )}
           <select aria-label={`Role of ${member.name}`} value={member.role} onChange={(event) => onRole(event.target.value as TeamMember["role"])}>
             <option value="member">Member</option>
             <option value="owner">Owner</option>

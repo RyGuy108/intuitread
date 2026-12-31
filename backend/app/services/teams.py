@@ -43,6 +43,7 @@ from app.services.link_parser import arxiv_id_of
 from app.services.paper_service import create_paper
 from app.services.pdf_fetcher import PdfDownloadError
 from app.services.pdf_text import InvalidPdfError, read_pdf
+from app.services.plans import end_seat
 from app.services.storage import PdfStorage
 
 OWNER, MEMBER = "owner", "member"
@@ -361,6 +362,7 @@ async def remove_member(session: AsyncSession, member: TeamMember) -> None:
     """The papers they added stay with the team. Their API keys go with them, as they are theirs,
     and so do their notes, unless they chose to leave the team a copy. Does not commit."""
     papers = [p.id for p in await team_papers_of(session, member.team_id)]
+    await end_seat(session, member)
     if member.leaves_notes:
         await _leave_copies(session, member.user_id, papers)
     for shared in (NoteShare, TeamCopy):
