@@ -3,11 +3,17 @@
 // in the others. The windows talk over a BroadcastChannel, which every window of this browser hears,
 // however it was opened. In the desktop app the same calls open real windows (see docs/desktop.md).
 
+import { forget, keep } from "./durable";
+
 /** In the address of a page that has a window to itself, so that it still does after a reload. */
 const ALONE = "window";
 /** The window that others are opened from: the one with the library. */
 const MAIN = "main";
 const SIZE_KEY = "intuitread.window";
+/** One for each window that is open, or was when the app was closed, to be opened again. */
+const POPPED = "intuitread.popout.";
+/** A window that is only being reloaded is heard from again within this time. */
+const RELOAD_MS = 3000;
 
 export interface Place {
   page: number | null;
@@ -24,6 +30,7 @@ export const paperWindow = (paperId: string) => `paper-${paperId}`;
 
 /** The windows open now, by name, as far as they have been heard of. */
 const open = new Set<string>();
+const watching = new Set<(open: ReadonlySet<string>) => void>();
 const savedElsewhere = new Set<() => void>();
 let me: { name: string; onShow: (place: Place) => void } | null = null;
 let channel: BroadcastChannel | null = null;
@@ -35,8 +42,14 @@ function join(): BroadcastChannel | null {
   channel.onmessage = ({ data }: MessageEvent<Message>) => {
     if (data.type === "who") {
       if (me) tell({ type: "here", name: me.name });
-    } else if (data.type === "here") open.add(data.name);
-    else if (data.type === "gone") open.delete(data.name);
+    } else if (data.type === "here") {
+      open.add(data.name);
+      watching.forEach((callback) => callback(open));
+    } else if (data.type === "gone") {
+      open.delete(data.name);
+      // Closed on its own, while the app goes on. When all of it is closed, nobody is left to do this.
+      setTimeout(() => !open.has(data.name) && forgetWindow(data.name), RELOAD_MS);
+    }
     else if (data.type === "show") {
       if (me?.name === data.name) me.onShow(data.place);
     } else if (data.type === "saved") savedElsewhere.forEach((callback) => callback());
@@ -63,8 +76,12 @@ export function beWindow(name: string, onShow: (place: Place) => void): () => vo
   const mine = { name, onShow };
   me = mine;
   tell({ type: "here", name });
+  const keepHere = () => keepWindow(name);
+  keepHere();
+  window.addEventListener("blur", keepHere);
   const leave = () => {
     keepSize();
+    keepHere();
     tell({ type: "gone", name });
   };
   // A page the browser kept while it was away is back.
@@ -72,11 +89,20 @@ export function beWindow(name: string, onShow: (place: Place) => void): () => vo
   window.addEventListener("pagehide", leave);
   window.addEventListener("pageshow", back);
   return () => {
+    window.removeEventListener("blur", keepHere);
     window.removeEventListener("pagehide", leave);
     window.removeEventListener("pageshow", back);
     if (me === mine) me = null;
+    forgetWindow(name);
     tell({ type: "gone", name });
   };
+}
+
+/** Calls back when a window has opened. Returns the stop. */
+export function onWindows(callback: (open: ReadonlySet<string>) => void): () => void {
+  join();
+  watching.add(callback);
+  return () => void watching.delete(callback);
 }
 
 /** Starts hearing which windows are open, so that a click can be answered at once. */
@@ -149,18 +175,58 @@ function usualBox(): Box {
   );
 }
 
+const hereBox = (): Box => ({ width: window.innerWidth, height: window.innerHeight, left: window.screenX, top: window.screenY });
+
+export interface Popped {
+  name: string;
+  path: string;
+  box: Box;
+  at: number;
+}
+
+function keepWindow(name: string): void {
+  // The passage it was opened at is not where the reader is by now.
+  keep(POPPED + name, { name, path: `${window.location.pathname}?${ALONE}=1`, box: hereBox(), at: Date.now() } satisfies Popped);
+}
+
+export const forgetWindow = (name: string) => forget(POPPED + name);
+
+/** The windows to open again: open when the app was closed, and not open now. */
+export function closedWindows(): Popped[] {
+  try {
+    return Object.keys(window.localStorage)
+      .filter((key) => key.startsWith(POPPED) && !open.has(key.slice(POPPED.length)))
+      .map((key) => JSON.parse(window.localStorage.getItem(key) ?? "null") as Popped | null)
+      .filter((popped): popped is Popped => !!popped?.path?.startsWith("/") && !!popped.name && !!popped.box);
+  } catch {
+    return [];
+  }
+}
+
+/** Whether a page has, or had when the app was closed, a window to itself. */
+export function wasPoppedOut(path: string): boolean {
+  const target = linkTarget(path, window.location.origin);
+  try {
+    return !!target?.paperId && window.localStorage.getItem(POPPED + paperWindow(target.paperId)) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Opens it again as it was. False when the browser blocked it: many allow only one for each click. */
+export const reopenWindow = ({ name, path, box }: Popped) => openWindow(name, path, box);
+
 /** Where the reader puts a window and how large they make it is where the next one opens. */
 function keepSize(): void {
   if (!isAlone(window.location.search) || !window.innerWidth) return;
-  const box: Box = { width: window.innerWidth, height: window.innerHeight, left: window.screenX, top: window.screenY };
   try {
-    window.localStorage.setItem(SIZE_KEY, JSON.stringify(box));
+    window.localStorage.setItem(SIZE_KEY, JSON.stringify(hereBox()));
   } catch {
     // storage is full or blocked
   }
 }
 
-const inDesktopApp = () => navigator.userAgent.includes("IntuitRead/");
+export const inDesktopApp = () => navigator.userAgent.includes("IntuitRead/");
 
 /**
  * Brings the window called `name` forward, or opens it at `href`. False when the browser blocked it.
