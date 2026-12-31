@@ -20,7 +20,8 @@ import { NOTHING_WRITTEN, type Writing } from "@/lib/notebook-notes";
 import { forgetPlace, keepPlace, readPlace, scrollPlace, scrollToPlace, type NotebookPlace } from "@/lib/notebook-place";
 import { countWords, eachNode, notebookSchema, usedNotes, type FigureAttrs } from "@/lib/notebook-schema";
 import { forgetWriting, lastSave, NotebookSaver, unsavedWriting, type SaveStatus } from "@/lib/notebook-saver";
-import { changeNotebook, folders as folderStore, libraryPapers, notebooks, outsideSources, setCurrentNotebook, usePins, useWorks } from "@/lib/notebook-store";
+import { changeNotebook, folders as folderStore, libraryPapers, notebooks, outsideSources, refreshUses, setCurrentNotebook, usePins, useWorks } from "@/lib/notebook-store";
+import { NO_TRAIL, goToUse, placeOfUse, receiveUses, trailAt } from "@/lib/notebook-trail";
 import { followWriting, showNotebook } from "@/lib/notebook-windows";
 import { notebookPassageHref } from "@/lib/passage-link";
 import { folderQuestion } from "@/lib/research-topic";
@@ -28,7 +29,7 @@ import { fileName, saveFile } from "@/lib/save-file";
 import { isAlone, leaveTo } from "@/lib/windows";
 import { useFormatter, useCopy, StyleSelect } from "./cite-tools";
 import { Dialog } from "./dialog";
-import { Copy, Download, FolderIcon, LinkIcon, ListIcon, More, NumbersIcon, QuoteIcon, Search, TableIcon, Trash } from "./icons";
+import { Copy, DocIcon, Download, FolderIcon, LinkIcon, ListIcon, More, NumbersIcon, QuoteIcon, Search, TableIcon, Trash } from "./icons";
 import { laterComponent } from "@/lib/later";
 import { Menu, type MenuItem } from "./menu";
 import { CiteMenu } from "./notebook-cite-menu";
@@ -36,6 +37,8 @@ import { CitationWithView, FigureWithView, NotebookProvider, PassageWithView, ty
 import { ListChat, type AskedFrom } from "./list-chat";
 import { NotesPanel, type NotesTab } from "./notebook-notes";
 import { ReferencesPanel } from "./notebook-references";
+import { TrailPanel } from "./notebook-trail";
+import { RecordDialog } from "./notebook-record";
 import { OutsideSourceDialog } from "./outside-source";
 import { ResearchQuestion } from "./research-question";
 
@@ -61,9 +64,9 @@ const QUESTION_STARTERS = [
 const BLANK_STARTERS = ["Which of my papers disagree with each other, and on what?", "Which of my notes have to do with one another?"];
 
 export type NotebookPart = "write" | Beside;
-type Beside = "notes" | "references" | "ask";
+type Beside = "notes" | "references" | "trail" | "ask";
 
-const BESIDE: Record<Beside, string> = { notes: "Notes", references: "References", ask: "Ask" };
+const BESIDE: Record<Beside, string> = { notes: "Notes", references: "References", trail: "Trail", ask: "Ask" };
 
 interface Loaded {
   notebook: Notebook;
@@ -185,6 +188,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
   const [source, setSource] = useState<{ query: string; at: { from: number; to: number } } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; text: string } | null>(null);
   const [ending, setEnding] = useState(false);
+  // The writing that a record is being made of.
+  const [recording, setRecording] = useState<JSONContent | null>(null);
   const [moving, setMoving] = useState(false);
   const works = useWorks();
   const papers = libraryPapers.use();
@@ -198,7 +203,10 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
     () =>
       new NotebookSaver(id, loaded.notebook.revision, (now, saved) => {
         setStatus(now);
-        if (saved !== undefined) setWords(saved);
+        if (saved !== undefined) {
+          setWords(saved);
+          refreshUses();
+        }
       }),
   );
 
@@ -208,6 +216,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
   }, [papers]);
 
   const pause = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [trail, setTrail] = useState(NO_TRAIL);
+  const follow = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [sig, setSig] = useState(() => ({ text: citedSignature(loaded.content), doc: loaded.content }));
   const read = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -287,6 +297,12 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
     onTransaction: ({ editor, transaction }) => {
       if (!transaction.docChanged && !transaction.selectionSet) return;
       keepSoon();
+      if (follow.current) clearTimeout(follow.current);
+      follow.current = setTimeout(() => {
+        if (editor.isDestroyed) return;
+        const next = trailAt(editor);
+        setTrail((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next));
+      }, 120);
       if (pause.current) clearTimeout(pause.current);
       pause.current = setTimeout(() => !editor.isDestroyed && setWriting(writingAt(editor)), PAUSE_MS);
     },
@@ -331,6 +347,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
       document.removeEventListener("visibilitychange", onVisibility);
       if (pause.current) clearTimeout(pause.current);
       if (read.current) clearTimeout(read.current);
+      if (follow.current) clearTimeout(follow.current);
       if (placing.current) clearTimeout(placing.current);
     };
   }, [saver, keepNow]);
@@ -398,6 +415,41 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
     };
   }, [editor, id, saver, readAgain]);
 
+  /** Go to a citation, passage or figure in the document, or show what is behind it. */
+  const showAt = useCallback((at: number, beside: boolean) => {
+    const now = editorRef.current;
+    if (!now) return;
+    placed.current = true;
+    scrollTo.current = null;
+    setPart(beside ? "trail" : "write");
+    if (beside) setSide("trail");
+    // The writing has to be on screen to be scrolled to.
+    requestAnimationFrame(() => {
+      if (now.isDestroyed) return;
+      // The caret goes after a citation: with the citation itself selected, typing would replace it.
+      if (now.state.doc.nodeAt(at)?.isInline) now.commands.setTextSelection(at + 1);
+      else now.commands.setNodeSelection(at);
+      if (beside) return;
+      setTimeout(() => {
+        const element = now.isDestroyed ? null : now.view.nodeDOM(at);
+        if (!(element instanceof HTMLElement)) return;
+        element.scrollIntoView({ block: "center" });
+        element.animate([{ backgroundColor: "var(--hl-yellow)" }, { backgroundColor: "transparent" }], { duration: 2200, easing: "ease-in" });
+      }, 60);
+    });
+  }, []);
+  useEffect(
+    () =>
+      editor
+        ? receiveUses(id, ({ paperId, use }) => {
+            const at = placeOfUse(editor.state.doc, use, paperId);
+            if (at === null) setError("That passage is no longer in this notebook.");
+            else showAt(at, false);
+          })
+        : undefined,
+    [editor, id, showAt],
+  );
+
   const asking = useMemo<AskedFrom>(
     () => ({
       writing: async () => {
@@ -436,7 +488,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
     }
   }, [sig, works, format, prefs.style]);
   const cited = useMemo(() => new Set(citationsIn(sig.doc).map(workKey)), [sig]);
-  const view = useMemo(() => ({ cites, works, onOpen }), [cites, works, onOpen]);
+  const view = useMemo(() => ({ cites, works, onOpen, onTrail: (at: number) => showAt(at, true) }), [cites, works, onOpen, showAt]);
   const question = folderQuestion(folders ?? [], notebook.folder_id)?.text ?? "";
   const about = useMemo(() => ({ ...writing, question }), [writing, question]);
 
@@ -470,15 +522,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
       const what = await exported(kind === "word");
       const name = title.trim() || "Notebook";
       if (kind === "markdown") saveFile(fileName(name, "md"), toMarkdown(what), "text/markdown");
-      else {
-        const { toWord } = await import("@/lib/notebook-word");
-        const url = URL.createObjectURL(await toWord(what));
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = fileName(name, "docx");
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }
+      else await saveWord(what, name);
     } catch (caught) {
       report(caught);
     } finally {
@@ -513,6 +557,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
     { label: "Download as Word", icon: <Download />, onSelect: () => void download("word") },
     { label: "Download as Markdown", icon: <Download />, onSelect: () => void download("markdown") },
     "divider",
+    { label: "Record of how it was written", hint: "Sources, your notes and AI use, for an advisor", icon: <DocIcon />, onSelect: () => setRecording(editor!.getJSON()) },
     { label: "Check it against your papers", hint: "Fills in Check a draft, for you to start", icon: <Search />, onSelect: () => void checkDraft() },
     "divider",
     { label: "Move to a folder", icon: <FolderIcon />, onSelect: () => setMoving(true) },
@@ -576,6 +621,21 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
     />
   );
   const referencesPanel = <ReferencesPanel folderId={notebook.folder_id} cited={cited} onInsert={insert} onOpen={onOpen} onError={report} />;
+
+  const trailPanel = (
+    <TrailPanel
+      notebookId={id}
+      trail={trail}
+      works={works}
+      onOpen={onOpen}
+      onUse={(use, paperId) => {
+        goToUse({ notebookId: use.notebook_id, paperId, use });
+        if (use.notebook_id === id) return;
+        if (layout === "page") router.push(`/notebooks/${use.notebook_id}`);
+        else setCurrentNotebook(use.notebook_id);
+      }}
+    />
+  );
 
   const showsAsk = (layout === "page" ? side : part) === "ask";
   // Made the first time it is opened and then only hidden: an answer being written goes on.
@@ -698,6 +758,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
               </div>
               {side === "references" && referencesPanel}
               {side === "notes" && notesPanel}
+              {side === "trail" && trailPanel}
               {askPanel}
             </aside>
           ) : (
@@ -705,6 +766,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
               <div className="nbSide" hidden={part === "write"}>
                 {part === "notes" && notesPanel}
                 {part === "references" && referencesPanel}
+                {part === "trail" && trailPanel}
                 {askPanel}
               </div>
             )
@@ -764,6 +826,15 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, away = false, onD
             setMoving(false);
             void change({ folder_id });
           }}
+        />
+      )}
+      {recording && (
+        <RecordDialog
+          notebook={{ ...notebook, title }}
+          doc={recording}
+          works={works}
+          onWord={(record) => saveWord(record, record.title)}
+          onClose={() => setRecording(null)}
         />
       )}
       {ending && (
@@ -951,6 +1022,16 @@ function SelectionMenu({ x, y, onRelated, onCopy, onClose }: { x: number; y: num
       </button>
     </div>
   );
+}
+
+async function saveWord(what: NotebookExport, name: string): Promise<void> {
+  const { toWord } = await import("@/lib/notebook-word");
+  const url = URL.createObjectURL(await toWord(what));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName(name, "docx");
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function LinkDialog({ editor, onClose }: { editor: Editor; onClose: () => void }) {

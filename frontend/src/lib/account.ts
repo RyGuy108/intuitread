@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 
 import { client, whenSignedOut, type Account } from "./api";
+import { forgetTyped } from "./typed";
 
 // Who is signed in, shared by everything on the page.
 let current: Account | null = null;
@@ -45,6 +46,7 @@ export async function loadAccount(): Promise<void> {
 
 /** Nobody is signed in any more: here, or in another tab. */
 export function signedOut(): void {
+  forgetTyped();
   setAccount({
     ...(current ?? { available: true, invited_only: false, sends_mail: false, google: false }),
     notice: null,

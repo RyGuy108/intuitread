@@ -19,6 +19,9 @@ from app.ai.base import (
 from app.ai.hosted_explainer import with_turns
 from app.ai.prompts import (
     FOLDER_SYSTEM_PROMPT,
+    LIST_SYSTEM_PROMPT,
+    SYSTEM_PROMPT,
+    WRITES_NOTHING,
     WRITING_SYSTEM_PROMPT,
     folder_block,
     folder_instruction,
@@ -216,6 +219,8 @@ def test_what_changes_most_comes_last() -> None:
     places = [asked.index(part) for part in order]
     assert places == sorted(places) and places[0] == 0
     assert len(with_turns(asked).earlier) == 1
+    for rules in (SYSTEM_PROMPT, LIST_SYSTEM_PROMPT, FOLDER_SYSTEM_PROMPT):
+        assert WRITES_NOTHING in rules
     assert folder_rules(LIBRARY) == WRITING_SYSTEM_PROMPT != FOLDER_SYSTEM_PROMPT
 
 

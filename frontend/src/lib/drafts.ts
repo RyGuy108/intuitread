@@ -9,6 +9,9 @@ export const marginDraft = (id: string) => `${PREFIX}.margin.${id}`;
 /** A margin note that has not been saved once yet: one per page of a paper. */
 export const newMarginDraft = (paperId: string, page: number) => `${PREFIX}.new.${paperId}.${page}`;
 
+/** What the reader says about checking AI, in the record of a notebook. */
+export const notebookRecordDraft = (notebookId: string) => `${PREFIX}.record.${notebookId}`;
+
 const summaryDraft = (paperId: string) => `${PREFIX}.summary.${paperId}`;
 
 /**

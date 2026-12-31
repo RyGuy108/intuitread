@@ -534,6 +534,43 @@ export interface Notebook extends NotebookSummary {
   content: Record<string, unknown>;
 }
 
+/** A place in a notebook where something from a paper is used. */
+export interface NotebookUse {
+  notebook_id: string;
+  notebook_title: string;
+  /** Which of the notebook's passages, figures and citations it is, counted from 0. */
+  at: number;
+  /** The highlight or margin note it came from. Null for words sent straight from the PDF. */
+  note_id: string | null;
+  page: number | null;
+  quote: string;
+  label: string;
+  /** The sentence the reader wrote there; "" where the passage stands by itself. */
+  sentence: string;
+}
+
+/** What AI was asked to do of one kind, how often and when. */
+export interface AIUse {
+  /** As `taskName` names it. */
+  task: string;
+  times: number;
+  models: string[];
+  first: string;
+  last: string;
+}
+
+/** What AI was used for around a notebook. */
+export interface NotebookAIUse {
+  /** On the papers that the notebook cites. */
+  papers: AIUse[];
+  /** Not on any one paper, since the notebook was started. */
+  elsewhere: AIUse[];
+  /** Asked beside the notebook, in the conversation that is kept. */
+  questions: number;
+  first_question: string | null;
+  last_question: string | null;
+}
+
 /** A work cited in a notebook that is not in the library. */
 export interface OutsideSource {
   id: string;
@@ -1300,6 +1337,21 @@ export function whenAsked(callback: () => void) {
   onAsked = callback;
 }
 
+interface Refused {
+  type?: string;
+  msg: string;
+  ctx?: { max_length?: number; min_length?: number };
+}
+
+/** Why the server refused what was typed, in words that say what to do. */
+export function refusal({ type, msg, ctx }: Refused): string {
+  if (type === "string_too_long" && ctx?.max_length)
+    return `This text is too long. Shorten it to ${ctx.max_length.toLocaleString("en-US")} characters or fewer.`;
+  if (type === "string_too_short" && ctx?.min_length)
+    return ctx.min_length === 1 ? "Fill in every field. One is empty or only has spaces." : `This text is too short. Write at least ${ctx.min_length} characters.`;
+  return msg;
+}
+
 /** Send a request, turning a failure into an ApiError the reader can act on. */
 async function send(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
@@ -1319,7 +1371,7 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
     try {
       const body = (await response.json()) as { detail?: unknown };
       if (typeof body.detail === "string") message = body.detail;
-      else if (Array.isArray(body.detail) && body.detail[0]?.msg) message = String(body.detail[0].msg);
+      else if (Array.isArray(body.detail) && body.detail[0]?.msg) message = refusal(body.detail[0] as Refused);
     } catch {
       // keep the generic message
     }
@@ -1620,6 +1672,8 @@ export const client = {
   notes: () => request<ReaderNote[]>("/notes"),
   notebooks: () => request<NotebookSummary[]>("/notebooks"),
   notebook: (id: string) => request<Notebook>(`/notebooks/${id}`),
+  /** Every place in the notebooks where a paper is used. */
+  notebookUses: (paperId: string) => request<NotebookUse[]>(`/papers/${paperId}/notebook-uses`),
   createNotebook: (title: string, folder_id: string | null) =>
     request<Notebook>("/notebooks", json("POST", { title, folder_id })),
   updateNotebook: (id: string, patch: { title?: string; folder_id?: string | null; pin_question?: boolean }) =>
@@ -1627,6 +1681,7 @@ export const client = {
   /** Saves what was written over `revision`; 409 when it was changed elsewhere since. */
   saveNotebook: (id: string, content: Record<string, unknown>, revision: number) =>
     request<NotebookSummary>(`/notebooks/${id}/content`, json("PUT", { content, revision })),
+  notebookAIUse: (id: string) => request<NotebookAIUse>(`/notebooks/${id}/ai-use`),
   duplicateNotebook: (id: string) => request<NotebookSummary>(`/notebooks/${id}/duplicate`, { method: "POST" }),
   /** The notes set aside for a notebook, the last one first. */
   pins: (id: string) => request<{ note_ids: string[] }>(`/notebooks/${id}/pins`),
@@ -1798,6 +1853,9 @@ export const client = {
   /** For each entry of a paper's reference list, what the library knows of it. Uses no AI. */
   knownReferences: (paperId: string, references: string[]) =>
     request<KnownReference[]>(`/papers/${paperId}/references`, json("POST", { references })),
+  /** The works that a sentence of a paper cites. Uses no AI. */
+  sentenceCites: (paperId: string, quote: string, page: number) =>
+    request<WantedWork[]>(`/papers/${paperId}/sentence-cites`, json("POST", { quote: quote.slice(0, 20_000), page })),
   /** What a cited paper says itself, beside the sentence that cites it. Uses no AI. */
   citedPassage: ({ paperId, ...citation }: { paperId: string; reference: string; context?: string; at?: number; claim?: string }) =>
     request<CitedPassage>(`/papers/${paperId}/cited-passage`, json("POST", citation)),

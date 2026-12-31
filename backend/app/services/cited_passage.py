@@ -123,3 +123,23 @@ async def opening_of(session: AsyncSession, paper: Paper, max_chars: int) -> str
     query = select(PaperPage.text).where(PaperPage.paper_id == paper.id).limit(1)
     text = await session.scalar(query.order_by(PaperPage.page_number))
     return " ".join(opening(text or "", max_chars))
+
+
+async def whole_sentence(session: AsyncSession, paper_id: str, page: int, quote: str) -> str:
+    """Words of a paper with the rest of their sentence, whose citations may come after the part
+    that was marked. Only the words when they are not found on the page."""
+    query = select(PaperPage.text).where(
+        PaperPage.paper_id == paper_id, PaperPage.page_number == page
+    )
+    text = " ".join(shown_text(await session.scalar(query) or "").split())
+    words = " ".join(shown_text(quote).split())
+    start = text.find(words)
+    if start < 0:
+        return words
+    end = start + len(words)
+    around = [(a, b) for a, b in sentence_spans(text) if a < end and b > start]
+    if not around:
+        return words
+    # A table or a formula can run into a sentence: no further than a claim is long.
+    first = max(around[0][0], start - MAX_CLAIM)
+    return text[first : min(around[-1][1], end + MAX_CLAIM)]

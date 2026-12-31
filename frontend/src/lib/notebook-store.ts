@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 
-import { client, type Folder, type HighlightColor, type NotebookSummary, type OutsideSource, type Paper, type ReaderNote, type ReadingMap, type WebLink } from "./api";
+import { client, type Folder, type HighlightColor, type NotebookSummary, type NotebookUse, type OutsideSource, type Paper, type ReaderNote, type ReadingMap, type WebLink } from "./api";
 import { workKey, type CitedWork, type Works } from "./notebook-citations";
 import { useOnReturn } from "./use-on-return";
 
@@ -134,6 +134,21 @@ function pinsOf(id: string): Sharing<string[]> {
   let shared = pins.get(id);
   if (!shared) pins.set(id, (shared = share(() => (id ? client.pins(id).then((found) => found.note_ids) : Promise.resolve([])))));
   return shared;
+}
+
+const uses = new Map<string, Sharing<NotebookUse[]>>();
+/** Where a paper is used in the notebooks. */
+export function useNotebookUses(paperId: string | null): NotebookUse[] {
+  const key = paperId ?? "";
+  let shared = uses.get(key);
+  if (!shared) uses.set(key, (shared = share(() => (paperId ? client.notebookUses(paperId) : Promise.resolve([])))));
+  return shared.use() ?? NO_USES;
+}
+const NO_USES: NotebookUse[] = [];
+
+/** After a notebook is saved. */
+export function refreshUses(): void {
+  for (const [paperId, shared] of uses) if (paperId && shared.now()) void shared.refresh().catch(() => undefined);
 }
 
 export interface Pins {

@@ -149,6 +149,25 @@ def test_cited_passage_sits_beside_the_claim(client: TestClient) -> None:
     assert onward["paper"] is None and onward["title"] == "Neural networks for pattern recognition"
 
 
+def test_says_what_a_passage_takes_its_claim_from(client: TestClient) -> None:
+    paper = _residual(client)
+    # Only the start of the sentence was highlighted: its citation comes after.
+    for quote, page, titles in (
+        (
+            "Shortcut connections are those that skip",
+            1,
+            ["Neural networks for pattern recognition"],
+        ),
+        ("We evaluate the method on a large collection", 1, []),
+        ("Not on this page", 1, []),
+        ("Not on this page [1]", 9, ["Neural networks for pattern recognition"]),
+    ):
+        answer = client.post(
+            f"/api/v1/papers/{paper}/sentence-cites", json={"quote": quote, "page": page}
+        )
+        assert [work["title"] for work in answer.json()] == titles, quote
+
+
 def test_says_so_when_nothing_is_close(client: TestClient) -> None:
     _residual(client)
     paper = _upload(client, "A first study of stacked layers", ["Text."], [RESIDUAL])

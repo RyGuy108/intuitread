@@ -238,6 +238,8 @@
 
 html,
 body {
+  /* A word, an address or a run of letters longer than its line goes on the next one. */
+  overflow-wrap: break-word;
   margin: 0;
   color: var(--fg);
   background: var(--bg);
@@ -2054,6 +2056,9 @@ body.resizing {
 .readerError {
   padding: 40px;
 }
+.readerError .button {
+  margin-right: 14px;
+}
 
 /* Outline -------------------------------------------------------------------------------- */
 .outlineList {
@@ -3021,6 +3026,7 @@ a.button {
 }
 .recordByline {
   display: block;
+  overflow-wrap: anywhere;
   color: var(--fg-muted);
   font-size: 13px;
   line-height: 1.5;
@@ -3120,6 +3126,7 @@ a.button {
   vertical-align: middle;
 }
 .savedTitle {
+  overflow-wrap: anywhere;
   padding: 0;
   border: 0;
   background: none;
@@ -5486,6 +5493,9 @@ kbd {
   font-size: 12px;
   font-weight: 550;
 }
+.searchRecordBody > div {
+  min-width: 0;
+}
 .searchRecordBody ol,
 .searchRecordBody ul {
   margin: 0;
@@ -5836,8 +5846,8 @@ kbd {
     padding: 6px 8px;
   }
   .readerBar .readerHeading {
-    /* Leaves room in the first row for Back, More and the panel button. */
-    flex: 1 1 calc(100% - 140px);
+    /* What Back, More and the panel button leave of the first row, however long the title is. */
+    flex: 1 1 0;
   }
   .readerBar > .menuRoot,
   .readerBar > a.iconButton,
@@ -5878,6 +5888,22 @@ kbd {
   }
   .paperTable .statusCol {
     width: 1%;
+  }
+  /* Choosing a folder, or whether to delete, takes the place of the status meanwhile. */
+  .paperTable tr:has(.folderCol select, .actionsCol .confirm) .statusCol {
+    display: none;
+  }
+  .paperTable .folderCol {
+    width: 1%;
+  }
+  .paperTable .folderCol select {
+    width: 130px;
+  }
+  .paperTable .actionsCol .confirm {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    width: 128px;
+    white-space: normal;
   }
   .duplicateNote,
   .duplicatesPanel,

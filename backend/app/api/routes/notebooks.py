@@ -3,20 +3,25 @@ from outside the library that they cite. No AI is used here."""
 
 import json
 import logging
+from dataclasses import asdict
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Response, status
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import String, cast, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
-from app.api.deps import ImporterDep, SessionDep, WebPagesDep
+from app.ai.base import Task
+from app.api.deps import ImporterDep, SessionDep, WebPagesDep, load_paper
 from app.api.details import correct_details, find_details
 from app.api.schemas import (
+    AIUseOut,
+    NotebookAIUseOut,
     NotebookContent,
     NotebookCreate,
     NotebookOut,
     NotebookSummaryOut,
     NotebookUpdate,
+    NotebookUseOut,
     OutsideSourceCreate,
     OutsideSourceFields,
     OutsideSourceOut,
@@ -25,9 +30,18 @@ from app.api.schemas import (
     SourceDetailsOut,
     SourceLookupIn,
 )
-from app.db.models import Folder, Highlight, MarginNote, Notebook, NotebookPin, OutsideSource
+from app.db.models import (
+    AICall,
+    Folder,
+    Highlight,
+    ListMessage,
+    MarginNote,
+    Notebook,
+    NotebookPin,
+    OutsideSource,
+)
 from app.services.link_parser import LinkKind, UnsupportedLinkError, parse_link
-from app.services.notebooks import excerpt_of, plain_text
+from app.services.notebooks import cited_papers, excerpt_of, plain_text, uses_of
 from app.services.pdf_fetcher import PdfDownloadError
 from app.services.web_page import InvalidWebAddressError, WebPageReader, web_address
 
@@ -100,6 +114,24 @@ async def list_notebooks(session: SessionDep) -> list[NotebookSummaryOut]:
     return [NotebookSummaryOut.model_validate(row) for row in rows]
 
 
+@router.get("/papers/{paper_id}/notebook-uses", response_model=list[NotebookUseOut])
+async def list_uses(paper_id: str, session: SessionDep) -> list[NotebookUseOut]:
+    """Every place in the reader's notebooks where this paper is used, the last notebook written
+    in first."""
+    await load_paper(session, paper_id)
+    # The id is letters and digits, so it stands in the document's JSON as it is.
+    query = (
+        select(Notebook)
+        .where(cast(Notebook.content, String).contains(paper_id))
+        .order_by(Notebook.updated_at.desc(), Notebook.id)
+    )
+    return [
+        NotebookUseOut(notebook_id=notebook.id, notebook_title=notebook.title, **asdict(use))
+        for notebook in await session.scalars(query)
+        for use in uses_of(notebook.content, paper_id)
+    ]
+
+
 @router.post("/notebooks", response_model=NotebookOut, status_code=status.HTTP_201_CREATED)
 async def create_notebook(payload: NotebookCreate, session: SessionDep) -> Notebook:
     await _check_room(session)
@@ -113,6 +145,61 @@ async def create_notebook(payload: NotebookCreate, session: SessionDep) -> Noteb
 @router.get("/notebooks/{notebook_id}", response_model=NotebookOut)
 async def get_notebook(notebook_id: str, session: SessionDep) -> Notebook:
     return await _load(session, notebook_id)
+
+
+@router.get("/notebooks/{notebook_id}/ai-use", response_model=NotebookAIUseOut)
+async def ai_use(notebook_id: str, session: SessionDep) -> NotebookAIUseOut:
+    """What AI was used for on the papers a notebook cites, and beside it."""
+    notebook = await _load(session, notebook_id)
+    calls = await session.execute(
+        select(AICall.paper_id, AICall.task, AICall.model, AICall.created_at)
+        .where(
+            or_(
+                AICall.paper_id.is_not(None),
+                (AICall.task != Task.NOTEBOOK) & (AICall.created_at >= notebook.created_at),
+            )
+        )
+        .order_by(AICall.created_at)
+    )
+    cited = cited_papers(notebook.content)
+    papers: list[tuple[str, str, datetime]] = []
+    elsewhere: list[tuple[str, str, datetime]] = []
+    for paper_id, task, model, made in calls:
+        if paper_id is None:
+            elsewhere.append((task, model, made))
+        elif paper_id in cited:
+            papers.append((task, model, made))
+    asked = (
+        await session.execute(
+            select(
+                func.count(), func.min(ListMessage.created_at), func.max(ListMessage.created_at)
+            ).where(ListMessage.notebook_id == notebook_id, ListMessage.role == "user")
+        )
+    ).one()
+    return NotebookAIUseOut(
+        papers=_by_task(papers),
+        elsewhere=_by_task(elsewhere),
+        questions=asked[0],
+        first_question=asked[1],
+        last_question=asked[2],
+    )
+
+
+def _by_task(calls: list[tuple[str, str, datetime]]) -> list[AIUseOut]:
+    """Calls in the order they were made, together by what they were for."""
+    tasks: dict[str, list[tuple[str, datetime]]] = {}
+    for task, model, made in calls:
+        tasks.setdefault(task, []).append((model, made))
+    return [
+        AIUseOut(
+            task=task,
+            times=len(made),
+            models=sorted({model for model, _ in made}),
+            first=made[0][1],
+            last=made[-1][1],
+        )
+        for task, made in tasks.items()
+    ]
 
 
 @router.patch("/notebooks/{notebook_id}", response_model=NotebookSummaryOut)
