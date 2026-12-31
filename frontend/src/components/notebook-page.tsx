@@ -2,14 +2,15 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { folderPath } from "@/lib/folder-path";
 import { keepPlace } from "@/lib/notebook-place";
 import { folders as folderStore, notebooks, setCurrentNotebook, startNotebook } from "@/lib/notebook-store";
-import { arriveAt, closeSide, closeTab, inOrderOfUse, inView, keepReady, keepTabs, moveTab, openBeside, openHere, openOn, readTabs, type OpenNotebooks } from "@/lib/notebook-tabs";
+import { arriveAt, closeSide, closeTab, inView, keepReady, keepTabs, moveTab, openBeside, openHere, openOn, openTabs, paperIn, withoutTab, type OpenNotebooks, type Side } from "@/lib/notebook-tabs";
 import { besideIn, notebookPassageHref, notebooksHref } from "@/lib/passage-link";
 import { useWindowTitle } from "@/lib/use-window-title";
+import { returnToPaper } from "@/lib/workspace";
 import { beWindow, BLOCKED, canOpenWindows, forgetWindow, hasWindow, isAlone, notebookWindow, openNotebookWindow, showPaper } from "@/lib/windows";
 
 import { ChevronDown, ChevronLeft, Close, Columns, PopOut, SidebarLeft, Stack } from "./icons";
@@ -17,8 +18,7 @@ import { NotebookDivider, readSplit } from "./notebook-divider";
 import { NotebookEditor } from "./notebook-editor";
 import { NotebookExplorer } from "./notebook-explorer";
 import type { Place } from "./notebook-nodes";
-import { NotebookSwitcher } from "./notebook-switcher";
-import { DropSides, NotebookTabs } from "./notebook-tabs";
+import { DropSides, OpenTabsRow, type Switching } from "./open-tabs";
 
 const HOME = "/?view=notebooks";
 const POP_OUT = "Open in its own window, to write beside a paper or on another screen";
@@ -108,7 +108,7 @@ function NotebookWorkspace({ opened }: { opened: string }) {
   const askedBeside = besideIn(address.toString(), asked);
   const all = notebooks.use();
   const folders = folderStore.use();
-  const [open, setOpen] = useState(() => arriveAt(readTabs(), asked, askedBeside));
+  const [open, setOpen] = useState(() => arriveAt(openTabs(), asked, askedBeside));
   // The address follows what is open a moment later. When it changes to something else, a link or
   // the way back led there.
   const [seen, setSeen] = useState({ asked, askedBeside });
@@ -124,7 +124,7 @@ function NotebookWorkspace({ opened }: { opened: string }) {
   if (nowReady !== ready) setReady(nowReady);
   const [focused, setFocused] = useState(0);
   const [listed, setListed] = useState(readListed);
-  const [switching, setSwitching] = useState<"here" | "beside" | null>(null);
+  const [switching, setSwitching] = useState<Switching>(null);
   const [dragged, setDragged] = useState<string | null>(null);
   const [split, setSplit] = useState(readSplit);
   const pair = useRef<HTMLDivElement>(null);
@@ -137,26 +137,24 @@ function NotebookWorkspace({ opened }: { opened: string }) {
   useEffect(() => keepTabs({ tabs: open.tabs, recent: open.recent }), [open.tabs, open.recent]);
   useEffect(() => setCurrentNotebook(active), [active]);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "p") return;
-      event.preventDefault(); // printing would give one screen of the app
-      if (!document.querySelector("[role=dialog]")) setSwitching("here");
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
   /** Goes from what is open to something else, and writes there next. */
-  const go = (next: OpenNotebooks | null) => {
-    if (!next) return router.push(HOME);
+  const go = (next: OpenNotebooks) => {
     // One that was last beside a paper would open at its notes.
     for (const id of inView(next)) if (!ready.includes(id)) keepPlace(id, { part: "write" });
     setOpen(next);
     window.history.replaceState(null, "", notebooksHref(next.first, next.second));
     setFocused((count) => count + 1);
   };
+  /** A paper opens on its own page, with a notebook beside it if it is to be beside one. */
+  const openPaper = (paperId: string, notebook: string | null) => {
+    if (showPaper(paperId, { page: null, quote: null }) !== "here") return;
+    returnToPaper(paperId);
+    router.push(`/papers/${paperId}${notebook ? `?notebook=${notebook}` : ""}`);
+  };
   const openOne = (id: string, beside: boolean) => {
+    const paper = paperIn(id);
+    if (paper) return openPaper(paper, beside ? active : null);
+    if (hasWindow(notebookWindow(id))) return void openNotebookWindow(id);
     go(beside ? openBeside(open, id) : openHere(open, id));
     if (window.innerWidth <= 760) setListed(false); // it lies over the writing there
   };
@@ -165,7 +163,23 @@ function NotebookWorkspace({ opened }: { opened: string }) {
       (made) => openOne(made.id, beside),
       (caught: unknown) => setError((caught as Error).message),
     );
-  const popOut = (id: string) => (openNotebookWindow(id) ? go(closeTab(open, id)) : setError(BLOCKED));
+  const close = (id: string) => {
+    const next = closeTab(open, id);
+    if (next) return view.includes(id) ? go(next) : setOpen(next);
+    const { next: other, ...rest } = withoutTab(open, id);
+    keepTabs(rest);
+    const paper = other && paperIn(other);
+    if (paper) openPaper(paper, null);
+    else router.push(HOME);
+  };
+  const dropOn = (side: Side) => {
+    if (!dragged) return;
+    setDragged(null);
+    const paper = paperIn(dragged);
+    if (paper) openPaper(paper, active);
+    else go(openOn(open, dragged, side));
+  };
+  const popOut = (id: string) => (openNotebookWindow(id) ? close(id) : setError(BLOCKED));
   const place = useCallback(
     (folderId: string | null) =>
       folderPath(folders ?? [], folderId)
@@ -173,16 +187,11 @@ function NotebookWorkspace({ opened }: { opened: string }) {
         .join(" / "),
     [folders],
   );
-  const offered = useMemo(() => inOrderOfUse(all ?? NONE, open), [all, open]);
 
   return (
     <main className="nbPage">
-      <NotebookTabs
-        // A notebook that was deleted, or is someone else's, has no tab.
-        tabs={open.tabs.flatMap((id) => {
-          const title = titleIn(all, id) ?? (view.includes(id) ? "Notebook" : null);
-          return title ? [{ id, title }] : [];
-        })}
+      <OpenTabsRow
+        open={open}
         shown={view}
         active={active}
         lead={
@@ -211,19 +220,12 @@ function NotebookWorkspace({ opened }: { opened: string }) {
         }
         dragged={dragged}
         onDrag={setDragged}
-        onOpen={(id) => openOne(id, false)}
-        onClose={(id) => {
-          const next = closeTab(open, id);
-          if (next && view.includes(id)) go(next);
-          else if (next) setOpen(next);
-          else {
-            keepTabs({ tabs: [], recent: [] });
-            go(null);
-          }
-        }}
+        onOpen={openOne}
+        onNew={start}
+        onClose={close}
         onMove={(id, to) => setOpen({ ...open, tabs: moveTab(open.tabs, id, to) })}
-        onNew={() => start("", false)}
-        onSwitch={() => setSwitching("here")}
+        switching={switching}
+        onSwitching={setSwitching}
       />
       {problem}
       <div className="nbWorkspace">
@@ -252,7 +254,7 @@ function NotebookWorkspace({ opened }: { opened: string }) {
                   openPlace={openPlace}
                   from={first}
                   beside={second}
-                  onGone={() => go(closeTab(open, id))}
+                  onGone={() => close(id)}
                   goneLabel="Close it"
                   onNotebook={(other) => go(openHere(open, other, id))}
                   lead={
@@ -273,7 +275,7 @@ function NotebookWorkspace({ opened }: { opened: string }) {
                   tools={
                     <>
                       {!half && (
-                        <button type="button" className="iconButton nbBesideButton" aria-label="Open another notebook beside this one" title="Open another notebook beside this one" onClick={() => setSwitching("beside")}>
+                        <button type="button" className="iconButton nbBesideButton" aria-label="Open another notebook or a paper beside this one" title="Open another notebook or a paper beside this one" onClick={() => setSwitching("beside")}>
                           <Columns />
                         </button>
                       )}
@@ -296,26 +298,9 @@ function NotebookWorkspace({ opened }: { opened: string }) {
             );
           })}
           {second && <NotebookDivider pair={pair} split={split} onSplit={setSplit} />}
-          {dragged && (
-            <DropSides
-              onDrop={(side) => {
-                setDragged(null);
-                go(openOn(open, dragged, side));
-              }}
-            />
-          )}
+          {dragged && <DropSides onDrop={dropOn} />}
         </div>
       </div>
-      {switching && (
-        <NotebookSwitcher
-          notebooks={offered}
-          place={place}
-          beside={switching === "beside"}
-          onOpen={openOne}
-          onNew={start}
-          onClose={() => setSwitching(null)}
-        />
-      )}
     </main>
   );
 }

@@ -1,18 +1,29 @@
+import { useSyncExternalStore } from "react";
+
 import { keep } from "./durable";
 
 /**
- * The notebooks that are open on the notebook page: tabs, of which one or two are in view. Which are
- * in view is in the address; the tabs are kept in this browser, to be there again next time.
+ * The notebooks and papers that are open, in one row of tabs over both. They are kept in this
+ * browser, to be there again next time. A notebook goes by its id and a paper by `paperTab(id)`.
  */
-export interface OpenNotebooks {
+export interface OpenTabs {
   tabs: string[];
   /** The order they were last used in, the latest at the end. */
   recent: string[];
+}
+
+/** The notebook page, with one or two of the notebooks in view. Which ones is in its address. */
+export interface OpenNotebooks extends OpenTabs {
   first: string;
   second: string | null;
   /** The one in use, of those in view. */
   active: string;
 }
+
+const PAPER = "paper:";
+export const paperTab = (paperId: string) => PAPER + paperId;
+/** The paper that a tab is for, or null when it is a notebook's. */
+export const paperIn = (tab: string): string | null => (tab.startsWith(PAPER) ? tab.slice(PAPER.length) : null);
 
 export type Side = "left" | "right";
 
@@ -31,10 +42,9 @@ function withTab(tabs: string[], id: string, after: string): string[] {
   return [...tabs.slice(0, at), id, ...tabs.slice(at)];
 }
 
-/** Makes one of those in view the one in use, and gives everything in view a tab. */
-function using(open: OpenNotebooks, active: string): OpenNotebooks {
-  const view = inView(open);
-  let tabs = view.reduce((all, id) => withTab(all, id, open.active), open.tabs);
+/** Gives everything in view a tab, and makes one of them the last one used. */
+export function withUse(open: OpenTabs, active: string, view = [active], after = open.recent.at(-1) ?? ""): OpenTabs {
+  let tabs = view.reduce((all, id) => withTab(all, id, after), open.tabs);
   const recent = [...open.recent.filter((id) => tabs.includes(id) && id !== active), active];
   while (tabs.length > MOST_TABS) {
     const spare = tabs.filter((id) => !view.includes(id));
@@ -42,11 +52,13 @@ function using(open: OpenNotebooks, active: string): OpenNotebooks {
     const age = (id: string) => recent.indexOf(id);
     tabs = without(tabs, spare.reduce((oldest, id) => (age(id) < age(oldest) ? id : oldest)));
   }
-  return { ...open, tabs, recent: recent.filter((id) => tabs.includes(id)), active };
+  return { tabs, recent: recent.filter((id) => tabs.includes(id)) };
 }
 
+const using = (open: OpenNotebooks, active: string): OpenNotebooks => ({ ...open, ...withUse(open, active, inView(open), open.active), active });
+
 /** What is open on arriving at a page: its notebooks, and the tabs from before. */
-export function arriveAt(kept: Pick<OpenNotebooks, "tabs" | "recent">, first: string, second: string | null): OpenNotebooks {
+export function arriveAt(kept: OpenTabs, first: string, second: string | null): OpenNotebooks {
   const active = second && kept.recent.at(-1) === second ? second : first;
   return using({ ...kept, first, second, active }, active);
 }
@@ -72,7 +84,7 @@ export function openOn(open: OpenNotebooks, id: string, side: Side): OpenNoteboo
     const stays = other === id ? (side === "left" ? first : second) : other;
     return using({ ...open, first: side === "left" ? id : stays, second: side === "left" ? stays : id }, id);
   }
-  const stays = first === id ? open.recent.findLast((each) => each !== id) : first;
+  const stays = first === id ? open.recent.findLast((each) => each !== id && !paperIn(each)) : first;
   if (!stays) return open;
   return using({ ...open, first: side === "left" ? id : stays, second: side === "left" ? stays : id }, id);
 }
@@ -84,15 +96,18 @@ export function closeSide(open: OpenNotebooks, id: string): OpenNotebooks {
   return using({ ...open, first: rest, second: null }, rest);
 }
 
-/** Closes a tab. Null when it was the last one. */
+/** Closes a tab, and says which one to go to if it was the one in view: the last one used before. */
+export function withoutTab({ tabs, recent }: OpenTabs, id: string): OpenTabs & { next: string | null } {
+  const rest = { tabs: without(tabs, id), recent: without(recent, id) };
+  return { ...rest, next: rest.recent.at(-1) ?? rest.tabs[tabs.indexOf(id)] ?? rest.tabs.at(-1) ?? null };
+}
+
+/** Closes a tab on the notebook page. Null when no notebook is to take its place. */
 export function closeTab(open: OpenNotebooks, id: string): OpenNotebooks | null {
-  const tabs = without(open.tabs, id);
-  const recent = without(open.recent, id);
-  if (!inView(open).includes(id)) return { ...open, tabs, recent };
-  if (open.second) return closeSide({ ...open, tabs, recent }, id);
-  const at = open.tabs.indexOf(id);
-  const next = recent.at(-1) ?? tabs[at] ?? tabs.at(-1);
-  return next ? using({ ...open, tabs, recent, first: next, active: next }, next) : null;
+  const { next, ...rest } = withoutTab(open, id);
+  if (!inView(open).includes(id)) return { ...open, ...rest };
+  if (open.second) return closeSide({ ...open, ...rest }, id);
+  return next && !paperIn(next) ? using({ ...open, ...rest, first: next, active: next }, next) : null;
 }
 
 /** Moves a tab to where another one is. */
@@ -114,21 +129,38 @@ export function keepReady(ready: string[], view: string[], tabs: string[]): stri
 }
 
 /** For the quick switcher: what was used last first, so that Enter goes back and forth between two. */
-export function inOrderOfUse<T extends { id: string }>(all: T[], { recent, active }: Pick<OpenNotebooks, "recent" | "active">): T[] {
-  const age = (id: string) => recent.lastIndexOf(id);
-  return all.filter((each) => each.id !== active).sort((a, b) => age(b.id) - age(a.id));
+export function inOrderOfUse<T extends { id: string }>(all: T[], { recent }: OpenTabs): T[] {
+  const age = new Map(recent.map((id, at) => [id, at]));
+  const now = recent.at(-1);
+  return all.filter((each) => each.id !== now).sort((a, b) => (age.get(b.id) ?? -1) - (age.get(a.id) ?? -1));
 }
 
 const KEY = "intuitread.notebooks.open";
+const NOTHING: OpenTabs = { tabs: [], recent: [] };
+let now: OpenTabs | null = null;
+const listeners = new Set<() => void>();
 
-export function readTabs(): Pick<OpenNotebooks, "tabs" | "recent"> {
+export function openTabs(): OpenTabs {
+  if (now || typeof window === "undefined") return now ?? NOTHING;
   const ids = (value: unknown) => (Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === "string"))] : []);
   try {
     const saved = JSON.parse(window.localStorage.getItem(KEY) ?? "null") as { tabs?: unknown; recent?: unknown } | null;
-    return { tabs: ids(saved?.tabs), recent: ids(saved?.recent) };
+    now = { tabs: ids(saved?.tabs), recent: ids(saved?.recent) };
   } catch {
-    return { tabs: [], recent: [] };
+    now = NOTHING;
   }
+  return now;
 }
 
-export const keepTabs = ({ tabs, recent }: Pick<OpenNotebooks, "tabs" | "recent">) => keep(KEY, { tabs, recent, at: Date.now() });
+export function keepTabs({ tabs, recent }: OpenTabs): void {
+  now = { tabs, recent };
+  keep(KEY, { tabs, recent, at: Date.now() });
+  listeners.forEach((listener) => listener());
+}
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+
+export const useOpenTabs = (): OpenTabs => useSyncExternalStore(subscribe, openTabs, () => NOTHING);

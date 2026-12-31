@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { arriveAt, closeSide, closeTab, inOrderOfUse, keepReady, MOST_TABS, moveTab, openBeside, openHere, openOn } from "./notebook-tabs";
+import { arriveAt, closeSide, closeTab, inOrderOfUse, keepReady, MOST_TABS, moveTab, openBeside, openHere, openOn, paperIn, paperTab, withoutTab, withUse } from "./notebook-tabs";
 
 const one = arriveAt({ tabs: ["a", "b", "c"], recent: ["c", "b", "a"] }, "a", null);
 const two = openBeside(one, "b");
@@ -47,6 +47,17 @@ describe("open notebooks", () => {
   it("comes back to the side that was in use", () => {
     expect(arriveAt({ tabs: two.tabs, recent: two.recent }, "a", "b").active).toBe("b");
     expect(arriveAt({ tabs: [], recent: [] }, "a", "b")).toMatchObject({ tabs: ["a", "b"], active: "a" });
+  });
+
+  it("has papers in the same row, which never take a side of the notebook page", () => {
+    const paper = paperTab("p");
+    expect([paperIn(paper), paperIn("a")]).toEqual(["p", null]);
+    const visited = withUse(one, paper);
+    expect(visited).toEqual({ tabs: ["a", paper, "b", "c"], recent: ["c", "b", "a", paper] });
+    const back = arriveAt(visited, "a", null);
+    expect(closeTab(back, "a")).toBeNull();
+    expect(withoutTab(back, "a")).toMatchObject({ tabs: [paper, "b", "c"], next: paper });
+    expect(openOn(back, "a", "right")).toMatchObject({ first: "b", second: "a" });
   });
 
   it("moves a tab to where another is", () => {

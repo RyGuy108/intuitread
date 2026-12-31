@@ -2,23 +2,34 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
-import type { NotebookSummary } from "@/lib/api";
+import { paperIn } from "@/lib/notebook-tabs";
 
 import { Dialog } from "./dialog";
+import { DocIcon, NotebookIcon, Plus } from "./icons";
+import { MathText } from "./math-text";
 
-/** Going to a notebook by typing a part of its name, or starting one with that name. */
-export function NotebookSwitcher({
-  notebooks,
-  place,
+/** A notebook or a paper to go to. */
+export interface Entry {
+  /** The name of its tab. */
+  id: string;
+  title: string;
+  /** The folder of a notebook, or who wrote the paper. */
+  detail: string;
+}
+
+/** More than this is not read through: another word finds it sooner. */
+const MOST = 50;
+
+/** Going to a notebook or paper by typing a part of its name, or starting a notebook with that name. */
+export function TabSwitcher({
+  entries,
   beside,
   onOpen,
   onNew,
   onClose,
 }: {
   /** In the order to offer them in. */
-  notebooks: NotebookSummary[];
-  /** The folder of a notebook, in words. */
-  place: (folderId: string | null) => string;
+  entries: Entry[];
   /** Whether it was asked for beside the one in use. */
   beside: boolean;
   onOpen: (id: string, beside: boolean) => void;
@@ -31,11 +42,13 @@ export function NotebookSwitcher({
   const [at, setAt] = useState(0);
   const found = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    return notebooks.filter((each) => {
-      const text = `${each.title || "Untitled notebook"} ${place(each.folder_id)}`.toLowerCase();
-      return words.every((word) => text.includes(word));
-    });
-  }, [notebooks, place, q]);
+    return entries
+      .filter(({ title, detail }) => {
+        const text = `${title} ${detail}`.toLowerCase();
+        return words.every((word) => text.includes(word));
+      })
+      .slice(0, MOST);
+  }, [entries, q]);
   const chosen = Math.min(at, found.length);
   const title = q.trim();
   useEffect(() => {
@@ -44,8 +57,8 @@ export function NotebookSwitcher({
 
   function choose(index: number, asBeside: boolean) {
     onClose();
-    const notebook = found[index];
-    if (notebook) onOpen(notebook.id, beside || asBeside);
+    const entry = found[index];
+    if (entry) onOpen(entry.id, beside || asBeside);
     else onNew(title, beside || asBeside);
   }
   const option = (index: number) => ({
@@ -56,16 +69,16 @@ export function NotebookSwitcher({
     onClick: (event: React.MouseEvent) => choose(index, event.metaKey || event.ctrlKey),
   });
   return (
-    <Dialog title={beside ? "Open a notebook beside this one" : "Go to a notebook"} className="nbSwitcher" onClose={onClose}>
+    <Dialog title={beside ? "Open beside this" : "Go to a notebook or paper"} className="tabSwitcher" onClose={onClose}>
       <input
         autoFocus
         type="text"
         role="combobox"
-        aria-label="Notebook"
+        aria-label="Name"
         aria-expanded
         aria-controls={id}
         aria-activedescendant={`${id}-${chosen}`}
-        placeholder="Type a part of its name"
+        placeholder="Type a part of the name, or an author"
         maxLength={300}
         value={q}
         onChange={(event) => {
@@ -81,18 +94,22 @@ export function NotebookSwitcher({
           event.preventDefault();
         }}
       />
-      <ul ref={list} id={id} role="listbox" aria-label="Notebooks">
+      <ul ref={list} id={id} role="listbox" aria-label="Notebooks and papers">
         {found.map((each, index) => (
           <li key={each.id} {...option(index)}>
-            <span>{each.title || "Untitled notebook"}</span>
-            {place(each.folder_id) && <span>{place(each.folder_id)}</span>}
+            {paperIn(each.id) ? <DocIcon /> : <NotebookIcon />}
+            <span>
+              <MathText text={each.title} />
+            </span>
+            {each.detail && <span>{each.detail}</span>}
           </li>
         ))}
         <li {...option(found.length)}>
+          <Plus />
           <span>{title ? `New notebook “${title}”` : "New notebook"}</span>
         </li>
       </ul>
-      {!beside && <p className="hint">Enter opens it. {commandKey()}+Enter opens it beside this one.</p>}
+      {!beside && <p className="hint">Enter opens it. {commandKey()}+Enter opens it beside this.</p>}
     </Dialog>
   );
 }
