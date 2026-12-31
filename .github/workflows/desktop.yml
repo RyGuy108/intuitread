@@ -20,7 +20,7 @@ on:
       - .github/workflows/desktop.yml
   push:
     branches: [main]
-    paths: [desktop/package.json]
+    paths: [desktop/package.json, .github/workflows/desktop.yml]
   workflow_dispatch:
 
 permissions:
@@ -236,7 +236,7 @@ jobs:
             desktop/test-results
 
   release:
-    if: github.event_name == 'push'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:

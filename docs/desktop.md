@@ -60,6 +60,8 @@ library (`e2e/update.spec.ts`).
    what is new in `desktop/RELEASE_NOTES.md`.
 2. Merge it into `main`. The workflow makes and tests the apps, then releases them. A version that is
    out is never changed.
+3. If a step failed, nothing is out. Merge the fix, then start the Desktop workflow by hand on `main`
+   (**Actions > Desktop > Run workflow**).
 
 Installed apps look for a new release once a day. A library that a newer version has opened can't be
 opened by an older one; the copy from before the update is in its `backups` folder.
