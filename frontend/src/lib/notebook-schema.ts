@@ -117,8 +117,9 @@ export const Citation = Node.create({
       work: null,
     }),
   parseHTML: () => [{ tag: "span[data-citation]" }],
-  renderHTML: ({ HTMLAttributes }) => ["span", mergeAttributes({ "data-citation": "" }, HTMLAttributes)],
-  renderText: ({ node }) => plainCitation(node.attrs as CitationAttrs),
+  // Its words are what other apps get from a copy. Pasted back here, only the attributes are read.
+  renderHTML: ({ node, HTMLAttributes }) => ["span", mergeAttributes({ "data-citation": "" }, HTMLAttributes), copiedCitation(node.attrs as CitationAttrs)],
+  renderText: ({ node }) => copiedCitation(node.attrs as CitationAttrs),
 });
 
 export const PassageNode = Node.create({
@@ -132,9 +133,9 @@ export const PassageNode = Node.create({
   renderHTML: ({ node, HTMLAttributes }) => [
     "blockquote",
     mergeAttributes({ "data-passage": "" }, HTMLAttributes),
-    `“${(node.attrs as PassageAttrs).quote}” ${plainCitation(node.attrs as PassageAttrs)}`,
+    `“${(node.attrs as PassageAttrs).quote}” ${copiedCitation(node.attrs as PassageAttrs)}`,
   ],
-  renderText: ({ node }) => `“${(node.attrs as PassageAttrs).quote}” ${plainCitation(node.attrs as PassageAttrs)}`,
+  renderText: ({ node }) => `“${(node.attrs as PassageAttrs).quote}” ${copiedCitation(node.attrs as PassageAttrs)}`,
 });
 
 export const FigureNode = Node.create({
@@ -150,7 +151,7 @@ export const FigureNode = Node.create({
     mergeAttributes({ "data-paper-figure": "" }, HTMLAttributes),
     [(node.attrs as FigureAttrs).label, (node.attrs as FigureAttrs).caption].filter(Boolean).join(": "),
   ],
-  renderText: ({ node }) => [(node.attrs as FigureAttrs).label, plainCitation(node.attrs as FigureAttrs)].filter(Boolean).join(" "),
+  renderText: ({ node }) => [(node.attrs as FigureAttrs).label, copiedCitation(node.attrs as FigureAttrs)].filter(Boolean).join(" "),
 });
 
 const surname = (name: string) => name.replace(/[{}]/g, "").split(",")[0].trim().split(" ").at(-1) ?? name;
@@ -161,6 +162,17 @@ export function plainCitation({ work, page }: { work: Work | null; page: number 
   const names = work.authors.length > 2 ? `${surname(work.authors[0])} et al.` : work.authors.map(surname).join(" and ") || work.title;
   return `(${[names, work.year, page && `p. ${page}`].filter(Boolean).join(", ")})`;
 }
+
+type Copyable = Pick<CitationAttrs, "paperId" | "page" | "work"> & Partial<CitationAttrs>;
+let written: ((cited: Copyable) => string) | null = null;
+/** An ordinary copy has the citations as the open notebook shows them, in the reader's style. */
+export function citeCopiesAs(write: (cited: Copyable) => string): () => void {
+  written = write;
+  return () => {
+    if (written === write) written = null;
+  };
+}
+const copiedCitation = (cited: Copyable): string => written?.(cited) || plainCitation(cited);
 
 /** Turns $…$ into an equation as it is typed. "$5 and $6" stays as it is. */
 export const TYPED_MATH = /(?:^|[\s(])(\$([^\s$](?:[^$\n]*[^\s$\\])?)\$)$/;

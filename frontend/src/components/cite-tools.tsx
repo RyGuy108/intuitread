@@ -9,11 +9,11 @@ import {
   LATEX_COMMANDS,
   latexCite,
   missingDetails,
-  quoteWithCitation,
   STYLES,
   type Locator,
 } from "@/lib/citation";
 import { loadFormatter, type Formatter } from "@/lib/citation-engine";
+import { citedQuote, wordedStyle } from "@/lib/cited-copy";
 import { setCitePrefs, useCitePrefs } from "@/lib/cite-prefs";
 import { findStyle, useAddedStyles } from "@/lib/cite-styles";
 import { laterComponent } from "@/lib/later";
@@ -262,7 +262,7 @@ export function CiteTools({ paper, onEdit }: { paper: Paper; onEdit: () => void 
   );
 }
 
-/** The three ways to cite a selected passage, each copied with one click. */
+/** The ways to copy a selected passage, each with one click. */
 export function SelectionCite({
   paper,
   quote,
@@ -292,16 +292,21 @@ export function SelectionCite({
     return () => clearTimeout(timer);
   }, [copied, onDone]);
 
+  const worded = useFormatter(wordedStyle(prefs.style)).format;
   let citation = "";
+  let cited: { text: string; html?: string } = { text: "" };
   try {
     citation = format ? format.inText(paper, prefs.style, locator) : "";
+    if (worded) cited = citedQuote(worded, paper, prefs.style, quote, locator);
   } catch {
-    citation = "";
+    // These details can't be formatted, so what needs them stays off.
   }
   const latex = latexCite(prefs.command, citeKey(paper), locator);
-  const items = [
+  const text = quote.replace(/\s+/g, " ").trim();
+  const items: Array<{ key: string; label: string; value: string; html?: string }> = [
+    { key: "quote", label: "Copy with citation", value: cited.text, html: cited.html },
+    { key: "text", label: "Copy text", value: text },
     { key: "page", label: "Copy citation with page", value: citation },
-    { key: "quote", label: "Copy quote with citation", value: citation ? quoteWithCitation(quote, citation) : "" },
     { key: "latex", label: "Copy LaTeX citation with page", value: latex },
   ];
   return (
@@ -319,7 +324,7 @@ export function SelectionCite({
           role="menuitem"
           className="menuItem"
           disabled={!item.value}
-          onClick={() => copy(item.key, item.value)}
+          onClick={() => copy(item.key, item.value, item.html)}
         >
           {copied === item.key ? <Check /> : <Copy />}
           <span className="menuText">

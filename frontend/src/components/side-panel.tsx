@@ -25,6 +25,9 @@ import { AttachmentError, MAX_ATTACHMENTS, readAttachment } from "@/lib/attachme
 import { isComposing } from "@/lib/composing";
 import { bothSummaries, dropDraft, highlightDraft, keepDraft, keepSummary, marginDraft, readDraft, unsavedSummary } from "@/lib/drafts";
 import { ENTRY_TYPES, entryType } from "@/lib/citation";
+import { useCitePrefs } from "@/lib/cite-prefs";
+import { citedNote, pageOf } from "@/lib/cited-copy";
+import { copyLater, type Copied } from "@/lib/copy";
 import type { CitedPlace } from "@/lib/cited-passage";
 import { showable, type LiveAnswerStore } from "@/lib/live-answer";
 import { shortVersionSoFar } from "@/lib/short-version";
@@ -44,6 +47,7 @@ import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
 import { MatchingPassages } from "./matching-passages";
 import { MathText } from "./math-text";
+import { Menu } from "./menu";
 import { NoteEditor } from "./note-editor";
 import { NoteToolbar } from "./note-tags";
 import { PaperCodeView, type CodeProps } from "./paper-code";
@@ -103,6 +107,8 @@ export interface ChatState {
 }
 
 interface SidePanelProps {
+  /** The numbers printed on the pages, where the PDF has them. */
+  pageLabels: string[] | null;
   /** A figure, table or equation kept in view above the tabs' content. */
   kept?: React.ReactNode;
   tab: Tab;
@@ -1599,7 +1605,41 @@ function GoDeeper({ what, onClick }: { what: string; onClick: () => void }) {
 
 type NoteFilter = "all" | "margin" | "highlights";
 
+/** A note to use outside the app. */
+function CopyNote({ paper, pageLabels, quote, text, page }: { paper: Paper; pageLabels: string[] | null; quote: string; text: string; page: number }) {
+  const { style } = useCitePrefs();
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1600);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const copy = (making: Promise<Copied>, rich: boolean) => void copyLater(making, rich).then(() => setCopied(true), () => undefined);
+  return (
+    <Menu
+      label="Copy this note"
+      title={copied ? "Copied" : "Copy"}
+      align="end"
+      buttonClassName="iconButton small"
+      button={copied ? <Check /> : <Copy />}
+      items={[
+        {
+          label: text ? "Copy note" : "Copy highlighted text",
+          onSelect: () => copy(Promise.resolve({ text: text || quote }), false),
+        },
+        {
+          label: "Copy with its source",
+          hint: quote ? "The quote and its citation, then your note" : "Your note and the page it is on",
+          onSelect: () => copy(citedNote(paper, style, { quote, text, page: pageOf(paper, page, pageLabels) }), true),
+        },
+      ]}
+    />
+  );
+}
+
 function NotesPanel({
+  paper,
+  pageLabels,
   highlights,
   notes,
   backlinks,
@@ -1691,6 +1731,7 @@ function NotesPanel({
                     {!isEditing && (
                       <span className="noteItemActions">
                         <ShareToggle compact kind={item.kind === "highlight" ? "highlight" : "margin_note"} noteId={item.id} />
+                        <CopyNote paper={paper} pageLabels={pageLabels} quote={item.kind === "highlight" ? item.h.quote : ""} text={original} page={item.page} />
                         <button
                           className="iconButton small"
                           aria-label={item.kind === "highlight" && !original ? "Add a note" : "Edit note"}

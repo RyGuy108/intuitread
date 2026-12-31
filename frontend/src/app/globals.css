@@ -1816,7 +1816,7 @@ body.resizing {
 .noteItemActions:focus-within {
   opacity: 1;
 }
-.noteItemActions .iconButton:last-child:hover {
+.noteItemActions > .iconButton:last-child:hover {
   color: var(--danger-text);
 }
 @media (pointer: coarse) {
