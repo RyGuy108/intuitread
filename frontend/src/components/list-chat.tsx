@@ -255,11 +255,6 @@ export function ListChat({
           href={notebook.hrefOf(placeOf(source))}
           prefetch={false}
           title={shownQuote(source.quote)}
-          onClick={(event) => {
-            if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-            event.preventDefault();
-            notebook.onOpen(placeOf(source));
-          }}
         >
           {label}
         </Link>

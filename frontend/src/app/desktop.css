@@ -20,7 +20,7 @@ html[data-app] body::before {
   pointer-events: none;
   -webkit-app-region: drag;
 }
-html[data-app] :is(.readerBar, .nbPage .nbBar, .nbPage > .tabRow, .reader > .tabRow, .pageHeader, .topBar, .listChatHead, .libSidebar > .brand) {
+html[data-app] :is(.readerBar, .nbBar, .screen > .tabRow, .pageHeader, .topBar, .listChatHead, .libSidebar > .brand) {
   -webkit-app-region: drag;
 }
 /* What can be clicked can't move the window, and neither can what lies over a bar. */
@@ -49,7 +49,7 @@ html[data-app]
 }
 
 /* One height for every bar, with the window's buttons in the middle of it. */
-html[data-app] :is(.nbPage .nbBar, .nbPage > .tabRow, .reader > .tabRow, .listChatHead) {
+html[data-app] :is(.nbBar, .screen > .tabRow, .listChatHead) {
   height: 48px;
 }
 @media (min-width: 721px) {
@@ -65,7 +65,7 @@ html[data-app] :where(.upTo1500) :is(.barButton, .modeSwitch button) span {
 }
 
 /* Room for the buttons at the right. */
-html[data-app] :is(.readerBar, .nbPage .nbBar, .nbPage > .tabRow, .reader > .tabRow) {
+html[data-app] :is(.readerBar, .nbBar, .screen > .tabRow) {
   padding-right: calc(10px + var(--app-right));
 }
 html[data-app] .pageHeader {
@@ -88,7 +88,7 @@ html[data-app] .listChatHead {
 html[data-app] .reader {
   --bar-edge: 10px;
 }
-html[data-app] :is(.readerBar, .nbPage .nbBar, .nbPage > .tabRow, .reader > .tabRow) {
+html[data-app] :is(.readerBar, .nbBar, .screen > .tabRow) {
   padding-left: calc(10px + var(--app-left));
 }
 html[data-app] .skipLink {
@@ -101,18 +101,30 @@ html[data-app="mac"] .libSidebar > .brand {
   padding-left: max(8px, calc(var(--app-left) - 2px));
 }
 
-/* Under a row of tabs, a bar is not at the top, and needs no such room. A phone's width hides the
-   tabs over a paper. */
-html[data-app] .nbPage > .tabRow ~ * {
+/* Under a row of tabs, a bar is not at the top, and needs no such room. */
+html[data-app] .screen:not(.alone, .single) > .tabRow ~ * {
   --app-left: 0px;
   --app-right: 0px;
 }
-html[data-app] .nbPage > .tabRow ~ * .nbBar {
+html[data-app] .screen:not(.alone, .single) > .tabRow ~ * .nbBar {
   height: 44px;
 }
-html[data-app] .reader:where(:not(.upTo760)) > .tabRow ~ * {
-  --app-left: 0px;
-  --app-right: 0px;
+/* One alone has tabs over it too, but not at a phone's width. */
+@media (min-width: 761px) {
+  html[data-app] .screen.single > .tabRow ~ * {
+    --app-left: 0px;
+    --app-right: 0px;
+  }
+  html[data-app] .screen.single > .tabRow ~ * .nbBar {
+    height: 44px;
+  }
+  /* Of two bars at the top, each is under the buttons at its own end. */
+  html[data-app] .screen.alone .side.left {
+    --app-right: 0px;
+  }
+  html[data-app] .screen.alone .side.half:not(.left) {
+    --app-left: 0px;
+  }
 }
 
 /* The buttons stay where they are, so what scrolls goes under the bar and not under them. */

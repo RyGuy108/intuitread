@@ -818,9 +818,15 @@ textarea {
   --bar-edge: 10px;
   --bar-gap: 10px;
   --bar-back: 30px;
-  height: 100vh;
+  --bar-lead: 0px;
+  position: relative;
   display: flex;
+  flex: 1;
   flex-direction: column;
+  min-height: 0;
+}
+.screen.alone .reader {
+  --bar-lead: calc(var(--bar-back) + var(--bar-gap));
 }
 
 .readerBar {
@@ -4184,8 +4190,11 @@ a.button {
   font-weight: 600;
   color: var(--heading);
 }
+:where(.upTo720) .citeRoot {
+  position: static;
+}
+/* Under the whole bar, as wide as the paper has room for */
 :where(.upTo720) .citePopover {
-  position: fixed;
   top: 52px;
   right: 12px;
 }
@@ -5895,7 +5904,8 @@ kbd {
 :where(.upTo720) .readerBar > .menuRoot,
 :where(.upTo720) .readerBar > a.iconButton,
 :where(.upTo720) .readerBar .readerHeading,
-:where(.upTo720) .readerBar > .panelButton {
+:where(.upTo720) .readerBar > .panelButton,
+:where(.upTo720) .readerBar > .closeSide {
   order: -1;
 }
 :where(.upTo720) .readerBar::after {
@@ -5905,7 +5915,6 @@ kbd {
 }
 /* The margin column is hidden at this width, so its button would do nothing. */
 :where(.upTo720) .barDivider,
-:where(.upTo720) .readerBar > .popOut,
 :where(.upTo720) .readerBar > .marginToggle {
   display: none;
 }
@@ -8026,9 +8035,9 @@ section > .keyList .signInWay:last-child {
   padding: 0;
   font-size: 12px;
 }
-/* In line with the paper's title, past the Back button. */
+/* In line with the paper's title, past the Back button if there is one. */
 .reader > .questionText {
-  padding: 6px 16px 6px calc(var(--bar-edge) + var(--app-left, 0px) + var(--bar-back) + var(--bar-gap));
+  padding: 6px 16px 6px calc(var(--bar-edge) + var(--app-left, 0px) + var(--bar-lead));
   border-bottom: 1px solid var(--line);
 }
 .researchQuestion {

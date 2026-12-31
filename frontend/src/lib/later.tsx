@@ -51,13 +51,13 @@ export function laterComponent<P extends object>(
   fetchIt: () => Promise<ComponentType<P>>,
   instead: (props: P, failed: boolean) => ReactNode = (_, failed) =>
     failed ? <p className="error">This part of the app couldn’t be loaded. Reload the page to try again.</p> : null,
-): ComponentType<P> {
+): ComponentType<P> & Pick<Later<object>, "load"> {
   const code = later(() => fetchIt().then((Component) => ({ Component })));
-  return function Later(props: P) {
+  return Object.assign(function Later(props: P) {
     const loaded = code.use();
     if (loaded === null || loaded === "failed") return <>{instead(props, loaded === "failed")}</>;
     return <loaded.Component {...props} />;
-  };
+  }, { load: code.load });
 }
 
 /** Load everything that was put off, one after the other, so that a click needn't wait for it. */

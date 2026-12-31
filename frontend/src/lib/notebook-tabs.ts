@@ -1,5 +1,3 @@
-import { useSyncExternalStore } from "react";
-
 import { keep } from "./durable";
 
 /**
@@ -12,8 +10,8 @@ export interface OpenTabs {
   recent: string[];
 }
 
-/** The notebook page, with one or two of the notebooks in view. Which ones is in its address. */
-export interface OpenNotebooks extends OpenTabs {
+/** What is on screen: a paper or notebook, or two beside each other. Which ones is in the address. */
+export interface OnScreen extends OpenTabs {
   first: string;
   second: string | null;
   /** The one in use, of those in view. */
@@ -25,14 +23,17 @@ export const paperTab = (paperId: string) => PAPER + paperId;
 /** The paper that a tab is for, or null when it is a notebook's. */
 export const paperIn = (tab: string): string | null => (tab.startsWith(PAPER) ? tab.slice(PAPER.length) : null);
 
+/** Beside a paper, for as long as the reader has not chosen which notebook goes there. It has no tab. */
+export const CHOOSE = "choose";
+
 export type Side = "left" | "right";
 
-/** More tabs than this can't be told apart: the one not used for longest gives way. */
-export const MOST_TABS = 12;
+/** With more tabs than this, the one not used for longest gives way. */
+export const MOST_TABS = 40;
 /** Notebooks out of view that stay ready, with what can be undone in them. */
 const MOST_READY = 4;
 
-export const inView = ({ first, second }: Pick<OpenNotebooks, "first" | "second">) => (second ? [first, second] : [first]);
+export const inView = ({ first, second }: Pick<OnScreen, "first" | "second">) => (second ? [first, second] : [first]);
 
 const without = (list: string[], id: string) => list.filter((each) => each !== id);
 
@@ -44,8 +45,8 @@ function withTab(tabs: string[], id: string, after: string): string[] {
 
 /** Gives everything in view a tab, and makes one of them the last one used. */
 export function withUse(open: OpenTabs, active: string, view = [active], after = open.recent.at(-1) ?? ""): OpenTabs {
-  let tabs = view.reduce((all, id) => withTab(all, id, after), open.tabs);
-  const recent = [...open.recent.filter((id) => tabs.includes(id) && id !== active), active];
+  let tabs = view.filter((id) => id !== CHOOSE).reduce((all, id) => withTab(all, id, after), open.tabs);
+  const recent = [...open.recent.filter((id) => id !== active), active];
   while (tabs.length > MOST_TABS) {
     const spare = tabs.filter((id) => !view.includes(id));
     if (!spare.length) break;
@@ -55,45 +56,61 @@ export function withUse(open: OpenTabs, active: string, view = [active], after =
   return { tabs, recent: recent.filter((id) => tabs.includes(id)) };
 }
 
-const using = (open: OpenNotebooks, active: string): OpenNotebooks => ({ ...open, ...withUse(open, active, inView(open), open.active), active });
+function using(open: OnScreen, active: string): OnScreen {
+  const after = open.active === CHOOSE ? open.recent.at(-1) : open.active;
+  return { ...open, ...withUse(open, active, inView(open), after), active };
+}
 
-/** What is open on arriving at a page: its notebooks, and the tabs from before. */
-export function arriveAt(kept: OpenTabs, first: string, second: string | null): OpenNotebooks {
+/** What is open on arriving at an address: what it shows, and the tabs from before. */
+export function arriveAt(kept: OpenTabs, first: string, second: string | null): OnScreen {
   const active = second && kept.recent.at(-1) === second ? second : first;
   return using({ ...kept, first, second, active }, active);
 }
 
-/** Shows a notebook where the one in use is, or goes to it when it is in view. */
-export function openHere(open: OpenNotebooks, id: string, at = open.active): OpenNotebooks {
-  if (inView(open).includes(id)) return using(open, id);
-  return using(at === open.second ? { ...open, second: id } : { ...open, first: id }, id);
+const otherSide = ({ first, second }: OnScreen, id: string) => (id === second ? first : second);
+/** Two papers have no room beside each other. */
+const clash = (one: string, other: string | null) => !!other && paperIn(one) !== null && paperIn(other) !== null;
+/**
+ * Puts one in the place of another that is in view, or of the paper that it has no room beside. A
+ * notebook always goes where one is being chosen.
+ */
+function put(open: OnScreen, id: string, wanted: string): OnScreen {
+  const at = !paperIn(id) && open.second && inView(open).includes(CHOOSE) ? CHOOSE : wanted;
+  const other = otherSide(open, at);
+  const out = clash(id, other) ? other : at;
+  return out === open.second ? { ...open, second: id } : { ...open, first: id };
 }
 
-/** Shows a notebook beside the one in use. */
-export function openBeside(open: OpenNotebooks, id: string): OpenNotebooks {
-  if (inView(open).includes(id)) return using(open, id);
-  return using(open.second && open.active === open.second ? { ...open, first: id } : { ...open, second: id }, id);
+/** Shows one where the one in use is, or goes to it when it is in view. */
+export function openHere(open: OnScreen, id: string, at = open.active): OnScreen {
+  return using(inView(open).includes(id) ? open : put(open, id, at), id);
 }
 
-/** Puts a notebook on one side. The one that was in view goes to the other side, if that was free. */
-export function openOn(open: OpenNotebooks, id: string, side: Side): OpenNotebooks {
+/** Shows one beside another, by default the one in use, which can stay the one in use. */
+export function openBeside(open: OnScreen, id: string, to = open.active, stays = false): OnScreen {
   const { first, second } = open;
-  if (second) {
-    const other = side === "left" ? second : first;
-    // It was on the other side: they change places.
-    const stays = other === id ? (side === "left" ? first : second) : other;
-    return using({ ...open, first: side === "left" ? id : stays, second: side === "left" ? stays : id }, id);
-  }
-  const stays = first === id ? open.recent.findLast((each) => each !== id && !paperIn(each)) : first;
+  const done = (next: OnScreen) => using(next, stays && inView(next).includes(to) ? to : id);
+  if (inView(open).includes(id)) return done(open);
+  if (second) return done(put(open, id, otherSide(open, to)!));
+  if (clash(id, first)) return openHere(open, id);
+  // A paper goes to the left of what is written about it.
+  return done(paperIn(id) ? { ...open, first: id, second: first } : { ...open, second: id });
+}
+
+/** Puts one on a side. What was alone in view goes to the other side. */
+export function openOn(open: OnScreen, id: string, side: Side): OnScreen {
+  const { first, second } = open;
+  // Already in view, it changes places with the other, or with what was used before it.
+  const stays = second ? (first === id ? second : second === id ? first : side === "left" ? second : first) : first === id ? open.recent.findLast((each) => each !== id && !clash(id, each)) : first;
   if (!stays) return open;
+  if (clash(id, stays)) return openHere(open, id, stays);
   return using({ ...open, first: side === "left" ? id : stays, second: side === "left" ? stays : id }, id);
 }
 
 /** Takes one of two out of view. Its tab stays. */
-export function closeSide(open: OpenNotebooks, id: string): OpenNotebooks {
-  if (!open.second) return open;
-  const rest = id === open.first ? open.second : open.first;
-  return using({ ...open, first: rest, second: null }, rest);
+export function closeSide(open: OnScreen, id: string): OnScreen {
+  const rest = otherSide(open, id);
+  return rest ? using({ ...open, first: rest, second: null }, rest) : open;
 }
 
 /** Closes a tab, and says which one to go to if it was the one in view: the last one used before. */
@@ -102,12 +119,12 @@ export function withoutTab({ tabs, recent }: OpenTabs, id: string): OpenTabs & {
   return { ...rest, next: rest.recent.at(-1) ?? rest.tabs[tabs.indexOf(id)] ?? rest.tabs.at(-1) ?? null };
 }
 
-/** Closes a tab on the notebook page. Null when no notebook is to take its place. */
-export function closeTab(open: OpenNotebooks, id: string): OpenNotebooks | null {
+/** Closes a tab. Null when nothing is left to take its place. */
+export function closeTab(open: OnScreen, id: string): OnScreen | null {
   const { next, ...rest } = withoutTab(open, id);
   if (!inView(open).includes(id)) return { ...open, ...rest };
-  if (open.second) return closeSide({ ...open, ...rest }, id);
-  return next && !paperIn(next) ? using({ ...open, ...rest, first: next, active: next }, next) : null;
+  if (open.second && otherSide(open, id) !== CHOOSE) return closeSide({ ...open, ...rest }, id);
+  return next ? using({ ...open, ...rest, first: next, second: null, active: next }, next) : null;
 }
 
 /** Moves a tab to where another one is. */
@@ -119,12 +136,13 @@ export function moveTab(tabs: string[], id: string, to: string): string[] {
 }
 
 /**
- * The notebooks to keep ready: those in view and some others, for a tab to open at once and with its
- * undo. Nothing changes place in the list, as moving an element on a page loses its scroll.
+ * What to keep on the page: all in view, and some other notebooks, for a tab to open at once and
+ * with its undo. Nothing changes place in the list, as moving an element on a page loses its scroll.
  */
 export function keepReady(ready: string[], view: string[], tabs: string[]): string[] {
-  let next = [...ready.filter((id) => tabs.includes(id) || view.includes(id)), ...view.filter((id) => !ready.includes(id))];
-  while (next.length > MOST_READY) next = without(next, next.find((id) => !view.includes(id))!);
+  const spare = (id: string) => !view.includes(id);
+  let next = [...ready.filter((id) => !spare(id) || (tabs.includes(id) && !paperIn(id))), ...view.filter((id) => !ready.includes(id))];
+  while (next.length > MOST_READY && next.some(spare)) next = without(next, next.find(spare)!);
   return next.length === ready.length && next.every((id, at) => id === ready[at]) ? ready : next;
 }
 
@@ -139,7 +157,6 @@ export function inOrderOfUse<T extends { id: string }>(all: T[], { recent }: Ope
 const KEY = "intuitread.notebooks.open";
 const NOTHING: OpenTabs = { tabs: [], recent: [] };
 let now: OpenTabs | null = null;
-const listeners = new Set<() => void>();
 
 export function openTabs(): OpenTabs {
   if (now || typeof window === "undefined") return now ?? NOTHING;
@@ -156,12 +173,4 @@ export function openTabs(): OpenTabs {
 export function keepTabs({ tabs, recent }: OpenTabs): void {
   now = { tabs, recent };
   keep(KEY, { tabs, recent, at: Date.now() });
-  listeners.forEach((listener) => listener());
 }
-
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
-};
-
-export const useOpenTabs = (): OpenTabs => useSyncExternalStore(subscribe, openTabs, () => NOTHING);
