@@ -1,6 +1,6 @@
 /** The line between the short version of a novice's explanation and the rest, as
  * backend/app/ai/prompts.py (LONGER_HEADING) asks for it. Models vary the markup around it. */
-const LONGER = /^[ \t]*(?:#{1,6}[ \t]*)?(?:\*\*)?[ \t]*the longer version[ \t]*[:.]?[ \t]*(?:\*\*)?[ \t]*:?[ \t]*$/im;
+const LONGER = /^[ \t]{0,9}(?:#{1,6}[ \t]{0,9})?(?:\*\*)?[ \t]{0,9}the longer version[ \t]{0,9}[:.]?[ \t]{0,9}(?:\*\*)?[ \t]{0,9}:?[ \t]{0,9}$/im;
 
 export interface ShortVersion {
   short: string;

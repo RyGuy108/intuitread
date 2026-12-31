@@ -30,6 +30,8 @@ MAX_NOTEBOOK_BYTES = 3_000_000
 MAX_GATHERED = 60_000_000
 MAX_CODE = 12_000_000
 MAX_ABOUT = 400
+# What a repository says about itself stands near the top of its README.
+MAX_README = 60_000
 # A longer line is data or was written by a tool.
 MAX_LINE = 1_000
 
@@ -73,7 +75,13 @@ _STARTS = re.compile(
     r"\*?\s+(?:\([^)]*\)\s*)?(?:[\w\[\], ]+=\s*)?([A-Za-z_][\w.:]*)"
     r"|([A-Za-z_][\w.]*)\s*(?:<-|=)\s*(?:async\s+)?function\b"
     r"|(?:const|let|var)\s+([A-Za-z_]\w*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>"
-    r"|(?:[A-Za-z_][\w:<>,*&]*[\s*&]+)+([A-Za-z_][\w:~]*)\s*\([^;]*$)"
+    # "static inline int *next(": every word before the name starts with a letter.
+    r"|(?=[A-Za-z_])(?![\w:<>,*&\s]*\s[*&]*[^A-Za-z_\s*&(])[\w:<>,*&\s]*[\s*&]"
+    r"([A-Za-z_][\w:~]*)\s*\([^;]*$)"
+)
+# One that is never closed goes on to the end.
+_NOT_TEXT = re.compile(
+    r"(?s)```.*?(?:```|\Z)|<!--.*?(?:-->|\Z)|<(style|script|table)\b.*?(?:</\1>|\Z)"
 )
 _NOT_NAMES = {"if", "for", "while", "switch", "return", "else", "catch", "do", "new", "end"}
 
@@ -247,7 +255,7 @@ def _notebook(text: str) -> str:
     except (ValueError, AttributeError, TypeError, RecursionError):
         return ""
     # Commands of the notebook itself are not Python.
-    return "\n\n".join(re.sub(r"(?m)^(\s*)[%!]", r"\1# \g<0>", source) for source in sources)
+    return "\n\n".join(re.sub(r"(?m)^([^\S\n]*)[%!]", r"\1# \g<0>", source) for source in sources)
 
 
 def _license(text: str) -> str:
@@ -257,8 +265,9 @@ def _license(text: str) -> str:
 
 def about_text(readme: str) -> str:
     """The README's first real sentences: no headings, badges, pictures, lists or code."""
+    readme = readme[:MAX_README]
     readme = re.sub(r"(?s)\A---\n.*?\n---\n", "", readme)
-    text = re.sub(r"(?s)```.*?```|<!--.*?-->|<(style|script|table)\b.*?</\1>", "\n\n", readme)
+    text = re.sub(_NOT_TEXT, "\n\n", readme)
     for block in re.split(r"\n\s*\n", text):
         lines = [line.strip() for line in block.strip().split("\n")]
         while lines and re.match(r"#|[=\-~*_]{3,}$|\.\. ", lines[0]):
@@ -267,10 +276,12 @@ def about_text(readme: str) -> str:
             lines = lines[2:]
         if not lines or re.match(r"(?:[-*+>|]|\d+[.)])\s|\|", lines[0]):
             continue
-        plain = re.sub(r"!\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])", "", " ".join(lines))
-        plain = re.sub(r"\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])", r"\1", plain)
-        plain = re.sub(r"`{1,2}([^`<]*?)\s*(?:<[^>]*>)?`{1,2}_{0,2}", r"\1", plain)
-        plain = re.sub(r"<[^>]+>|\*{1,3}|(?<!\w)_{1,2}(?=\w)|(?<=\w)_{1,2}(?!\w)", "", plain)
+        plain = re.sub(
+            r"!\[[^\]]{0,500}\](?:\([^)]{0,500}\)|\[[^\]]{0,500}\])", "", " ".join(lines)
+        )
+        plain = re.sub(r"\[([^\]]{0,500})\](?:\([^)]{0,500}\)|\[[^\]]{0,500}\])", r"\1", plain)
+        plain = re.sub(r"`{1,2}([^`<]{0,500}?)\s{0,9}(?:<[^>]{0,500}>)?`{1,2}_{0,2}", r"\1", plain)
+        plain = re.sub(r"<[^>]{1,500}>|\*{1,3}|(?<!\w)_{1,2}(?=\w)|(?<=\w)_{1,2}(?!\w)", "", plain)
         plain = " ".join(re.sub(r"https?://\S+", "", plain).split())
         # A line of names, a caption or an announcement does not say what the code is.
         if (
