@@ -14,6 +14,7 @@ const TASKS: Record<string, string> = {
   concept: "Explaining terms",
   keep_ready: "Keeping the paper ready",
   folder: "Asking a folder",
+  notebook: "Asking from a notebook",
   library: "Asking your library",
   map: "Reading maps",
   review: "Literature reviews",

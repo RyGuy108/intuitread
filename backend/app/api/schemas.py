@@ -680,6 +680,12 @@ class ListChatIn(BaseModel):
     level: Level = Level.UNDERGRAD
 
 
+class NotebookAskIn(ListChatIn):
+    # What is selected in the notebook, and the paragraph the caret is in.
+    selection: Annotated[str, StringConstraints(strip_whitespace=True, max_length=8_000)] = ""
+    paragraph: Annotated[str, StringConstraints(strip_whitespace=True, max_length=8_000)] = ""
+
+
 class ListQuoteOut(BaseModel):
     quote: str
     # The listed paper whose abstract it is from. In a folder's chat, the paper it is in.

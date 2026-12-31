@@ -21,6 +21,7 @@ import { forgetPlace, keepPlace, readPlace, scrollPlace, scrollToPlace, type Not
 import { countWords, eachNode, notebookSchema, usedNotes, type FigureAttrs } from "@/lib/notebook-schema";
 import { forgetWriting, lastSave, NotebookSaver, unsavedWriting, type SaveStatus } from "@/lib/notebook-saver";
 import { changeNotebook, folders as folderStore, libraryPapers, notebooks, outsideSources, setCurrentNotebook, usePins, useWorks } from "@/lib/notebook-store";
+import { notebookPassageHref } from "@/lib/passage-link";
 import { folderQuestion } from "@/lib/research-topic";
 import { fileName, saveFile } from "@/lib/save-file";
 import { useFormatter, useCopy, StyleSelect } from "./cite-tools";
@@ -30,6 +31,7 @@ import { laterComponent } from "@/lib/later";
 import { Menu, type MenuItem } from "./menu";
 import { CiteMenu } from "./notebook-cite-menu";
 import { CitationWithView, FigureWithView, NotebookProvider, PassageWithView, type Place } from "./notebook-nodes";
+import { ListChat, type AskedFrom } from "./list-chat";
 import { NotesPanel, type NotesTab } from "./notebook-notes";
 import { ReferencesPanel } from "./notebook-references";
 import { OutsideSourceDialog } from "./outside-source";
@@ -39,8 +41,27 @@ const EquationBuilder = laterComponent(() => import("./equation-builder").then((
 
 /** Writing is still for this long before the notes that go with it are looked up. */
 const PAUSE_MS = 1200;
+/** Characters of a selection or paragraph that go with a question. */
+const MOST_ASKED = 8000;
 
-export type NotebookPart = "write" | "notes" | "references";
+const NO_PAPERS: [] = [];
+const WRITING_STARTERS = [
+  "What in my notes and papers bears on this paragraph?",
+  "What have I not considered here?",
+  "Which claims in this notebook have no source yet?",
+  "Where do my papers disagree on this?",
+];
+const QUESTION_STARTERS = [
+  "What have I noted so far on my research question?",
+  "Where do my papers disagree on my research question?",
+  "What does my research question still leave open?",
+];
+const BLANK_STARTERS = ["Which of my papers disagree with each other, and on what?", "Which of my notes have to do with one another?"];
+
+export type NotebookPart = "write" | Beside;
+type Beside = "notes" | "references" | "ask";
+
+const BESIDE: Record<Beside, string> = { notes: "Notes", references: "References", ask: "Ask" };
 
 interface Loaded {
   notebook: Notebook;
@@ -143,7 +164,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, onGone, readingFolder, o
   // Everything opens as it was left in this browser.
   const [left] = useState(() => readPlace(id));
   const [part, setPart] = useState<NotebookPart>(left.part ?? "write");
-  const [side, setSide] = useState<"notes" | "references">(left.side ?? "notes");
+  const [side, setSide] = useState<Beside>(left.side ?? "notes");
   const [tab, setTab] = useState<NotesTab>(left.tab ?? "all");
   useEffect(() => keepPlace(id, layout === "pane" ? { part, tab } : { side, tab }), [id, layout, part, side, tab]);
   const [asked, setAsked] = useState<string | null>(null);
@@ -344,6 +365,35 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, onGone, readingFolder, o
   );
   useEffect(() => (editor ? receiveClips(insert) : undefined), [editor, insert]);
 
+  const asking = useMemo<AskedFrom>(
+    () => ({
+      writing: async () => {
+        await saver.flush();
+        const now = editorRef.current;
+        if (!now || !placed.current) return { selection: "", paragraph: "" };
+        const { selection, paragraph } = writingAt(now);
+        return { selection: selection.slice(0, MOST_ASKED), paragraph: paragraph.slice(0, MOST_ASKED) };
+      },
+      onOpen,
+      hrefOf: (place) => notebookPassageHref(place, id),
+      onNotebook: (other) => (layout === "page" ? router.push(`/notebooks/${other}`) : setCurrentNotebook(other)),
+      onInsert: (source, paper) =>
+        insert({
+          type: "passage",
+          paperId: source.paper_id,
+          page: source.page_number ?? 1,
+          pageEnd: source.page_end,
+          quote: source.quote,
+          color: null,
+          noteId: null,
+          noteKind: null,
+          note: source.note,
+          work: workOf(paper as Parameters<typeof workOf>[0]),
+        }),
+    }),
+    [id, saver, onOpen, layout, router, insert],
+  );
+
   const cites = useMemo<FormattedCitations>(() => {
     if (!format) return NO_CITATIONS;
     try {
@@ -458,9 +508,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, onGone, readingFolder, o
       {(
         [
           ["write", "Write"],
-          ["notes", "Notes"],
-          ["references", "References"],
-        ] as const
+          ...Object.entries(BESIDE),
+        ] as Array<[NotebookPart, string]>
       ).map(([value, label]) => (
         <button
           key={value}
@@ -494,6 +543,27 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, onGone, readingFolder, o
     />
   );
   const referencesPanel = <ReferencesPanel folderId={notebook.folder_id} cited={cited} onInsert={insert} onOpen={onOpen} onError={report} />;
+
+  const showsAsk = (layout === "page" ? side : part) === "ask";
+  // Made the first time it is opened and then only hidden: an answer being written goes on.
+  const [askOpened, setAskOpened] = useState(showsAsk);
+  if (showsAsk && !askOpened) setAskOpened(true);
+  const selected = writing.selection;
+  const askPanel = askOpened && (
+    <div className="nbAsk" hidden={!showsAsk}>
+      <ListChat
+        path={`notebooks/${id}`}
+        open={showsAsk}
+        papers={papers ?? NO_PAPERS}
+        notebook={asking}
+        intro="Ask about anything in your papers, notes, folders and notebooks. It finds what bears on your question, links every claim to its passage and asks what you may have missed. The writing stays yours: it doesn’t write or change your notebook."
+        sees={selected ? `About “${selected.length > 40 ? `${selected.slice(0, 40).trimEnd()}…` : selected}”` : "Sees this notebook and where you are in it."}
+        starters={words ? WRITING_STARTERS : question ? QUESTION_STARTERS : BLANK_STARTERS}
+        onShowPaper={(paperId) => onOpen({ paperId, page: null, quote: null })}
+        onAdded={() => void libraryPapers.refresh().catch(() => undefined)}
+      />
+    </div>
+  );
 
   return (
     <NotebookProvider value={view}>
@@ -584,18 +654,26 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, onGone, readingFolder, o
             </div>
           </div>
           {layout === "page" ? (
-            <aside className="nbSide" aria-label="Notes and references">
+            <aside className="nbSide" aria-label="Notes, references and questions">
               <div className="nbParts" role="tablist" aria-label="Beside your writing">
-                {(["notes", "references"] as const).map((value) => (
+                {(Object.keys(BESIDE) as Beside[]).map((value) => (
                   <button key={value} type="button" role="tab" aria-selected={side === value} onClick={() => setSide(value)}>
-                    {value === "notes" ? "Notes" : "References"}
+                    {BESIDE[value]}
                   </button>
                 ))}
               </div>
-              {side === "references" ? referencesPanel : notesPanel}
+              {side === "references" && referencesPanel}
+              {side === "notes" && notesPanel}
+              {askPanel}
             </aside>
           ) : (
-            part !== "write" && <div className="nbSide">{part === "notes" ? notesPanel : referencesPanel}</div>
+            (part !== "write" || askOpened) && (
+              <div className="nbSide" hidden={part === "write"}>
+                {part === "notes" && notesPanel}
+                {part === "references" && referencesPanel}
+                {askPanel}
+              </div>
+            )
           )}
         </div>
       </div>

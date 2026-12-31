@@ -21,13 +21,15 @@ const rehypePlugins = [rehypeKatex];
 const PAPER_SCHEME = "paper:";
 /** Links to the passages that an answer cites, by their number. */
 const CITE_SCHEME = "cite:";
-const KEPT = [WIKI_SCHEME, PAPER_SCHEME, CITE_SCHEME, TERM_SCHEME];
+/** Links to the reader's notebooks by their id. */
+const NOTEBOOK_SCHEME = "notebook:";
+const KEPT = [WIKI_SCHEME, PAPER_SCHEME, NOTEBOOK_SCHEME, CITE_SCHEME, TERM_SCHEME];
 
 function urlTransform(url: string): string {
   return KEPT.some((scheme) => url.startsWith(scheme)) ? url : defaultUrlTransform(url);
 }
 
-export function MarkdownBody({ text, className, renderPaper, renderCitation, renderQuote, terms, renderTerm }: MarkdownProps) {
+export function MarkdownBody({ text, className, renderPaper, renderNotebook, renderCitation, renderQuote, terms, renderTerm }: MarkdownProps) {
   const papers = usePaperTitles();
   const plugins = useMemo(() => (terms?.length ? [...remarkPlugins, linkTerms(terms)] : remarkPlugins), [terms]);
   const source = wikilinksToMarkdown(markBareMath(text));
@@ -82,6 +84,10 @@ export function MarkdownBody({ text, className, renderPaper, renderCitation, ren
               const id = href.slice(PAPER_SCHEME.length);
               if (renderPaper) return <>{renderPaper(id, children)}</>;
               return papers.some((p) => p.id === id) ? <Link href={`/papers/${id}`}>{children}</Link> : <>{children}</>;
+            }
+            if (href?.startsWith(NOTEBOOK_SCHEME)) {
+              const id = href.slice(NOTEBOOK_SCHEME.length);
+              return <>{renderNotebook ? renderNotebook(id, children) : <Link href={`/notebooks/${id}`}>{children}</Link>}</>;
             }
             if (href?.startsWith(TERM_SCHEME)) {
               return <>{renderTerm?.(Number(href.slice(TERM_SCHEME.length)), children) ?? children}</>;

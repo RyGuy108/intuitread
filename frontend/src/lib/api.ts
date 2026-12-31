@@ -916,7 +916,7 @@ export interface ReadingMap {
 }
 
 /** The literature review, reading map or folder a chat is about, as its place in the API. */
-export type ListPath = `reviews/${string}` | `reading-maps/${string}` | `folders/${string}`;
+export type ListPath = `reviews/${string}` | `reading-maps/${string}` | `folders/${string}` | `notebooks/${string}`;
 
 /** Something of another paper that the reader is shown and can open there. */
 export interface PassageSource {
@@ -1727,7 +1727,9 @@ export const client = {
     level: Level,
     onText: (text: string) => void,
     onSearch: (queries: string[]) => void,
-  ) => streamAnswer<ListMessage[]>(`/${path}/chat/stream`, { question, level }, onText, onSearch),
+    /** From a notebook: what is selected, and the paragraph being written. */
+    at?: { selection: string; paragraph: string },
+  ) => streamAnswer<ListMessage[]>(`/${path}/chat/stream`, { question, level, ...at }, onText, onSearch),
   /** The conversation with the assistant that changed things in the library. It takes no more. */
   pastAssistantChat: () => request<ListMessage[]>("/assistant/chat"),
   /** Take back what the AI changed for one message. */
