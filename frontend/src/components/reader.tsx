@@ -1356,6 +1356,9 @@ export function Reader({ paperId }: { paperId: string }) {
     return (
       <div className="readerError">
         <p className="error" role="alert">{error}</p>
+        <button className="button" onClick={() => window.location.reload()}>
+          Try again
+        </button>
         <Link href={arrival.back}>Back to the library</Link>
       </div>
     );

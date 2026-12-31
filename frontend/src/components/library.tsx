@@ -284,6 +284,8 @@ export function Library() {
   }
 
   // An old address, or a folder deleted in another tab.
+  // A count of 0 for a library that didn't load reads as if the papers were gone.
+  const known = loaded && !(loadFailed && !papers.length);
   const folderGone = view.kind === "folder" && loaded && !loadFailed && !folders.some((f) => f.id === view.id);
   const targetFolder = view.kind === "folder" && !folderGone ? view.id : null;
   const folderMap = targetFolder ? maps.find((m) => m.folder_id === targetFolder) : undefined;
@@ -728,13 +730,13 @@ export function Library() {
           IntuitRead
         </Link>
         <ul className="navList">
-          <NavButton active={view.kind === "all"} onClick={() => go({ kind: "all" })} icon={<Stack />} label="All papers" count={papers.length} />
+          <NavButton active={view.kind === "all"} onClick={() => go({ kind: "all" })} icon={<Stack />} label="All papers" count={known ? papers.length : undefined} />
           <NavButton
             active={view.kind === "unfiled"}
             onClick={() => go({ kind: "unfiled" })}
             icon={<Tray />}
             label="Unfiled"
-            count={papers.filter((p) => !p.folder_id).length}
+            count={known ? papers.filter((p) => !p.folder_id).length : undefined}
           />
           <NavButton
             active={view.kind === "websites"}
@@ -904,7 +906,7 @@ export function Library() {
         <section className="libraryMain" aria-labelledby="library-heading">
           <header className="pageHeader">
             <h1 id="library-heading">
-              Websites <span className="headingCount">{linksHere.length}</span>
+              Websites {known && <span className="headingCount">{linksHere.length}</span>}
             </h1>
             <span className="headerSpacer" />
             <button className="button primary" onClick={() => addWebsite()}>
@@ -943,7 +945,7 @@ export function Library() {
             </p>
           ) : loadFailed ? (
             <p className="emptyState small" role="alert">
-              Couldn’t reach the IntuitRead server. Check that it is running, then reload the page.
+              Couldn’t reach the IntuitRead server. Check your connection, then reload the page.
             </p>
           ) : links.length ? (
             <p className="emptyState small" role="status">
@@ -1121,7 +1123,7 @@ export function Library() {
               />
             ) : (
               <h1 id="library-heading">
-                {heading} <span className="headingCount">{visible.length}</span>
+                {heading} {known && <span className="headingCount">{visible.length}</span>}
               </h1>
             )}
             {view.kind === "folder" && !renaming && (
@@ -1539,7 +1541,7 @@ export function Library() {
           ) : loadFailed && papers.length === 0 ? (
             <div className="emptyState" role="alert">
               <h2>Couldn’t reach the IntuitRead server</h2>
-              <p>Check that the API is running, then try again.</p>
+              <p>Check your connection, then try again.</p>
               <button className="button" onClick={() => void load()}>
                 Try again
               </button>
