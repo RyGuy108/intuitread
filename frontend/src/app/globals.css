@@ -1818,7 +1818,7 @@ body.resizing {
 .noteItemActions:focus-within {
   opacity: 1;
 }
-.noteItemActions .iconButton:last-child:hover {
+.noteItemActions > .iconButton:last-child:hover {
   color: var(--danger-text);
 }
 @media (pointer: coarse) {
@@ -3365,7 +3365,11 @@ a.button {
 }
 .figureActions {
   display: flex;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.figureActions .textButton {
+  white-space: nowrap;
 }
 
 /* Side panel: tabs ------------------------------------------------------------------------ */

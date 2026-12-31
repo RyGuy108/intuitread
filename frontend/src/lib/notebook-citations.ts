@@ -1,7 +1,7 @@
 /** The citations of a notebook and its reference list, written in the reader's style. */
 import type { JSONContent } from "@tiptap/core";
 
-import { citeKey, pageLocator, withUniqueKeys, type CitablePaper } from "./citation";
+import { citeKey, pageLocator, withUniqueKeys, type CitablePaper, type Locator } from "./citation";
 import type { Formatter, ListEntry } from "./citation-engine";
 import { findStyle } from "./cite-styles";
 import { shortAuthors } from "./format";
@@ -22,6 +22,12 @@ export function workFor(cited: Cited, works: Works): CitedWork | null {
   const key = workKey(cited);
   const kept: Work | null | undefined = cited.work;
   return works.get(key) ?? (kept ? { ...kept, id: key, created_at: "" } : null);
+}
+
+/** The page a citation names, as printed. "Figure 3" stands for its page. */
+export function locatorOf(cite: Cited, work: CitedWork): Locator | null {
+  if (!cite.page || cite.showPage === false || cite.object) return null;
+  return pageLocator([cite.page, cite.pageEnd ?? cite.page], { pageRange: work.page_range, pageCount: work.page_count ?? 0 });
 }
 
 /** Two citations with the same signature read the same. */
@@ -68,10 +74,9 @@ export function formatCitations(cites: Cited[], works: Works, format: Formatter,
   const known = cites.filter((cite) => byKey.has(workKey(cite)));
   const items = known.map((cite) => {
     const work = byKey.get(workKey(cite))!;
-    const pages = cite.page && cite.showPage !== false && !cite.object ? [cite.page, cite.pageEnd ?? cite.page] : null;
     return {
       key: citeKey(work),
-      locator: pages ? pageLocator(pages, { pageRange: work.page_range, pageCount: work.page_count ?? 0 }) : null,
+      locator: locatorOf(cite, work),
       suffix: cite.object ? `, ${cite.object}` : undefined,
       noAuthor: !!cite.narrative,
     };

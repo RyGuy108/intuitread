@@ -1,0 +1,289 @@
+/** A notebook as LaTeX: `main.tex`, `references.bib` and its figures, to compile here or in Overleaf. */
+import type { JSONContent } from "@tiptap/core";
+import katex from "katex";
+
+import { citeKey, latexCite, withUniqueKeys } from "./citation";
+import type { Formatter } from "./citation-engine";
+import { findStyle } from "./cite-styles";
+import { captionOf, quoted } from "./copy";
+import { FIGURE_SCALE, figureCite, figureFiles, figureKey, imageKey, passageCite, tableCaption, tableGrid, type NotebookExport } from "./notebook-export";
+import { locatorOf, workFor, workKey, type CitedWork } from "./notebook-citations";
+import type { CitationAttrs, FigureAttrs, ImageAttrs, PassageAttrs } from "./notebook-schema";
+
+/** Signs that pdfLaTeX has no letter for, as commands of its math. */
+const SIGNS: Record<string, string> = Object.fromEntries(
+  (
+    "α alpha β beta γ gamma δ delta ε varepsilon ϵ epsilon ζ zeta η eta θ theta ϑ vartheta ι iota κ kappa λ lambda μ mu µ mu ν nu ξ xi π pi ρ rho σ sigma ς varsigma τ tau " +
+    "υ upsilon φ varphi ϕ phi χ chi ψ psi ω omega Γ Gamma Δ Delta ∆ Delta Θ Theta Λ Lambda Ξ Xi Π Pi Σ Sigma Υ Upsilon Φ Phi Ψ Psi Ω Omega Ω Omega " +
+    "≤ leq ≥ geq ≠ neq ≈ approx ≡ equiv ∼ sim ≃ simeq ≅ cong ∝ propto ± pm ∓ mp × times ÷ div ⋅ cdot ∙ bullet ∘ circ ∗ ast ∞ infty ∂ partial ∇ nabla ∑ sum ∏ prod ∫ int " +
+    "∈ in ∉ notin ∋ ni ⊂ subset ⊆ subseteq ⊃ supset ⊇ supseteq ∪ cup ∩ cap ∅ emptyset ∀ forall ∃ exists ∧ wedge ∨ vee ¬ neg ⊕ oplus ⊗ otimes ⊙ odot ⊥ perp ∥ parallel " +
+    "→ rightarrow ← leftarrow ↔ leftrightarrow ⇒ Rightarrow ⇐ Leftarrow ⇔ Leftrightarrow ↦ mapsto ↑ uparrow ↓ downarrow ⟨ langle ⟩ rangle ⌈ lceil ⌉ rceil ⌊ lfloor ⌋ rfloor " +
+    "≪ ll ≫ gg ℓ ell ℏ hbar ℜ Re ℑ Im ∠ angle △ triangle ⋆ star ★ bigstar † dagger ‡ ddagger ′ prime ✓ checkmark □ square ■ blacksquare ⊤ top"
+  )
+    .split(" ")
+    .reduce<string[][]>((pairs, word, index, all) => (index % 2 ? pairs : [...pairs, [word, `\\${all[index + 1]}`]]), []),
+);
+Object.assign(SIGNS, { "−": "-", "√": "\\surd", "″": "''", "ℝ": "\\mathbb{R}", "ℕ": "\\mathbb{N}", "ℤ": "\\mathbb{Z}", "ℚ": "\\mathbb{Q}", "ℂ": "\\mathbb{C}", "𝔼": "\\mathbb{E}" });
+const SPECIAL: Record<string, string> = {
+  "\\": "\\textbackslash{}", "{": "\\{", "}": "\\}", $: "\\$", "&": "\\&", "#": "\\#", "%": "\\%", _: "\\_", "~": "\\textasciitilde{}", "^": "\\textasciicircum{}",
+  "\u00a0": "~", "\u202f": "~", "…": "\\ldots{}",
+}; // prettier-ignore
+const RAISED = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+const LOWERED = "₀₁₂₃₄₅₆₇₈₉";
+/** What the usual fonts have: Latin with accents, and the marks of printed text. */
+const PRINTABLE = /[\n\t\u0020-\u007e\u00a1-\u00ff\u0100-\u017f\u2002-\u200a\u2010-\u2015\u2018-\u201e\u2022\u2026\u2030\u2039\u203a\u20ac\u2122]/u;
+
+function tidied(text: string): string {
+  return text
+    .normalize("NFC")
+    .replace(/[\ufb00-\ufb06\u{1d400}-\u{1d7ff}]/gu, (char) => char.normalize("NFKC")) // ligatures, and the letters of a PDF's formulas
+    .replace(/[\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufe00-\ufe0f\ufeff]/g, "")
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, " ");
+}
+
+/** Words as LaTeX prints them, whatever is in them. */
+export function escapeTex(text: string): string {
+  return tidied(text)
+    .replace(/([-<>,`'])(?=\1)/g, "$1\u0000") // or two hyphens would become a dash
+    .replace(/[\s\S]/gu, (char) => {
+      if (char === "\u0000") return "{}";
+      if (SPECIAL[char]) return SPECIAL[char];
+      if (SIGNS[char]) return `\\ensuremath{${SIGNS[char]}}`;
+      if (RAISED.includes(char)) return `\\textsuperscript{${RAISED.indexOf(char)}}`;
+      if (LOWERED.includes(char)) return `\\textsubscript{${LOWERED.indexOf(char)}}`;
+      return char;
+    });
+}
+
+/** Whether pdfLaTeX, which most journals use, has every letter of this. */
+const usualLetters = (text: string) => [...tidied(text)].every((char) => PRINTABLE.test(char) || !!SIGNS[char] || RAISED.includes(char) || LOWERED.includes(char));
+
+function mathTex(latex: string): string | null {
+  try {
+    // What KaTeX can't read would stop LaTeX too, and then there is no document at all.
+    katex.renderToString(latex, { throwOnError: true, strict: false, displayMode: true });
+  } catch {
+    return null;
+  }
+  return latex
+    .trim()
+    .replace(/\n\s*\n/g, "\n") // an empty line ends a formula
+    .replace(/[^\u0000-\u007f]/gu, (char) => (SIGNS[char] ? `${SIGNS[char]} ` : `\\text{${escapeTex(char)}}`));
+}
+
+const ENVIRONMENT = /^\\begin\{(?:align|alignat|gather|equation|multline|flalign)\*?\}/;
+
+export interface LatexParts {
+  body: string;
+  /** The works cited, with the keys used in the text. */
+  cited: CitedWork[];
+}
+
+/** The writing alone, without a preamble: what is pasted into a document that has one. */
+export function latexBody(source: NotebookExport, style: string): LatexParts {
+  const numbered = !!findStyle(style).numeric;
+  // Keys as the .bib file has them, without what would end a \cite.
+  const listed = source.cites.references;
+  const keyed = withUniqueKeys(listed.map(({ paper }) => ({ ...paper, cite_key: citeKey(paper).replace(/[^\x21-\x7e]|[{}%#\\,~"'()=$&^]/g, "") || null })));
+  const byWork = new Map(listed.map(({ key }, index) => [key, keyed[index]]));
+  const images = figureFiles(source, "figures");
+
+  const cite = (cited: Partial<CitationAttrs> & Pick<CitationAttrs, "paperId" | "sourceId" | "work">): string => {
+    const work = byWork.get(workKey(cited)) ?? null;
+    if (!work) {
+      const kept = workFor(cited, source.works);
+      return kept ? escapeTex(`(${kept.title})`) : "";
+    }
+    const command = cited.narrative ? "citet" : numbered ? "cite" : "citep";
+    if (cited.object) return `\\${command}[${escapeTex(cited.object)}]{${citeKey(work)}}`;
+    return latexCite(command, citeKey(work), locatorOf(cited, work));
+  };
+  const inlineMath = (latex: string) => {
+    const math = mathTex(latex);
+    return math === null ? `\\texttt{${escapeTex(latex)}}` : `$${math}$`;
+  };
+  const inline = (node: JSONContent): string => {
+    let out = "";
+    for (const child of node.content ?? []) {
+      if (child.type === "text") out += marked(child);
+      else if (child.type === "citation") out += cite(child.attrs as CitationAttrs);
+      else if (child.type === "inlineMath") out += inlineMath(String(child.attrs?.latex ?? ""));
+      else if (child.type === "hardBreak") out += `${out.trim() ? "" : "\\leavevmode"}\\newline\n`;
+      else out += inline(child);
+    }
+    return out;
+  };
+
+  /** `points` is how large a pixel of the picture is, when it has its own size. */
+  const included = (key: string, size: number | null | undefined, points: number, widest: number): string => {
+    const picture = source.pictures.get(key);
+    const file = images.get(key);
+    if (!picture || !file) return "";
+    if (size) return `\\includegraphics[width=${(size / 100).toFixed(2)}\\linewidth,height=560bp,keepaspectratio]{${file.path}}`;
+    return `\\includegraphics[width=${Math.round(picture.width * Math.min(points, widest / picture.width, 560 / picture.height))}bp]{${file.path}}`;
+  };
+  const image = (attrs: ImageAttrs, floats: boolean): string => {
+    const drawn = included(imageKey(attrs), attrs.size, 0.75, floats ? 460 : 380);
+    const caption = attrs.caption.trim() && `\\textit{${escapeTex(attrs.caption.trim())}}`;
+    if (!drawn && !caption) return "";
+    return floats && drawn && caption
+      ? `\\begin{figure}[!htbp]\n\\centering\n${drawn}\n\\caption*{${caption}}\n\\end{figure}`
+      : `\\begin{center}\n${[drawn, caption].filter(Boolean).join("\\par\n")}\n\\end{center}`;
+  };
+  const figure = (attrs: FigureAttrs, floats: boolean): string => {
+    const image = included(figureKey(attrs), attrs.size, FIGURE_SCALE, floats ? 460 : 380);
+    // The paper's own number is in the caption, so LaTeX adds none.
+    const caption = [captionOf(attrs) && `\\textit{${escapeTex(captionOf(attrs))}}`, cite(figureCite(attrs))].filter(Boolean).join(" ");
+    return floats && image
+      ? `\\begin{figure}[!htbp]\n\\centering\n${image}\n\\caption*{${caption}}\n\\end{figure}`
+      : `\\begin{center}\n${[image, caption].filter(Boolean).join("\\par\n")}\n\\end{center}`;
+  };
+
+  const table = (node: JSONContent): string => {
+    const grid = tableGrid(node);
+    const written = (cell: JSONContent) => {
+      const words = (cell.content ?? []).map((child) => (child.type === "blockMath" ? inlineMath(String(child.attrs?.latex ?? "")) : inCell(child))).filter(Boolean).join("\\newline ");
+      return cell.type === "tableHeader" && words ? `\\textbf{${words}}` : words;
+    };
+    const columns = Math.max(1, ...grid.map((row) => row.length));
+    const width = (count: number) => `p{\\dimexpr ${(count / columns).toFixed(4)}\\linewidth-2\\tabcolsep\\relax}`;
+    const rows = grid.map((row) => {
+      const cells = Array.from({ length: columns }, (_, index) => row[index]).filter((place) => !place?.across);
+      const texts = cells.map((place) => {
+        const text = place && !place.down ? written(place.cell) : "";
+        const span = Number(place?.cell.attrs?.colspan ?? 1);
+        return span > 1 ? `\\multicolumn{${span}}{|${width(span)}|}{${text}}` : text || "{}";
+      });
+      return `${texts.join(" & ")} \\\\ \\hline`;
+    });
+    const caption = tableCaption(node) && `\\caption*{\\textit{${escapeTex(tableCaption(node))}}}\\\\\n`;
+    return `\\begin{longtable}{|${`${width(1)}|`.repeat(columns)}}\n${caption}\\hline\n${rows.join("\n")}\n\\end{longtable}`;
+  };
+  /** Lists and quotes in a cell as lines: their environments don't fit in every column. */
+  const inCell = (node: JSONContent): string => {
+    if (node.type === "passage" || node.type === "figure") return node.type === "passage" ? passage(node.attrs as PassageAttrs) : cite(figureCite(node.attrs as FigureAttrs));
+    if (node.type === "image") {
+      const attrs = node.attrs as ImageAttrs;
+      const drawn = images.has(imageKey(attrs)) ? `\\includegraphics[width=\\linewidth,height=300bp,keepaspectratio]{${images.get(imageKey(attrs))!.path}}` : "";
+      return [drawn, escapeTex(attrs.caption.trim())].filter(Boolean).join("\\newline ");
+    }
+    if (/List$|^listItem$|^blockquote$/.test(node.type ?? "")) return (node.content ?? []).map((child) => (child.type === "listItem" ? `\\textbullet{} ${inCell(child)}` : inCell(child))).join("\\newline ");
+    if (node.type === "table") return (node.content ?? []).map((row) => (row.content ?? []).map(inCell).join(" ")).join("\\newline ");
+    return node.type === "codeBlock" ? `\\texttt{${inline(node)}}` : inline(node);
+  };
+  const passage = (attrs: PassageAttrs) => `${escapeTex(quoted(attrs.quote))} ${cite(passageCite(attrs))}`.trim();
+
+  const block = (node: JSONContent, top: boolean): string => {
+    switch (node.type) {
+      case "heading": {
+        const words = inline(node);
+        return words.trim() && `\\${["section", "subsection", "subsubsection"][Number(node.attrs?.level ?? 1) - 1] ?? "subsubsection"}{${words}}`;
+      }
+      case "blockquote":
+        return `\\begin{quote}\n${blocks(node.content ?? [], false)}\n\\end{quote}`;
+      case "passage":
+        return `\\begin{quote}\n${passage(node.attrs as PassageAttrs)}\n\\end{quote}`;
+      case "figure":
+        return figure(node.attrs as FigureAttrs, top);
+      case "image":
+        return image(node.attrs as ImageAttrs, top);
+      case "bulletList":
+      case "orderedList": {
+        const name = node.type === "bulletList" ? "itemize" : "enumerate";
+        const start = Number(node.attrs?.start ?? 1);
+        const items = (node.content ?? []).map((item) => {
+          const text = blocks(item.content ?? [], false);
+          return `\\item ${/^\s*\[/.test(text) ? "{}" : ""}${text}`; // or "[" would be its label
+        });
+        return items.length ? `\\begin{${name}}${name === "enumerate" && start !== 1 ? `[start=${start}]` : ""}\n${items.join("\n")}\n\\end{${name}}` : "";
+      }
+      case "codeBlock": {
+        const lines = (node.content ?? []).map((child) => child.text ?? "").join("").split("\n");
+        return `\\begin{quote}\\ttfamily\n\\mbox{}${lines.map((line) => escapeTex(line.replace(/\t/g, "    ")).replace(/^ +| {2,}/g, (gap) => "~".repeat(gap.length)) || "~").join("\\\\\n\\mbox{}")}\n\\end{quote}`; // the box keeps the spaces that a line starts with
+      }
+      case "blockMath": {
+        const latex = String(node.attrs?.latex ?? "");
+        const math = mathTex(latex);
+        if (math === null) return `\\begin{center}\n\\texttt{${escapeTex(latex)}}\n\\end{center}`;
+        if (!math) return "";
+        if (ENVIRONMENT.test(math)) return math;
+        return `\\[\n${/\\\\/.test(math) && !/\\begin/.test(math) ? `\\begin{gathered}\n${math}\n\\end{gathered}` : math}\n\\]`;
+      }
+      case "horizontalRule":
+        return "\\par\\noindent\\hrulefill\\par";
+      case "table":
+        return table(node);
+      default:
+        return inline(node);
+    }
+  };
+  const blocks = (nodes: JSONContent[], top: boolean) => nodes.map((node) => block(node, top)).filter((text) => text.trim()).join("\n\n");
+  return { body: blocks(source.doc.content ?? [], true), cited: keyed };
+}
+
+function marked({ text = "", marks = [] }: JSONContent): string {
+  const names = new Set(marks.map((mark) => mark.type));
+  let out = escapeTex(text);
+  if (names.has("code")) out = `\\texttt{${out}}`;
+  if (names.has("bold")) out = `\\textbf{${out}}`;
+  if (names.has("italic")) out = `\\textit{${out}}`;
+  if (names.has("underline")) out = `\\uline{${out}}`;
+  if (names.has("strike")) out = `\\sout{${out}}`;
+  if (names.has("superscript")) out = `\\textsuperscript{${out}}`;
+  if (names.has("subscript")) out = `\\textsubscript{${out}}`;
+  const href = marks.find((mark) => mark.type === "link")?.attrs?.href as string | undefined;
+  return href ? `\\href{${href.replace(/[\\{}\s]/g, encodeURIComponent).replace(/([%#&_~^$])/g, "\\$1").replace(/\\([_~^$&])/g, "$1")}}{${out}}` : out;
+}
+
+export interface LatexProject {
+  /** The files of the .zip, by path. */
+  files: Record<string, string>;
+  /** Its pictures, as data: addresses. */
+  images: Array<{ path: string; src: string }>;
+  /** It has letters that only XeLaTeX prints, which is chosen in Overleaf's menu. */
+  needsXeLatex: boolean;
+}
+
+export function toLatex(source: NotebookExport, format: Formatter, style: string): LatexProject {
+  const { body, cited } = latexBody(source, style);
+  const bib = cited.length ? `${cited.map((work) => format.bibtex(work, "bibtex")).join("\n\n")}\n` : "";
+  const title = escapeTex(source.title);
+  const words = [source.title, body, bib].join("\n");
+  const needsXeLatex = !usualLetters(words);
+  const numbered = !!findStyle(style).numeric;
+  const chinese = /\p{Script=Han}/u.test(words);
+  const main = [
+    ...(needsXeLatex ? ["% !TeX program = xelatex", "% This has letters that pdfLaTeX can't print. In Overleaf, open Menu and set Compiler to XeLaTeX."] : []),
+    "\\documentclass[11pt]{article}",
+    ...(needsXeLatex
+      ? [
+          "\\usepackage{fontspec}",
+          "\\setmainfont{FreeSerif}[Extension=.otf,BoldFont=*Bold,ItalicFont=*Italic,BoldItalicFont=*BoldItalic]",
+          ...(chinese ? ["\\usepackage{xeCJK}", "\\setCJKmainfont{FandolSong-Regular.otf}[BoldFont=FandolSong-Bold.otf,ItalicFont=FandolKai-Regular.otf]"] : []),
+        ]
+      : ["\\usepackage[utf8]{inputenc}", "\\usepackage[T1]{fontenc}", "\\usepackage{textcomp}", "\\usepackage{lmodern}"]),
+    "\\usepackage[margin=1in]{geometry}",
+    "\\usepackage{amsmath,amssymb}",
+    "\\usepackage{graphicx,caption,longtable}",
+    "\\usepackage[normalem]{ulem}",
+    "\\usepackage{enumitem}",
+    "\\setlistdepth{9}",
+    "\\renewlist{itemize}{itemize}{9}\\setlist[itemize]{label=\\textbullet}",
+    "\\renewlist{enumerate}{enumerate}{9}\\setlist[enumerate]{label=\\arabic*.}",
+    `\\usepackage[${numbered ? "numbers" : "round,authoryear"}]{natbib}`,
+    "\\usepackage[hidelinks]{hyperref}",
+    "\\setcounter{secnumdepth}{0} % remove this line to number the sections",
+    "\\emergencystretch=2em",
+    "",
+    ...(title ? [`\\title{${title}}`, "\\author{}", "\\date{}"] : []),
+    "\\begin{document}",
+    ...(title ? ["\\maketitle"] : []),
+    "",
+    body,
+    "",
+    ...(cited.length ? [`\\bibliographystyle{${style === "ieee" ? "IEEEtranN" : numbered ? "unsrtnat" : "plainnat"}}`, "\\bibliography{references}"] : []),
+    "\\end{document}",
+    "",
+  ].join("\n");
+  return { files: { "main.tex": main, "references.bib": bib }, images: [...figureFiles(source, "figures").values()], needsXeLatex };
+}

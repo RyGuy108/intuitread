@@ -10,6 +10,7 @@ import { fetchPdfAhead, loadViewerAhead, readyPaper, whenIdle } from "@/lib/ahea
 import {
   client,
   type Account,
+  exportUrl,
   folderExportUrl,
   READING_STATUS,
   type DraftCheckRequest,
@@ -73,6 +74,7 @@ import { NewFolderDialog } from "./new-folder-dialog";
 import type { TeamPopup } from "./team-dialogs";
 import { TeamFolderView, TeamList } from "./team-folder";
 import { paperCount, SelectAll, SelectionBar, usePaperSelection } from "./paper-selection";
+import { exportNotes } from "@/lib/export-notes";
 import { AskButton, ListChat, WithListChat } from "./list-chat";
 import { PastChanges } from "./past-changes";
 import { LIBRARY_TOUR, Tour } from "./tour";
@@ -648,6 +650,7 @@ export function Library() {
       window: (id) => void (openPaperWindow(id) || setError(BLOCKED)),
       why: (id, note) => saveWhy([id], note),
       share: (id) => shareWithTeam([id]),
+      cite: (id, title) => setReferences({ name: title, ids: [id] }),
       status: (id, status) => void run("Saving…", () => client.updatePaper(id, { reading_status: status })),
       remove: (id) => void run("Deleting…", () => client.deletePaper(id)),
     };
@@ -1535,6 +1538,7 @@ export function Library() {
             onMoveToNew={() => newFolder(null, [...selection.ids])}
             onShare={canShare ? () => shareWithTeam([...selection.ids]) : undefined}
             onCite={() => setReferences({ name: paperCount(selection.ids.size), ids: [...selection.ids] })}
+            onExportNotes={() => void run("Exporting notes…", () => exportNotes(papers.filter((paper) => selection.ids.has(paper.id))))}
             onStatus={(status) =>
               void runForEach([...selection.ids], `Updating ${paperCount(selection.ids.size)}…`, "updated", (id) =>
                 client.updatePaper(id, { reading_status: status }),
@@ -1666,6 +1670,8 @@ interface RowActions {
   moveToNew: (id: string) => void;
   /** Open it in its own window. */
   window: (id: string) => void;
+  /** Show its reference, to copy or save. */
+  cite: (id: string, title: string) => void;
   /** Save why the paper was saved. */
   why: (id: string, note: string) => Promise<unknown>;
   /** Put it in a team folder. */
@@ -1791,6 +1797,9 @@ const PaperRow = memo(function PaperRow({
               { label: "Move to folder…", onSelect: () => setMode("move") },
               { label: paper.saved_note ? "Edit why I saved it…" : "Add why I saved it…", onSelect: () => setMode("why") },
               ...(canShare ? [{ label: "Share with team…", onSelect: () => actions.current?.share(paper.id) }] : []),
+              "divider",
+              { label: "Cite…", hint: "Copy its reference, or save BibTeX or RIS", onSelect: () => actions.current?.cite(paper.id, paper.title) },
+              { label: "Export notes as Markdown", onSelect: () => void (window.location.href = exportUrl(paper.id)) },
               "divider",
               ...STATUS_ORDER.map((status) => ({
                 label: `Mark ${READING_STATUS[status].toLowerCase()}`,
