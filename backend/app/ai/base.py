@@ -402,6 +402,8 @@ class ListContext:
     # What the list is about: its question, criteria and themes, or its topic.
     about: str
     papers: Sequence[ListedPaper]
+    # What keeps its copy in the model's cache apart from others (see ``Explainer.keep_ready``).
+    saved_as: str = ""
 
 
 @dataclass(frozen=True)
@@ -476,6 +478,7 @@ class FolderContext:
 
     name: str
     papers: Sequence[SourcePaper]
+    saved_as: str = ""
 
 
 @dataclass(frozen=True)
@@ -809,6 +812,10 @@ class AILimitError(AIProviderError):
     """The person has used what their plan includes. The message is shown to them."""
 
 
+# What a model can keep in its cache between questions.
+type Kept = PaperContext | ListContext | FolderContext
+
+
 class Explainer(Protocol):
     @property
     def name(self) -> str: ...
@@ -819,9 +826,10 @@ class Explainer(Protocol):
 
     async def digest(self, paper: PaperContext, request: DigestRequest) -> str: ...
 
-    async def keep_ready(self, paper_id: str, load: Callable[[], Awaitable[PaperContext]]) -> None:
-        """The reader still has the paper open: keep it quick to ask about. Called every minute,
-        so it must cost nothing unless there is something to keep."""
+    async def keep_ready(self, saved_as: str, load: Callable[[], Awaitable[Kept]]) -> None:
+        """The reader still has the paper, review, map or folder open: keep it quick to ask about.
+        Called every minute, so it must cost nothing unless there is something to keep.
+        ``saved_as``: the paper's id, or the ``saved_as`` of a list or folder."""
         ...
 
     async def cite(self, paper: PaperContext, request: CiteRequest) -> CiteDraft: ...

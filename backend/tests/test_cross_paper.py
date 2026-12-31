@@ -21,6 +21,7 @@ from app.ai.base import (
     SourcePaper,
 )
 from app.ai.demo_explainer import DemoExplainer
+from app.ai.hosted_explainer import FOLDER_SCHEMA
 from app.ai.prompts import connect_instruction, folder_block, folder_instruction
 from app.services.cross_paper import Listed, Sources
 from app.services.library_search import PassageKind
@@ -406,13 +407,14 @@ def test_the_folder_is_cached_and_the_passages_are_not() -> None:
     assert "[P1], p. 4, noted: [E2] Two. [E3] Three." in json.dumps(sent["messages"])
 
 
-def test_an_answer_that_must_come_cannot_be_put_off() -> None:
+def test_an_answer_that_must_come_is_asked_for_in_the_format_the_folder_is_cached_with() -> None:
     client = FakeClient(json.dumps({"answer": "Yes [E1]."}))
     request = FolderRequest("Is it?", Level.GRAD, [], must_answer=True)
     draft = asyncio.run(_explainer(client).ask_folder(FolderContext("Mine", PAPERS), request))
     assert draft.answer == "Yes [E1]."
     sent = client.calls[0]
-    assert sent["output_config"]["format"]["schema"]["required"] == ["answer"]
+    assert len(client.calls) == 1
+    assert sent["output_config"]["format"]["schema"] == FOLDER_SCHEMA
     assert "a question to answer now" in json.dumps(sent["messages"])
 
 

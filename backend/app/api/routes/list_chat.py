@@ -1,5 +1,6 @@
 """Ask about the papers in one literature review or one reading map."""
 
+import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -14,6 +15,7 @@ from app.ai.base import (
     AIRefusedError,
     AnswerWatcher,
     Explainer,
+    Kept,
     ListChatDraft,
     ListChatRequest,
     ListContext,
@@ -33,6 +35,7 @@ from app.api.schemas import ListChatIn, ListMessageOut
 from app.core.config import Settings
 from app.db.models import ListMessage, LiteratureReview, Paper, PaperPage, ReadingMap, ReviewPaper
 from app.domain.paper import PaperMetadata
+from app.services.cross_paper import latest
 from app.services.list_chat import (
     Found,
     check_quotes,
@@ -57,6 +60,8 @@ from app.services.paper_check import (
 )
 from app.services.paper_extras import library_entries
 from app.services.paper_prep import PaperPrep
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["list chat"])
 
@@ -138,7 +143,7 @@ async def load_review(session: AsyncSession, review_id: str) -> AskedList:
     kept = _numbers(rows, lambda n: rows[n].decision == "keep")
     skipped = _numbers(rows, lambda n: rows[n].decision == "skip")
     return AskedList(
-        ListContext(kind="review", about="\n".join(about), papers=listed),
+        ListContext("review", "\n".join(about), listed, f"review:{review_id}"),
         state=f"Kept by the reader: {kept or 'none yet'}. Skipped: {skipped or 'none yet'}.",
         review_id=review_id,
         entries=[
@@ -209,7 +214,7 @@ async def load_map(session: AsyncSession, prep: PaperPrep, map_id: str) -> Asked
     read = _numbers(papers, lambda n: papers[n][0].reading_status == "read")
     started = _numbers(papers, lambda n: papers[n][0].reading_status == "in_progress")
     return AskedList(
-        ListContext(kind="map", about=f"Topic: {reading_map.topic}", papers=listed),
+        ListContext("map", f"Topic: {reading_map.topic}", listed, f"map:{map_id}"),
         state=f"Read so far: {read or 'none'}. In progress: {started or 'none'}.",
         map_id=map_id,
         entries=[
@@ -248,6 +253,25 @@ async def messages_out(
         )
         for m in messages
     ]
+
+
+async def keep_list_ready(
+    session: AsyncSession,
+    explainer: Explainer,
+    saved_as: str,
+    load: Callable[[], Awaitable[Kept]],
+) -> Response:
+    async def loaded() -> Kept:
+        kept = await load()
+        await session.commit()  # hold no database connection while waiting for the AI
+        return kept
+
+    try:
+        await explainer.keep_ready(saved_as, loaded)
+    except AIProviderError as error:
+        # Nothing the reader needs to hear about: the next question loads the papers again.
+        logger.warning("ai.keep_ready_failed", extra={"saved_as": saved_as, "reason": str(error)})
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 def not_listed(papers: Sequence[CheckedPaper], asked: AskedList) -> list[CheckedPaper]:
@@ -300,7 +324,7 @@ async def _ask(
         question=payload.question,
         level=payload.level,
         state=asked.state,
-        conversation=conversation(earlier[-history_limit:], listed),
+        conversation=conversation(latest(earlier, history_limit), listed),
         on_text=linking_watcher(on_text, listed),
     )
     found: Found | None = None
@@ -428,6 +452,22 @@ async def ask_review(
     )
 
 
+@router.post("/reviews/{review_id}/keep-ready", status_code=status.HTTP_204_NO_CONTENT)
+async def keep_review_ready(
+    review_id: str, session: SessionDep, explainer: ExplainerDep
+) -> Response:
+    """The chat is still open. Claude forgets the papers five minutes after their last use, and
+    loading them again costs about 25 times what keeping them does."""
+
+    if await session.get(LiteratureReview, review_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "review not found")
+
+    async def load() -> Kept:
+        return (await load_review(session, review_id)).context
+
+    return await keep_list_ready(session, explainer, f"review:{review_id}", load)
+
+
 @router.delete("/reviews/{review_id}/chat", status_code=status.HTTP_204_NO_CONTENT)
 async def clear_review_chat(review_id: str, session: SessionDep) -> Response:
     await session.execute(delete(ListMessage).where(ListMessage.review_id == review_id))
@@ -466,6 +506,21 @@ async def ask_map(
         organizer,
         answers,
     )
+
+
+@router.post("/reading-maps/{map_id}/keep-ready", status_code=status.HTTP_204_NO_CONTENT)
+async def keep_map_ready(
+    map_id: str, session: SessionDep, explainer: ExplainerDep, prep: PrepDep
+) -> Response:
+    """As for a review."""
+
+    if await session.get(ReadingMap, map_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "reading map not found")
+
+    async def load() -> Kept:
+        return (await load_map(session, prep, map_id)).context
+
+    return await keep_list_ready(session, explainer, f"map:{map_id}", load)
 
 
 @router.delete("/reading-maps/{map_id}/chat", status_code=status.HTTP_204_NO_CONTENT)
