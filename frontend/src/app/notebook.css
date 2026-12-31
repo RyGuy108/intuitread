@@ -73,7 +73,7 @@
 }
 .tabTile > .apart {
   flex: none;
-  margin-inline: 2px;
+  margin-inline: 4px 2px;
   color: var(--fg-faint);
 }
 .openTab {
