@@ -1345,12 +1345,18 @@ textarea {
   margin-bottom: 0;
 }
 
+/* Under the middle of what was selected, and moved in from the edges of the window by its own size. */
 .selectionMenu {
   position: fixed;
   z-index: 50;
-  transform: translateX(-50%);
+  top: 0;
+  left: 0;
+  transform: translate(max(8px, min(var(--x) - 50%, 100vw - 8px - 100%)), min(var(--y), 100vh - 8px - 100%));
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  width: max-content;
+  max-width: calc(100vw - 16px);
   gap: 4px;
   padding: 4px;
   background: var(--bg-elevated);

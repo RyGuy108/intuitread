@@ -1086,6 +1086,8 @@ export function Reader({ paperId }: { paperId: string }) {
       if (event.key === "Escape") {
         setSelection(null);
         setCiteOpen(false);
+        // Changing the mode takes away the snip menu's own listener before it hears of the key.
+        setSnipChoice(null);
       }
       if (event.key === "]") setPanelOpen((open) => !open || notebookOpen);
       if (event.key === "n") {
@@ -1134,7 +1136,7 @@ export function Reader({ paperId }: { paperId: string }) {
       text: read.text,
       // Below the end of the selection, or above it when that would fall off the window.
       anchor: {
-        x: Math.min(window.innerWidth - 200, Math.max(200, end.left + end.width / 2)),
+        x: end.left + end.width / 2,
         y: end.bottom + 56 > window.innerHeight ? Math.max(8, end.top - 48) : end.bottom + 8,
       },
     });
@@ -1784,7 +1786,7 @@ export function Reader({ paperId }: { paperId: string }) {
                       text,
                       label: label ?? "Snipped region",
                       anchor: {
-                        x: Math.min(window.innerWidth - 180, Math.max(180, x)),
+                        x,
                         y: y + 56 > window.innerHeight ? Math.max(8, y - 48) : y + 10,
                       },
                     });
@@ -2002,7 +2004,7 @@ export function Reader({ paperId }: { paperId: string }) {
           className="selectionMenu"
           role="toolbar"
           aria-label="Selected text"
-          style={{ left: selection.anchor.x, top: selection.anchor.y }}
+          style={at(selection.anchor)}
           onMouseUp={(event) => event.stopPropagation()}
         >
           <button
@@ -2131,6 +2133,9 @@ function regionOnPage({ region }: PaperObject, size: PageSize): Rect {
   };
 }
 
+/** Where a menu over the paper points to; the style sheet keeps it inside the window. */
+const at = ({ x, y }: { x: number; y: number }) => ({ "--x": `${x}px`, "--y": `${y}px` }) as React.CSSProperties;
+
 /** After a snip: explain it now, or attach it to a question of the reader's own. */
 function SnipMenu({
   choice,
@@ -2159,7 +2164,7 @@ function SnipMenu({
       className="selectionMenu snipMenu"
       role="toolbar"
       aria-label="Snipped region"
-      style={{ left: choice.anchor.x, top: choice.anchor.y }}
+      style={at(choice.anchor)}
       onPointerUp={(event) => event.stopPropagation()}
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- a local data: URL */}
