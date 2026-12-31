@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { get } from "node:http";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 
 import { Desk, mySummary, PAPER, TITLE } from "./app";
@@ -259,6 +259,74 @@ test("a notebook is written in its own window, beside a paper", async () => {
   const again = alone()!.getByRole("textbox", { name: "Notebook", exact: true });
   for (const words of ["What long inputs cost.", "reduces memory use", "Written last."]) await expect(again).toContainText(words);
 });
+
+test("the page's own bar is the top of the window, and nothing lies under the window's buttons", async () => {
+  test.setTimeout(150_000);
+  await desk.open([desk.file("paper.pdf", PAPER)]);
+  await desk.page.waitForURL(/\/papers\/[0-9a-f]{32}$/);
+  await skipTour();
+  const paper = desk.page.url();
+  const go = async (path: string) => {
+    await desk.page.evaluate((url) => (window.location.href = url), path);
+    await desk.page.waitForLoadState();
+  };
+  const under = () =>
+    desk.page.evaluate(() => {
+      const { windowControlsOverlay } = navigator as unknown as { windowControlsOverlay: { visible: boolean; getTitlebarAreaRect: () => DOMRect } };
+      const free = windowControlsOverlay.getTitlebarAreaRect();
+      if (!windowControlsOverlay.visible || !free.width || free.width >= window.innerWidth) return ["the window's buttons are not on the page"];
+      return [...document.querySelectorAll("button, a:not(.skipLink), input, select, h1, h2")]
+        .filter((each) => {
+          const box = each.getBoundingClientRect();
+          return box.width && box.bottom > 0 && box.top < free.height && (box.right > free.right + 1 || box.left < free.left - 1) && each.checkVisibility({ visibilityProperty: true });
+        })
+        .map((each) => each.outerHTML.slice(0, 120));
+    });
+  for (const width of [1360, 900, 640]) {
+    await desk.app.evaluate(({ BrowserWindow }, wide) => BrowserWindow.getAllWindows()[0]!.setContentSize(wide, 700), width);
+    await go(paper);
+    await expect(desk.page.locator("canvas").first()).toBeVisible();
+    await expect.poll(under).toEqual([]);
+    if (width === 1360) photograph("reader");
+    await go("/?fresh=1");
+    await expect(desk.page.getByText(TITLE).first()).toBeVisible();
+    const skip = desk.page.getByRole("button", { name: "Skip" });
+    if (width === 1360) await skip.click(); // the library has a tour of its own
+    await expect.poll(under).toEqual([]);
+    if (width === 1360) photograph("library");
+    await go("/?view=notebooks");
+    await desk.page.getByRole("button", { name: "New notebook" }).click();
+    await expect(desk.page.getByRole("textbox", { name: "Notebook", exact: true })).toBeVisible();
+    await expect.poll(under).toEqual([]);
+    if (width === 1360) photograph("notebook");
+  }
+  if (process.platform === "darwin") return;
+  // The menu, which has no bar, is behind a button.
+  await go("/?fresh=1");
+  await desk.app.evaluate(({ Menu }) => {
+    const menu = Menu.getApplicationMenu()!;
+    menu.popup = (options) => void ((globalThis as unknown as { shown: unknown }).shown = [options?.x, options?.y]);
+  });
+  await desk.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1360, 700));
+  await desk.page.getByRole("button", { name: "App menu" }).click();
+  await expect.poll(() => desk.app.evaluate(() => (globalThis as unknown as { shown?: number[] }).shown?.every((each) => each > 0))).toBe(true);
+});
+
+/** The whole screen, to see the window as people do. Kept with the results of the checks on GitHub. */
+function photograph(name: string): void {
+  const { SCREENSHOT } = process.env;
+  if (!SCREENSHOT) return;
+  const file = SCREENSHOT.replace(/\.png$/, `-${name}.png`);
+  mkdirSync(dirname(file), { recursive: true });
+  const windows = `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $s=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $b=New-Object Drawing.Bitmap $s.Width,$s.Height; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size); $b.Save('${file}')`;
+  try {
+    if (process.platform === "darwin") execFileSync("screencapture", ["-x", file], { timeout: 20_000 });
+    else if (process.platform === "win32") execFileSync("powershell", ["-NoProfile", "-Command", windows], { timeout: 40_000 });
+    else execFileSync("import", ["-window", "root", file], { timeout: 20_000 });
+  } catch (error) {
+    console.log(`no picture of ${name}: ${(error as Error).message.split("\n")[0]}`); // only for people to look at
+  }
+}
 
 test("a figure is previewed, a journal's style is fetched, and a paper is matched to its code", async () => {
   test.setTimeout(180_000);

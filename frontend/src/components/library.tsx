@@ -729,6 +729,18 @@ export function Library() {
         <Link className="brand" href="/">
           IntuitRead
         </Link>
+        {/* Shown in the desktop app on Windows and Linux, which opens its menu for this name. */}
+        <button
+          className="iconButton appMenu"
+          aria-label="App menu"
+          title="App menu (Alt)"
+          onClick={({ currentTarget }) => {
+            const { left, bottom } = currentTarget.getBoundingClientRect();
+            window.open("about:blank", "app-menu", `left=${Math.round(left)},top=${Math.round(bottom)}`);
+          }}
+        >
+          <MenuIcon />
+        </button>
         <ul className="navList">
           <NavButton active={view.kind === "all"} onClick={() => go({ kind: "all" })} icon={<Stack />} label="All papers" count={known ? papers.length : undefined} />
           <NavButton

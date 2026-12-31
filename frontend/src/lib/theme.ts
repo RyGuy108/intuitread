@@ -31,10 +31,11 @@ export function resolveTheme(choice: ThemeChoice, prefersDark: boolean): Applied
 }
 
 /**
- * Runs inline in <head> before the page paints. Kept free of imports and in sync with
+ * Runs inline in <head> before the page paints. It also says that this is the desktop app, whose
+ * window has no title bar of its own (see desktop.css). Kept free of imports and in sync with
  * `resolveTheme` and `applyTheme` by hand; it must never throw (private mode can block storage).
  */
-export const THEME_BOOT_SCRIPT = `(function(){try{var c=localStorage.getItem(${JSON.stringify(THEME_KEY)});var t=c==="system"?(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):c;if(t==="parchment"||t==="dark")document.documentElement.setAttribute("data-theme",t);var m=document.querySelector('meta[name="theme-color"]');var k=${JSON.stringify(THEME_COLORS)};if(m&&k[t])m.setAttribute("content",k[t]);}catch(e){}})();`;
+export const THEME_BOOT_SCRIPT = `(function(){var u=navigator.userAgent;if(u.indexOf("IntuitRead/")>=0)document.documentElement.setAttribute("data-app",/Mac/.test(u)?"mac":"other");try{var c=localStorage.getItem(${JSON.stringify(THEME_KEY)});var t=c==="system"?(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):c;if(t==="parchment"||t==="dark")document.documentElement.setAttribute("data-theme",t);var m=document.querySelector('meta[name="theme-color"]');var k=${JSON.stringify(THEME_COLORS)};if(m&&k[t])m.setAttribute("content",k[t]);}catch(e){}})();`;
 
 export function readThemeChoice(): ThemeChoice {
   try {

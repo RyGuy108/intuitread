@@ -1,0 +1,162 @@
+/* The desktop app. Its window has no title bar: the bar at the top of each page is the top of the
+   window, moves it, and leaves room for the window's own buttons. They are at the left on a Mac and
+   at the right elsewhere. The boot script in lib/theme.ts sets data-app. */
+
+.appMenu {
+  display: none;
+}
+
+html[data-app] {
+  --app-left: env(titlebar-area-x, 0px);
+  --app-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+}
+
+/* A page without a bar, such as an error, can be moved by its upper edge. */
+html[data-app] body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: 12px;
+  pointer-events: none;
+  -webkit-app-region: drag;
+}
+html[data-app] :is(.readerBar, .nbPage .nbBar, .pageHeader, .topBar, .listChatHead, .libSidebar > .brand) {
+  -webkit-app-region: drag;
+}
+/* What can be clicked can't move the window, and neither can what lies over a bar. */
+html[data-app]
+  :is(
+    a:not(.libSidebar > .brand),
+    button,
+    input,
+    select,
+    textarea,
+    label,
+    summary,
+    [contenteditable],
+    [tabindex],
+    [role="dialog"],
+    [role="menu"],
+    [role="listbox"],
+    [role="tooltip"],
+    .readerTitle,
+    .modalBackdrop,
+    .drawerBackdrop,
+    .tour
+  ) {
+  -webkit-app-region: no-drag;
+}
+
+/* One height for every bar, with the window's buttons in the middle of it. */
+html[data-app] :is(.nbPage .nbBar, .listChatHead) {
+  height: 48px;
+}
+@media (min-width: 721px) {
+  html[data-app] .pageHeader {
+    min-height: 48px;
+    height: auto;
+    padding-block: 0;
+  }
+}
+/* With less room in the reader's bar, a paper's title counts for more than the names of the tools. */
+@media (max-width: 1500px) {
+  html[data-app] :is(.barButton, .modeSwitch button) span {
+    display: none;
+  }
+}
+
+/* Room for the buttons at the right. */
+html[data-app] :is(.readerBar, .nbPage .nbBar) {
+  padding-right: calc(10px + var(--app-right));
+}
+html[data-app] .pageHeader {
+  padding-right: calc(24px + var(--app-right));
+}
+html[data-app] .topBar {
+  padding-right: calc(12px + var(--app-right));
+}
+html[data-app] .listChatHead {
+  padding-right: calc(12px + var(--app-right));
+}
+/* The chat beside a list is under them, then, and not the page. */
+@media (min-width: 961px) {
+  html[data-app] .withChat.chatOpen .pageHeader {
+    padding-right: 24px;
+  }
+}
+
+/* Room for the buttons at the left. */
+html[data-app] :is(.readerBar, .nbPage .nbBar) {
+  padding-left: calc(10px + var(--app-left));
+}
+html[data-app] .skipLink {
+  margin-left: var(--app-left);
+}
+html[data-app] .topBar {
+  padding-left: calc(8px + var(--app-left));
+}
+html[data-app="mac"] .libSidebar > .brand {
+  padding-left: max(8px, calc(var(--app-left) - 2px));
+}
+
+/* The buttons stay where they are, so what scrolls goes under the bar and not under them. */
+html[data-app] .pageHeader {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--bg);
+}
+html[data-app] .paperTable th {
+  top: 48px;
+}
+html[data-app] .reviewRail {
+  top: 72px;
+}
+html[data-app] .library {
+  scroll-padding-top: 64px;
+}
+@media (max-width: 720px) {
+  html[data-app] .pageHeader {
+    position: static;
+    padding-right: 16px;
+  }
+  html[data-app] .topBar {
+    position: sticky;
+    top: 0;
+    z-index: 11;
+  }
+  html[data-app] .paperTable th {
+    top: 48px;
+  }
+}
+
+html[data-app="other"] .appMenu {
+  display: grid;
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+
+/* Thin and without arrows. A Mac has such ones of its own. */
+html[data-app="other"] ::-webkit-scrollbar,
+html[data-app="other"]::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+html[data-app="other"] ::-webkit-scrollbar-thumb,
+html[data-app="other"]::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--fg-faint) 45%, transparent) content-box;
+}
+html[data-app="other"] ::-webkit-scrollbar-thumb:hover,
+html[data-app="other"]::-webkit-scrollbar-thumb:hover {
+  background-color: var(--fg-faint);
+}
+html[data-app="other"] ::-webkit-scrollbar-corner {
+  background: none;
+}
+/* The one of the page starts below the window's buttons. */
+html[data-app="other"]::-webkit-scrollbar-track {
+  margin-top: 48px;
+}
