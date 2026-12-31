@@ -4,9 +4,9 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { folderPath } from "@/lib/folder-path";
 import { keepPlace } from "@/lib/notebook-place";
-import { folders as folderStore, notebooks, setCurrentNotebook, startNotebook } from "@/lib/notebook-store";
+import { rememberNotebook } from "@/lib/notebook-beside";
+import { folders as folderStore, notebooks, startNotebook } from "@/lib/notebook-store";
 import { arriveAt, closeSide, closeTab, inView, keepReady, keepTabs, moveTab, openBeside, openHere, openOn, openTabs, paperIn, withoutTab, type OpenNotebooks, type Side } from "@/lib/notebook-tabs";
 import { besideIn, notebookPassageHref, notebooksHref } from "@/lib/passage-link";
 import { useWindowTitle } from "@/lib/use-window-title";
@@ -133,7 +133,11 @@ function NotebookWorkspace({ opened }: { opened: string }) {
     for (const id of second ? [first, second] : [first]) if (!hasWindow(notebookWindow(id))) forgetWindow(notebookWindow(id));
   }, [first, second]);
   useEffect(() => keepTabs({ tabs: open.tabs, recent: open.recent }), [open.tabs, open.recent]);
-  useEffect(() => setCurrentNotebook(active), [active]);
+  const inUse = all?.find((each) => each.id === active);
+  const folderId = inUse?.folder_id ?? null;
+  useEffect(() => {
+    if (inUse) rememberNotebook(active, { folderId });
+  }, [active, inUse, folderId]);
 
   /** Goes from what is open to something else, and writes there next. */
   const go = (next: OpenNotebooks) => {
@@ -157,7 +161,7 @@ function NotebookWorkspace({ opened }: { opened: string }) {
     if (window.innerWidth <= 760) setListed(false); // it lies over the writing there
   };
   const start = (title: string, beside: boolean) =>
-    void startNotebook(title, all?.find((each) => each.id === active)?.folder_id ?? null).then(
+    void startNotebook(title, folderId).then(
       (made) => openOne(made.id, beside),
       (caught: unknown) => setError((caught as Error).message),
     );
@@ -178,13 +182,6 @@ function NotebookWorkspace({ opened }: { opened: string }) {
     else go(openOn(open, dragged, side));
   };
   const popOut = (id: string) => (openNotebookWindow(id) ? close(id) : setError(BLOCKED));
-  const place = useCallback(
-    (folderId: string | null) =>
-      folderPath(folders ?? [], folderId)
-        .map((folder) => folder.name)
-        .join(" / "),
-    [folders],
-  );
 
   return (
     <main className="nbPage">
@@ -192,6 +189,7 @@ function NotebookWorkspace({ opened }: { opened: string }) {
         open={open}
         shown={view}
         active={active}
+        folderId={folderId}
         lead={
           <>
             <Link href={HOME} className="iconButton" aria-label="Your notebooks" title="Your notebooks">
@@ -227,7 +225,7 @@ function NotebookWorkspace({ opened }: { opened: string }) {
       />
       {problem}
       <div className="nbWorkspace">
-        {listed && <NotebookExplorer notebooks={all ?? NONE} place={place} shown={view} onOpen={openOne} onNew={() => start("", false)} />}
+        {listed && <NotebookExplorer notebooks={all ?? NONE} folders={folders ?? NONE} folderId={folderId} shown={view} onOpen={openOne} onNew={() => start("", false)} />}
         <div ref={pair} className="nbOpen" style={{ "--split": split } as React.CSSProperties}>
           {nowReady.map((id) => {
             const shown = view.includes(id);

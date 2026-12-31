@@ -95,52 +95,10 @@ export function useWorks(): Works {
   );
 }
 
-// The notebook that notes are pinned and sent to while reading: the one last written in.
-const CURRENT = "intuitread.notebook.current";
-const currentListeners = new Set<() => void>();
-
-// Each window keeps its own, and a new window starts with the last one chosen in any.
-let chosen: string | null | undefined;
-
-export function currentNotebook(): string | null {
-  if (chosen !== undefined) return chosen;
-  try {
-    return (chosen = window.localStorage.getItem(CURRENT));
-  } catch {
-    return (chosen = null);
-  }
-}
-
-export function setCurrentNotebook(id: string | null): void {
-  chosen = id;
-  try {
-    if (id) window.localStorage.setItem(CURRENT, id);
-    else window.localStorage.removeItem(CURRENT);
-  } catch {
-    // storage is blocked: the latest notebook is used
-  }
-  currentListeners.forEach((listener) => listener());
-}
-
-const subscribeCurrent = (listener: () => void) => {
-  currentListeners.add(listener);
-  return () => void currentListeners.delete(listener);
-};
-
-/** The notebook to work in: the last one written in, or else the latest of the folder, or of all. */
-export function useCurrentNotebook(folderId: string | null): NotebookSummary | null {
-  const all = notebooks.use();
-  const chosen = useSyncExternalStore(subscribeCurrent, currentNotebook, () => null);
-  return useMemo(
-    () => all?.find((each) => each.id === chosen) ?? all?.find((each) => folderId && each.folder_id === folderId) ?? all?.[0] ?? null,
-    [all, chosen, folderId],
-  );
-}
-
+/** Made only when the reader asks for a new one. */
 export async function startNotebook(title: string, folderId: string | null): Promise<NotebookSummary> {
   const made = await client.createNotebook(title, folderId);
   notebooks.set((all) => [made, ...(all ?? [])]);
-  setCurrentNotebook(made.id);
   return made;
 }
 
@@ -175,21 +133,25 @@ export interface Pins {
   toggle: (noteId: string) => Promise<void>;
 }
 
+/** Pins a note to a notebook, or takes it off. It shows at once wherever the pins do. */
+export async function pinNote(notebookId: string, noteId: string, pinned: boolean): Promise<void> {
+  const shared = pinsOf(notebookId);
+  shared.set((now) => [...(pinned ? [noteId] : []), ...(now ?? []).filter((id) => id !== noteId)]);
+  try {
+    const after = await client.setPinned(notebookId, noteId, pinned);
+    shared.set(() => after.note_ids);
+  } catch (caught) {
+    await shared.refresh().catch(() => undefined);
+    throw caught;
+  }
+}
+
 export function usePins(notebookId: string | null): Pins {
   const shared = pinsOf(notebookId ?? "");
   const ids = shared.use();
   const toggle = useCallback(
     async (noteId: string) => {
-      if (!notebookId) return;
-      const pinned = !shared.now()?.includes(noteId);
-      shared.set((now) => (pinned ? [noteId, ...(now ?? [])] : (now ?? []).filter((id) => id !== noteId)));
-      try {
-        const after = await client.setPinned(notebookId, noteId, pinned);
-        shared.set(() => after.note_ids);
-      } catch (caught) {
-        await shared.refresh().catch(() => undefined);
-        throw caught;
-      }
+      if (notebookId) await pinNote(notebookId, noteId, !shared.now()?.includes(noteId));
     },
     [shared, notebookId],
   );

@@ -13,12 +13,15 @@ import { OpenTabsRow, type Switching } from "./open-tabs";
 /** The tabs of all that is open, over a paper. */
 export function ReaderTabs({
   paperId,
+  folderId,
   title,
   beside,
   onBeside,
   onError,
 }: {
   paperId: string;
+  /** The folder of the paper. A new notebook goes there too. */
+  folderId: string | null;
   title: string;
   /** The notebook that is open beside the paper. */
   beside: string | null;
@@ -52,9 +55,10 @@ export function ReaderTabs({
       open={open}
       shown={beside ? [here, beside] : [here]}
       active={here}
+      folderId={folderId}
       title={title}
       onOpen={openOne}
-      onNew={(name, asBeside) => void startNotebook(name, null).then((made) => openOne(made.id, asBeside), onError)}
+      onNew={(name, asBeside) => void startNotebook(name, folderId).then((made) => openOne(made.id, asBeside), onError)}
       onClose={(id) => {
         const { next, ...rest } = withoutTab(openTabs(), id);
         keepTabs(rest);

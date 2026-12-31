@@ -6,33 +6,33 @@ import { folderPath } from "@/lib/folder-path";
 import { authorsAndYear } from "@/lib/format";
 import { folders as folderStore, libraryPapers, notebooks } from "@/lib/notebook-store";
 import { inOrderOfUse, paperIn, paperTab, type OpenTabs, type Side } from "@/lib/notebook-tabs";
+import type { Entry } from "@/lib/open-list";
 
 import { Close, DocIcon, NotebookIcon, Plus } from "./icons";
 import { MathText } from "./math-text";
-import { commandKey, TabSwitcher, type Entry } from "./tab-switcher";
+import { commandKey, TabSwitcher } from "./tab-switcher";
 
 /** Every notebook and paper that can have a tab, by the name of the tab. */
 function useEntries(): Entry[] {
   const allNotebooks = notebooks.use();
   const papers = libraryPapers.use();
-  const folders = folderStore.use();
   return useMemo(
     () => [
-      ...(allNotebooks ?? []).map((each) => ({
-        id: each.id,
-        title: each.title || "Untitled notebook",
-        detail: folderPath(folders ?? [], each.folder_id)
-          .map((folder) => folder.name)
-          .join(" / "),
+      ...(allNotebooks ?? []).map((each) => ({ id: each.id, title: each.title || "Untitled notebook", by: "", folderId: each.folder_id })),
+      ...(papers ?? []).map((paper) => ({
+        id: paperTab(paper.id),
+        title: paper.title,
+        by: paper.authors.length || paper.year ? authorsAndYear(paper.authors, paper.year) : "",
+        folderId: paper.folder_id,
       })),
-      ...(papers ?? []).map((paper) => ({ id: paperTab(paper.id), title: paper.title, detail: authorsAndYear(paper.authors, paper.year) })),
     ],
-    [allNotebooks, papers, folders],
+    [allNotebooks, papers],
   );
 }
 
 export interface TabListProps {
-  tabs: Array<{ id: string; title: string }>;
+  /** `place` is its folder, for two that go by the same name. */
+  tabs: Array<{ id: string; title: string; place?: string }>;
   /** Those in view. */
   shown: string[];
   active: string;
@@ -57,7 +57,7 @@ export function TabList({ tabs, shown, active, onOpen, onClose, onMove, dragged 
   };
   return (
     <div ref={row} className="tabStrip" role="group" aria-label={label}>
-      {tabs.map(({ id, title }) => (
+      {tabs.map(({ id, title, place }) => (
         <div
           key={id}
           className={`openTab ${shown.includes(id) ? "shown" : ""} ${id === active ? "inUse" : ""} ${dragged && over === id && dragged !== id ? "target" : ""}`}
@@ -86,11 +86,12 @@ export function TabList({ tabs, shown, active, onOpen, onClose, onMove, dragged 
           onAuxClick={(event) => event.button === 1 && onClose(id)}
           onMouseDown={(event) => event.button === 1 && event.preventDefault()}
         >
-          <button type="button" aria-current={id === active ? "page" : undefined} title={title} onClick={() => onOpen(id)}>
+          <button type="button" aria-current={id === active ? "page" : undefined} title={place ? `${title} (in ${place})` : title} onClick={() => onOpen(id)}>
             {paperIn(id) ? <DocIcon /> : <NotebookIcon />}
             <span>
               <MathText text={title} />
             </span>
+            {place && <span className="tabPlace">{place}</span>}
           </button>
           <button type="button" className="iconButton small" aria-label={`Close ${title}`} title="Close" onClick={() => onClose(id)}>
             <Close />
@@ -108,6 +109,7 @@ export function OpenTabsRow({
   open,
   shown,
   active,
+  folderId,
   title,
   lead,
   onOpen,
@@ -122,6 +124,8 @@ export function OpenTabsRow({
   open: OpenTabs;
   shown: string[];
   active: string;
+  /** The folder that the active one is in. */
+  folderId: string | null;
   /** What the active one is called while the lists are loading. */
   title?: string;
   lead?: React.ReactNode;
@@ -135,8 +139,9 @@ export function OpenTabsRow({
   onSwitching: (switching: Switching) => void;
 }) {
   const entries = useEntries();
-  const loading = notebooks.use() === null;
-  const titles = useMemo(() => new Map(entries.map((each) => [each.id, each.title])), [entries]);
+  const folders = folderStore.use();
+  const loading = [notebooks.use(), libraryPapers.use(), folders].includes(null);
+  const known = useMemo(() => new Map(entries.map((each) => [each.id, each])), [entries]);
   const offered = useMemo(() => inOrderOfUse(entries, open), [entries, open]);
   const ask = useRef(onSwitching);
   useEffect(() => {
@@ -152,29 +157,48 @@ export function OpenTabsRow({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   // What was deleted, or is someone else's, has no tab.
-  const tabs = open.tabs.flatMap((id) => {
-    const name = titles.get(id) ?? (id === active ? title : undefined) ?? (shown.includes(id) ? (paperIn(id) ? "Paper" : "Notebook") : null);
+  const named = open.tabs.flatMap((id) => {
+    const name = known.get(id)?.title ?? (id === active ? title : undefined) ?? (shown.includes(id) ? (paperIn(id) ? "Paper" : "Notebook") : null);
     return name ? [{ id, title: name }] : [];
   });
+  const tabs = named.map((tab) => {
+    const alike = named.some((other) => other.id !== tab.id && other.title === tab.title);
+    return alike ? { ...tab, place: folderPath(folders ?? [], known.get(tab.id)?.folderId ?? null).at(-1)?.name ?? "no folder" } : tab;
+  });
   return (
-    <div className="tabRow">
-      {lead}
-      <TabList
-        label="Open notebooks and papers"
-        tabs={tabs}
-        shown={shown}
-        active={active}
-        onOpen={(id) => onOpen(id, false)}
-        onClose={onClose}
-        onMove={onMove}
-        dragged={dragged}
-        onDrag={onDrag}
-      />
-      <button type="button" className="iconButton small" aria-label="Open a notebook or paper" title={`Open a notebook or paper (${commandKey()}+P)`} onClick={() => onSwitching("here")}>
-        <Plus />
-      </button>
-      {switching && <TabSwitcher entries={offered} loading={loading} beside={switching === "beside"} onOpen={onOpen} onNew={onNew} onClose={() => onSwitching(null)} />}
-    </div>
+    <>
+      <div className="tabRow">
+        {lead}
+        <TabList
+          label="Open notebooks and papers"
+          tabs={tabs}
+          shown={shown}
+          active={active}
+          onOpen={(id) => onOpen(id, false)}
+          onClose={onClose}
+          onMove={onMove}
+          dragged={dragged}
+          onDrag={onDrag}
+        />
+        <button type="button" className="iconButton small" aria-label="Open a notebook or paper" title={`Open a notebook or paper (${commandKey()}+P)`} onClick={() => onSwitching("here")}>
+          <Plus />
+        </button>
+      </div>
+      {/* Not in the row, which small screens hide. */}
+      {switching && (
+        <TabSwitcher
+          entries={offered}
+          folders={folders ?? []}
+          folderId={folderId}
+          loading={loading}
+          before={open.recent.findLast((id) => !shown.includes(id) && open.tabs.includes(id))}
+          beside={switching === "beside"}
+          onOpen={onOpen}
+          onNew={onNew}
+          onClose={() => onSwitching(null)}
+        />
+      )}
+    </>
   );
 }
 

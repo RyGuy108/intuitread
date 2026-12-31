@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
-import { notebooks, setCurrentNotebook, startNotebook, useCurrentNotebook } from "@/lib/notebook-store";
+import { rememberNotebook, useNotebookBeside } from "@/lib/notebook-beside";
+import { notebooks } from "@/lib/notebook-store";
 import { keepTabs, openTabs, paperIn, paperTab, useOpenTabs, withoutTab, withUse } from "@/lib/notebook-tabs";
 import { canOpenWindows } from "@/lib/windows";
 
 import { Close, Expand, Plus, PopOut } from "./icons";
-import { Menu } from "./menu";
+import { Dialog } from "./dialog";
+import { NotebookChoice } from "./notebook-choice";
 import { NotebookEditor } from "./notebook-editor";
 import type { Place } from "./notebook-nodes";
 import { TabList } from "./open-tabs";
@@ -42,10 +44,11 @@ export function NotebookPane({
   onError: (caught: unknown) => void;
 }) {
   const all = notebooks.use();
-  const current = useCurrentNotebook(folderId);
+  const current = useNotebookBeside(paperId, folderId);
+  const choose = (notebookId: string) => rememberNotebook(notebookId, { paperId, folderId });
   const open = useOpenTabs();
   const panel = useRef<HTMLElement>(null);
-  const [starting, setStarting] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const id = current?.id;
   const here = paperTab(paperId);
   // The notebook that is shown has a tab. The paper stays the one that was used last.
@@ -56,19 +59,13 @@ export function NotebookPane({
     const notebook = paperIn(tab) ? null : all?.find((each) => each.id === tab);
     return notebook ? [{ id: tab, title: notebook.title || "Untitled notebook" }] : [];
   });
-  const start = () => {
-    setStarting(true);
-    startNotebook("", folderId)
-      .catch(onError)
-      .finally(() => setStarting(false));
-  };
   function closeTab(tab: string) {
     const at = tabs.findIndex((each) => each.id === tab);
     const next = tabs[at + 1] ?? tabs[at - 1];
     if (tab === id && !next) return onClose();
     const { tabs: rest, recent } = withoutTab(openTabs(), tab);
     keepTabs({ tabs: rest, recent });
-    if (tab === id) setCurrentNotebook(next.id);
+    if (tab === id) choose(next.id);
   }
   const close = (
     <button type="button" className="iconButton small" onClick={onClose} aria-label="Close the notebook" title="Close the notebook (N)">
@@ -81,18 +78,22 @@ export function NotebookPane({
       {current ? (
         <>
           <header className="tabRow">
-            <TabList label="Open notebooks" tabs={tabs} shown={[current.id]} active={current.id} onOpen={setCurrentNotebook} onClose={closeTab} />
-            <Menu
-              label="Open another notebook"
-              title="Open another notebook"
-              buttonClassName="iconButton small"
-              button={<Plus />}
-              items={[
-                ...(all ?? []).filter((each) => !open.tabs.includes(each.id)).map((each) => ({ key: each.id, label: each.title || "Untitled notebook", onSelect: () => setCurrentNotebook(each.id) })),
-                "divider",
-                { label: "New notebook", icon: <Plus />, onSelect: start },
-              ]}
-            />
+            <TabList label="Open notebooks" tabs={tabs} shown={[current.id]} active={current.id} onOpen={choose} onClose={closeTab} />
+            <button type="button" className="iconButton small" aria-label="Open another notebook" title="Open another notebook" onClick={() => setChoosing(true)}>
+              <Plus />
+            </button>
+            {choosing && (
+              <Dialog title="Open another notebook" className="tabSwitcher" onClose={() => setChoosing(false)}>
+                <NotebookChoice
+                  folderId={folderId}
+                  onChoose={(chosen) => {
+                    setChoosing(false);
+                    choose(chosen);
+                  }}
+                  onError={onError}
+                />
+              </Dialog>
+            )}
             <span className="tabRowEnd">
               <Link className="iconButton small" href={`/notebooks/${current.id}`} aria-label="Open it on its own page" title="Open it on its own page">
                 <Expand />
@@ -112,10 +113,8 @@ export function NotebookPane({
             away={hidden}
             onOpen={onOpen}
             readingFolder={folderId}
-            onGone={() => {
-              setCurrentNotebook(null);
-              void notebooks.refresh().catch(() => undefined);
-            }}
+            onNotebook={choose}
+            onGone={() => void notebooks.refresh().catch(() => undefined)}
           />
         </>
       ) : (
@@ -126,10 +125,8 @@ export function NotebookPane({
           {all && (
             <div className="emptyPanel">
               <h2>Write while you read</h2>
-              <p>A notebook opens here beside the paper. Drag in a sentence, a figure or a note, and its link to the page stays with it.</p>
-              <button type="button" className="button primary" onClick={start} disabled={starting}>
-                Start a notebook
-              </button>
+              <p>Drag in a sentence, a figure or a note, and its link to the page stays with it.</p>
+              <NotebookChoice folderId={folderId} onChoose={choose} onError={onError} />
             </div>
           )}
         </>
