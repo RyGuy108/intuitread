@@ -1,4 +1,4 @@
-.PHONY: up check backend-check frontend-check mcp-check desktop desktop-check migrate
+.PHONY: up check backend-check frontend-check mcp-check inbox-check desktop desktop-check migrate
 
 up:
 	docker compose up --build
@@ -15,7 +15,11 @@ frontend-check:
 mcp-check:
 	cd mcp-server && ruff check . && ruff format --check . && mypy intuitread_mcp && pytest
 
-check: backend-check frontend-check mcp-check
+# The receiver of bug reports and feedback. Needs only Node.
+inbox-check:
+	cd feedback-inbox && npm test
+
+check: backend-check frontend-check mcp-check inbox-check
 
 # The app for this kind of computer, in desktop/release. Needs uv.
 desktop:

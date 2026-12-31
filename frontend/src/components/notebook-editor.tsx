@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { openFeedback } from "@/lib/feedback";
 import { client, type Notebook, type NotebookSummary } from "@/lib/api";
 import { useCitePrefs } from "@/lib/cite-prefs";
 import { folderPath } from "@/lib/folder-path";
@@ -33,7 +34,7 @@ import { fileName, pictureBytes, saveBlob, saveFile, zipOf } from "@/lib/save-fi
 import { inDesktopApp, isAlone, leaveTo } from "@/lib/windows";
 import { useFormatter, StyleSelect } from "./cite-tools";
 import { Dialog } from "./dialog";
-import { ChevronDown, Copy, DocIcon, Download, FindIcon, FolderIcon, More, OutlineIcon, QuoteIcon, Search, SidebarRight, Trash } from "./icons";
+import { ChevronDown, Copy, DocIcon, Download, FeedbackIcon, FindIcon, FolderIcon, More, OutlineIcon, QuoteIcon, Search, SidebarRight, Trash } from "./icons";
 import { laterComponent } from "@/lib/later";
 import { Menu, type MenuItem } from "./menu";
 import { CiteMenu } from "./notebook-cite-menu";
@@ -763,6 +764,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
           })
           .catch(report),
     },
+    { label: "Send feedback", hint: "Report a bug or tell us what is missing", icon: <FeedbackIcon />, onSelect: () => openFeedback() },
+    "divider",
     { label: "Delete notebook", icon: <Trash />, danger: true, onSelect: () => setEnding(true) },
   ];
 

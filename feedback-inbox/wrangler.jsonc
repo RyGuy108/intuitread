@@ -1,0 +1,21 @@
+{
+  "$schema": "https://unpkg.com/wrangler@latest/config-schema.json",
+  "name": "intuitread-feedback",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  // The address the app sends to (frontend/src/lib/feedback.ts). More exact than the website's own
+  // route, so it wins over it for this one address.
+  "routes": [{ "pattern": "intuitread.com/api/feedback", "zone_name": "intuitread.com" }],
+  "vars": {
+    // The private repository where reports become issues.
+    "GITHUB_REPO": "RyGuy108/intuitread-feedback"
+  },
+  // GITHUB_TOKEN is a secret: `npx wrangler secret put GITHUB_TOKEN`, never in this file.
+  "ratelimits": [
+    // One sender: 5 reports a minute. Everyone together: 30 a minute, so a flood can't bury the list.
+    { "name": "PER_SENDER", "namespace_id": "7101", "simple": { "limit": 5, "period": 60 } },
+    { "name": "EVERYONE", "namespace_id": "7102", "simple": { "limit": 30, "period": 60 } }
+  ],
+  "observability": { "enabled": true }
+}
