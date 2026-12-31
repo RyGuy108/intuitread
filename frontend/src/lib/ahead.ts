@@ -1,13 +1,14 @@
 "use client";
 
 import { api, LEVELS, pdfUrl, type Level } from "./api";
+import { readDraft } from "./drafts";
 import { askEarly } from "./early";
 import { opened, startOpening, startViewer, type OpenedPdf } from "./pdf";
 
 /** The reading level last picked in the toolbar. */
 export function storedLevel(): Level {
   if (typeof window === "undefined") return "undergrad";
-  const stored = window.localStorage.getItem("intuitread.level");
+  const stored = readDraft("intuitread.level");
   return LEVELS.find((l) => l.value === stored)?.value ?? "undergrad";
 }
 

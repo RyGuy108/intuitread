@@ -374,12 +374,14 @@ export function JoinPage() {
   };
   const signedInAs = account?.user?.email;
   const signedIn = !!signedInAs && signedInAs === invitation?.email;
+  // Someone who joined earlier and opens the link from their email again.
+  const home = !invitation && !!signedInAs;
 
   return (
     <div className="signInPage">
       <section className="signInCard" aria-labelledby="join-title">
         <p className="brand">IntuitRead</p>
-        <h1 id="join-title">{invitation?.team ? `Join ${invitation.team}` : "Create an account"}</h1>
+        <h1 id="join-title">{invitation?.team ? `Join ${invitation.team}` : home ? "Invitation" : "Create an account"}</h1>
         {error && (
           <p className="error" role="alert">
             {error}
@@ -399,7 +401,12 @@ export function JoinPage() {
           ) : (
             <SignUpForm invitation={invitation} onDone={enter} />
           ))}
-        {!invitation?.has_account && (
+        {home && error && (
+          <p className="signInSwitch">
+            If you joined already, the team is in <Link href="/">your library</Link>.
+          </p>
+        )}
+        {!invitation?.has_account && !home && (
           <p className="signInSwitch">
             Have an account already? <Link href="/">Sign in</Link>
           </p>
