@@ -11,8 +11,8 @@ export interface NotebookPlace {
   /** The block at the top, counted from 0, and how far into it the view starts; -1 is the title. */
   scroll?: { block: number; offset: number };
   /** What was open: the part of the panel beside a paper, and what stands beside the writing. */
-  part?: "write" | "notes" | "references" | "ask";
-  side?: "notes" | "references" | "ask";
+  part?: "write" | "notes" | "references" | "trail" | "ask";
+  side?: "notes" | "references" | "trail" | "ask";
   tab?: "all" | "pinned" | "relevant";
   search?: string;
   /** Whether the outline is shown, and the notes beside the writing are folded away. */

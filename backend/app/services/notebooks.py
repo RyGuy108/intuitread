@@ -7,7 +7,9 @@ citation of something outside the library has ``attrs.sourceId`` instead. The re
 are "image" nodes, which name their file in ``attrs.imageId`` (app.api.routes.notebook_images).
 """
 
+import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 EXCERPT = 240
@@ -66,6 +68,90 @@ def cited_papers(document: Node) -> set[str]:
 
 def own_pictures(document: Node) -> set[str]:
     return {str(image) for node in _nodes(document) if (image := _attrs(node).get("imageId"))}
+
+
+SOURCES = {"passage", "figure", "citation"}
+_SENTENCE_ENDS = re.compile(r"(?<=[.!?…])[\"”’)\]]*\s+(?=\S)")
+# "Vaswani et al. show", "e.g. attention", "Fig. 2", "J. Ba": the full stop ends no sentence.
+_SHORTENED = re.compile(
+    r"(?:\b(?:et al|e\.g|i\.e|cf|vs|resp|approx|[Ff]igs?|[Ee]qs?|[Ss]ecs?|no|pp?|[A-Z]))\.$"
+)
+# Stands where a citation is, so that its sentence can be told.
+_CITED = "\ufffc"
+
+
+@dataclass(frozen=True)
+class Use:
+    """A place in a notebook that something from a paper stands behind."""
+
+    # Which of the document's passages, figures and citations it is, counted from 0.
+    at: int
+    note_id: str | None
+    page: int | None
+    quote: str
+    # "Figure 3", when it is one.
+    label: str
+    # What the writer wrote there; "" where the passage or figure stands by itself.
+    sentence: str
+
+
+def uses_of(document: Node, paper_id: str) -> list[Use]:
+    """Where a notebook uses a paper, in the order it is read."""
+    # Each line of writing with its citations, so that a citation is found with its sentence.
+    sentences: dict[int, str] = {}
+    for node in _nodes(document):
+        inside = _children(node)
+        if any(child.get("type") == "citation" for child in inside):
+            sentences |= _cited_sentences(inside)
+    uses: list[Use] = []
+    sources = (node for node in _nodes(document) if node.get("type") in SOURCES)
+    for at, node in enumerate(sources):
+        attrs = _attrs(node)
+        if attrs.get("paperId") != paper_id:
+            continue
+        page = attrs.get("page")
+        uses.append(
+            Use(
+                at=at,
+                note_id=str(attrs["noteId"]) if attrs.get("noteId") else None,
+                page=page if isinstance(page, int) else None,
+                quote=str(attrs.get("quote") or ""),
+                label=str(attrs.get("object") or attrs.get("label") or ""),
+                sentence=sentences.get(id(node), ""),
+            )
+        )
+    return uses
+
+
+def _cited_sentences(line: list[Node]) -> dict[int, str]:
+    """The sentence of each citation in a line of writing, by the ``id`` of the citation's node."""
+    text = "".join(
+        str(node.get("text", ""))
+        if node.get("type") == "text"
+        else _CITED
+        if node.get("type") == "citation"
+        else " "
+        for node in line
+    )
+    ends = [
+        match.end()
+        for match in _SENTENCE_ENDS.finditer(text)
+        if not _SHORTENED.search(text, 0, match.start()) and not text[match.end()].islower()
+    ]
+    starts = [0, *ends, len(text)]
+    parts = [text[a:b] for a, b in zip(starts, starts[1:], strict=False)]
+    # "It works. (Vaswani, 2017)": a citation after the full stop belongs to what it follows.
+    for index in range(1, len(parts)):
+        leading = re.match(rf"(?:{_CITED}\s*)+", parts[index])
+        if leading:
+            parts[index - 1] += leading[0]
+            parts[index] = parts[index][leading.end() :]
+    owners = [index for index, part in enumerate(parts) for _ in range(part.count(_CITED))]
+    said = [
+        re.sub(r"\s+([.,;:!?])", r"\1", " ".join(p.replace(_CITED, " ").split())) for p in parts
+    ]
+    cites = [node for node in line if node.get("type") == "citation"]
+    return {id(node): said[owner] for node, owner in zip(cites, owners, strict=False)}
 
 
 def with_attrs(document: Node, change: Callable[[dict[str, Any]], dict[str, Any]]) -> Node:

@@ -44,6 +44,8 @@ interface NotebookView {
   works: Works;
   /** Open a paper at a passage. */
   onOpen: (place: Place) => void;
+  /** Show what stands behind the citation or passage at this place in the document. */
+  onTrail?: (at: number) => void;
 }
 const NotebookContext = createContext<NotebookView>({ cites: NO_CITATIONS, works: new Map(), onOpen: () => undefined });
 export const NotebookProvider = NotebookContext.Provider;
@@ -96,6 +98,10 @@ function Cited({ cited, always = false, children }: { cited: AnyCited; /** Selec
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => setHovered(on), on ? 280 : 220);
   };
+  const hide = () => {
+    if (timer.current) clearTimeout(timer.current);
+    setHovered(false);
+  };
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
   return (
     <>
@@ -103,7 +109,7 @@ function Cited({ cited, always = false, children }: { cited: AnyCited; /** Selec
         <CitationLink cited={cited} />
       </span>
       {(hovered || always) && (
-        <Card anchor={anchor} cited={cited} onEnter={() => hover(true)} onLeave={() => hover(false)}>
+        <Card anchor={anchor} cited={cited} onEnter={() => hover(true)} onLeave={() => hover(false)} onHide={hide}>
           {children?.(open) ?? <OpenButton cited={cited} open={open} />}
         </Card>
       )}
@@ -120,7 +126,26 @@ function OpenButton({ cited, open }: { cited: AnyCited; open: (() => void) | nul
   );
 }
 
-function CitationView({ node, editor, selected, updateAttributes, deleteNode }: NodeViewProps) {
+/** Shows what stands behind a citation or a passage, beside the writing. */
+function TrailButton({ getPos }: Pick<NodeViewProps, "getPos">) {
+  const { onTrail } = useContext(NotebookContext);
+  if (!onTrail) return null;
+  return (
+    <button
+      type="button"
+      className="textButton quiet"
+      data-leads-away
+      onClick={() => {
+        const at = getPos();
+        if (at !== undefined) onTrail(at);
+      }}
+    >
+      Show its trail
+    </button>
+  );
+}
+
+function CitationView({ node, editor, getPos, selected, updateAttributes, deleteNode }: NodeViewProps) {
   const cited = node.attrs as CitationAttrs;
   const single = selected && editor.state.selection.to - editor.state.selection.from === 1;
   return (
@@ -129,6 +154,7 @@ function CitationView({ node, editor, selected, updateAttributes, deleteNode }: 
         {(open) => (
           <>
             <OpenButton cited={cited} open={open} />
+            <TrailButton getPos={getPos} />
             <button type="button" className="textButton quiet" onClick={() => updateAttributes({ narrative: !cited.narrative })}>
               {cited.narrative ? "Put the name in brackets" : "Name in the sentence"}
             </button>
@@ -169,18 +195,20 @@ function Card({
   cited,
   onEnter,
   onLeave,
+  onHide,
   children,
 }: {
   anchor: React.RefObject<HTMLElement | null>;
   cited: AnyCited;
   onEnter: () => void;
   onLeave: () => void;
+  onHide: () => void;
   children: React.ReactNode;
 }) {
   const { work } = useCitation(cited);
   const picture = usePeek(cited);
   const notes = readerNotes.use();
-  const note = cited.noteKind === "margin" ? notes?.find((each) => each.id === cited.noteId) : undefined;
+  const note = cited.noteId ? notes?.find((each) => each.id === cited.noteId && each.text.trim()) : undefined;
   const width = Math.min(window.innerWidth - 16, picture ? Math.max(CARD, Math.min(600, Math.round(picture.width * PAGE_ZOOM) + 30)) : CARD);
   // A tall figure fits the window, whatever its shape.
   const shown = picture && Math.min(width - 30, (picture.width / picture.height) * Math.min(380, window.innerHeight * 0.45), picture.width * 2);
@@ -223,7 +251,9 @@ function Card({
           <Markdown text={note.text} />
         </div>
       )}
-      <div className="nbCardActions">{children}</div>
+      <div className="nbCardActions" onClick={(event) => (event.target as Element).closest("[data-leads-away]") && onHide()}>
+        {children}
+      </div>
     </div>,
     document.body,
   );
@@ -262,7 +292,15 @@ function PassageView({ node, editor, getPos, selected, deleteNode }: NodeViewPro
   return (
     <NodeViewWrapper className={`nbPassage ${attrs.color ? `mark-${attrs.color}` : ""} ${selected ? "selected" : ""}`}>
       <blockquote>
-        {attrs.quote} <Cited cited={cited} />
+        {attrs.quote}{" "}
+        <Cited cited={cited}>
+          {(open) => (
+            <>
+              <OpenButton cited={cited} open={open} />
+              <TrailButton getPos={getPos} />
+            </>
+          )}
+        </Cited>
       </blockquote>
       <BlockTools onDelete={deleteNode} what="passage">
         <button
