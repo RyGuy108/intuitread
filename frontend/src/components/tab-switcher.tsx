@@ -42,12 +42,15 @@ export function TabSwitcher({
   const [at, setAt] = useState(0);
   const found = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const typed = words.join(" ");
+    // The name as it was typed comes before the same words here and there; the order stays otherwise.
+    const rank = (title: string) => (title.startsWith(typed) ? 0 : title.includes(typed) ? 1 : 2);
     return entries
-      .filter(({ title, detail }) => {
-        const text = `${title} ${detail}`.toLowerCase();
-        return words.every((word) => text.includes(word));
-      })
-      .slice(0, MOST);
+      .map((entry) => ({ entry, title: entry.title.toLowerCase() }))
+      .filter(({ entry, title }) => words.every((word) => title.includes(word) || entry.detail.toLowerCase().includes(word)))
+      .sort((a, b) => rank(a.title) - rank(b.title))
+      .slice(0, MOST)
+      .map(({ entry }) => entry);
   }, [entries, q]);
   const chosen = Math.min(at, found.length);
   const title = q.trim();

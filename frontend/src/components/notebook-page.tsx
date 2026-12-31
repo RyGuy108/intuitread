@@ -84,15 +84,13 @@ function NotebookWindow({ id }: { id: string }) {
 }
 
 const LIST_KEY = "intuitread.notebooks.list";
-/** Without a choice made before, the list is there when there is room for it. */
+/** Whether the list was open. On a phone it would lie over the writing. */
 function readListed(): boolean {
   try {
-    const kept = window.localStorage.getItem(LIST_KEY);
-    if (kept) return kept === "1" && window.innerWidth > 760;
+    return window.localStorage.getItem(LIST_KEY) === "1" && window.innerWidth > 760;
   } catch {
-    // storage is blocked
+    return false; // storage is blocked
   }
-  return typeof window !== "undefined" && window.innerWidth >= 1280;
 }
 
 /**

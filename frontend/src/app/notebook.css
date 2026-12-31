@@ -253,6 +253,7 @@
   position: relative;
   display: flex;
   flex: 1;
+  min-width: 0;
   min-height: 0;
 }
 .nbWhole,
@@ -1988,7 +1989,10 @@ button.nbRefTitle:hover {
 }
 /* On a phone the notes go under the writing, and of two notebooks the one in use is shown. */
 @media (max-width: 760px) {
+  .reader > .tabRow,
   .nbBesideButton,
+  .nbCrumbs,
+  .nbBar .nbWords,
   .nbDivider,
   .nbExplorer li > .iconButton,
   .nbHalf:not(.inUse) {
@@ -2029,6 +2033,8 @@ button.nbRefTitle:hover {
 }
 /* Beside a paper there is no room for both, and whether it is saved matters more. */
 .nbPane .nbStatus {
+  flex: 1 0 auto;
+  max-width: 45%;
   text-align: right;
 }
 .nbPane .nbBar {
