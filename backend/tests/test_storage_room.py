@@ -31,7 +31,7 @@ from tests.test_organizer import ask as question
 from tests.test_teams import Ask, Json, ask, lab
 from tests.test_zotero import KEY, zclient
 
-FULL = "GB of space for papers, and this one doesn’t fit."
+FULL = "GB of space for papers and pictures, and this paper doesn’t fit."
 
 
 @pytest.fixture(autouse=True)

@@ -2,7 +2,7 @@
 
 import type { Editor, NodeViewProps } from "@tiptap/react";
 import { NodeViewWrapper, ReactNodeViewRenderer } from "@tiptap/react";
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import type { Crop } from "@/lib/crops";
@@ -10,17 +10,23 @@ import { authorsAndYear } from "@/lib/format";
 import { NO_CITATIONS, signature, workFor, type CitedWork, type FormattedCitations, type Works } from "@/lib/notebook-citations";
 import { drawFigure } from "@/lib/notebook-figures";
 import { citationNode } from "@/lib/notebook-clips";
+import { LEAST_SIZE, notebookImage, sizeWithin } from "@/lib/notebook-images";
 import {
+  CaptionedTable,
   Citation,
   FigureNode,
+  ImageNode,
   PassageNode,
   plainCitation,
   type CitationAttrs,
   type FigureAttrs,
+  type ImageAttrs,
   type PassageAttrs,
 } from "@/lib/notebook-schema";
 import { peek, type Peek } from "@/lib/notebook-peek";
 import { readerNotes } from "@/lib/notebook-store";
+
+import { CaptionedTableView } from "@/lib/notebook-table";
 
 import { withoutLabel } from "./gallery-panel";
 import { ArrowRight, Grip, Trash } from "./icons";
@@ -313,62 +319,224 @@ function PassageView({ node, editor, getPos, selected, deleteNode }: NodeViewPro
   );
 }
 
-function FigureView({ node, selected, deleteNode }: NodeViewProps) {
-  const attrs = node.attrs as FigureAttrs;
-  const { paperId, page, cut, label, caption, width, height } = attrs;
-  const [picture, setPicture] = useState<Crop | null | undefined>(undefined);
-  const { onOpen } = useContext(NotebookContext);
-  const box = useRef<HTMLButtonElement>(null);
-  // Far down a long notebook, a figure is drawn when it is nearly in view.
+/** A picture that can be made wider or narrower by its edge. `own` is how wide it is by itself. */
+function Sized({ size, own, onSize, children }: { size: number | null | undefined; own: number | null; onSize: (size: number | null) => void; children: React.ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [dragged, setDragged] = useState<number | null>(null);
+  const start = useRef({ x: 0, width: 0, full: 1 });
+  const shown = dragged ?? size;
+  const now = () => {
+    const width = box.current?.offsetWidth ?? 0;
+    return sizeWithin((width / (box.current?.parentElement?.clientWidth || 1)) * 100);
+  };
+  return (
+    <div ref={box} className="nbSized" style={{ width: shown ? `${shown}%` : (own ?? undefined) }}>
+      {children}
+      <span
+        className="nbSizer"
+        contentEditable={false}
+        role="slider"
+        tabIndex={0}
+        aria-label="Width of the picture"
+        aria-valuemin={LEAST_SIZE}
+        aria-valuemax={100}
+        aria-valuenow={shown ?? 100}
+        aria-valuetext={shown ? `${shown}% of the writing` : "Its own size"}
+        title="Drag to resize. Double-click for its own size."
+        onPointerDown={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          start.current = { x: event.clientX, width: box.current!.offsetWidth, full: box.current!.parentElement!.clientWidth || 1 };
+          setDragged(now());
+        }}
+        onPointerMove={(event) => {
+          if (dragged === null) return;
+          // It stands in the middle, so both edges move.
+          const { x, width, full } = start.current;
+          setDragged(sizeWithin(((width + 2 * (event.clientX - x)) / full) * 100));
+        }}
+        onPointerUp={(event) => {
+          if (dragged !== null && Math.abs(event.clientX - start.current.x) > 2) onSize(dragged);
+          setDragged(null);
+        }}
+        onPointerCancel={() => setDragged(null)}
+        onDoubleClick={() => onSize(null)}
+        onKeyDown={(event) => {
+          const by = { ArrowRight: 5, ArrowUp: 5, ArrowLeft: -5, ArrowDown: -5 }[event.key];
+          if (!by) return;
+          event.preventDefault();
+          onSize(sizeWithin((size ?? now()) + by));
+        }}
+      />
+    </div>
+  );
+}
+
+/** A caption that is written in place, once `editing`. */
+function Caption({ text, editing, onEdit, onChange }: { text: string; editing: boolean; onEdit: (editing: boolean) => void; onChange: (text: string) => void }) {
+  const [draft, setDraft] = useState(text);
+  if (!editing)
+    return (
+      <span
+        className="nbCaption"
+        title="Edit the caption"
+        onClick={() => onEdit(true)}
+      >
+        {text}
+      </span>
+    );
+  return (
+    <textarea
+      className="nbCaptionField"
+      aria-label="Caption"
+      placeholder="Caption"
+      rows={1}
+      autoFocus
+      value={draft}
+      onFocus={(event) => event.target.setSelectionRange(draft.length, draft.length)}
+      onChange={(event) => {
+        const next = event.target.value.replace(/\s*\n\s*/g, " ");
+        setDraft(next);
+        onChange(next.trim());
+      }}
+      onBlur={() => onEdit(false)}
+      onKeyDown={(event) => {
+        if ((event.key !== "Enter" && event.key !== "Escape") || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        onEdit(false);
+      }}
+    />
+  );
+}
+
+function CaptionButton({ text, onEdit }: { text: string; onEdit: (editing: boolean) => void }) {
+  return (
+    <button type="button" className="textButton quiet" onClick={() => onEdit(true)}>
+      {text ? "Edit the caption" : "Add a caption"}
+    </button>
+  );
+}
+
+/** Calls back once the element is nearly in view: far down a long notebook, a picture can wait. */
+function useNearView(box: React.RefObject<HTMLElement | null>, onNear: () => void): void {
   useEffect(() => {
-    let stopped = false;
-    const draw = () => {
-      drawFigure({ paperId, page, cut }).then(
-        (found) => !stopped && setPicture(found),
-        () => !stopped && setPicture(null),
-      );
-    };
     const element = box.current;
     if (!element) return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (!entries.some((entry) => entry.isIntersecting)) return;
         observer.disconnect();
-        draw();
+        onNear();
       },
       { rootMargin: "600px" },
     );
     observer.observe(element);
+    return () => observer.disconnect();
+  }, [box, onNear]);
+}
+
+function ImageView({ node, selected, deleteNode, updateAttributes }: NodeViewProps) {
+  const { imageId, alt, caption, width, height, size } = node.attrs as ImageAttrs;
+  const box = useRef<HTMLDivElement>(null);
+  const [editing, setEditing] = useState(false);
+  const [near, setNear] = useState(false);
+  const [src, setSrc] = useState<string | null | undefined>(undefined);
+  useNearView(box, useCallback(() => setNear(true), []));
+  useEffect(() => {
+    if (!near) return;
+    let stopped = false;
+    let url: string | null = null;
+    notebookImage(imageId).then(
+      (file) => {
+        if (!stopped) setSrc((url = URL.createObjectURL(file)));
+      },
+      () => !stopped && setSrc(null),
+    );
     return () => {
       stopped = true;
-      observer.disconnect();
+      if (url) URL.revokeObjectURL(url);
     };
-  }, [paperId, page, cut]);
+  }, [near, imageId]);
+  return (
+    <NodeViewWrapper as="figure" className={`nbFigure nbOwn ${selected ? "selected" : ""}`}>
+      <Sized size={size} own={width} onSize={(next) => updateAttributes({ size: next })}>
+        <div ref={box} className="nbPicture" style={width && height ? { aspectRatio: `${width} / ${height}` } : undefined}>
+          {src ? (
+            // eslint-disable-next-line @next/next/no-img-element -- a local blob: URL, nothing to optimize
+            <img src={src} alt={alt || caption || "Your picture"} draggable={false} />
+          ) : src === null ? (
+            <span className="hint">This picture can’t be shown now. Reload the page to try again.</span>
+          ) : (
+            <span className="galleryPlaceholder" aria-hidden />
+          )}
+        </div>
+      </Sized>
+      {(caption || editing) && (
+        <figcaption>
+          <Caption key={String(editing)} text={caption} editing={editing} onEdit={setEditing} onChange={(next) => updateAttributes({ caption: next })} />
+        </figcaption>
+      )}
+      <BlockTools onDelete={deleteNode} what="picture">
+        <CaptionButton text={caption} onEdit={setEditing} />
+      </BlockTools>
+    </NodeViewWrapper>
+  );
+}
+
+function FigureView({ node, selected, deleteNode, updateAttributes }: NodeViewProps) {
+  const attrs = node.attrs as FigureAttrs;
+  const { paperId, page, cut, label, caption, width, height } = attrs;
+  const [picture, setPicture] = useState<Crop | null | undefined>(undefined);
+  const { onOpen } = useContext(NotebookContext);
+  const box = useRef<HTMLButtonElement>(null);
+  const [editing, setEditing] = useState(false);
+  const words = withoutLabel(caption, label);
+  const [near, setNear] = useState(false);
+  useNearView(box, useCallback(() => setNear(true), []));
+  // The same cut is a new object each time something else about the figure changes.
+  const what = JSON.stringify({ paperId, page, cut });
+  useEffect(() => {
+    if (!near) return;
+    let stopped = false;
+    drawFigure(JSON.parse(what) as Pick<FigureAttrs, "paperId" | "page" | "cut">).then(
+      (found) => !stopped && setPicture(found),
+      () => !stopped && setPicture(null),
+    );
+    return () => {
+      stopped = true;
+    };
+  }, [near, what]);
   const cited = useMemo(() => ({ paperId, page, sourceId: null, quote: null, work: attrs.work, object: null }), [paperId, page, attrs.work]);
   return (
     <NodeViewWrapper as="figure" className={`nbFigure ${selected ? "selected" : ""}`}>
-      <button
-        ref={box}
-        type="button"
-        className="nbPicture"
-        style={width && height ? { aspectRatio: `${width} / ${height}`, width: Math.round(width * 1.35) } : undefined}
-        title={`Open ${label || "it"} on page ${page}`}
-        onClick={() => onOpen({ paperId, page, quote: null })}
-      >
-        {picture ? (
-          // eslint-disable-next-line @next/next/no-img-element -- a local data: URL, nothing to optimize
-          <img src={picture.src} alt={label || "Part of a page"} draggable={false} />
-        ) : picture === null ? (
-          <span className="hint">Its picture can’t be drawn now. Click to open page {page}.</span>
-        ) : (
-          <span className="galleryPlaceholder" aria-hidden />
-        )}
-      </button>
+      <Sized size={attrs.size} own={width && Math.round(width * 1.35)} onSize={(next) => updateAttributes({ size: next })}>
+        <button
+          ref={box}
+          type="button"
+          className="nbPicture"
+          style={width && height ? { aspectRatio: `${width} / ${height}` } : undefined}
+          title={`Open ${label || "it"} on page ${page}`}
+          onClick={() => onOpen({ paperId, page, quote: null })}
+        >
+          {picture ? (
+            // eslint-disable-next-line @next/next/no-img-element -- a local data: URL, nothing to optimize
+            <img src={picture.src} alt={label || "Part of a page"} draggable={false} />
+          ) : picture === null ? (
+            <span className="hint">Its picture can’t be drawn now. Click to open page {page}.</span>
+          ) : (
+            <span className="galleryPlaceholder" aria-hidden />
+          )}
+        </button>
+      </Sized>
       <figcaption>
-        {label && <strong>{label}</strong>} {caption && <span className="nbCaption">{withoutLabel(caption, label)} </span>}
+        {label && <strong>{label}</strong>}{" "}
+        <Caption key={String(editing)} text={words} editing={editing} onEdit={setEditing} onChange={(next) => updateAttributes({ caption: next })} />{" "}
         <CitationLink cited={cited} />
       </figcaption>
-      <BlockTools onDelete={deleteNode} what="figure" />
+      <BlockTools onDelete={deleteNode} what="figure">
+        <CaptionButton text={words} onEdit={setEditing} />
+      </BlockTools>
     </NodeViewWrapper>
   );
 }
@@ -376,3 +544,10 @@ function FigureView({ node, selected, deleteNode }: NodeViewProps) {
 export const CitationWithView = Citation.extend({ addNodeView: () => ReactNodeViewRenderer(CitationView, { as: "span" }) });
 export const PassageWithView = PassageNode.extend({ addNodeView: () => ReactNodeViewRenderer(PassageView) });
 export const FigureWithView = FigureNode.extend({ addNodeView: () => ReactNodeViewRenderer(FigureView) });
+export const ImageWithView = ImageNode.extend({ addNodeView: () => ReactNodeViewRenderer(ImageView) });
+export const TableWithCaption = CaptionedTable.extend({
+  addNodeView:
+    () =>
+    ({ node, view, getPos }) =>
+      new CaptionedTableView(node, view, getPos),
+});
