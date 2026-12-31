@@ -130,7 +130,7 @@ def test_insisting_on_an_answer_keeps_the_list(clock: Clock) -> None:
 def test_the_format_that_cannot_put_an_answer_off_is_the_last_resort(clock: Clock) -> None:
     explainer, uses = make(clock, {"answer": ""}, ANSWER)
     assert asyncio.run(explainer.list_chat(REVIEW, in_list(must_answer=True))).answer
-    calls = explainer._client.calls  # type: ignore[attr-defined]
+    calls = explainer.keys.order()[0].client.calls  # type: ignore[attr-defined]
     formats = [call["output_config"]["format"]["schema"]["required"] for call in calls]
     assert "searches" in formats[0] and formats[1] == ["answer", "quotes", "papers"]
 
