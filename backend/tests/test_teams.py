@@ -384,6 +384,57 @@ def test_leaving_takes_ones_notes_along(client: TestClient, ask: Ask, lab: Json)
     ask("PATCH", f"/teams/{lab['team']}/members/{lab['ada']}", {"role": "member"}, status=409)
 
 
+def test_notes_stay_when_their_writer_chose_that(client: TestClient, ask: Ask, lab: Json) -> None:
+    mine = ask("POST", f"/team-papers/{lab['paper']}/open")["paper_id"]
+    body = {"page_number": 1, "rects": [RECT], "quote": "attention", "note": "key idea"}
+    mark = ask("POST", f"/papers/{mine}/highlights", body)
+    ask("POST", f"/papers/{mine}/highlights", body | {"note": "secret"})
+    share = {"kind": "highlight", "note_id": mark["id"]}
+    ask("POST", f"/team-papers/{lab['paper']}/notes", share)
+    assert ask("GET", "/teams")[0]["leaves_notes"] is False
+    assert ask("PUT", f"/teams/{lab['team']}/leaves-notes", {"leaves_notes": True})["leaves_notes"]
+    ask("DELETE", f"/teams/{lab['team']}/members/{lab['bo']}")
+    # What Bo does with the original is no longer seen.
+    ask("PATCH", f"/highlights/{mark['id']}", {"note": "changed later"})
+    ask("GET", f"/team-papers/{lab['paper']}", status=404)
+
+    sign_in(client, ADA)
+    here = ask("GET", f"/team-papers/{lab['paper']}")
+    [note] = here["notes"]
+    assert (note["text"], note["name"], note["kept"]) == ("key idea", "Bo", True)
+    assert note["rects"] == [RECT] and note["can_remove"] and not note["mine"]
+    assert here["team_paper"]["notes_by"] == ["Bo"]
+    ask("POST", f"/shared-notes/{note['id']}/replies", {"text": "Still true"})
+    link = ask("POST", f"/teams/{lab['team']}/invites", {"email": BO["email"]})
+
+    # Back in the team, Bo can share the note itself again.
+    sign_in(client, BO)
+    ask("POST", "/teams/join", {"token": token_of(link)})
+    ask("POST", f"/team-papers/{lab['paper']}/open")
+    [note] = ask("POST", f"/team-papers/{lab['paper']}/notes", share)["notes"]
+    assert (note["text"], note["kept"], len(note["replies"])) == ("changed later", False, 1)
+
+    # An account that is deleted leaves the copy without its name.
+    ask("PUT", f"/teams/{lab['team']}/leaves-notes", {"leaves_notes": True})
+    ask("POST", "/account/delete", {"password": BO["password"]})
+    sign_in(client, ADA)
+    [note] = ask("GET", f"/team-papers/{lab['paper']}")["notes"]
+    assert (note["text"], note["name"]) == ("changed later", "Former member")
+    assert ask("DELETE", f"/shared-notes/{note['id']}")["notes"] == []
+
+
+def test_a_paper_says_why_it_matters(client: TestClient, ask: Ask, lab: Json) -> None:
+    at = f"/team-papers/{lab['paper']}"
+    assert ask("PUT", f"{at}/why", {"why": " Our baseline "})["why"] == "Our baseline"
+    sign_in(client, ADA)
+    again = {"paper_ids": [lab["ada_paper"]], "why": "Something else"}
+    [paper] = ask("POST", f"/team-folders/{lab['folder']}/papers", again)
+    assert paper["why"] == "Our baseline"
+    ask("PATCH", f"/team-folders/{lab['folder']}", {"access": "view"})
+    sign_in(client, BO)
+    ask("PUT", f"{at}/why", {"why": "No"}, status=403)
+
+
 def test_deleting_a_team_leaves_everyone_their_papers(
     client: TestClient, ask: Ask, lab: Json
 ) -> None:

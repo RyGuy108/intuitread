@@ -7053,6 +7053,19 @@ section > .keyList .signInWay:last-child {
   display: block;
   margin-top: 2px;
 }
+.leavesNotes {
+  display: flex;
+  align-items: flex-start;
+  font-weight: 400;
+  line-height: 1.45;
+}
+.leavesNotes input {
+  flex: none;
+  margin-top: 3px;
+}
+.leavesNotes small {
+  color: var(--fg-muted);
+}
 .teamTable button.paperTitle {
   padding: 0;
   font: inherit;

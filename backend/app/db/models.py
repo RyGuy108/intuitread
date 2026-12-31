@@ -653,6 +653,8 @@ class TeamMember(Base):
     # "owner" (invites and removes people, may change everything) or "member".
     role: Mapped[str] = mapped_column(String(20), default="member")
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # Whether the team keeps a copy of the notes they shared when they leave. Theirs to say.
+    leaves_notes: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class TeamKey(Base):
@@ -701,6 +703,8 @@ class TeamPaper(Reference, Base):
     file_hash: Mapped[str] = mapped_column(String(64))
     # The team's own copy of the PDF. Null when whoever added it did not share that.
     pdf_key: Mapped[str | None] = mapped_column(String(200))
+    # Why it matters to the team, for whoever joins later.
+    why: Mapped[str] = mapped_column(Text, default="", server_default="")
     added_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
@@ -781,7 +785,8 @@ class TeamMap(Base):
 
 class NoteShare(Base):
     """One of a person's own notes that they let a team see. The note itself stays theirs, and
-    the team sees it as it is now."""
+    the team sees it as it is now. When someone leaves a copy with the team, ``kept`` has it, and
+    this no longer belongs to them."""
 
     __tablename__ = "note_shares"
     __table_args__ = (UniqueConstraint("team_paper_id", "kind", "note_id"),)
@@ -790,12 +795,16 @@ class NoteShare(Base):
     team_paper_id: Mapped[str] = mapped_column(
         ForeignKey("team_papers.id", ondelete="CASCADE"), index=True
     )
-    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
     # "highlight", "margin_note", "summary" (My summary) or "answer" (one from the AI chat).
     kind: Mapped[str] = mapped_column(String(20))
     # Of the highlight, note or chat message; for a summary, of the paper.
     note_id: Mapped[str] = mapped_column(String(32), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # {"by": the writer's id, "row": the note, "placed": ..., "question": ...}
+    kept: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
 
 
 class NoteReply(Base):
