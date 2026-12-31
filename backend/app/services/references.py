@@ -61,8 +61,8 @@ _WORDS = re.compile(r"[^\W\d_][\w'\u2019.\-]*|&")
 _CITED_NUMBERS = re.compile(r"\[(\d{1,4}(?:\s*[,;\u2013-]\s*\d{1,4})*)\]")
 _CITED_LABELS = re.compile(r"\[([^\W\d_][^\][]{0,80})\]")
 _CITED_NAMES = re.compile(
-    r"(?P<first>[^\W\d_a-z][\w'\u2019\-]+)"
-    r"(?:\s+et\s+al\.?|(?:,\s*[^\W\d_a-z][\w'\u2019\-]+)*,?\s+(?:and|&)\s+[^\W\d_a-z][\w'\u2019\-]+)?"
+    r"(?P<first>[^\W\d_a-z][\w'\u2019\-]{1,40})"
+    r"(?:\s+et\s+al\.?|(?:,\s*[^\W\d_a-z][\w'\u2019\-]{1,40}){0,15},?\s+(?:and|&)\s+[^\W\d_a-z][\w'\u2019\-]{1,40})?"
     r",?\s*[(\[]?\s*(?P<year>(?:19|20)\d{2})[a-z]?\b"
 )
 
@@ -330,7 +330,7 @@ def cited_in(text: str, references: ReferenceList) -> list[Reference]:
 def without_citations(text: str) -> str:
     """A sentence without its citations, to search with: the names are not what it is about."""
     text = _CITED_NUMBERS.sub(" ", text)
-    text = re.sub(r"\([^()]*\b(?:19|20)\d{2}[a-z]?\)", " ", text)
+    text = re.sub(r"\([^()]{0,500}\b(?:19|20)\d{2}[a-z]?\)", " ", text)
     return " ".join(_CITED_NAMES.sub(" ", text).split())
 
 

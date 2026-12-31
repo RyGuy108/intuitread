@@ -46,7 +46,10 @@ fi
 prod() { docker compose -f docker-compose.production.yml "$@"; }
 
 echo "Building and starting IntuitRead. The first time takes several minutes…"
-prod up -d --build --wait
+# Also the newest Caddy, PostgreSQL, Python and Node of the versions we use, for their security fixes.
+prod pull -q --ignore-buildable
+prod build -q --pull
+prod up -d --wait
 
 # Every night at 3:15, keeping two weeks. They are on this server only, so copy them elsewhere too.
 mkdir -p "$backups"

@@ -68,9 +68,11 @@ _PRINTED = re.compile(
     r"(?:github\.com|gitlab\.com|huggingface\.co|zenodo\.org|kaggle\.com|doi\.org/10\.5281)"
     r"(?=/)(?:[/\-_]\s*[\r\n]+\s*(?=\w)|[\x02\ufffe]\s*(?=\w)|[\w.\-/%~])+"
 )
-_REFERENCES = re.compile(r"(?im)^\s*(?:\d+\.?\s+)?(?:references|bibliography|literature cited)\s*$")
+_REFERENCES = re.compile(
+    r"(?im)^[ \t]*(?:\d+\.?\s+)?(?:references|bibliography|literature cited)[^\S\n]*$"
+)
 _AFTER_REFERENCES = re.compile(
-    r"(?m)^\s*(?:(?i:appendix|appendices|supplementary|supplemental)\b|[A-H]\.?\s+[A-Z][a-z]+)"
+    r"(?m)^[ \t]*(?:(?i:appendix|appendices|supplementary|supplemental)\b|[A-H]\.?\s+[A-Z][a-z]+)"
 )
 _SENTENCE_END = re.compile(r"[.?!][\"'\u201d\u2019)\]]*\s+(?=[\"'\u201c\u2018(\[]?[A-Z0-9])")
 # A footnote: its number or mark starts a line, after text that may not have ended.
@@ -78,7 +80,7 @@ _FOOTNOTE = re.compile(
     r"(?m)^(?:\d{1,2}\s{0,3}(?=[A-Z(]|https?:)|[*\u2020\u2021\u00a7\u00b6]\s?(?=\w))"
 )
 # An address that ends its line ends the footnote, when a new sentence follows.
-_ADDRESS_END = re.compile(r"https?://\S*\w\s*\n(?=[A-Z\d])")
+_ADDRESS_END = re.compile(r"https?://\S{0,500}\w\s{0,20}\n(?=[A-Z\d])")
 _THING = (
     r"(?:code(?:base)?|implementation|software|package|toolkit|library|data(?:set)?s?|corpus|"
     r"benchmark|models?|checkpoints?|weights|scripts?|repository|materials?|project)"

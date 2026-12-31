@@ -89,8 +89,11 @@ const clean = (text: string) => text.replace(/\s+/g, " ").trim();
 export function safeReferenceHtml(html: string): string {
   return clean(
     html
+      .replace(/[\u0001\u0002]/g, "")
       .replace(/<(\/?)(i|b|em|strong|sup|sub)>/gi, "\u0001$1$2\u0002")
       .replace(/<[^>]*>/g, "")
+      // One that is never closed would take the ">" of the markup after it.
+      .replace(/</g, "&lt;")
       .replace(/\u0001/g, "<")
       .replace(/\u0002/g, ">"),
   );

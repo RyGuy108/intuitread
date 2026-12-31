@@ -121,7 +121,8 @@ OpenAI too, as the last safeguard.
    ```
 
 The API refuses to start when a setting would leave it open, and says which one. To update: `git
-pull`, then `prod up -d --build`. The database is brought up to date when the API starts.
+pull`, `prod pull --ignore-buildable`, `prod build --pull`, then `prod up -d`. The two in the middle also
+bring the security fixes of the web server and the database, so do this every month. The database is brought up to date when the API starts.
 
 ## Sign in with Google
 

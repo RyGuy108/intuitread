@@ -12,6 +12,7 @@ from sqlalchemy import case, update
 from app.core.config import get_settings
 from app.db.models import User
 from app.db.session import create_engine, create_session_factory
+from app.services.mailboxes import plain_email
 
 
 async def main(email: str, credits: int) -> int:
@@ -20,7 +21,7 @@ async def main(email: str, credits: int) -> int:
     async with create_session_factory(engine)() as session:
         now = await session.scalar(
             update(User)
-            .where(User.email == email.strip().lower())
+            .where(User.email == plain_email(email))
             .values(extra_credits=case((total > 0, total), else_=0.0))
             .returning(User.extra_credits)
         )
