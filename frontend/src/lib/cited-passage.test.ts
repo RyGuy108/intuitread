@@ -10,7 +10,7 @@ const link = (x: number, y: number, w = 3): PageLink => ({
   rect: { x: x / 100, y: y / 100, w: w / 100, h: 0.09 },
   citation: true,
 });
-const known = (over: Partial<KnownReference>): KnownReference => ({ paper_id: null, reading_status: null, saved_note: "", cited_by: 0, ...over });
+const known = (over: Partial<KnownReference>): KnownReference => ({ paper_id: null, reading_status: null, saved_note: "", cited_by: 0, team_notes: [], ...over });
 
 describe("citationContext", () => {
   const lines = [line("We stack layers and follow", 10), line("each with a norm [1] as in [2].", 20), line("That is all.", 30)];
@@ -48,6 +48,8 @@ it("says what the library knows of a cited work", () => {
 it("marks works the reader has, and those that several of their papers cite", () => {
   expect(markOf(known({ paper_id: "a" }))).toBe("owned");
   expect(markOf(known({ cited_by: 2 }))).toBe("shared");
+  const on = { team_paper_id: "t", folder_id: "f", team_name: "Lab", names: ["Bo"], notes: 1 };
+  expect(markOf(known({ paper_id: "a", team_notes: [on] }))).toBe("team");
   expect(markOf(known({ cited_by: 1 }))).toBeNull();
   expect(markOf(undefined)).toBeNull();
 });

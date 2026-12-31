@@ -1,5 +1,5 @@
 import { fileName, saveFile } from "./save-file";
-import type { PaperInTeam, SharedKind, SharedNote, TeamPaper } from "./api";
+import type { PaperInTeam, SharedKind, SharedNote, TeamNotesOn, TeamPaper } from "./api";
 
 /** How many colors tell people apart on a page (--person-1 and up in globals.css). */
 const PERSON_COLORS = 6;
@@ -30,6 +30,16 @@ export function inReadingOrder(notes: SharedNote[]): SharedNote[] {
       a.created_at.localeCompare(b.created_at),
   );
 }
+
+/** "Bo and Cy in Vision lab shared 3 notes on this" */
+export function sharedOn({ names, team_name, notes }: TeamNotesOn): string {
+  const who = names.length > 2 ? `${names[0]} and ${names.length - 1} others` : names.join(" and ");
+  return `${who} in ${team_name} shared ${notes === 1 ? "a note" : `${notes} notes`} on this`;
+}
+
+/** Where to read them. */
+export const teamNotesHref = ({ folder_id, team_paper_id }: TeamNotesOn) =>
+  `/?${new URLSearchParams({ "team-folder": folder_id, notes: team_paper_id })}`;
 
 /** Whether one of the viewer's notes is shared there, as the share to take back. */
 export const shareOf = (place: PaperInTeam, kind: SharedKind, noteId: string): SharedNote | undefined =>
@@ -64,7 +74,7 @@ export function teamNotesMarkdown(heading: string, places: PaperInTeam[]): strin
     .filter((place) => place.notes.length)
     .map((place) => {
       const details = reference(place.team_paper);
-      return [`## ${place.team_paper.title}`, ...(details ? [details] : []), ...inReadingOrder(place.notes).map(noteMarkdown)].join(
+      return [`## ${place.team_paper.title}`, ...(details ? [details] : []), ...(place.team_paper.why ? [`Why it matters: ${place.team_paper.why}`] : []), ...inReadingOrder(place.notes).map(noteMarkdown)].join(
         "\n\n",
       );
     });

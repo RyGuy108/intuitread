@@ -31,7 +31,16 @@ from sqlalchemy.orm import aliased
 from app.ai.base import AILimitError, Allowance
 from app.core.config import Settings
 from app.core.viewer import viewer_id
-from app.db.models import AICall, Paper, PaperStart, TeamMember, UsedAllowance, UsedTrial, User
+from app.db.models import (
+    AICall,
+    EndedSeat,
+    Paper,
+    PaperStart,
+    TeamMember,
+    UsedAllowance,
+    UsedTrial,
+    User,
+)
 from app.services.free_limits import FreeLeft, add_free_use, free_left
 
 logger = logging.getLogger(__name__)
@@ -242,7 +251,8 @@ class _Share:
     after: datetime
     # When the plan began, which its months are counted from. None for those from the 1st.
     since: datetime | None
-    # Used by an account that was deleted this month and made again with the same mailbox.
+    # Used by an account that was deleted this month and made again with the same mailbox, or by
+    # people who used AI on the team's plan earlier this month.
     papers_before: int = 0
     usd_before: float = 0.0
 
@@ -253,13 +263,18 @@ class _Share:
 
 async def plan_team(session: AsyncSession, user_id: str) -> tuple[str, datetime | None] | None:
     """The team whose Team plan someone is on, and when that plan began: the first they joined that
-    has an owner with the plan."""
+    has an owner with the plan and counts them among those who use AI."""
     owner, me = aliased(TeamMember), aliased(TeamMember)
     found = await session.execute(
         select(me.team_id, User.plan_since)
         .join(owner, owner.team_id == me.team_id)
         .join(User, User.id == owner.user_id)
-        .where(me.user_id == user_id, owner.role == "owner", User.plan == "team")
+        .where(
+            me.user_id == user_id,
+            or_(me.uses_ai, me.user_id == owner.user_id),
+            owner.role == "owner",
+            User.plan == "team",
+        )
         .order_by(me.joined_at, me.team_id, owner.joined_at, owner.user_id)
         .limit(1)
     )
@@ -280,7 +295,8 @@ async def has_team_plan(session: AsyncSession, team_id: str) -> bool:
 
 async def _share(session: AsyncSession, user: User) -> _Share:
     """A team whose owner is on the Team plan has one allowance together: so much for each
-    member, whoever uses it, in the months of the owner's plan."""
+    member who uses AI, whichever of them uses it, in the months of the owner's plan. The other
+    members are in the team for free, and what they use is on a plan of their own."""
     now = datetime.now(UTC)
     team = await plan_team(session, user.id)
     if team is None:
@@ -296,14 +312,68 @@ async def _share(session: AsyncSession, user: User) -> _Share:
                 return replace(share, papers_before=before.papers, usd_before=before.usd)
         return share
     team_id, since = team
-    members = list(
-        (
-            await session.scalars(select(TeamMember.user_id).where(TeamMember.team_id == team_id))
-        ).all()
-    )
+    members = await ai_users(session, team_id)
+    ended = (
+        await session.scalars(
+            select(EndedSeat).where(
+                EndedSeat.team_id == team_id,
+                EndedSeat.until > now,
+                EndedSeat.user_id.not_in(members),
+            )
+        )
+    ).all()
     each = PLANS["team"]
-    plan = Plan(each.label, each.papers * len(members), each.budget_usd * len(members))
-    return _Share(plan, members, *month_of(now, since), since)
+    seats = len(members) + len(ended)
+    return _Share(
+        Plan(each.label, each.papers * seats, each.budget_usd * seats),
+        members,
+        *month_of(now, since),
+        since,
+        papers_before=sum(seat.papers for seat in ended),
+        usd_before=sum(seat.usd for seat in ended),
+    )
+
+
+async def _pays_for(session: AsyncSession, team_id: str) -> User | None:
+    """The owner whose Team plan the team shares, if there is one."""
+    payer: User | None = await session.scalar(
+        select(User)
+        .join(TeamMember, TeamMember.user_id == User.id)
+        .where(TeamMember.team_id == team_id, TeamMember.role == "owner", User.plan == "team")
+        .order_by(TeamMember.joined_at, TeamMember.user_id)
+        .limit(1)
+    )
+    return payer
+
+
+async def ai_users(session: AsyncSession, team_id: str) -> list[str]:
+    """The members who use AI on the team's plan. Whoever has the plan always does. Empty for a
+    team that shares no plan."""
+    payer = await _pays_for(session, team_id)
+    if payer is None:
+        return []
+    return list(
+        await session.scalars(
+            select(TeamMember.user_id).where(
+                TeamMember.team_id == team_id,
+                or_(TeamMember.uses_ai, TeamMember.user_id == payer.id),
+            )
+        )
+    )
+
+
+async def end_seat(session: AsyncSession, member: TeamMember) -> None:
+    """Before a member stops using AI on the team's plan, or leaves. Does not commit."""
+    payer = await _pays_for(session, member.team_id)
+    if payer is not None and member.user_id in await ai_users(session, member.team_id):
+        start, until = month_of(datetime.now(UTC), payer.plan_since)
+        papers, usd = await _used(session, [member.user_id], start)
+        await session.merge(
+            EndedSeat(
+                team_id=member.team_id, user_id=member.user_id, papers=papers, usd=usd, until=until
+            )
+        )
+    member.uses_ai = False
 
 
 async def _used_of(session: AsyncSession, share: _Share) -> tuple[int, float]:

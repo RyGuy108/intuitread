@@ -299,7 +299,7 @@ export interface Marker {
 
 const BRACKETS = /\[([^\][]{1,80})\]/g;
 const AUTHOR_YEAR =
-  /(\p{Lu}[\p{L}'’-]+)(?:\s+et\s+al\.?,?|,?\s+(?:and|&)\s+\p{Lu}[\p{L}'’-]+)?(?:’s|'s)?\s*,?\s*[[(]?\s*((?:1[89]|20)\d{2})[a-z]?/gu;
+  /(\p{Lu}[\p{L}'’-]{1,40})(?:\s{1,9}et\s{1,9}al\.?,?|,?\s{1,9}(?:and|&)\s{1,9}\p{Lu}[\p{L}'’-]{1,40})?(?:’s|'s)?\s{0,9},?\s{0,9}[[(]?\s{0,9}((?:1[89]|20)\d{2})[a-z]?/gu;
 
 /**
  * Find the citations in a stretch of body text and say which entry each one points at.

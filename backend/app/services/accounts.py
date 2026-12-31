@@ -13,6 +13,7 @@ import asyncio
 import re
 import secrets
 import time
+import unicodedata
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -37,7 +38,7 @@ from app.db.models import (
     User,
 )
 from app.services.google_sign_in import GoogleIdentity
-from app.services.mailboxes import is_throwaway, mailbox_of
+from app.services.mailboxes import is_throwaway, mailbox_of, plain_email
 
 SIGNED_IN_FOR = timedelta(days=60)
 RENEW_AFTER = timedelta(days=1)
@@ -62,6 +63,7 @@ MANY_FROM_HERE = (
 HAS_ACCOUNT = "There is an account with this email already. Sign in."
 # Without the marks that separate or wrap addresses in an email's header.
 _EMAIL = re.compile(r"[^@\s,;:<>()\[\]\"\\]+@[^@\s,;:<>()\[\]\"\\]+\.[^@\s,;:<>()\[\]\"\\]+")
+_DOMAIN = re.compile(r"[^\W_](?:[\w.\-]*[^\W_])?")
 _hasher = PasswordHasher()
 # Checked when there is no such account, so that the answer takes as long as when there is one.
 _NOBODY = _hasher.hash(secrets.token_urlsafe(16))
@@ -97,8 +99,14 @@ class OpenBrowser:
 
 
 def tidy_email(email: str) -> str:
-    found = email.strip().lower()
-    if len(found) > 254 or not _EMAIL.fullmatch(found):
+    found = plain_email(email)
+    if (
+        len(found) > 254
+        or not _EMAIL.fullmatch(found)
+        # Characters that are not seen, which make two addresses look like one.
+        or any(unicodedata.category(char).startswith("C") for char in found)
+        or not _DOMAIN.fullmatch(found.rpartition("@")[2])
+    ):
         raise AccountError("That doesn’t look like an email address.")
     return found
 
@@ -477,7 +485,7 @@ class Accounts:
     async def check_password(
         self, session: AsyncSession, email: str, password: str, address: str
     ) -> User:
-        email = email.strip().lower()
+        email = plain_email(email)
         self._by_address.count(address)
         self._by_email.count(email)
         user = await session.scalar(select(User).where(User.email == email))
@@ -629,7 +637,7 @@ class Accounts:
 
     async def start_reset(self, session: AsyncSession, email: str) -> tuple[User, str] | None:
         """What goes in a link that sets a new password, or None without such an account."""
-        user = await session.scalar(select(User).where(User.email == email.strip().lower()))
+        user = await session.scalar(select(User).where(User.email == plain_email(email)))
         if user is None:
             return None
         token = secrets.token_urlsafe(32)
@@ -652,7 +660,7 @@ class Accounts:
     def count_reset(self, email: str, address: str) -> None:
         """Keeps someone from having many emails sent."""
         self._by_address.count(address)
-        self._resets.count(email.strip().lower())
+        self._resets.count(plain_email(email))
 
     async def finish_reset(self, session: AsyncSession, token: str, password: str) -> User:
         found = await session.get(PasswordReset, _hashed(token))

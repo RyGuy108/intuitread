@@ -13,7 +13,7 @@ from functools import lru_cache
 # A letter or digit; unlike \w, not an underscore.
 _LETTER = r"[^\W_]"
 _WORD = re.compile(rf"{_LETTER}+")
-_COMPOUND = re.compile(rf"{_LETTER}+(?:-\s?{_LETTER}+)+")
+_COMPOUND = re.compile(rf"(?<!{_LETTER}){_LETTER}++(?:-\s?{_LETTER}+)+")
 _LIGATURES = {
     "\ufb00": "ff",
     "\ufb01": "fi",

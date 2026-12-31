@@ -29,8 +29,9 @@ from app.db.models import (
 )
 from app.services import teams
 from app.services.accounts import AccountError, TooManyTriesError
+from app.services.mailboxes import plain_email
 from app.services.mailer import Mailer, join_link, team_invite_mail
-from app.services.plans import papers_used, this_month
+from app.services.plans import ai_users, end_seat, papers_used, this_month
 from app.services.teams import ArxivCopyError, Found, NotSharedError, SharedNote
 
 router = APIRouter(tags=["teams"])
@@ -40,6 +41,7 @@ Access = Literal["edit", "view"]
 Role = Literal["owner", "member"]
 Kind = Literal["highlight", "margin_note", "summary", "answer"]
 MAX_MEMBERS = 200
+Why = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2_000)]
 
 
 class MemberOut(BaseModel):
@@ -47,6 +49,8 @@ class MemberOut(BaseModel):
     name: str
     email: str | None
     role: Role
+    # Whether they use AI on the team's plan. Null where the team shares none.
+    uses_ai: bool | None = None
     # New papers the AI took on for them this month. Only owners are told.
     papers_this_month: int | None = None
 
@@ -78,6 +82,8 @@ class TeamOut(BaseModel):
     folders: list[TeamFolderOut]
     # Only owners are told.
     invites: list[PendingInviteOut]
+    # Whether the team keeps a copy of the viewer's shared notes when they leave.
+    leaves_notes: bool
 
 
 class TeamIn(BaseModel):
@@ -96,6 +102,14 @@ class SentInviteOut(BaseModel):
 
 class JoinIn(BaseModel):
     token: Annotated[str, Field(max_length=200)]
+
+
+class LeavesNotesIn(BaseModel):
+    leaves_notes: bool
+
+
+class UsesAIIn(BaseModel):
+    uses_ai: bool
 
 
 class RoleIn(BaseModel):
@@ -119,6 +133,12 @@ class AddPapersIn(BaseModel):
     # The viewer says they may pass these PDFs on. For those on arXiv it makes no
     # difference: members get them from there.
     with_pdf: bool = False
+    # Why they matter to the team. One that says so already keeps its words.
+    why: Why = ""
+
+
+class WhyIn(BaseModel):
+    why: Why
 
 
 class TeamPaperOut(ORM):
@@ -147,7 +167,10 @@ class TeamPaperOut(ORM):
     has_pdf: bool = False
     # The viewer's copy, once they have one.
     paper_id: str | None = None
+    why: str = ""
     notes: int = 0
+    # Who shared them.
+    notes_by: list[str] = []
 
 
 class OpenedOut(BaseModel):
@@ -169,6 +192,10 @@ class SharedNoteOut(BaseModel):
     user_id: str
     name: str
     mine: bool
+    # The viewer may take it down.
+    can_remove: bool
+    # A copy that its writer left with the team on leaving.
+    kept: bool
     created_at: datetime
     # A highlight's or note's own words, a summary, or an answer.
     text: str
@@ -271,6 +298,7 @@ async def _team_out(session: AsyncSession, team: Team, me: TeamMember) -> TeamOu
             .order_by(TeamMember.joined_at)
         )
     ).all()
+    on_plan = await ai_users(session, team.id)
     used: dict[str, int] = {}
     if owner:
         start, _ = await this_month(session)
@@ -306,12 +334,14 @@ async def _team_out(session: AsyncSession, team: Team, me: TeamMember) -> TeamOu
                 name=user.name,
                 email=user.email,
                 role=_role(member),
+                uses_ai=user.id in on_plan if on_plan else None,
                 papers_this_month=used.get(user.id, 0) if owner else None,
             )
             for member, user in rows
         ],
         folders=[_folder_out(folder, papers.get(folder.id, 0), me) for folder in folders],
         invites=[PendingInviteOut.model_validate(invite) for invite in invites],
+        leaves_notes=me.leaves_notes,
     )
 
 
@@ -335,7 +365,7 @@ async def create_team(payload: TeamIn, session: SessionDep, accounts: AccountsDe
     team = Team(name=payload.name)
     session.add(team)
     await session.flush()
-    me = TeamMember(team_id=team.id, user_id=viewer_id(), role=teams.OWNER)
+    me = TeamMember(team_id=team.id, user_id=viewer_id(), role=teams.OWNER, uses_ai=True)
     session.add(me)
     await session.commit()
     return await _team_out(session, team, me)
@@ -370,7 +400,7 @@ async def invite_member(
 ) -> SentInviteOut:
     await member_of(session, team_id, owner=True)
     team = await session.get_one(Team, team_id)
-    email = payload.email.strip().lower()
+    email = plain_email(payload.email)
     people = await session.scalar(select(func.count()).where(TeamMember.team_id == team_id))
     waiting = await session.scalar(select(func.count()).where(Invite.team_id == team_id))
     if (people or 0) + (waiting or 0) >= MAX_MEMBERS:
@@ -443,6 +473,35 @@ async def change_role(team_id: str, user_id: str, payload: RoleIn, session: Sess
     return await _team_out(session, await session.get_one(Team, team_id), me)
 
 
+@router.put("/teams/{team_id}/members/{user_id}/ai", response_model=TeamOut)
+async def choose_ai(team_id: str, user_id: str, payload: UsesAIIn, session: SessionDep) -> TeamOut:
+    """Say whether a member uses AI on the team's plan. The team pays only for those who do."""
+    me = await member_of(session, team_id, owner=True)
+    member = await session.get(TeamMember, (team_id, user_id))
+    if member is None:
+        raise missing("member")
+    if payload.uses_ai:
+        member.uses_ai = True
+    elif (await session.get_one(User, user_id)).plan == "team":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "The Team plan is on this person’s account, so it covers them",
+        )
+    else:
+        await end_seat(session, member)
+    await session.commit()
+    return await _team_out(session, await session.get_one(Team, team_id), me)
+
+
+@router.put("/teams/{team_id}/leaves-notes", response_model=TeamOut)
+async def choose_leaves_notes(team_id: str, payload: LeavesNotesIn, session: SessionDep) -> TeamOut:
+    """Say what becomes of one's shared notes on leaving. Each member says so for themselves."""
+    me = await member_of(session, team_id)
+    me.leaves_notes = payload.leaves_notes
+    await session.commit()
+    return await _team_out(session, await session.get_one(Team, team_id), me)
+
+
 @router.delete("/teams/{team_id}/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def remove_member(team_id: str, user_id: str, session: SessionDep) -> Response:
     """Take someone out of the team, or leave it."""
@@ -456,6 +515,7 @@ async def remove_member(team_id: str, user_id: str, session: SessionDep) -> Resp
             "A team needs an owner. Make someone else an owner first, or delete the team.",
         )
     await teams.remove_member(session, member)
+    await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -525,16 +585,20 @@ async def papers_out(session: AsyncSession, papers: list[TeamPaper]) -> list[Tea
             select(TeamCopy).where(TeamCopy.team_paper_id.in_(ids), TeamCopy.user_id == viewer_id())
         )
     }
-    notes: dict[str, int] = {}
+    notes: dict[str, list[SharedNote]] = {}
     for note in await teams.shared_notes(session, ids):
-        notes[note.share.team_paper_id] = notes.get(note.share.team_paper_id, 0) + 1
+        notes.setdefault(note.share.team_paper_id, []).append(note)
+    writers = await teams.names(session, {n.by for found in notes.values() for n in found})
     return [
         TeamPaperOut.model_validate(paper).model_copy(
             update={
                 "added_by_name": names[paper.added_by],
                 "has_pdf": teams.has_pdf(paper),
                 "paper_id": mine.get(paper.id),
-                "notes": notes.get(paper.id, 0),
+                "notes": len(notes.get(paper.id, [])),
+                "notes_by": [
+                    writers[by] for by in dict.fromkeys(n.by for n in notes.get(paper.id, []))
+                ],
             }
         )
         for paper in papers
@@ -562,6 +626,10 @@ async def add_team_papers(
     if len(papers) != len(set(payload.paper_ids)):
         raise missing("paper")
     added = await teams.add_papers(session, storage, folder, papers, with_pdf=payload.with_pdf)
+    if payload.why:
+        for paper in added:
+            paper.why = paper.why or payload.why
+        await session.commit()
     return await papers_out(session, added)
 
 
@@ -588,6 +656,17 @@ async def correct_team_paper(
     before = teams.reference(found.paper)
     correct_details(found.paper, payload)
     await teams.correct_copies(session, found.paper, before)
+    await session.commit()
+    [paper] = await papers_out(session, [found.paper])
+    return paper
+
+
+@router.put("/team-papers/{team_paper_id}/why", response_model=TeamPaperOut)
+async def say_why(team_paper_id: str, payload: WhyIn, session: SessionDep) -> TeamPaperOut:
+    """Why the paper matters to the team."""
+    found = await _team_paper(session, team_paper_id)
+    await team_folder(session, found.folder.id, edit=True)
+    found.paper.why = payload.why
     await session.commit()
     [paper] = await papers_out(session, [found.paper])
     return paper
@@ -637,19 +716,22 @@ async def open_team_paper(
 # Notes
 
 
-def _note_out(note: SharedNote, names: dict[str | None, str], placed: bool) -> SharedNoteOut:
+def _note_out(
+    note: SharedNote, names: dict[str | None, str], *, placed: bool, owner: bool
+) -> SharedNoteOut:
     share, row = note.share, note.row
-    text = {"highlight": "note", "margin_note": "text", "summary": "summary", "answer": "content"}
     here = note.placed and placed
     return SharedNoteOut(
         id=share.id,
         kind=share.kind,
         note_id=share.note_id,
-        user_id=share.user_id,
-        name=names[share.user_id],
-        mine=share.user_id == viewer_id(),
+        user_id=note.by,
+        name=names[note.by],
+        mine=note.by == viewer_id(),
+        can_remove=owner or note.by == viewer_id(),
+        kept=share.kept is not None,
         created_at=share.created_at,
-        text=row[text[share.kind]],
+        text=row[teams.TEXT[share.kind]],
         page_number=row.get("page_number"),
         quote=row.get("quote"),
         rects=row["rects"] if here and share.kind == "highlight" else [],
@@ -670,7 +752,7 @@ def _note_out(note: SharedNote, names: dict[str | None, str], placed: bool) -> S
 
 async def _in_team(session: AsyncSession, found: Found) -> PaperInTeamOut:
     notes = await teams.shared_notes(session, [found.paper.id])
-    people = {n.share.user_id for n in notes} | {r.user_id for n in notes for r in n.replies}
+    people = {n.by for n in notes} | {r.user_id for n in notes for r in n.replies}
     names = await teams.names(session, people)
     team = await session.get_one(Team, found.folder.team_id)
     copy = await session.get(TeamCopy, (found.paper.id, viewer_id()))
@@ -682,7 +764,10 @@ async def _in_team(session: AsyncSession, found: Found) -> PaperInTeamOut:
         team_name=team.name,
         folder_name=found.folder.name,
         can_edit=teams.may_edit(found.folder, found.member),
-        notes=[_note_out(note, names, placed) for note in notes],
+        notes=[
+            _note_out(note, names, placed=placed, owner=found.member.role == teams.OWNER)
+            for note in notes
+        ],
     )
 
 
@@ -714,7 +799,7 @@ async def share_note(team_paper_id: str, payload: ShareIn, session: SessionDep) 
     ):
         raise missing("note")
     there = await session.scalar(
-        select(NoteShare.id).where(
+        select(NoteShare).where(
             NoteShare.team_paper_id == team_paper_id,
             NoteShare.kind == payload.kind,
             NoteShare.note_id == payload.note_id,
@@ -729,6 +814,10 @@ async def share_note(team_paper_id: str, payload: ShareIn, session: SessionDep) 
                 note_id=payload.note_id,
             )
         )
+        await session.commit()
+    elif there.kept is not None:
+        # They are back: the team sees the note itself again, not the copy they left.
+        there.user_id, there.kept = viewer_id(), None
         await session.commit()
     return await _in_team(session, found)
 
@@ -745,7 +834,8 @@ async def _share(session: AsyncSession, share_id: str) -> tuple[NoteShare, Found
 async def stop_sharing(share_id: str, session: SessionDep) -> PaperInTeamOut:
     """The note stays in its writer's library. Owners of the team can also take one down."""
     share, found = await _share(session, share_id)
-    if share.user_id != viewer_id() and found.member.role != teams.OWNER:
+    writer = share.kept["by"] if share.kept else share.user_id
+    if writer != viewer_id() and found.member.role != teams.OWNER:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This note is someone else’s.")
     await session.delete(share)
     await session.commit()

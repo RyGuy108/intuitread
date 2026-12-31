@@ -40,7 +40,7 @@ in dollars; one credit is one cent of what the AI costs you.
 | Free | 5 | 200 | $2.00 |
 | Pro | 35 | 1,000 | $10.00 |
 | Max | 175 | 4,800 | $48.00 |
-| Team, for each person | 100 | 3,810 | $38.10 |
+| Team, for each person who uses AI | 100 | 3,810 | $38.10 |
 
 Accounts put on Plus before it was dropped keep its 30 papers and 525 credits ($5.25).
 
@@ -64,6 +64,13 @@ plan, which starts a new month. Each mailbox gets one trial, and none after a pa
 hash of the address is kept when the account is deleted. Trials don't count towards what Free may
 cost altogether. People can't start one themselves until there are payments: without a card, every
 made-up account would get one.
+
+On the Team plan, only members who use AI count and are to be paid for; an owner ticks **Uses AI** for them
+in the team's popup, and whoever joins starts without it. The rest are in the team for free, and any AI they
+use is on their own plan, so most count towards what Free may cost altogether. Someone who is switched off or
+leaves keeps counting until the plan's month ends, with what they used, so one place can't be passed around
+for more credits. Once there are payments, charge for everyone who was switched on during the month. Free
+members still cost you storage (their own copies of PDFs) and email.
 
 Every plan has every feature. On Free, the AI stops as soon as the credits run out, even partway
 through an answer, a review or a draft check; what a review or a check had finished by then is kept.
@@ -121,7 +128,8 @@ OpenAI too, as the last safeguard.
    ```
 
 The API refuses to start when a setting would leave it open, and says which one. To update: `git
-pull`, then `prod up -d --build`. The database is brought up to date when the API starts.
+pull`, `prod pull --ignore-buildable`, `prod build --pull`, then `prod up -d`. The two in the middle also
+bring the security fixes of the web server and the database, so do this every month. The database is brought up to date when the API starts.
 
 ## Sign in with Google
 

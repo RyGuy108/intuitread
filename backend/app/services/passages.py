@@ -76,8 +76,8 @@ _SUFFIXES = (
 )  # fmt: skip
 # A footnote's number may follow the full stop, but "0.96" ends a table's row.
 _ENDS = re.compile(r"[.!?:;][\"\u201d\u2019)\],\s]*$|[^\d\s][.!?]\d{1,3}$")
-_ABSTRACT = re.compile(r"(?im)^\s*abstract\b[\s.:\u2014-]*")
-_INTRODUCTION = re.compile(r"(?im)^\s*(?:1|I)?\.?\s*introduction\s*$")
+_ABSTRACT = re.compile(r"(?im)^[ \t]*abstract\b[\s.:\u2014-]*")
+_INTRODUCTION = re.compile(r"(?im)^[ \t]*(?:1|I)?\.?\s*introduction[^\S\n]*$")
 
 
 @dataclass(frozen=True)

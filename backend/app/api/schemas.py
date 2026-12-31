@@ -756,6 +756,16 @@ class ReferencesIn(BaseModel):
     references: list[ReferenceText] = Field(max_length=1_500)
 
 
+class TeamNotesOut(BaseModel):
+    """Notes that teammates have shared on a work."""
+
+    team_paper_id: str
+    folder_id: str
+    team_name: str
+    names: list[str]
+    notes: int
+
+
 class KnownReferenceOut(BaseModel):
     """What the library knows of a cited work."""
 
@@ -765,6 +775,7 @@ class KnownReferenceOut(BaseModel):
     saved_note: str
     # How many of the other papers in the library cite it.
     cited_by: int
+    team_notes: list[TeamNotesOut] = []
 
 
 class CitedClaimIn(ReferenceTextIn):
@@ -1457,6 +1468,7 @@ class ReviewPaperOut(BaseModel):
     # What to import to add it; null when there is no open copy to fetch.
     link: str | None
     library_paper_id: str | None
+    team_notes: list[TeamNotesOut] = []
 
 
 class ReviewSummaryOut(BaseModel):
