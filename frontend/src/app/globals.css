@@ -4278,6 +4278,94 @@ code.citeValue {
   color: var(--fg-muted);
 }
 
+/* Send feedback */
+.feedbackDialog {
+  width: min(500px, 100%);
+}
+.feedbackKinds {
+  display: flex;
+  justify-self: start;
+  max-width: 100%;
+}
+.feedbackKinds button {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+@media (max-width: 420px) {
+  .feedbackKinds {
+    justify-self: stretch;
+  }
+  .feedbackDialog .feedbackKinds button {
+    padding: 4px 6px;
+    font-size: 12px;
+  }
+}
+.feedbackKinds button {
+  padding: 4px 10px;
+  font-size: 12.5px;
+}
+.feedbackDialog textarea {
+  resize: vertical;
+  min-height: 96px;
+  line-height: 1.5;
+}
+.detailsForm label.feedbackCheck {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--fg);
+}
+.detailsForm .feedbackCheck input {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 2px 0 0;
+  padding: 0;
+}
+.feedbackDetails details {
+  margin: 6px 0 4px 22px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.feedbackDetails summary {
+  width: fit-content;
+  cursor: pointer;
+}
+.feedbackDetails dl {
+  margin: 6px 0;
+  padding: 8px 10px;
+  background: var(--bg-sidebar);
+  border-radius: var(--radius);
+}
+.feedbackDetails dl div {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 8px;
+}
+.feedbackDetails dt {
+  color: var(--fg-muted);
+}
+.feedbackDetails dd {
+  margin: 0;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.feedbackDetails small {
+  display: block;
+  margin-left: 22px;
+}
+.feedbackFailed p {
+  margin: 0;
+}
+.feedbackFailed p + p {
+  margin-top: 6px;
+}
+.signInFeedback {
+  margin-top: 14px;
+}
+
 /* Obsidian and Notion */
 .connectDialog {
   width: min(520px, 100%);

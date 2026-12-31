@@ -63,6 +63,16 @@ jobs:
       - run: npm run build
         working-directory: frontend
 
+  feedback-inbox:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm test
+        working-directory: feedback-inbox
+
   mcp-server:
     runs-on: ubuntu-latest
     defaults:

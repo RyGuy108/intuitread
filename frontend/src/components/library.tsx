@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { openFeedback } from "@/lib/feedback";
 import { forgetHandedDraft, handedDraft } from "@/lib/notebook-draft";
 import { notebooks } from "@/lib/notebook-store";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -44,6 +45,7 @@ import {
   Download,
   FolderIcon,
   GlobeIcon,
+  FeedbackIcon,
   HelpIcon,
   MenuIcon,
   More,
@@ -816,6 +818,16 @@ export function Library() {
           >
             <HelpIcon />
             Show the tour
+          </button>
+          <button
+            className="navLink"
+            onClick={() => {
+              setDrawer(null);
+              openFeedback();
+            }}
+          >
+            <FeedbackIcon />
+            Send feedback
           </button>
           {account?.owner !== false && (
             <button

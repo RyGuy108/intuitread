@@ -95,6 +95,11 @@ export function buildMenu(actions: Actions): Menu {
     {
       role: "help",
       submenu: [
+        // The page shows the popup (frontend/src/lib/feedback.ts).
+        {
+          label: "Send Feedback…",
+          click: () => void current()?.webContents.executeJavaScript('window.dispatchEvent(new CustomEvent("intuitread:feedback"))').catch(() => {}),
+        },
         { label: "Use from Claude…", click: actions.claude },
         { label: "IntuitRead on GitHub", click: () => openOutside("https://github.com/RyGuy108/intuitread") },
         { label: "Show Log File", click: () => shell.showItemInFolder(logFile()) },

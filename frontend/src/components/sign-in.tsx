@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { openFeedback } from "@/lib/feedback";
 import { setAccount, useAccount } from "@/lib/account";
 import { client, type Account, type Invitation } from "@/lib/api";
 
@@ -302,6 +303,9 @@ export function SignInPage() {
           </p>
         )}
       </section>
+      <button type="button" className="textButton quiet signInFeedback" onClick={() => openFeedback("bug")}>
+        Trouble signing in? Tell us
+      </button>
       <ThemePicker compact />
     </div>
   );

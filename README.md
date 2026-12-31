@@ -253,6 +253,25 @@ the sidebar, make one under **Use from Claude**, and put the line it gives you i
 entry, `"env": {"INTUITREAD_API_KEY": "ir_..."}`. Without an account, a key is needed only if you
 set `WRITE_API_KEY` in `.env`; use that one. The full list of tools is in [mcp-server/README.md](mcp-server/README.md).
 
+## Report a bug or send feedback
+
+In the app, choose **Send feedback**: at the foot of the library's sidebar, under **⋯** while
+reading a paper or writing in a notebook, on the sign-in page, and under **Help** in the desktop
+app. Say what is broken, missing or confusing, and it goes straight to the people who make
+IntuitRead. Leave your email if you'd like an answer.
+
+With it go a few details about your copy that help find the cause: which release, which screen,
+your browser, the window size, the theme, and the last errors the page ran into. The popup shows
+them before you send, and you can leave them out. Nothing from your papers, notes or notebooks is
+sent.
+
+If it can't be sent, for example without internet, the popup keeps what you wrote and offers to
+post it as a [GitHub issue](https://github.com/RyGuy108/intuitread/issues/new) instead. Anyone can
+read those, so your email is left out there.
+
+Reports arrive at a small receiver, [feedback-inbox/](feedback-inbox/README.md). To send none from
+a copy you build yourself, build the frontend with `NEXT_PUBLIC_FEEDBACK_URL` set to nothing.
+
 ## Accounts
 
 On your own computer IntuitRead needs no account. **Create an account** at the foot of the sidebar
@@ -530,7 +549,7 @@ npm run dev
 ## Checks
 
 ```bash
-make check   # ruff, mypy, pytest, eslint, tsc, vitest, next build, and the MCP server's checks
+make check   # ruff, mypy, pytest, eslint, tsc, vitest, next build, the MCP server's and the feedback inbox's checks
 ```
 
 Tests never call the real API: they use fakes and the demo explainer. To see whether the real

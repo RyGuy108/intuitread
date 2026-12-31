@@ -6,6 +6,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { openPaperPdf, storedLevel, whenIdle } from "@/lib/ahead";
+import { openFeedback } from "@/lib/feedback";
 import { keepWhileReading } from "@/lib/keep-while-reading";
 import { laterComponent, loadTheRest } from "@/lib/later";
 import { LiveAnswerStore } from "@/lib/live-answer";
@@ -67,6 +68,7 @@ import {
   Cursor,
   Download,
   GridIcon,
+  FeedbackIcon,
   HelpIcon,
   MarginIcon,
   Minus,
@@ -1633,6 +1635,12 @@ export function Reader({ paperId }: { paperId: string }) {
               hint: "Where the reading tools are",
               icon: <HelpIcon />,
               onSelect: () => setTour("open"),
+            },
+            {
+              label: "Send feedback",
+              hint: "Report a bug or tell us what is missing",
+              icon: <FeedbackIcon />,
+              onSelect: () => openFeedback(),
             },
             {
               label: `Move panel to the ${layout.dock === "right" ? "left" : "right"}`,
