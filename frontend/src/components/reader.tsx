@@ -180,6 +180,8 @@ interface ExplainJob {
   question?: string;
 }
 
+const CITE_HINT = "Copy this passage with its citation, or only the citation";
+
 /** Where the side panel lies over the paper. */
 const NARROW = "(max-width: 960px)";
 
@@ -1398,6 +1400,24 @@ export function Reader({ paperId }: { paperId: string }) {
 
   const ownModel = aiStatus && ownModelNotice(aiStatus);
 
+  const selectionShown =
+    selection && mode === "select" && !figuresOpen && selection.anchor.y > 40 && selection.anchor.y < window.innerHeight ? selection : null;
+  // With less room, more of what can be done with a selection goes into the menu at the end of its bar.
+  const roomy = !!selection && window.innerWidth >= 560;
+  const notebookHint = `Put it in ${notebook?.title || "your notebook"} with a link to this sentence`;
+  const selectionLocator =
+    selection &&
+    pageLocator(
+      selection.segments.map((segment) => segment.page),
+      { labels: pageLabels, pageRange: paper.page_range, pageCount: paper.page_count },
+    );
+  function selectionToNotebook({ segments, text }: PendingSelection) {
+    const clip = passageOf(segments, text);
+    setSelection(null);
+    window.getSelection()?.removeAllRanges();
+    void addToNotebook(clip);
+  }
+
   return (
     <div className="reader">
       {!alone && <ReaderTabs paperId={paperId} title={paper.title} beside={inAddress} onBeside={showNotebookBeside} onError={reportError} />}
@@ -1999,18 +2019,18 @@ export function Reader({ paperId }: { paperId: string }) {
         />
       )}
 
-      {selection && mode === "select" && !figuresOpen && selection.anchor.y > 40 && selection.anchor.y < window.innerHeight && (
+      {selectionShown && (
         <div
           className="selectionMenu"
           role="toolbar"
           aria-label="Selected text"
-          style={at(selection.anchor)}
+          style={at(selectionShown.anchor)}
           onMouseUp={(event) => event.stopPropagation()}
         >
           <button
             className="button small primary"
             onClick={() => {
-              const pending = selection;
+              const pending = selectionShown;
               setSelection(null);
               explainText(pending.text, pending.segments[0].page);
             }}
@@ -2033,74 +2053,83 @@ export function Reader({ paperId }: { paperId: string }) {
           <button className="menuButton" onClick={() => void addHighlight("yellow", true)}>
             Add note
           </button>
-          <button
-            className={`menuButton ${selectionCite ? "on" : ""}`}
-            aria-haspopup="menu"
-            aria-expanded={selectionCite}
-            onClick={() => setSelectionCite((open) => !open)}
-            title="Copy this passage with its citation, or only the citation"
-          >
-            Copy or cite
-          </button>
-          <button
-            className="menuButton"
-            onClick={() => {
-              setAttached({ text: selection.text, page: selection.segments[0].page });
-              setSelection(null);
-              openAsk("ask");
-              setPanelOpen(true);
-            }}
-          >
-            Ask in chat
-          </button>
-          <button
-            className="menuButton"
-            title={`Put it in ${notebook?.title || "your notebook"} with a link to this sentence. You can also drag it there.`}
-            onClick={() => {
-              const clip = passageOf(selection.segments, selection.text);
-              setSelection(null);
-              window.getSelection()?.removeAllRanges();
-              void addToNotebook(clip);
-            }}
-          >
-            Add to notebook
-          </button>
-          {repositories.length > 0 && (
-            <button
-              className="menuButton"
-              title="Find the parts of the paper's code that share words with this"
-              onClick={() => {
-                setCodeSearch(selection.text.slice(0, 8000));
-                setSelection(null);
-                setTab("overview");
-                setPanelOpen(true);
-              }}
-            >
-              Find in code
-            </button>
+          {roomy && (
+            <>
+              <button
+                className={`menuButton ${selectionCite ? "on" : ""}`}
+                aria-haspopup="menu"
+                aria-expanded={selectionCite}
+                onClick={() => setSelectionCite((open) => !open)}
+                title={CITE_HINT}
+              >
+                Copy or cite
+              </button>
+              <button className="menuButton" title={`${notebookHint}. You can also drag it there.`} onClick={() => selectionToNotebook(selectionShown)}>
+                Add to notebook
+              </button>
+            </>
           )}
-          {selectionCite &&
-            (() => {
-              const locator = pageLocator(
-                selection.segments.map((segment) => segment.page),
-                { labels: pageLabels, pageRange: paper.page_range, pageCount: paper.page_count },
-              );
-              return (
-                <div className={`selectionCiteWrap ${selection.anchor.y > window.innerHeight - 280 ? "above" : ""}`}>
-                  <SelectionCite
-                    paper={paper}
-                    quote={selection.text}
-                    locator={locator}
-                    printed={locator.printed}
-                    onChangeStyle={() => {
-                      setSelection(null);
-                      setCiteOpen(true);
-                    }}
-                    onDone={() => setSelectionCite(false)}
-                  />
-                </div>
-              );
-            })()}
+          {/* One list at a time: this one takes the place of the ways to cite. */}
+          <span role="presentation" onClickCapture={() => setSelectionCite(false)}>
+            <Menu
+              label="More for this text"
+              buttonClassName="iconButton small"
+              button={<More />}
+              title="More"
+              align="end"
+              items={[
+                ...(roomy
+                  ? []
+                  : [
+                      { label: "Copy or cite", hint: CITE_HINT, onSelect: () => setSelectionCite(true) },
+                      { label: "Add to notebook", hint: notebookHint, onSelect: () => selectionToNotebook(selectionShown) },
+                    ]),
+                {
+                  label: "Ask in chat",
+                  hint: "Attach it to a question of your own",
+                  onSelect: () => {
+                    setAttached({ text: selectionShown.text, page: selectionShown.segments[0].page });
+                    setSelection(null);
+                    openAsk("ask");
+                    setPanelOpen(true);
+                  },
+                },
+                ...(repositories.length > 0
+                  ? [
+                      {
+                        label: "Find in code",
+                        hint: "The parts of the paper’s code that share words with this",
+                        onSelect: () => {
+                          setCodeSearch(selectionShown.text.slice(0, 8000));
+                          setSelection(null);
+                          setTab("overview");
+                          setPanelOpen(true);
+                        },
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          </span>
+        </div>
+      )}
+      {selectionShown && selectionLocator && selectionCite && (
+        <div
+          className={`selectionCiteWrap ${selectionShown.anchor.y > window.innerHeight - 280 ? "above" : ""}`}
+          style={at(selectionShown.anchor)}
+          onMouseUp={(event) => event.stopPropagation()}
+        >
+          <SelectionCite
+            paper={paper}
+            quote={selectionShown.text}
+            locator={selectionLocator}
+            printed={selectionLocator.printed}
+            onChangeStyle={() => {
+              setSelection(null);
+              setCiteOpen(true);
+            }}
+            onDone={() => setSelectionCite(false)}
+          />
         </div>
       )}
 
