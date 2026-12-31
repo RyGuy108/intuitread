@@ -14,6 +14,7 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.db.models import User
 from app.db.session import create_engine, create_session_factory
+from app.services.mailboxes import plain_email
 from app.services.plans import PLANS, change_plan, month_of, start_trial
 
 
@@ -22,7 +23,7 @@ async def main(email: str, plan: str) -> int:
     async with create_session_factory(engine)() as session:
         now = datetime.now(UTC)
         user = await session.scalar(
-            select(User).where(User.email == email.strip().lower()).with_for_update()
+            select(User).where(User.email == plain_email(email)).with_for_update()
         )
         if user is not None:
             if plan != "trial":

@@ -20,7 +20,7 @@ from app.domain.letters import plain_letters
 from app.services.cross_paper import surname
 from app.services.evidence_validator import page_bodies
 from app.services.library_search import sentence_spans
-from app.services.pdf_text import extract_pdf
+from app.services.pdf_text import extract_pdf, without_long_runs
 from app.services.review_export import cite_key
 
 # What a Word file may unpack to. A thesis is a few megabytes of XML.
@@ -56,7 +56,8 @@ def read_draft(name: str, data: bytes) -> str:
             text = data.decode("utf-8-sig")
         except UnicodeDecodeError:
             text = data.decode("cp1252", errors="replace")
-    text = re.sub(r"\n{3,}", "\n\n", text.replace("\r\n", "\n").replace("\r", "\n")).strip()
+    text = without_long_runs(text.replace("\r\n", "\n").replace("\r", "\n"))
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
     if not text:
         raise UnreadableDraftError(f"{name} has no text to read. It may be a scan")
     return text
@@ -74,10 +75,16 @@ def _word_text(data: bytes) -> str:
                 raise UnreadableDraftError("this Word file is too large")
             with archive.open("word/document.xml") as document:
                 xml = document.read(MAX_XML_BYTES + 1)
-        if len(xml) > MAX_XML_BYTES or b"<!DOCTYPE" in xml[:2000]:
+        if len(xml) > MAX_XML_BYTES or b"<!DOCTYPE" in xml or b"\x00" in xml[:100]:
             raise UnreadableDraftError("this Word file can't be read")
         root = ElementTree.fromstring(xml)
-    except (KeyError, zipfile.BadZipFile, ElementTree.ParseError, RuntimeError) as error:
+    except (
+        KeyError,
+        zipfile.BadZipFile,
+        ElementTree.ParseError,
+        RuntimeError,
+        ValueError,
+    ) as error:
         raise UnreadableDraftError("this is not a Word file (.docx) that can be read") from error
     paragraphs: list[str] = []
 
@@ -97,7 +104,10 @@ def _word_text(data: bytes) -> str:
                 # Deleted text and field codes have tags of their own, so they stay out.
                 walk(child, into)
 
-    walk(root, [])
+    try:
+        walk(root, [])
+    except RecursionError as error:
+        raise UnreadableDraftError("this Word file can't be read") from error
     return "\n\n".join(text for text in paragraphs if text)
 
 
@@ -295,18 +305,20 @@ def _numbered(listed: str) -> dict[int, str]:
 
 # Citations ---------------------------------------------------------------------------------------
 
-_TEX_CITE = re.compile(r"\\(?!nocite)[A-Za-z]*cite[A-Za-z]*\*?(?:\[[^\]]*\]){0,2}\{([^}]+)\}")
+_TEX_CITE = re.compile(
+    r"\\(?!nocite)[A-Za-z]{0,20}cite[A-Za-z]{0,20}\*?(?:\[[^\]]{0,500}\]){0,2}\{([^{}]+)\}"
+)
 _MD_CITE = re.compile(r"(?:^|(?<=[\s\[(;,-]))@([A-Za-z][\w:.\-]*\w)")
 # LaTeX's "alpha" style: [VSP+17], from the authors' initials and the year.
 _ALPHA = r"[A-Z][A-Za-z]{0,4}\+?\d{2}[a-z]?"
 _ALPHAS = re.compile(rf"\[({_ALPHA}(?:\s*[,;]\s*{_ALPHA})*)\]")
 _ALPHA_ENTRY = re.compile(rf"(?m)^[ \t]*\[({_ALPHA})\]")
 _NUMBERS = re.compile(r"\[(\d{1,3}(?:\s*[,;\u2013-]\s*\d{1,3})*)\]")
-_PARTICLE = r"(?:(?:van|von|de|der|den|del|della|di|da|dos|du|la|le|el|al|ter|ten)\s+)*"
-_NAME = rf"{_PARTICLE}[^\W\d_a-z][\w'\u2019\-]+"
+_PARTICLE = r"(?:(?:van|von|de|der|den|del|della|di|da|dos|du|la|le|el|al|ter|ten)\s+){0,4}"
+_NAME = rf"{_PARTICLE}[^\W\d_a-z][\w'\u2019\-]{{1,40}}"
 _AUTHOR_YEAR = re.compile(
     rf"(?P<first>{_NAME})"
-    rf"(?P<more>(?:,\s*{_NAME})*,?\s+(?:and|&)\s+(?P<last>{_NAME})|,?\s+et\s+al\.?)?"
+    rf"(?P<more>(?:,\s*{_NAME}){{0,15}},?\s+(?:and|&)\s+(?P<last>{_NAME})|,?\s+et\s+al\.?)?"
     r"(?:'s|\u2019s)?(?P<gap>,?\s*[(\[]?\s*)(?P<year>(?:19|20)\d{2})[a-z]?\b"
 )
 
@@ -479,7 +491,7 @@ def _short(entry: str) -> str:
 
 
 def take_apart(text: str, library: Sequence[Record]) -> Draft:
-    text = text.replace("\r\n", "\n")
+    text = without_long_runs(text.replace("\r\n", "\n"))
     if "\\begin{document}" in text or _TEX_CITE.search(text) or "\\section" in text:
         text = _COMMENT.sub("", text)
         before, begins, after = text.partition("\\begin{document}")

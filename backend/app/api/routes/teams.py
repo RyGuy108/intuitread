@@ -29,6 +29,7 @@ from app.db.models import (
 )
 from app.services import teams
 from app.services.accounts import AccountError, TooManyTriesError
+from app.services.mailboxes import plain_email
 from app.services.mailer import Mailer, join_link, team_invite_mail
 from app.services.plans import papers_used, this_month
 from app.services.teams import ArxivCopyError, Found, NotSharedError, SharedNote
@@ -370,7 +371,7 @@ async def invite_member(
 ) -> SentInviteOut:
     await member_of(session, team_id, owner=True)
     team = await session.get_one(Team, team_id)
-    email = payload.email.strip().lower()
+    email = plain_email(payload.email)
     people = await session.scalar(select(func.count()).where(TeamMember.team_id == team_id))
     waiting = await session.scalar(select(func.count()).where(Invite.team_id == team_id))
     if (people or 0) + (waiting or 0) >= MAX_MEMBERS:

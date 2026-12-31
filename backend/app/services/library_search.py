@@ -33,10 +33,12 @@ _SENTENCE_END = re.compile(r"[.?!][\"'\u201d\u2019)\]]*\s+(?=[\"'\u201c\u2018(\[
 _ABBREVIATION = re.compile(
     r"(?:\b(?i:e\.g|i\.e|et al|cf|vs|figs?|eqs?|secs?|tab|refs?|no|resp|approx|dr|st)|\b[A-Z])$"
 )
-_REFERENCES = re.compile(r"(?im)^\s*(?:\d+\.?\s+)?(?:references|bibliography|literature cited)\s*$")
+_REFERENCES = re.compile(
+    r"(?im)^[ \t]*(?:\d+\.?\s+)?(?:references|bibliography|literature cited)[^\S\n]*$"
+)
 _AFTER_REFERENCES = re.compile(
     # "A. Proofs" starts an appendix, "A. Vaswani, N. Shazeer" is one more reference.
-    r"(?m)^\s*(?:(?i:appendix|appendices|supplementary|supplemental)\b"
+    r"(?m)^[ \t]*(?:(?i:appendix|appendices|supplementary|supplemental)\b"
     r"|[A-H]\.?\s+[A-Z][a-z]+\b(?!,|\.|\s+and\s+[A-Z]\b))"
 )
 
@@ -437,7 +439,9 @@ def definition(term: str) -> re.Pattern[str]:
 
 def _abbreviation(term: str) -> re.Pattern[str]:
     """A term beside its abbreviation, whichever of the two was searched for."""
-    return re.compile(rf"{term}\s+\(([a-z][\w\-]{{1,9}})\)|(?:\w+[\s\-]+){{2,6}}\(({term})\)")
+    return re.compile(
+        rf"{term}\s+\(([a-z][\w\-]{{1,9}})\)|(?<!\w)(?:\w+[\s\-]+){{2,6}}\(({term})\)"
+    )
 
 
 def reference_list(shown: str, continued: bool) -> tuple[int | None, int | None]:

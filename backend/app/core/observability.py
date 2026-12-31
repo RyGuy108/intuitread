@@ -8,6 +8,7 @@ from uuid import uuid4
 from prometheus_client import Counter, Histogram
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+_REQUEST_ID = re.compile(rb"[\w.\-]{1,128}")
 _ID_SEGMENT = re.compile(r"/[0-9a-f]{32}(?=/|$)")
 
 REQUEST_COUNT = Counter(
@@ -55,7 +56,8 @@ class RequestObservabilityMiddleware:
             return
 
         headers = dict(scope.get("headers", []))
-        request_id = headers.get(b"x-request-id", str(uuid4()).encode()).decode()[:128]
+        given = headers.get(b"x-request-id", b"")
+        request_id = given.decode() if _REQUEST_ID.fullmatch(given) else str(uuid4())
         method = scope.get("method", "UNKNOWN")
         # Collapse ids so metric labels stay bounded.
         path = _ID_SEGMENT.sub("/{id}", scope.get("path", "unknown"))
@@ -68,6 +70,9 @@ class RequestObservabilityMiddleware:
                 status_code = message["status"]
                 response_headers = list(message.get("headers", []))
                 response_headers.append((b"x-request-id", request_id.encode()))
+                # What one person is shown is never kept by a cache that others are served from.
+                if not any(name.lower() == b"cache-control" for name, _ in response_headers):
+                    response_headers.append((b"cache-control", b"private, no-cache"))
                 message["headers"] = response_headers
             await send(message)
 
