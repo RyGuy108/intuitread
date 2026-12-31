@@ -5,6 +5,9 @@ The model is shown the library with a number for everything in it, and answers w
 changes by those numbers, so it can't touch anything that is not there. The app makes them at once,
 says what it did in its own words and not the model's, and keeps what is needed to undo them.
 What it deletes is kept for a while, so that this can be undone too.
+
+No chat reaches this for now. It was taken out of the app on Dec 30, 2026, and may come back:
+reverting the commit that added this note connects it again.
 """
 
 import re

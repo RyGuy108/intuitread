@@ -203,7 +203,7 @@ what stops them.
 
 On a hosted copy one person can store 5 GB of papers, about 2,500 of the usual size. Past that they
 are asked to delete some. PDFs they passed on to a team count for them too, and so do papers the
-assistant deleted, until their 30 days for Undo are over. Whatever anyone has left, nobody can add
+AI assistant deleted before it was taken out of the app, until their 30 days for Undo are over. Whatever anyone has left, nobody can add
 papers once the disk has less than 2 GB free, so that the database can go on. Change the limit in
 `.env` with `STORAGE_PER_PERSON_GB`, then `prod up -d`. Only PDFs are counted, not text such as notes.
 
