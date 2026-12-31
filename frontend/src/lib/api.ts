@@ -594,6 +594,30 @@ export interface ZoteroImportResult {
   notes_failed: string[];
 }
 
+/** Obsidian or Notion, where the reader's notes are kept up to date once it is connected. */
+export interface Connection {
+  app: "obsidian" | "notion";
+  /** Whether it can be connected in this copy of IntuitRead, by this person. */
+  available: boolean;
+  connected: boolean;
+  /** Of the vault or workspace. */
+  name: string;
+  /** The page in Notion. */
+  url: string | null;
+  notes: number;
+  /** Changes that stayed out because the reader had changed the same part there. */
+  left: number;
+  /** Notes that the reader deleted there. */
+  gone: number;
+  problem: string | null;
+  synced_at: string | null;
+  syncing: boolean;
+  /** Vaults found on this computer. */
+  vaults: Array<{ name: string; path: string }>;
+  /** The folder of another vault can be typed. */
+  any_folder: boolean;
+}
+
 export interface MarginNote {
   id: string;
   paper_id: string;
@@ -1508,6 +1532,12 @@ export const client = {
     collection_name?: string;
     limit: number;
   }) => request<ZoteroImportResult>("/import/zotero", json("POST", body)),
+  connections: () => request<Connection[]>("/connections"),
+  connectObsidian: (vault: string) => request<Connection[]>("/connections/obsidian", json("PUT", { vault })),
+  connectNotion: (token: string) => request<Connection[]>("/connections/notion", json("PUT", { token })),
+  syncConnections: () => request<Connection[]>("/connections/sync", { method: "POST" }),
+  bringBackNotes: (app: Connection["app"]) => request<Connection[]>(`/connections/${app}/bring-back`, { method: "POST" }),
+  disconnect: (app: Connection["app"]) => request<Connection[]>(`/connections/${app}`, { method: "DELETE" }),
   importLink: (link: string, folder_id: string | null, options: AddOptions = {}) =>
     request<AddedPaper>("/papers/import", json("POST", { link, folder_id, ...options })),
   updatePaper: (

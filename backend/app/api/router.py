@@ -8,6 +8,7 @@ from app.api.routes import (
     assistant,
     citations,
     concepts,
+    connections,
     cross_paper,
     discover,
     duplicates,
@@ -60,7 +61,10 @@ for part in (
     team_lists,
     teams,
 ):
-    api_router.include_router(part.router, dependencies=[Depends(require_viewer)])
+    api_router.include_router(
+        part.router, dependencies=[Depends(require_viewer), Depends(connections.note_changes)]
+    )
+api_router.include_router(connections.router, dependencies=[Depends(require_viewer)])
 api_router.include_router(
     ai_model.router, dependencies=[Depends(require_viewer), Depends(only_for_its_owner)]
 )

@@ -50,12 +50,16 @@ services:
       SIGN_UPS: ${SIGN_UPS:-open}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      # Where the vault is mounted below, and what it is called on this computer.
+      OBSIDIAN_VAULT_DIR: /vault
+      OBSIDIAN_VAULT: ${OBSIDIAN_VAULT:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
       - "${LISTEN_ON:-127.0.0.1}:${API_PORT:-8000}:8000"
     volumes:
       - pdf_storage:/data/pdfs
+      - ${OBSIDIAN_VAULT:-no_vault}:/vault
     depends_on:
       database:
         condition: service_healthy
@@ -79,3 +83,5 @@ services:
 volumes:
   postgres_data:
   pdf_storage:
+  # Stands in for an Obsidian vault while OBSIDIAN_VAULT is not set. Stays empty.
+  no_vault:

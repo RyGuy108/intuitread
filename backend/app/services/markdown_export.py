@@ -1,6 +1,7 @@
 import json
 import re
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from urllib.parse import quote as percent_encode
 
 from app.db.models import Highlight, MarginNote, Paper, WebLink
@@ -12,6 +13,15 @@ _LINKED_QUOTE = 300
 # "<s>", "[[1]]", "x_i_" and the like.
 _FORMATTING = re.compile(r"[\\`*$<|]|\[(?=\[)|(?<!\w)_|_(?!\w)|~(?=~)|=(?==)|%(?=%)|(?<!\S)#(?=\S)")
 _STARTS_BLOCK = re.compile(r"^(?:[-+>]|#+(?=\s)|\d+(?=[.)]\s))")
+
+
+@dataclass(frozen=True)
+class NoteItem:
+    """A part of a paper's note that is added, changed and removed as one."""
+
+    # Stays the same when the words change: "summary", or "highlight:<id>".
+    key: str
+    markdown: str
 
 
 def paper_markdown(
@@ -28,29 +38,46 @@ def paper_markdown(
     ``links`` rewrites the [[links]] in the reader's own notes. With ``app_url``, page numbers link
     to their passage in IntuitRead. The details are YAML front matter, or a list under the title
     for an app that does not read that."""
-    lines = _front_matter(paper) if front_matter else []
-    lines += [f"# {' '.join(paper.title.split())}", ""]
-    if not front_matter:
-        lines += _details(paper, app_url)
+    items = paper_items(
+        paper, highlights, margin_notes, links, app_url=app_url, front_matter=front_matter
+    )
+    return "\n\n".join(item.markdown for item in items) + "\n"
+
+
+def paper_items(
+    paper: Paper,
+    highlights: Sequence[Highlight],
+    margin_notes: Sequence[MarginNote],
+    links: Callable[[str], str],
+    *,
+    app_url: str | None = None,
+    front_matter: bool = True,
+) -> list[NoteItem]:
+    """The parts of ``paper_markdown``, in order. None of them is empty."""
+    title = NoteItem("title", f"# {' '.join(paper.title.split())}")
+    details = "\n".join(_front_matter(paper) if front_matter else _details(paper, app_url))
+    items = [NoteItem("details", details)] if details else []
+    items.insert(1 if front_matter else 0, title)
     if paper.saved_note.strip():
-        lines += ["## Why I saved it", "", links(paper.saved_note.strip()), ""]
+        items.append(NoteItem("why", f"## Why I saved it\n\n{links(paper.saved_note.strip())}"))
     if paper.summary.strip():
-        lines += ["## Summary", "", links(paper.summary.strip()), ""]
+        items.append(NoteItem("summary", f"## Summary\n\n{links(paper.summary.strip())}"))
     if highlights:
-        lines += ["## Highlights", ""]
+        items.append(NoteItem("highlights", "## Highlights"))
         for highlight in sorted(highlights, key=lambda h: (h.page_number, h.created_at)):
             text = " ".join(highlight.quote.split())
             page = _page(paper, highlight.page_number, app_url, text)
-            lines.append(f"> {as_written(text)} ({page})")
+            written = f"> {as_written(text)} ({page})"
             if highlight.note.strip():
-                lines += ["", links(highlight.note.strip())]
-            lines.append("")
+                written += f"\n\n{links(highlight.note.strip())}"
+            items.append(NoteItem(f"highlight:{highlight.id}", written))
     if margin_notes:
-        lines += ["## Margin notes", ""]
+        items.append(NoteItem("margin_notes", "## Margin notes"))
         for note in sorted(margin_notes, key=lambda n: (n.page_number, n.y)):
             page = _page(paper, note.page_number, app_url)
-            lines += [f"**{page}.** {links(note.text.strip())}", ""]
-    return "\n".join(lines).rstrip() + "\n"
+            written = f"**{page}.** {links(note.text.strip())}".rstrip()
+            items.append(NoteItem(f"margin_note:{note.id}", written))
+    return items
 
 
 def websites_markdown(
@@ -111,7 +138,7 @@ def _front_matter(paper: Paper) -> list[str]:
         if value in (None, [], ""):
             continue
         lines.append(f"{key}: {json.dumps(value, ensure_ascii=False)}")
-    return [*lines, "tags: [paper]", "---", ""]
+    return [*lines, "tags: [paper]", "---"]
 
 
 def _details(paper: Paper, app_url: str | None) -> list[str]:
@@ -123,7 +150,7 @@ def _details(paper: Paper, app_url: str | None) -> list[str]:
         "arXiv": _link(paper.arxiv_id, "https://arxiv.org/abs/"),
         "IntuitRead": f"[Open the paper]({paper_url(app_url, paper.id)})" if app_url else "",
     }
-    return [*(f"- **{name}:** {value}" for name, value in details.items() if value), ""]
+    return [f"- **{name}:** {value}" for name, value in details.items() if value]
 
 
 def _link(identifier: str | None, site: str) -> str:

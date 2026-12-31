@@ -4462,6 +4462,81 @@ code.citeValue {
   color: var(--fg-muted);
 }
 
+/* Obsidian and Notion */
+.connectDialog {
+  width: min(520px, 100%);
+}
+.connectDialog section {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.connectDialog h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.connectHead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.connectHead span {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.connectDialog p {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.connectRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.connectRow input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.connectRow + .hint {
+  margin: 8px 0 0;
+}
+.connectVaults {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.connectVaults li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.connectVaults div {
+  flex: 1;
+  min-width: 0;
+}
+.connectVaults small {
+  display: block;
+  overflow: hidden;
+  font-size: 11.5px;
+  color: var(--fg-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.navProblem {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--danger-text);
+}
+
 /* AI model settings */
 .modelDialog:focus {
   outline: none;
