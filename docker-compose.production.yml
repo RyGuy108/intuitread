@@ -10,8 +10,9 @@ services:
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN in .env}
     ports:
-      - "80:80"
-      - "443:443"
+      # Every address of the server, unless this names one, with a colon after it.
+      - "${WEB_ADDRESS:-}80:80"
+      - "${WEB_ADDRESS:-}443:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - certificates:/data

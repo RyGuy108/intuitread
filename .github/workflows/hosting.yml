@@ -23,6 +23,9 @@ jobs:
     timeout-minutes: 20
     env:
       BRANCH: ${{ github.head_ref }}
+      # Some of GitHub's machines have a program of their own on 127.0.0.2:443, which is in the way of
+      # taking the port on every address.
+      WEB_ADDRESS: "127.0.0.1:"
     defaults:
       run:
         shell: bash
@@ -30,7 +33,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install
         run: |
-          printf 'localhost\nci@example.org\n\n' | sudo --preserve-env=BRANCH bash scripts/install.sh | tee install.txt
+          printf 'localhost\nci@example.org\n\n' | sudo --preserve-env=BRANCH,WEB_ADDRESS bash scripts/install.sh | tee install.txt
           grep -o 'https://localhost/join#.*' install.txt | cut -d'#' -f2 > token.txt
       - name: Make an account and add a paper
         run: |
@@ -45,10 +48,10 @@ jobs:
           test "$(curl -sk -o /dev/null -w '%{http_code}' "$api/papers")" = 401
           if curl -s --max-time 3 http://localhost:8000/api/v1/health; then exit 1; fi
       - name: Update
-        run: sudo --preserve-env=BRANCH bash scripts/install.sh
+        run: sudo --preserve-env=BRANCH,WEB_ADDRESS bash scripts/install.sh
       - name: Back up, start over empty, and restore
         run: |
-          prod() { sudo docker compose -f /opt/intuitread/docker-compose.production.yml "$@"; }
+          prod() { sudo --preserve-env=WEB_ADDRESS docker compose -f /opt/intuitread/docker-compose.production.yml "$@"; }
           sudo /opt/intuitread/scripts/backup.sh "$PWD/backups"
           sudo chown -R "$USER" backups
           cd backups/*
