@@ -103,6 +103,11 @@ _UNITS = frozenset(
         "mol kg mg mL \u03bcm \u00b5m",
     )
 )
+# No real page has a word or a gap this long. Patterns that look for the end of either take a time
+# that grows with the square of its length.
+_LONGEST_RUN = 1_000
+_LONG_WORD = re.compile(rf"\w{{{_LONGEST_RUN}}}(?=\w)")
+_LONG_GAP = re.compile(rf"(\s{{{_LONGEST_RUN}}})\s+")
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\ufffe\uffff]")
 
 
@@ -179,6 +184,11 @@ def find_dois(details: str, first_page: str) -> tuple[str, ...]:
     return tuple([*labelled, *bare][:3])
 
 
+def without_long_runs(text: str) -> str:
+    """The text with endless words and gaps cut short, so that searching it stays quick."""
+    return _LONG_WORD.sub(r"\g<0> ", _LONG_GAP.sub(r"\1", text))
+
+
 def clean_pages(pages: Sequence[str]) -> list[str]:
     """Mend words split over two lines, and drop arXiv's margin stamp and control characters."""
 
@@ -197,6 +207,7 @@ def clean_pages(pages: Sequence[str]) -> list[str]:
             keep = bool(hyphen_follows) or left[-1].isdigit() or right[0].isdigit()
         return f"{left}{'-' if keep else ''}{right}{hyphen_follows}"
 
+    pages = [without_long_runs(page) for page in pages]
     cleaned: list[str] = []
     for index, page in enumerate(pages):
         text = _ARXIV_STAMP.sub("", page, count=1).rstrip("\n") if index == 0 else page

@@ -330,4 +330,16 @@ describe("safeReferenceHtml", () => {
       "A. <i>Nature</i> x",
     );
   });
+
+  it("lets no tag through that is not closed, or that markers of our own would make", () => {
+    const tag = /<(?!\/?(?:i|b|em|strong|sup|sub)>)/;
+    expect(safeReferenceHtml("<img src=x onerror=y <i>x</i>")).not.toMatch(tag);
+    expect(safeReferenceHtml("\u0001img src=x onerror=y\u0002")).not.toMatch(tag);
+  });
+
+  it("keeps a title's characters from becoming markup", async () => {
+    const paper = { ...deepLearning, title: "\u0001img src=x onerror=y\u0002 <img src=x onerror=y <i>x</i>" };
+    const { html } = await (await loadFormatter()).reference(paper, "apa");
+    expect(html).not.toMatch(/<(?!\/?(?:i|b|em|strong|sup|sub)>)/);
+  });
 });

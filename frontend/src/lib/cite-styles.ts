@@ -154,9 +154,9 @@ async function fetchXml(id: string): Promise<string> {
 
 /** What a .csl file says about itself. */
 export function readStyle(xml: string): { title: string; numeric: boolean; parent: string | null; complete: boolean } | null {
-  if (!/<style\b[^>]*\bxmlns=["']http:\/\/purl\.org\/net\/xbiblio\/csl["']/.test(xml)) return null;
-  const title = /<title\b[^>]*>([\s\S]*?)<\/title>/.exec(xml)?.[1] ?? "";
-  const link = /<link\b[^>]*\brel=["']independent-parent["'][^>]*>/.exec(xml)?.[0];
+  if (!/<style\b[^>]{0,2000}\bxmlns=["']http:\/\/purl\.org\/net\/xbiblio\/csl["']/.test(xml)) return null;
+  const title = /<title\b[^>]{0,500}>([\s\S]{0,1000}?)<\/title>/.exec(xml)?.[1] ?? "";
+  const link = /<link\b[^>]{0,500}\brel=["']independent-parent["'][^>]{0,500}>/.exec(xml)?.[0];
   return {
     title: title
       .replace(/&lt;/g, "<")
