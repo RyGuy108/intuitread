@@ -132,8 +132,8 @@ export function NotebookEditor({ id, ...rest }: EditorProps) {
             {rest.goneLabel ?? "Choose another"}
           </button>
         ) : (
-          <Link className="button" href="/?view=notebooks">
-            Back to your notebooks
+          <Link className="button" href="/">
+            Back to the library
           </Link>
         )}
       </div>
@@ -874,7 +874,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
     forgetWriting(id);
     if (onDeleted) onDeleted();
     else if (onGone) onGone();
-    else router.push("/?view=notebooks");
+    else router.push(notebook.folder_id ? `/?folder=${notebook.folder_id}` : "/");
   }
 
   return (

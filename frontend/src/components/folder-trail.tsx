@@ -18,7 +18,7 @@ const UNFILED: Level = { name: "Unfiled", href: "/?view=unfiled" };
 const NO_PLACES: PaperInTeam[] = [];
 
 /** Where a paper is kept: the path to its folder, and one for each team folder it is in. */
-export function pathsOf(folders: Folder[], folderId: string | null, places: PaperInTeam[], loose = UNFILED): Level[][] {
+export function pathsOf(folders: Folder[], folderId: string | null, places: PaperInTeam[]): Level[][] {
   const own = folderPath(folders, folderId).map((folder) => ({ name: folder.name, href: `/?folder=${folder.id}` }));
   const paths: Level[][] = [
     ...(own.length ? [own] : []),
@@ -28,7 +28,7 @@ export function pathsOf(folders: Folder[], folderId: string | null, places: Pape
       return [{ name: place.team_name, href, team: true }, { name: place.folder_name, href }];
     }),
   ];
-  return folderId || paths.length ? paths : [[loose]];
+  return folderId || paths.length ? paths : [[UNFILED]];
 }
 
 /** The path bar over a paper's title or in a notebook's bar, as in the Finder. The levels in the middle give way first. */
@@ -49,12 +49,11 @@ export function PathBar({ path }: { path: Level[] }) {
   );
 }
 
-/** `loose` is where something in no folder is found. */
-export function FolderTrail({ folderId, places = NO_PLACES, loose }: { folderId: string | null; places?: PaperInTeam[]; loose?: Level }) {
+export function FolderTrail({ folderId, places = NO_PLACES }: { folderId: string | null; places?: PaperInTeam[] }) {
   const folders = useFolders(folderId);
   return (
     <nav className="folderTrail" aria-label="Folder">
-      {pathsOf(folders, folderId, places, loose).map((path, index) => (
+      {pathsOf(folders, folderId, places).map((path, index) => (
         <PathBar key={index} path={path} />
       ))}
     </nav>

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { openFeedback } from "@/lib/feedback";
 import { forgetHandedDraft, handedDraft } from "@/lib/notebook-draft";
-import { notebooks } from "@/lib/notebook-store";
+import { changeNotebook, notebooks, startNotebook } from "@/lib/notebook-store";
 import { useRouter, useSearchParams } from "next/navigation";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -66,6 +66,7 @@ import { DuplicatePapers } from "./duplicate-papers";
 import { LibraryCode } from "./library-code";
 import { OftenCitedPapers } from "./often-cited";
 import { FeatureLink } from "./feature-link";
+import { FolderNotebooks, NOTEBOOK_DRAG, notebooksIn } from "./folder-notebooks";
 import { InsidePapers, useInsideSearch } from "./inside-papers";
 import { ThemePicker } from "./theme-picker";
 import { InlineInput } from "./inline-controls";
@@ -90,7 +91,6 @@ const TeamReviewDetail = laterComponent(() => import("./team-lists").then((code)
 const TeamPopups = laterComponent(() => import("./team-dialogs").then((code) => code.TeamPopups));
 const DraftCheckDetail = laterComponent(() => import("./draft-check").then((code) => code.DraftCheckDetail));
 const DraftChecksHome = laterComponent(() => import("./draft-check").then((code) => code.DraftChecksHome));
-const NotebooksHome = laterComponent(() => import("./notebooks-home").then((code) => code.NotebooksHome));
 const ReviewDetail = laterComponent(() => import("./literature-review").then((code) => code.ReviewDetail));
 const ReviewsHome = laterComponent(() => import("./literature-review").then((code) => code.ReviewsHome));
 const ZoteroImport = laterComponent(() => import("./zotero-import").then((code) => code.ZoteroImport));
@@ -136,7 +136,6 @@ export type View =
   | { kind: "reviews" }
   | { kind: "review"; id: string }
   | { kind: "drafts" }
-  | { kind: "notebooks" }
   | { kind: "draft"; id: string; claim?: number };
 
 function viewFromParams(params: URLSearchParams): View {
@@ -152,7 +151,6 @@ function viewFromParams(params: URLSearchParams): View {
   if (draft) return { kind: "draft", id: draft, claim: Number(params.get("claim")) || undefined };
   const view = params.get("view");
   if (view === "drafts") return { kind: "drafts" };
-  if (view === "notebooks") return { kind: "notebooks" };
   if (view === "reviews") return { kind: "reviews" };
   if (view === "unfiled") return { kind: "unfiled" };
   if (view === "websites") return { kind: "websites" };
@@ -168,7 +166,6 @@ function viewToQuery(view: View): string {
   if (view.kind === "reviews") return "?view=reviews";
   if (view.kind === "review") return `?review=${view.id}`;
   if (view.kind === "drafts") return "?view=drafts";
-  if (view.kind === "notebooks") return "?view=notebooks";
   if (view.kind === "draft") return `?draft=${view.id}`;
   return "";
 }
@@ -313,6 +310,8 @@ export function Library() {
       client.folders(),
       client.papers(),
       client.webLinks(),
+      // All at once, so that the list doesn't move when they come.
+      notebooks.refresh().catch(() => undefined),
     ]);
     // Mostly nothing changed since they were last read, and then nothing is drawn again.
     setFolders((now) => keepSame(now, folderList));
@@ -483,6 +482,13 @@ export function Library() {
   // All papers lists websites only when a search finds them; they have a page of their own.
   const linksHere = view.kind === "all" && !query.trim() ? [] : visibleLinks;
 
+  // Like websites, notebooks have no reading status.
+  const notebooksHere = useMemo(() => {
+    if (statusFilter || !writing) return [];
+    return notebooksIn(writing, view.kind === "folder" ? [view.id, ...descendants(folders, view.id)] : view.kind === "unfiled" ? [null] : null, query);
+  }, [writing, folders, view, statusFilter, query]);
+  const showsNotebooks = loaded && !!writing && !folderGone && !statusFilter && (query.trim() ? notebooksHere.length > 0 : papers.length > 0 || writing.length > 0);
+
   const showsPapers = view.kind === "all" || view.kind === "unfiled" || view.kind === "folder";
   const visibleIds = useMemo(() => visible.map((p) => p.id), [visible]);
   const listScope = JSON.stringify([viewToQuery(view), query, statusFilter]);
@@ -566,6 +572,16 @@ export function Library() {
     runForEach(ids, `Moving ${paperCount(ids.length)}…`, "moved", (id) =>
       client.updatePaper(id, folderId ? { folder_id: folderId } : { move_to_root: true }),
     );
+
+  const newNotebook = () => void run("Starting a notebook…", async () => router.push(`/notebooks/${(await startNotebook("", targetFolder)).id}`));
+  const moveNotebook = (id: string, folderId: string | null) =>
+    void run("Moving…", async () => changeNotebook(await client.updateNotebook(id, { folder_id: folderId })));
+
+  /** What can be dropped on a folder, or on Unfiled. */
+  const filedIn = (folderId: string | null): Drops => ({
+    [PAPER_DRAG]: (ids) => void movePapers(ids, folderId),
+    [NOTEBOOK_DRAG]: ([id]) => moveNotebook(id, folderId),
+  });
 
   const newFolder = (parent: string | null = null, paperIds: string[] = []) => setCreatingFolder({ parent, paperIds });
 
@@ -719,7 +735,7 @@ export function Library() {
           <NavButton
             active={view.kind === "unfiled"}
             onClick={() => go({ kind: "unfiled" })}
-            onDropPapers={(ids) => void movePapers(ids, null)}
+            takes={filedIn(null)}
             icon={<Tray />}
             label="Unfiled"
             count={known ? papers.filter((p) => !p.folder_id).length : undefined}
@@ -752,15 +768,6 @@ export function Library() {
         </div>
         <ul className="navList" aria-labelledby="write-heading">
           <NavButton
-            active={view.kind === "notebooks"}
-            onClick={() => go({ kind: "notebooks" })}
-            icon={<NotebookIcon />}
-            label="Notebooks"
-            hint="Write beside your notes"
-            count={writing?.length || undefined}
-            tour="notebooks"
-          />
-          <NavButton
             active={view.kind === "drafts" || view.kind === "draft"}
             onClick={() => {
               setDraftAgain(null);
@@ -790,7 +797,7 @@ export function Library() {
           // Clicking the open folder again closes it, back to All papers.
           onSelect={(id) => go(view.kind === "folder" && view.id === id ? { kind: "all" } : { kind: "folder", id })}
           onNewSubfolder={newFolder}
-          onDropPapers={(ids, folderId) => void movePapers(ids, folderId)}
+          takesIn={filedIn}
         />
         {loaded && !loadFailed && !folders.length && <p className="sidebarHint">No folders yet. Make one to keep the papers on a topic together.</p>}
         {(account?.user || account?.available) && (
@@ -990,11 +997,6 @@ export function Library() {
         </section>
       )}
 
-      {view.kind === "notebooks" && (
-        <section className="libraryMain">
-          <NotebooksHome />
-        </section>
-      )}
       {view.kind === "drafts" && (
         <section className="libraryMain">
           <DraftChecksHome
@@ -1117,7 +1119,7 @@ export function Library() {
                   "divider",
                   {
                     label: "Delete folder",
-                    hint: "Its papers and websites move up a level",
+                    hint: "Its papers, notebooks and websites move up a level",
                     danger: true,
                     onSelect: () =>
                       void run("Deleting folder…", async () => {
@@ -1176,7 +1178,7 @@ export function Library() {
             {view.kind !== "folder" && <PastChanges onUndone={reload} />}
             <span data-tour="add-paper">
               <Menu
-                label="Add a paper or website"
+                label="Add a paper, website or notebook"
                 buttonClassName="button primary"
                 align="end"
                 button={
@@ -1212,6 +1214,12 @@ export function Library() {
                     hint: "A blog post, course or other page on the topic",
                     icon: <GlobeIcon />,
                     onSelect: () => addWebsite(),
+                  },
+                  {
+                    label: "New notebook",
+                    hint: "To write in, with your notes beside you",
+                    icon: <NotebookIcon />,
+                    onSelect: newNotebook,
                   },
                 ]}
               />
@@ -1483,6 +1491,18 @@ export function Library() {
             />
           </div>
 
+          {showsNotebooks && (
+            <FolderNotebooks
+              key={viewToQuery(view)}
+              list={notebooksHere}
+              folderId={view.kind === "folder" ? view.id : null}
+              folderName={folderName}
+              searching={!!query.trim()}
+              onNew={newNotebook}
+              onError={setError}
+            />
+          )}
+
           {!loaded ? (
             <p className="emptyState small" role="status">
               Loading your library…
@@ -1525,7 +1545,7 @@ export function Library() {
                   onClick={openReviews}
                 />
               </div>
-            ) : query && (insideCount > 0 || inside.error || linksHere.length > 0) ? null : (
+            ) : query && (insideCount > 0 || inside.error || linksHere.length > 0 || notebooksHere.length > 0) ? null : (
               <p className="emptyState small" role="status">
                 {query
                   ? inside.current || query.trim().length < 2
@@ -1533,11 +1553,11 @@ export function Library() {
                     : "Searching inside your papers…"
                   : statusFilter
                     ? `No papers marked ${READING_STATUS[statusFilter].toLowerCase()} here.`
-                    : linksHere.length
-                      ? "No papers here yet, only websites."
-                      : folderGone
-                        ? "This folder is no longer there. Its papers are under All papers."
-                        : "This folder is empty. Drag papers onto it in the sidebar, or add papers while it is open."}
+                    : folderGone
+                      ? "This folder is no longer there. Its papers are under All papers."
+                      : view.kind === "unfiled"
+                        ? "Every paper is in a folder."
+                        : "No papers here yet. Drag some onto the folder in the sidebar, or add them while it is open."}
               </p>
             )
           ) : (
@@ -1662,7 +1682,7 @@ export function Library() {
 function NavButton({
   active,
   onClick,
-  onDropPapers,
+  takes,
   icon,
   label,
   hint,
@@ -1671,7 +1691,7 @@ function NavButton({
 }: {
   active: boolean;
   onClick: () => void;
-  onDropPapers?: (ids: string[]) => void;
+  takes?: Drops;
   icon: React.ReactNode;
   label: string;
   /** A second line saying what it is for. */
@@ -1680,7 +1700,7 @@ function NavButton({
   /** The first-time guide points at it by this name. */
   tour?: string;
 }) {
-  const drop = usePaperDrop(onDropPapers);
+  const drop = useDrop(takes);
   return (
     <li data-tour={tour}>
       <button className={`${active ? "active" : ""} ${hint ? "hinted" : ""} ${drop.over ? "dropTarget" : ""}`} aria-current={active ? "page" : undefined} onClick={onClick} {...drop.handlers}>
@@ -1722,22 +1742,25 @@ function startPaperDrag(event: React.DragEvent, ids: string[], papers: PaperSumm
   setTimeout(() => label.remove(), 0);
 }
 
-/** Papers dropped on a folder, which stands out while they are over it. */
-function usePaperDrop(onDrop?: (ids: string[]) => void) {
+/** What is done with what is dropped, by the kind that it was dragged as. */
+type Drops = Record<string, (ids: string[]) => void>;
+/** A folder that papers and notebooks are dropped on. It stands out while they are over it. */
+function useDrop(takes?: Drops) {
   const [over, setOver] = useState(false);
-  const handlers = onDrop && {
+  const kindOf = (event: React.DragEvent) => Object.keys(takes ?? {}).find((kind) => event.dataTransfer.types.includes(kind));
+  const handlers = takes && {
     onDragOver: (event: React.DragEvent) => {
-      if (!event.dataTransfer.types.includes(PAPER_DRAG)) return;
+      if (!kindOf(event)) return;
       event.preventDefault();
       setOver(true);
     },
     onDragLeave: () => setOver(false),
     onDrop: (event: React.DragEvent) => {
-      const ids = event.dataTransfer.getData(PAPER_DRAG).split("\n").filter(Boolean);
+      const kind = kindOf(event);
       setOver(false);
-      if (!ids.length) return;
+      if (!kind) return;
       event.preventDefault(); // Firefox would follow the title's link
-      onDrop(ids);
+      takes[kind](event.dataTransfer.getData(kind).split("\n"));
     },
   };
   return { over, handlers };
@@ -1903,7 +1926,7 @@ interface FolderTreeProps {
   selected: string | null;
   onSelect: (id: string) => void;
   onNewSubfolder: (id: string) => void;
-  onDropPapers: (paperIds: string[], folderId: string) => void;
+  takesIn: (folderId: string) => Drops;
 }
 
 function FolderTree({ parentId, ...tree }: FolderTreeProps & { parentId: string | null }) {
@@ -1920,7 +1943,7 @@ function FolderTree({ parentId, ...tree }: FolderTreeProps & { parentId: string 
 
 function FolderBranch({ folder, ...tree }: FolderTreeProps & { folder: Folder }) {
   const open = tree.selected === folder.id;
-  const drop = usePaperDrop((ids) => tree.onDropPapers(ids, folder.id));
+  const drop = useDrop(tree.takesIn(folder.id));
   return (
     <li className="folderRow">
       <button
