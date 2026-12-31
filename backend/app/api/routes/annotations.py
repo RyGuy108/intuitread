@@ -46,6 +46,7 @@ async def create_highlight(
         quote=payload.quote,
         note=payload.note,
         color=payload.color,
+        tags=payload.tags,
     )
     session.add(highlight)
     await session.commit()
@@ -63,6 +64,8 @@ async def update_highlight(
         highlight.note = payload.note
     if payload.color is not None:
         highlight.color = payload.color
+    if payload.tags is not None:
+        highlight.tags = payload.tags
     await session.commit()
     await session.refresh(highlight)
     return highlight
@@ -100,7 +103,11 @@ async def create_margin_note(
     paper = await load_paper(session, paper_id)
     _check_page(payload.page_number, paper.page_count)
     note = MarginNote(
-        paper_id=paper_id, page_number=payload.page_number, y=payload.y, text=payload.text
+        paper_id=paper_id,
+        page_number=payload.page_number,
+        y=payload.y,
+        text=payload.text,
+        tags=payload.tags,
     )
     session.add(note)
     await session.commit()
@@ -118,6 +125,8 @@ async def update_margin_note(
         note.text = payload.text
     if payload.y is not None:
         note.y = payload.y
+    if payload.tags is not None:
+        note.tags = payload.tags
     await session.commit()
     await session.refresh(note)
     return note

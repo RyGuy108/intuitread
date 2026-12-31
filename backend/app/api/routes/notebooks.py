@@ -1,0 +1,371 @@
+"""Notebooks the reader writes in, the notes from all their papers to write with, and the sources
+from outside the library that they cite. No AI is used here."""
+
+import json
+import logging
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, HTTPException, Response, status
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.exc import IntegrityError
+
+from app.api.deps import ImporterDep, SessionDep, WebPagesDep
+from app.api.details import correct_details, find_details
+from app.api.schemas import (
+    NotebookContent,
+    NotebookCreate,
+    NotebookOut,
+    NotebookSummaryOut,
+    NotebookUpdate,
+    OutsideSourceCreate,
+    OutsideSourceFields,
+    OutsideSourceOut,
+    PinsOut,
+    ReaderNoteOut,
+    SourceDetailsOut,
+    SourceLookupIn,
+)
+from app.db.models import Folder, Highlight, MarginNote, Notebook, NotebookPin, OutsideSource
+from app.services.link_parser import LinkKind, UnsupportedLinkError, parse_link
+from app.services.notebooks import excerpt_of, plain_text
+from app.services.pdf_fetcher import PdfDownloadError
+from app.services.web_page import InvalidWebAddressError, WebPageReader, web_address
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(tags=["notebooks"])
+
+# A long thesis chapter is about 100,000 characters; with its passages, well under this.
+MAX_CONTENT = 3_000_000
+MAX_NOTEBOOKS = 500
+MAX_SOURCES = 5_000
+EMPTY = {"type": "doc", "content": [{"type": "paragraph"}]}
+
+
+@router.get("/notes", response_model=list[ReaderNoteOut])
+async def list_notes(session: SessionDep) -> list[ReaderNoteOut]:
+    """Every highlight and margin note in the library, newest first."""
+    # Only the columns that are listed: the places on the page are most of a highlight.
+    highlights = await session.execute(
+        select(
+            Highlight.id,
+            Highlight.paper_id,
+            Highlight.page_number,
+            Highlight.quote,
+            Highlight.note,
+            Highlight.color,
+            Highlight.tags,
+            Highlight.created_at,
+            Highlight.updated_at,
+        )
+    )
+    margins = await session.scalars(select(MarginNote))
+    notes = [
+        ReaderNoteOut(
+            id=row.id,
+            kind="highlight",
+            paper_id=row.paper_id,
+            page_number=row.page_number,
+            quote=row.quote,
+            text=row.note,
+            color=row.color,
+            tags=row.tags,
+            created_at=row.created_at,
+            updated_at=row.updated_at,
+        )
+        for row in highlights
+    ]
+    notes += [
+        ReaderNoteOut(
+            id=note.id,
+            kind="margin",
+            paper_id=note.paper_id,
+            page_number=note.page_number,
+            quote="",
+            text=note.text,
+            color=None,
+            tags=note.tags,
+            created_at=note.created_at,
+            updated_at=note.updated_at,
+        )
+        for note in margins
+    ]
+    return sorted(notes, key=lambda note: (note.created_at, note.id), reverse=True)
+
+
+@router.get("/notebooks", response_model=list[NotebookSummaryOut])
+async def list_notebooks(session: SessionDep) -> list[NotebookSummaryOut]:
+    columns = [getattr(Notebook, name) for name in NotebookSummaryOut.model_fields]
+    rows = await session.execute(select(*columns).order_by(Notebook.updated_at.desc()))
+    return [NotebookSummaryOut.model_validate(row) for row in rows]
+
+
+@router.post("/notebooks", response_model=NotebookOut, status_code=status.HTTP_201_CREATED)
+async def create_notebook(payload: NotebookCreate, session: SessionDep) -> Notebook:
+    await _check_room(session)
+    await _check_folder(session, payload.folder_id)
+    notebook = Notebook(title=payload.title, folder_id=payload.folder_id, content=EMPTY)
+    session.add(notebook)
+    await session.commit()
+    return notebook
+
+
+@router.get("/notebooks/{notebook_id}", response_model=NotebookOut)
+async def get_notebook(notebook_id: str, session: SessionDep) -> Notebook:
+    return await _load(session, notebook_id)
+
+
+@router.patch("/notebooks/{notebook_id}", response_model=NotebookSummaryOut)
+async def update_notebook(
+    notebook_id: str, payload: NotebookUpdate, session: SessionDep
+) -> Notebook:
+    notebook = await _load(session, notebook_id)
+    if payload.title is not None:
+        notebook.title = payload.title
+    if "folder_id" in payload.model_fields_set:
+        await _check_folder(session, payload.folder_id)
+        notebook.folder_id = payload.folder_id
+    if payload.pin_question is not None:
+        notebook.pin_question = payload.pin_question
+    await session.commit()
+    return notebook
+
+
+@router.put("/notebooks/{notebook_id}/content", response_model=NotebookSummaryOut)
+async def save_content(notebook_id: str, payload: NotebookContent, session: SessionDep) -> Notebook:
+    """Save what was written over ``revision``. When the notebook was changed elsewhere since,
+    nothing is saved and the answer is 409."""
+    if payload.content.get("type") != "doc":
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "This is not a notebook.")
+    if len(json.dumps(payload.content)) > MAX_CONTENT:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            "This notebook is too long to save. Continue in a new one.",
+        )
+    await _load(session, notebook_id)
+    text = plain_text(payload.content)
+    # In one statement, so that of two windows saving at once only one can win.
+    saved = await session.scalar(
+        update(Notebook)
+        .where(Notebook.id == notebook_id, Notebook.revision == payload.revision)
+        .values(
+            content=payload.content,
+            excerpt=excerpt_of(text),
+            words=sum(any(c.isalnum() for c in word) for word in text.split()),
+            revision=payload.revision + 1,
+            updated_at=datetime.now(UTC),
+        )
+        .returning(Notebook.id)
+        .execution_options(synchronize_session=False)
+    )
+    if saved is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This notebook was changed in another window."
+        )
+    await session.commit()
+    return await _load(session, notebook_id)
+
+
+@router.post(
+    "/notebooks/{notebook_id}/duplicate",
+    response_model=NotebookSummaryOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def duplicate_notebook(notebook_id: str, session: SessionDep) -> Notebook:
+    await _check_room(session)
+    original = await _load(session, notebook_id)
+    copy = Notebook(
+        title=f"{original.title or 'Untitled notebook'} (copy)"[:300],
+        folder_id=original.folder_id,
+        pin_question=original.pin_question,
+        content=original.content,
+        excerpt=original.excerpt,
+        words=original.words,
+    )
+    session.add(copy)
+    await session.flush()
+    for note_id in (await _pins(session, original.id)).note_ids:
+        session.add(NotebookPin(notebook_id=copy.id, note_id=note_id))
+    await session.commit()
+    return copy
+
+
+@router.get("/notebooks/{notebook_id}/pins", response_model=PinsOut)
+async def list_pins(notebook_id: str, session: SessionDep) -> PinsOut:
+    await _load(session, notebook_id)
+    return await _pins(session, notebook_id)
+
+
+@router.put("/notebooks/{notebook_id}/pins/{note_id}", response_model=PinsOut)
+async def pin_note(notebook_id: str, note_id: str, session: SessionDep) -> PinsOut:
+    await _load(session, notebook_id)
+    if (
+        await session.get(Highlight, note_id) is None
+        and await session.get(MarginNote, note_id) is None
+    ):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "note not found")
+    if await session.get(NotebookPin, (notebook_id, note_id)) is None:
+        session.add(NotebookPin(notebook_id=notebook_id, note_id=note_id))
+        try:
+            await session.commit()
+        except IntegrityError:  # pinned in another window just now
+            await session.rollback()
+    return await _pins(session, notebook_id)
+
+
+@router.delete("/notebooks/{notebook_id}/pins/{note_id}", response_model=PinsOut)
+async def unpin_note(notebook_id: str, note_id: str, session: SessionDep) -> PinsOut:
+    await _load(session, notebook_id)
+    pin = await session.get(NotebookPin, (notebook_id, note_id))
+    if pin is not None:
+        await session.delete(pin)
+        await session.commit()
+    return await _pins(session, notebook_id)
+
+
+@router.delete("/notebooks/{notebook_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_notebook(notebook_id: str, session: SessionDep) -> Response:
+    await session.delete(await _load(session, notebook_id))
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/outside-sources", response_model=list[OutsideSourceOut])
+async def list_sources(session: SessionDep) -> list[OutsideSource]:
+    query = select(OutsideSource).order_by(OutsideSource.created_at.desc())
+    return list((await session.scalars(query)).all())
+
+
+@router.post(
+    "/outside-sources", response_model=OutsideSourceOut, status_code=status.HTTP_201_CREATED
+)
+async def add_source(payload: OutsideSourceCreate, session: SessionDep) -> OutsideSource:
+    count = await session.scalar(select(func.count()).select_from(OutsideSource))
+    if (count or 0) >= MAX_SOURCES:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "You have as many outside sources as can be kept."
+        )
+    source = OutsideSource(title=payload.title, authors=[])
+    _set(source, payload)
+    session.add(source)
+    await session.commit()
+    return source
+
+
+@router.post("/outside-sources/lookup", response_model=SourceDetailsOut)
+async def look_up_source(
+    payload: SourceLookupIn, importer: ImporterDep, pages: WebPagesDep
+) -> SourceDetailsOut:
+    """The details of a web page, or of the DOI, arXiv ID or title given. Nothing is saved."""
+    address = _web_page(payload.query)
+    if address is None:
+        found = await find_details(importer, payload.query, None)
+        return SourceDetailsOut(**found.model_dump())
+    return await _page_details(pages, address)
+
+
+@router.patch("/outside-sources/{source_id}", response_model=OutsideSourceOut)
+async def update_source(
+    source_id: str, payload: OutsideSourceFields, session: SessionDep
+) -> OutsideSource:
+    source = await _load_source(session, source_id)
+    _set(source, payload)
+    await session.commit()
+    return source
+
+
+@router.delete("/outside-sources/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_source(source_id: str, session: SessionDep) -> Response:
+    await session.delete(await _load_source(session, source_id))
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def _set(source: OutsideSource, payload: OutsideSourceFields) -> None:
+    correct_details(source, payload)
+    if "source_url" in payload.model_fields_set:
+        source.source_url = payload.source_url or None
+
+
+def _web_page(query: str) -> str | None:
+    """The address asked for, unless it leads to a record that says more, or is no address."""
+    try:
+        parsed = parse_link(query)
+    except UnsupportedLinkError:
+        parsed = None
+    if parsed is not None and parsed.kind is not LinkKind.PDF_URL:
+        return None
+    if " " in query:
+        return None
+    try:
+        return web_address(query)
+    except InvalidWebAddressError:
+        return None
+
+
+async def _page_details(pages: WebPageReader, address: str) -> SourceDetailsOut:
+    try:
+        page = await pages.read(address)
+    except PdfDownloadError as error:
+        logger.info("source.read_failed", extra={"reason": str(error)})
+        page = None
+    return SourceDetailsOut(
+        title=(page.title if page else None) or "",
+        authors=page.authors if page else [],
+        year=page.year if page else None,
+        venue=page.site if page else None,
+        doi=None,
+        arxiv_id=None,
+        published_url=None,
+        volume=None,
+        issue=None,
+        page_range=None,
+        publisher=None,
+        entry_type="webpage",
+        source=None,
+        source_url=address,
+    )
+
+
+async def _pins(session: SessionDep, notebook_id: str) -> PinsOut:
+    query = (
+        select(NotebookPin.note_id)
+        .where(
+            NotebookPin.notebook_id == notebook_id,
+            or_(
+                NotebookPin.note_id.in_(select(Highlight.id)),
+                NotebookPin.note_id.in_(select(MarginNote.id)),
+            ),
+        )
+        .order_by(NotebookPin.created_at.desc(), NotebookPin.note_id)
+    )
+    return PinsOut(note_ids=list(await session.scalars(query)))
+
+
+async def _load(session: SessionDep, notebook_id: str) -> Notebook:
+    notebook = await session.get(Notebook, notebook_id, populate_existing=True)
+    if notebook is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "notebook not found")
+    return notebook
+
+
+async def _load_source(session: SessionDep, source_id: str) -> OutsideSource:
+    source = await session.get(OutsideSource, source_id)
+    if source is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "source not found")
+    return source
+
+
+async def _check_folder(session: SessionDep, folder_id: str | None) -> None:
+    if folder_id and await session.get(Folder, folder_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
+
+
+async def _check_room(session: SessionDep) -> None:
+    count = await session.scalar(select(func.count()).select_from(Notebook))
+    if (count or 0) >= MAX_NOTEBOOKS:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"You have {MAX_NOTEBOOKS} notebooks, which is as many as can be kept. "
+            "Delete one to make room.",
+        )

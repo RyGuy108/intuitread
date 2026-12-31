@@ -52,6 +52,8 @@ class WebPage:
     site: str | None = None
     description: str = ""
     papers: list[LinkedPaper] = field(default_factory=list)
+    authors: list[str] = field(default_factory=list)
+    year: int | None = None
 
 
 class WebPageReader:
@@ -124,7 +126,26 @@ def read_page(url: str, final_url: str, data: bytes) -> WebPage:
         site=_short(meta.get("og:site_name", ""), 120) or None,
         description=_short(meta.get("og:description") or meta.get("description") or "", 500),
         papers=papers[:MAX_PAPERS],
+        authors=_authors(meta),
+        year=_year(meta),
     )
+
+
+def _authors(meta: dict[str, str]) -> list[str]:
+    """Who the page says wrote it. Some sites give the address of a profile, which is no name."""
+    for name in ("citation_author", "author", "article:author", "dc.creator"):
+        value = _short(meta.get(name, ""), 200)
+        if value and "://" not in value and not value.startswith("@"):
+            names = re.split(r"\s*;\s*|\s+(?:and|&)\s+", re.sub(r"(?i)^by\s+", "", value))
+            return [name for name in names if name]
+    return []
+
+
+def _year(meta: dict[str, str]) -> int | None:
+    for name in ("article:published_time", "citation_publication_date", "date", "dc.date"):
+        if match := re.search(r"\b(?:1[5-9]|20)\d{2}\b", meta.get(name, "")):
+            return int(match.group())
+    return None
 
 
 def _decode(data: bytes) -> str:

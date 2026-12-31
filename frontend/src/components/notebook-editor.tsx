@@ -1,0 +1,961 @@
+"use client";
+
+import { Placeholder } from "@tiptap/extensions";
+import { TextSelection } from "@tiptap/pm/state";
+import { EditorContent, useEditor, useEditorState, type Editor, type JSONContent } from "@tiptap/react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { client, type Notebook, type NotebookSummary } from "@/lib/api";
+import { useCitePrefs } from "@/lib/cite-prefs";
+import { folderPath } from "@/lib/folder-path";
+import { citationsIn, citedSignature, formatCitations, NO_CITATIONS, workKey, type FormattedCitations } from "@/lib/notebook-citations";
+import { noteClip, readClip, receiveClips, workOf, type Clip } from "@/lib/notebook-clips";
+import { handDraft } from "@/lib/notebook-draft";
+import { insertClip, writingAt } from "@/lib/notebook-edit";
+import { drawFigure } from "@/lib/notebook-figures";
+import { figureKey, toHtml, toMarkdown, type NotebookExport } from "@/lib/notebook-export";
+import { NOTHING_WRITTEN, type Writing } from "@/lib/notebook-notes";
+import { forgetPlace, keepPlace, readPlace, scrollPlace, scrollToPlace, type NotebookPlace } from "@/lib/notebook-place";
+import { countWords, eachNode, notebookSchema, usedNotes, type FigureAttrs } from "@/lib/notebook-schema";
+import { forgetWriting, lastSave, NotebookSaver, unsavedWriting, type SaveStatus } from "@/lib/notebook-saver";
+import { changeNotebook, folders as folderStore, libraryPapers, notebooks, outsideSources, setCurrentNotebook, usePins, useWorks } from "@/lib/notebook-store";
+import { folderQuestion } from "@/lib/research-topic";
+import { fileName, saveFile } from "@/lib/save-file";
+import { useFormatter, useCopy, StyleSelect } from "./cite-tools";
+import { Dialog } from "./dialog";
+import { Copy, Download, FolderIcon, LinkIcon, ListIcon, More, NumbersIcon, QuoteIcon, Search, TableIcon, Trash } from "./icons";
+import { laterComponent } from "@/lib/later";
+import { Menu, type MenuItem } from "./menu";
+import { CiteMenu } from "./notebook-cite-menu";
+import { CitationWithView, FigureWithView, NotebookProvider, PassageWithView, type Place } from "./notebook-nodes";
+import { NotesPanel, type NotesTab } from "./notebook-notes";
+import { ReferencesPanel } from "./notebook-references";
+import { OutsideSourceDialog } from "./outside-source";
+import { ResearchQuestion } from "./research-question";
+
+const EquationBuilder = laterComponent(() => import("./equation-builder").then((code) => code.EquationBuilder));
+
+/** Writing is still for this long before the notes that go with it are looked up. */
+const PAUSE_MS = 1200;
+
+export type NotebookPart = "write" | "notes" | "references";
+
+interface Loaded {
+  notebook: Notebook;
+  /** What to open with: what is saved, or what was written here since. */
+  content: JSONContent;
+  /** Writing from this browser that a newer version on the server does not have. */
+  apart: JSONContent | null;
+  /** The writing on screen has not been saved yet. */
+  unsaved: boolean;
+}
+
+/** A notebook, loaded anew for each id. */
+export function NotebookEditor({ id, ...rest }: EditorProps) {
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [asked, setAsked] = useState(0);
+  useEffect(() => {
+    let stopped = false;
+    void (async () => {
+      try {
+        // Written on another page a moment ago, it may still be on its way.
+        await lastSave(id).catch(() => undefined);
+        const notebook = await client.notebook(id);
+        if (stopped) return;
+        const saved = notebook.content as JSONContent;
+        const draft = unsavedWriting(id);
+        const differs = !!draft && JSON.stringify(draft.content) !== JSON.stringify(saved);
+        if (!differs) forgetWriting(id);
+        const mine = differs && draft.revision === notebook.revision;
+        setCurrentNotebook(id);
+        setLoaded({ notebook, content: mine ? draft.content : saved, apart: differs && !mine ? draft.content : null, unsaved: mine });
+      } catch (caught) {
+        if (!stopped) setError((caught as Error).message);
+      }
+    })();
+    return () => {
+      stopped = true;
+    };
+  }, [id, asked]);
+  if (error) {
+    return (
+      <div className="nbProblem">
+        <p className="error" role="alert">
+          {error === "notebook not found" ? "This notebook was deleted, or it isn’t yours." : error}
+        </p>
+        {rest.onGone ? (
+          <button type="button" className="button" onClick={rest.onGone}>
+            Choose another
+          </button>
+        ) : (
+          <Link className="button" href="/?view=notebooks">
+            Back to your notebooks
+          </Link>
+        )}
+      </div>
+    );
+  }
+  if (!loaded) {
+    return (
+      <p className="hint nbProblem" role="status">
+        <span className="spinner" aria-hidden /> Opening your notebook…
+      </p>
+    );
+  }
+  return (
+    <LoadedNotebook
+      key={`${id}-${asked}`}
+      loaded={loaded}
+      {...rest}
+      onReload={() => {
+        setLoaded(null);
+        setAsked((count) => count + 1);
+      }}
+    />
+  );
+}
+
+interface EditorProps {
+  id: string;
+  /** Alone on a page with the notes beside it, or in a panel beside a paper, one part at a time. */
+  layout: "page" | "pane";
+  onOpen: (place: Place) => void;
+  /** Above everything: the way back, or the choice of notebook. */
+  lead: React.ReactNode;
+  /** After the notebook is deleted, or was not found. */
+  onGone?: () => void;
+  /** The folder of the paper beside it, whose question the reader shows already. */
+  readingFolder?: string | null;
+}
+
+function LoadedNotebook({ loaded, layout, onOpen, lead, onGone, readingFolder, onReload }: Omit<EditorProps, "id"> & { loaded: Loaded; onReload: () => void }) {
+  const router = useRouter();
+  const { id } = loaded.notebook;
+  const [notebook, setNotebook] = useState<NotebookSummary>(loaded.notebook);
+  const [title, setTitle] = useState(loaded.notebook.title);
+  const [status, setStatus] = useState<SaveStatus>("saved");
+  const [words, setWords] = useState(() => countWords(loaded.content));
+  const [apart, setApart] = useState(loaded.apart);
+  const [error, setError] = useState<string | null>(null);
+  // Everything opens as it was left in this browser.
+  const [left] = useState(() => readPlace(id));
+  const [part, setPart] = useState<NotebookPart>(left.part ?? "write");
+  const [side, setSide] = useState<"notes" | "references">(left.side ?? "notes");
+  const [tab, setTab] = useState<NotesTab>(left.tab ?? "all");
+  useEffect(() => keepPlace(id, layout === "pane" ? { part, tab } : { side, tab }), [id, layout, part, side, tab]);
+  const [asked, setAsked] = useState<string | null>(null);
+  const [writing, setWriting] = useState<Omit<Writing, "question">>(NOTHING_WRITTEN);
+  const [used, setUsed] = useState(() => usedNotes(loaded.content));
+  const [math, setMath] = useState<{ latex: string; at: number | null; block: boolean } | null>(null);
+  const [linking, setLinking] = useState(false);
+  const [source, setSource] = useState<{ query: string; at: { from: number; to: number } } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; text: string } | null>(null);
+  const [ending, setEnding] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const works = useWorks();
+  const papers = libraryPapers.use();
+  const folders = folderStore.use();
+  const pins = usePins(id);
+  const prefs = useCitePrefs();
+  const { format, error: styleError } = useFormatter(prefs.style);
+  const report = useCallback((caught: unknown) => setError((caught as Error).message), []);
+
+  const [saver] = useState(
+    () =>
+      new NotebookSaver(id, loaded.notebook.revision, (now, saved) => {
+        setStatus(now);
+        if (saved !== undefined) setWords(saved);
+      }),
+  );
+
+  const paperList = useRef(papers ?? []);
+  useEffect(() => {
+    paperList.current = papers ?? [];
+  }, [papers]);
+
+  const pause = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [sig, setSig] = useState(() => ({ text: citedSignature(loaded.content), doc: loaded.content }));
+  const read = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const editorRef = useRef<Editor | null>(null);
+  const placed = useRef(false);
+  const scroller = useRef<HTMLDivElement>(null);
+  /** The scroll to go back to, until the writing is on screen to do so. */
+  const scrollTo = useRef<NotebookPlace["scroll"] | null>(left.scroll);
+  const placing = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const keepNow = useCallback(() => {
+    if (placing.current) clearTimeout(placing.current);
+    placing.current = null;
+    const now = editorRef.current;
+    if (!now || now.isDestroyed) return;
+    const { from, to } = now.state.selection;
+    const scroll = scroller.current && !scrollTo.current && scrollPlace(scroller.current);
+    keepPlace(id, { ...(placed.current ? { selection: { from, to } } : {}), ...(scroll ? { scroll } : {}) });
+  }, [id]);
+  const keepSoon = useCallback(() => {
+    placing.current ??= setTimeout(keepNow, 300);
+  }, [keepNow]);
+  const editor = useEditor({
+    immediatelyRender: false,
+    shouldRerenderOnTransaction: false,
+    extensions: [
+      ...notebookSchema({
+        citation: CitationWithView,
+        passage: PassageWithView,
+        figure: FigureWithView,
+        onMath: (latex, at, block) => setMath({ latex, at, block }),
+      }),
+      Placeholder.configure({ placeholder: "Write here. Type @ to cite a paper, or drag in a note." }),
+    ],
+    content: loaded.content,
+    editorProps: {
+      attributes: { class: "nbWriting", "aria-label": "Notebook", role: "textbox", "aria-multiline": "true", spellcheck: "true" },
+      handleDrop: (view, event, _slice, moved) => {
+        const clip = moved ? null : readClip(event.dataTransfer);
+        const at = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos;
+        if (!clip || !editorRef.current) return false;
+        event.preventDefault();
+        insertClip(editorRef.current, clip, paperList.current, at);
+        return true;
+      },
+      handlePaste: (_view, event) => {
+        const clip = readClip(event.clipboardData);
+        if (!clip || !editorRef.current) return false;
+        insertClip(editorRef.current, clip, paperList.current);
+        return true;
+      },
+      handleDOMEvents: {
+        contextmenu: (view, event) => {
+          const { from, to } = view.state.selection;
+          const text = view.state.doc.textBetween(from, to, " ", " ").trim();
+          const at = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos ?? -1;
+          // The browser's own menu has the spelling: it stays for a single word, and with Shift.
+          if (event.shiftKey || !/\S\s+\S/.test(text) || at < from || at > to) return false;
+          event.preventDefault();
+          setMenu({ x: event.clientX, y: event.clientY, text });
+          return true;
+        },
+      },
+    },
+    onFocus: () => void (placed.current = true),
+    onUpdate: ({ editor }) => {
+      saver.change(() => editor.getJSON());
+      if (read.current) clearTimeout(read.current);
+      read.current = setTimeout(() => {
+        const doc = editor.getJSON();
+        setUsed(usedNotes(doc));
+        setWords(countWords(doc));
+        const text = citedSignature(doc);
+        setSig((now) => (now.text === text ? now : { text, doc }));
+      }, 150);
+    },
+    onTransaction: ({ editor, transaction }) => {
+      if (!transaction.docChanged && !transaction.selectionSet) return;
+      keepSoon();
+      if (pause.current) clearTimeout(pause.current);
+      pause.current = setTimeout(() => !editor.isDestroyed && setWriting(writingAt(editor)), PAUSE_MS);
+    },
+  });
+  useEffect(() => {
+    editorRef.current = editor;
+    if (!editor || !left.selection || placed.current) return;
+    // The caret goes back without taking the keyboard from the paper beside it.
+    const { doc, tr } = editor.state;
+    const within = (at: number) => doc.resolve(Math.max(0, Math.min(Number(at) || 0, doc.content.size)));
+    editor.view.dispatch(tr.setSelection(TextSelection.between(within(left.selection.from), within(left.selection.to))).setMeta("addToHistory", false));
+    placed.current = true;
+  }, [editor, left]);
+  useEffect(() => {
+    if (!editor) return;
+    const frame = requestAnimationFrame(() => {
+      if (scrollTo.current && scroller.current && scrollToPlace(scroller.current, scrollTo.current)) scrollTo.current = null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [editor, part]);
+
+  // What was written here before and never saved goes to the server now.
+  useEffect(() => {
+    if (editor && loaded.unsaved) saver.change(() => editor.getJSON());
+  }, [editor, loaded.unsaved, saver]);
+
+  useEffect(() => {
+    const onHide = () => {
+      keepNow();
+      saver.keep();
+      void saver.flush();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState !== "hidden") return;
+      keepNow();
+      void saver.flush();
+    };
+    window.addEventListener("pagehide", onHide);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (pause.current) clearTimeout(pause.current);
+      if (read.current) clearTimeout(read.current);
+      if (placing.current) clearTimeout(placing.current);
+    };
+  }, [saver, keepNow]);
+  // The editor is taken down with the page: the writing is read before that.
+  const leave = useRef(() => saver.leave());
+  useEffect(() => {
+    const left = leave.current;
+    return () => left();
+  }, []);
+
+  const rename = useCallback(
+    (next: string) => {
+      const clean = next.trim();
+      if (clean === notebook.title) return;
+      client.updateNotebook(id, { title: clean }).then((saved) => {
+        setNotebook(saved);
+        changeNotebook(saved);
+      }, report);
+    },
+    [id, notebook.title, report],
+  );
+
+  const change = (patch: { folder_id?: string | null; pin_question?: boolean }) =>
+    client.updateNotebook(id, patch).then((saved) => {
+      setNotebook(saved);
+      changeNotebook(saved);
+    }, report);
+
+  const insert = useCallback(
+    (clip: Clip) => {
+      const now = editorRef.current;
+      if (!now) return;
+      setPart("write");
+      // The writing has to be on screen to be scrolled to.
+      requestAnimationFrame(() => {
+        // Before the writer has put the caret anywhere, new things go to the end.
+        if (!placed.current) now.commands.setTextSelection(now.state.doc.content.size);
+        placed.current = true;
+        insertClip(now, clip, paperList.current);
+      });
+    },
+    [],
+  );
+  useEffect(() => (editor ? receiveClips(insert) : undefined), [editor, insert]);
+
+  const cites = useMemo<FormattedCitations>(() => {
+    if (!format) return NO_CITATIONS;
+    try {
+      return formatCitations(citationsIn(sig.doc), works, format, prefs.style);
+    } catch {
+      return NO_CITATIONS; // the plain form shows instead
+    }
+  }, [sig, works, format, prefs.style]);
+  const cited = useMemo(() => new Set(citationsIn(sig.doc).map(workKey)), [sig]);
+  const view = useMemo(() => ({ cites, works, onOpen }), [cites, works, onOpen]);
+  const question = folderQuestion(folders ?? [], notebook.folder_id)?.text ?? "";
+  const about = useMemo(() => ({ ...writing, question }), [writing, question]);
+
+  function related(text: string) {
+    setMenu(null);
+    setAsked(text);
+    setTab("relevant");
+    setSide("notes");
+    setPart("notes");
+  }
+
+  async function exported(pictures: boolean): Promise<NotebookExport> {
+    const doc = editor!.getJSON();
+    const drawn: NotebookExport["pictures"] extends ReadonlyMap<infer K, infer V> ? Map<K, V> : never = new Map();
+    if (pictures) {
+      for (const node of eachNode(doc)) {
+        if (node.type !== "figure") continue;
+        const attrs = node.attrs as FigureAttrs;
+        const picture = await drawFigure(attrs).catch(() => null);
+        if (picture) drawn.set(figureKey(attrs), picture);
+      }
+    }
+    return { title: title.trim(), doc, cites: format ? formatCitations(citationsIn(doc), works, format, prefs.style) : cites, works, pictures: drawn };
+  }
+
+  const [busy, setBusy] = useState<string | null>(null);
+  const [copied, copy] = useCopy();
+  async function download(kind: "word" | "markdown") {
+    setBusy(kind === "word" ? "Making the Word document…" : "Making the file…");
+    try {
+      const what = await exported(kind === "word");
+      const name = title.trim() || "Notebook";
+      if (kind === "markdown") saveFile(fileName(name, "md"), toMarkdown(what), "text/markdown");
+      else {
+        const { toWord } = await import("@/lib/notebook-word");
+        const url = URL.createObjectURL(await toWord(what));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = fileName(name, "docx");
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch (caught) {
+      report(caught);
+    } finally {
+      setBusy(null);
+    }
+  }
+  async function copyAll() {
+    setBusy("Copying…");
+    try {
+      const what = await exported(true);
+      copy("all", toMarkdown(what), toHtml(what));
+    } catch (caught) {
+      report(caught);
+    } finally {
+      setBusy(null);
+    }
+  }
+  async function checkDraft() {
+    const what = await exported(false);
+    await saver.flush();
+    try {
+      handDraft({ title: title.trim(), text: toMarkdown(what), folder_id: notebook.folder_id });
+    } catch {
+      report(new Error("This browser blocks storage, so the draft can’t be handed over. Copy it and paste it under Check a draft."));
+      return;
+    }
+    router.push("/?view=drafts");
+  }
+
+  const items: Array<MenuItem | "divider"> = [
+    { label: "Copy for Google Docs or Word", hint: "With citations, references and figures", icon: <Copy />, onSelect: () => void copyAll() },
+    { label: "Download as Word", icon: <Download />, onSelect: () => void download("word") },
+    { label: "Download as Markdown", icon: <Download />, onSelect: () => void download("markdown") },
+    "divider",
+    { label: "Check it against your papers", hint: "Fills in Check a draft, for you to start", icon: <Search />, onSelect: () => void checkDraft() },
+    "divider",
+    { label: "Move to a folder", icon: <FolderIcon />, onSelect: () => setMoving(true) },
+    ...(notebook.folder_id
+      ? [{ label: "Show the research question", checked: notebook.pin_question, onSelect: () => void change({ pin_question: !notebook.pin_question }) }]
+      : []),
+    {
+      label: "Duplicate",
+      icon: <Copy />,
+      onSelect: () =>
+        void saver
+          .flush()
+          .then(() => client.duplicateNotebook(id))
+          .then((made) => {
+            notebooks.set((all) => [made, ...(all ?? [])]);
+            setCurrentNotebook(made.id);
+            if (layout === "page") router.push(`/notebooks/${made.id}`);
+          })
+          .catch(report),
+    },
+    { label: "Delete notebook", icon: <Trash />, danger: true, onSelect: () => setEnding(true) },
+  ];
+
+  const parts = (
+    <div className="nbParts" role="tablist" aria-label="Notebook">
+      {(
+        [
+          ["write", "Write"],
+          ["notes", "Notes"],
+          ["references", "References"],
+        ] as const
+      ).map(([value, label]) => (
+        <button
+          key={value}
+          type="button"
+          role="tab"
+          aria-selected={part === value}
+          onClick={() => setPart(value)}
+          // A note is carried to the writing over this tab.
+          onDragEnter={() => value === "write" && setPart("write")}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
+  const showsQuestion = notebook.pin_question && notebook.folder_id && !(layout === "pane" && readingFolder === notebook.folder_id);
+  const notesPanel = (
+    <NotesPanel
+      notebookId={id}
+      used={used}
+      pins={pins}
+      tab={tab}
+      onTab={setTab}
+      writing={about}
+      asked={asked}
+      onAsked={setAsked}
+      onInsert={(note, paper) => insert(noteClip(note, workOf(paper as Parameters<typeof workOf>[0])))}
+      onOpen={onOpen}
+      onError={report}
+    />
+  );
+  const referencesPanel = <ReferencesPanel folderId={notebook.folder_id} cited={cited} onInsert={insert} onOpen={onOpen} onError={report} />;
+
+  return (
+    <NotebookProvider value={view}>
+      <div className={`notebook ${layout} part-${part}`}>
+        <header className="nbBar">
+          {lead}
+          <span className="nbStatus" role="status">
+            {copied ? "Copied. Paste it into your document." : (busy ?? SAID[status])}
+          </span>
+          {status === "failed" && (
+            <button type="button" className="textButton" onClick={() => void saver.flush()}>
+              Try now
+            </button>
+          )}
+          <span className="nbWords">{words.toLocaleString("en-US")} words</span>
+          <Menu label="Notebook options" buttonClassName="iconButton" button={<More />} align="end" items={items} />
+        </header>
+        {layout === "pane" && parts}
+        {error && (
+          <p className="error nbError" role="alert">
+            {error}{" "}
+            <button type="button" className="textButton" onClick={() => setError(null)}>
+              Dismiss
+            </button>
+          </p>
+        )}
+        {(status === "changed" || apart) && (
+          <ChangedElsewhere
+            onKeepBoth={async () => {
+              const mine = apart ?? editor!.getJSON();
+              const copyOf = await client.createNotebook(`${title.trim() || "Untitled notebook"} (this browser’s version)`, notebook.folder_id);
+              await client.saveNotebook(copyOf.id, mine, copyOf.revision);
+              void notebooks.refresh().catch(() => undefined);
+              forgetWriting(id);
+              setApart(null);
+              if (!apart) onReload();
+            }}
+            onDrop={() => {
+              forgetWriting(id);
+              setApart(null);
+              if (!apart) onReload();
+            }}
+            onError={report}
+          />
+        )}
+        <div className="nbBody">
+          <div className="nbMain">
+            {editor && <Toolbar editor={editor} onMath={() => setMath({ latex: "", at: null, block: false })} onLink={() => setLinking(true)} onRelated={related} />}
+            <div ref={scroller} className="nbScroll" onScroll={keepSoon} onMouseDown={(event) => event.target === event.currentTarget && editor && setTimeout(() => editor.commands.focus("end"), 0)}>
+              <div className="nbSheet">
+                {showsQuestion && <ResearchQuestion folderId={notebook.folder_id} place="notebook" />}
+                <textarea
+                  className="nbTitle"
+                  aria-label="Notebook title"
+                  placeholder="Untitled notebook"
+                  rows={1}
+                  maxLength={300}
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value.replace(/\n/g, " "))}
+                  onBlur={() => rename(title)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                    event.preventDefault();
+                    if (!editor) return;
+                    editor.commands.setTextSelection(0);
+                    editor.view.focus(); // at once: what is typed next belongs to the writing
+                  }}
+                />
+                <EditorContent editor={editor} />
+                {(!!cites.references.length || styleError) && (
+                  <section className="nbReferences" aria-labelledby={`references-${id}`}>
+                    <header>
+                      <h2 id={`references-${id}`}>References</h2>
+                      <StyleSelect />
+                    </header>
+                    {styleError && <p className="error">{styleError}</p>}
+                    <ol>
+                      {cites.references.map((entry) => (
+                        <li key={entry.key} className={entry.label ? "numbered" : ""}>
+                          {entry.label && <span>{entry.label}</span>}
+                          <span dangerouslySetInnerHTML={{ __html: entry.html }} />
+                        </li>
+                      ))}
+                    </ol>
+                  </section>
+                )}
+              </div>
+            </div>
+          </div>
+          {layout === "page" ? (
+            <aside className="nbSide" aria-label="Notes and references">
+              <div className="nbParts" role="tablist" aria-label="Beside your writing">
+                {(["notes", "references"] as const).map((value) => (
+                  <button key={value} type="button" role="tab" aria-selected={side === value} onClick={() => setSide(value)}>
+                    {value === "notes" ? "Notes" : "References"}
+                  </button>
+                ))}
+              </div>
+              {side === "references" ? referencesPanel : notesPanel}
+            </aside>
+          ) : (
+            part !== "write" && <div className="nbSide">{part === "notes" ? notesPanel : referencesPanel}</div>
+          )}
+        </div>
+      </div>
+      {editor && <CiteMenu editor={editor} onAddSource={(query, at) => setSource({ query, at })} />}
+      {menu && (
+        <SelectionMenu
+          {...menu}
+          onRelated={() => related(menu.text)}
+          onCopy={(cut) => {
+            setMenu(null);
+            editor?.commands.focus();
+            document.execCommand(cut ? "cut" : "copy");
+          }}
+          onClose={() => setMenu(null)}
+        />
+      )}
+      {math && (
+        <EquationBuilder
+          key={`${math.at}`}
+          initial={math.latex}
+          onClose={() => setMath(null)}
+          onInsert={(markdown) => {
+            const block = markdown.startsWith("$$");
+            const node = { type: block ? "blockMath" : "inlineMath", attrs: { latex: markdown.replace(/^\$+\s*|\s*\$+$/g, "") } };
+            const now = editor!;
+            const at = math.at;
+            if (at === null) now.chain().focus().insertContent(node).run();
+            else if (block === math.block) now.chain().focus().insertContentAt({ from: at, to: at + 1 }, node).run();
+            else now.chain().focus().insertContentAt({ from: at, to: at + 1 }, block ? node : { type: "paragraph", content: [node] }).run();
+          }}
+        />
+      )}
+      {linking && editor && <LinkDialog editor={editor} onClose={() => setLinking(false)} />}
+      {source && (
+        <OutsideSourceDialog
+          query={source.query}
+          onClose={() => {
+            setSource(null);
+            editor?.commands.focus();
+          }}
+          onSave={(saved) => {
+            outsideSources.set((all) => [saved, ...(all ?? [])]);
+            editor?.chain().focus().deleteRange(source.at).run();
+            if (editor) insertClip(editor, { type: "citation", sourceId: saved.id, work: workOf(saved) }, [], source.at.from);
+            setSource(null);
+          }}
+        />
+      )}
+      {moving && (
+        <MoveDialog
+          folderId={notebook.folder_id}
+          onClose={() => setMoving(false)}
+          onMove={(folder_id) => {
+            setMoving(false);
+            void change({ folder_id });
+          }}
+        />
+      )}
+      {ending && (
+        <DeleteNotebookDialog
+          notebook={{ ...notebook, title }}
+          onClose={() => setEnding(false)}
+          onDeleted={() => {
+            forgetWriting(id);
+            if (onGone) onGone();
+            else router.push("/?view=notebooks");
+          }}
+        />
+      )}
+    </NotebookProvider>
+  );
+}
+
+const SAID: Record<SaveStatus, string> = {
+  saved: "Saved",
+  unsaved: "Saving…",
+  saving: "Saving…",
+  failed: "Not saved yet. Your writing is kept in this browser.",
+  changed: "Not saved",
+};
+
+function ChangedElsewhere({ onKeepBoth, onDrop, onError }: { onKeepBoth: () => Promise<void>; onDrop: () => void; onError: (caught: unknown) => void }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="nbChanged" role="alert">
+      <p>This notebook was also changed in another window, and what you wrote here isn’t in that version.</p>
+      <button
+        type="button"
+        className="button small primary"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          onKeepBoth().catch(onError).finally(() => setBusy(false));
+        }}
+      >
+        Keep both
+      </button>
+      <button type="button" className="button small" disabled={busy} onClick={onDrop} title="What was only written in this window is lost">
+        Use the other version
+      </button>
+    </div>
+  );
+}
+
+const BLOCKS = [
+  { value: "0", label: "Text" },
+  { value: "1", label: "Heading 1" },
+  { value: "2", label: "Heading 2" },
+  { value: "3", label: "Heading 3" },
+];
+
+function Toolbar({ editor, onMath, onLink, onRelated }: { editor: Editor; onMath: () => void; onLink: () => void; onRelated: (text: string) => void }) {
+  const now = useEditorState({
+    editor,
+    selector: ({ editor }) => ({
+      block: String([1, 2, 3].find((level) => editor.isActive("heading", { level })) ?? 0),
+      bold: editor.isActive("bold"),
+      italic: editor.isActive("italic"),
+      bullets: editor.isActive("bulletList"),
+      numbers: editor.isActive("orderedList"),
+      quote: editor.isActive("blockquote"),
+      link: editor.isActive("link"),
+      table: editor.isActive("table"),
+      selected: !editor.state.selection.empty && /\p{L}{2}/u.test(editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to, " ")),
+    }),
+  });
+  const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+  const keys = mac ? "⌘" : "Ctrl+";
+  const button = (label: string, icon: React.ReactNode, on: boolean | undefined, run: () => void, title = label) => (
+    <button type="button" className={`iconButton small ${on ? "on" : ""}`} aria-label={label} aria-pressed={on} title={title} onMouseDown={(event) => event.preventDefault()} onClick={run}>
+      {icon}
+    </button>
+  );
+  const chain = () => editor.chain().focus();
+  return (
+    <div className="nbToolbar" role="toolbar" aria-label="Formatting">
+      <select
+        aria-label="Paragraph style"
+        value={now.block}
+        onChange={(event) => {
+          const level = Number(event.target.value);
+          if (level) chain().setHeading({ level: level as 1 | 2 | 3 }).run();
+          else chain().setParagraph().run();
+        }}
+      >
+        {BLOCKS.map(({ value, label }) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </select>
+      <span className="barDivider" aria-hidden />
+      {button("Bold", <b>B</b>, now.bold, () => chain().toggleBold().run(), `Bold (${keys}B)`)}
+      {button("Italic", <i>I</i>, now.italic, () => chain().toggleItalic().run(), `Italic (${keys}I)`)}
+      {button("Link", <LinkIcon />, now.link, onLink)}
+      <span className="barDivider" aria-hidden />
+      {button("Bulleted list", <ListIcon />, now.bullets, () => chain().toggleBulletList().run())}
+      {button("Numbered list", <NumbersIcon />, now.numbers, () => chain().toggleOrderedList().run())}
+      {button("Table", <TableIcon />, now.table, () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), "Insert a table")}
+      <button type="button" className="barButton" onMouseDown={(event) => event.preventDefault()} onClick={onMath} title="Insert an equation. You can also type $x^2$.">
+        <span className="nbSigma" aria-hidden>
+          ∑
+        </span>
+        <span>Equation</span>
+      </button>
+      <span className="barDivider" aria-hidden />
+      <button
+        type="button"
+        className="barButton"
+        onMouseDown={(event) => event.preventDefault()}
+        title="Cite a paper, figure or outside source. You can also type @."
+        onClick={() => {
+          const { from, $from } = editor.state.selection;
+          const before = $from.parent.isTextblock ? editor.state.doc.textBetween($from.start(), from, "\n", "\ufffc").at(-1) : undefined;
+          chain().insertContentAt(from, before && !/[\s(]/.test(before) ? " @" : "@").run();
+        }}
+      >
+        <QuoteIcon />
+        <span>Cite</span>
+      </button>
+      <button
+        type="button"
+        className="barButton"
+        disabled={!now.selected}
+        onMouseDown={(event) => event.preventDefault()}
+        title={now.selected ? "Find your notes that go with the selected words" : "Select some words first"}
+        onClick={() => {
+          const { from, to } = editor.state.selection;
+          onRelated(editor.state.doc.textBetween(from, to, " ", " ").trim());
+        }}
+      >
+        <Search />
+        <span>Find related thoughts</span>
+      </button>
+      {now.table && (
+        <Menu
+          label="Table"
+          buttonClassName="barButton"
+          button={<span>Change table</span>}
+          items={[
+            { label: "Add a row below", onSelect: () => chain().addRowAfter().run() },
+            { label: "Add a column to the right", onSelect: () => chain().addColumnAfter().run() },
+            { label: "Delete this row", onSelect: () => chain().deleteRow().run() },
+            { label: "Delete this column", onSelect: () => chain().deleteColumn().run() },
+            { label: "Delete the table", danger: true, onSelect: () => chain().deleteTable().run() },
+          ]}
+        />
+      )}
+    </div>
+  );
+}
+
+/** On a right click on selected words. */
+function SelectionMenu({ x, y, onRelated, onCopy, onClose }: { x: number; y: number; onRelated: () => void; onCopy: (cut: boolean) => void; onClose: () => void }) {
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    root.current?.querySelector("button")?.focus({ preventScroll: true });
+    const onDown = (event: PointerEvent) => !root.current?.contains(event.target as Node) && onClose();
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    window.addEventListener("pointerdown", onDown);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", onClose, true);
+    return () => {
+      window.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onClose, true);
+    };
+  }, [onClose]);
+  return (
+    <div className="menuList nbContextMenu" role="menu" ref={root} style={{ left: Math.min(x, window.innerWidth - 230), top: Math.min(y, window.innerHeight - 130) }}>
+      <button type="button" role="menuitem" className="menuItem" onClick={onRelated}>
+        <Search /> <span className="menuText">Find related thoughts</span>
+      </button>
+      <div className="menuSeparator" role="separator" />
+      <button type="button" role="menuitem" className="menuItem" onClick={() => onCopy(true)}>
+        <Trash /> <span className="menuText">Cut</span>
+      </button>
+      <button type="button" role="menuitem" className="menuItem" onClick={() => onCopy(false)}>
+        <Copy /> <span className="menuText">Copy</span>
+      </button>
+    </div>
+  );
+}
+
+function LinkDialog({ editor, onClose }: { editor: Editor; onClose: () => void }) {
+  const before = (editor.getAttributes("link").href as string | undefined) ?? "";
+  const [address, setAddress] = useState(before);
+  return (
+    <Dialog title="Link" onClose={onClose}>
+      <form
+        className="detailsForm"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const typed = address.trim();
+          const href = /^(https?:\/\/|mailto:)/i.test(typed) ? typed : `https://${typed}`;
+          const chain = editor.chain().focus().extendMarkRange("link");
+          if (!typed) chain.unsetLink().run();
+          else if (editor.state.selection.empty && !before) chain.insertContent({ type: "text", text: typed, marks: [{ type: "link", attrs: { href } }] }).run();
+          else chain.setLink({ href }).run();
+          onClose();
+        }}
+      >
+        <label className="wide">
+          <span>Web address</span>
+          <input autoFocus value={address} onChange={(event) => setAddress(event.target.value)} placeholder="https://…" spellCheck={false} />
+          <small>To cite a website in your reference list, type @ instead.</small>
+        </label>
+        <div className="detailsActions wide">
+          <button type="button" className="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="button primary">
+            {before && !address.trim() ? "Remove the link" : "Save"}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+export function MoveDialog({ folderId, onMove, onClose }: { folderId: string | null; onMove: (folderId: string | null) => void; onClose: () => void }) {
+  const folders = folderStore.use() ?? [];
+  const [chosen, setChosen] = useState(folderId ?? "");
+  const named = folders
+    .map((folder) => ({ id: folder.id, name: folderPath(folders, folder.id).map((each) => each.name).join(" / ") }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return (
+    <Dialog title="Move to a folder" onClose={onClose}>
+      <form
+        className="detailsForm"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onMove(chosen || null);
+        }}
+      >
+        <label className="wide">
+          <span>Folder</span>
+          <select autoFocus value={chosen} onChange={(event) => setChosen(event.target.value)}>
+            <option value="">No folder</option>
+            {named.map(({ id, name }) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+          <small>The notebook then shows the folder’s research question, and its papers come first when you cite.</small>
+        </label>
+        <div className="detailsActions wide">
+          <button type="button" className="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="button primary">
+            Move
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+export function DeleteNotebookDialog({ notebook, onDeleted, onClose }: { notebook: Pick<NotebookSummary, "id" | "title">; onDeleted: () => void; onClose: () => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <Dialog title="Delete this notebook?" onClose={onClose}>
+      <p>
+        “{notebook.title.trim() || "Untitled notebook"}” and everything written in it will be deleted. This can’t be undone. Your papers, highlights and notes stay.
+      </p>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="detailsActions">
+        <button type="button" className="button" onClick={onClose}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="button danger"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            client.deleteNotebook(notebook.id).then(
+              () => {
+                forgetPlace(notebook.id);
+                notebooks.set((all) => (all ?? []).filter((each) => each.id !== notebook.id));
+                onDeleted();
+              },
+              (caught: Error) => {
+                setError(caught.message);
+                setBusy(false);
+              },
+            );
+          }}
+        >
+          Delete notebook
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+

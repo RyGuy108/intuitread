@@ -306,3 +306,47 @@ export const GoogleMark = () => (
     <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
   </svg>
 );
+
+export const PinIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M5.5 2.5h5M6.25 2.5v4L4.5 9h7L9.75 6.5v-4M8 9v4.5" />
+  </Icon>
+);
+export const TagIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M2.75 7.5V3.25a.5.5 0 0 1 .5-.5H7.5l5.6 5.6a.7.7 0 0 1 0 1l-3.75 3.75a.7.7 0 0 1-1 0z" />
+    <path d="M5.5 5.5h.01" />
+  </Icon>
+);
+export const Expand = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M9.5 2.75h3.75V6.5M13 3 8.75 7.25M6.5 13.25H2.75V9.5M3 13l4.25-4.25" />
+  </Icon>
+);
+export const FilterIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M2.5 4h11M4.5 8h7M6.5 12h3" />
+  </Icon>
+);
+export const NotebookIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="3.5" y="2" width="9.5" height="12" rx="1.25" />
+    <path d="M6 2v12M2 5h1.5M2 8h1.5M2 11h1.5M8.25 5.25h2.5" />
+  </Icon>
+);
+export const LinkIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M6.75 9.25a2.5 2.5 0 0 0 3.6.1l2-2a2.5 2.5 0 0 0-3.5-3.55l-1 1M9.25 6.75a2.5 2.5 0 0 0-3.6-.1l-2 2a2.5 2.5 0 0 0 3.5 3.55l1-1" />
+  </Icon>
+);
+export const TableIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="2.5" y="3" width="11" height="10" rx="1" />
+    <path d="M2.5 6.5h11M2.5 9.75h11M6.5 6.5V13" />
+  </Icon>
+);
+export const NumbersIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M6.5 4h7M6.5 8h7M6.5 12h7M2.5 3l1-.5v3M2.4 7.1c.8-.9 2-.1 1.4.8L2.5 9.2h1.6M2.5 11h1.5l-.9 1c1.300 0 1.200 1.500-.6 1.300" />
+  </Icon>
+);

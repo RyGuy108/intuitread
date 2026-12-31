@@ -488,6 +488,64 @@ export interface WebLink {
   created_at: string;
 }
 
+/** A highlight or a margin note, as it is listed beside a notebook. */
+export interface ReaderNote {
+  id: string;
+  kind: "highlight" | "margin";
+  paper_id: string;
+  page_number: number;
+  /** The highlighted words; "" for a margin note. */
+  quote: string;
+  /** What the reader wrote, as Markdown; "" for a highlight without a note. */
+  text: string;
+  color: HighlightColor | null;
+  tags: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NotebookSummary {
+  id: string;
+  title: string;
+  folder_id: string | null;
+  /** Show the folder's research question above the writing. */
+  pin_question: boolean;
+  excerpt: string;
+  words: number;
+  /** Goes up with every save of the writing. */
+  revision: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** A notebook with its writing, a document as the editor keeps it. */
+export interface Notebook extends NotebookSummary {
+  content: Record<string, unknown>;
+}
+
+/** A work cited in a notebook that is not in the library. */
+export interface OutsideSource {
+  id: string;
+  title: string;
+  authors: string[];
+  year: number | null;
+  venue: string | null;
+  doi: string | null;
+  arxiv_id: string | null;
+  source_url: string | null;
+  published_url: string | null;
+  volume: string | null;
+  issue: string | null;
+  page_range: string | null;
+  publisher: string | null;
+  entry_type: string | null;
+  cite_key: string | null;
+  details_source: string | null;
+  created_at: string;
+}
+
+export type OutsideSourcePatch = DetailsPatch & { source_url?: string | null };
+
 export interface PaperSummary {
   id: string;
   title: string;
@@ -591,6 +649,8 @@ export interface Highlight {
   quote: string;
   note: string;
   color: HighlightColor;
+  /** The reader's own words to find it by, such as "critiques". */
+  tags: string[];
   created_at: string;
   updated_at: string;
 }
@@ -619,6 +679,7 @@ export interface MarginNote {
   page_number: number;
   y: number;
   text: string;
+  tags: string[];
   created_at: string;
   updated_at: string;
 }
@@ -1504,6 +1565,33 @@ export const client = {
     request<WebLink>(`/web-links/${id}`, json("PATCH", patch)),
   deleteWebLink: (id: string) => request<void>(`/web-links/${id}`, { method: "DELETE" }),
 
+  /** Every highlight and margin note in the library, newest first. */
+  notes: () => request<ReaderNote[]>("/notes"),
+  notebooks: () => request<NotebookSummary[]>("/notebooks"),
+  notebook: (id: string) => request<Notebook>(`/notebooks/${id}`),
+  createNotebook: (title: string, folder_id: string | null) =>
+    request<Notebook>("/notebooks", json("POST", { title, folder_id })),
+  updateNotebook: (id: string, patch: { title?: string; folder_id?: string | null; pin_question?: boolean }) =>
+    request<NotebookSummary>(`/notebooks/${id}`, json("PATCH", patch)),
+  /** Saves what was written over `revision`; 409 when it was changed elsewhere since. */
+  saveNotebook: (id: string, content: Record<string, unknown>, revision: number) =>
+    request<NotebookSummary>(`/notebooks/${id}/content`, json("PUT", { content, revision })),
+  duplicateNotebook: (id: string) => request<NotebookSummary>(`/notebooks/${id}/duplicate`, { method: "POST" }),
+  /** The notes set aside for a notebook, the last one first. */
+  pins: (id: string) => request<{ note_ids: string[] }>(`/notebooks/${id}/pins`),
+  setPinned: (id: string, noteId: string, pinned: boolean) =>
+    request<{ note_ids: string[] }>(`/notebooks/${id}/pins/${noteId}`, { method: pinned ? "PUT" : "DELETE" }),
+  deleteNotebook: (id: string) => request<void>(`/notebooks/${id}`, { method: "DELETE" }),
+  outsideSources: () => request<OutsideSource[]>("/outside-sources"),
+  addOutsideSource: (details: OutsideSourcePatch & { title: string }) =>
+    request<OutsideSource>("/outside-sources", json("POST", details)),
+  updateOutsideSource: (id: string, patch: OutsideSourcePatch) =>
+    request<OutsideSource>(`/outside-sources/${id}`, json("PATCH", patch)),
+  deleteOutsideSource: (id: string) => request<void>(`/outside-sources/${id}`, { method: "DELETE" }),
+  /** The details of a web page, DOI, arXiv ID or title. Nothing is saved. */
+  lookUpSource: (query: string) =>
+    request<FoundDetails & { source_url: string | null }>("/outside-sources/lookup", json("POST", { query })),
+
   papers: (params: { folder_id?: string; q?: string } = {}) => {
     const query = new URLSearchParams();
     if (params.folder_id) query.set("folder_id", params.folder_id);
@@ -1559,16 +1647,16 @@ export const client = {
   highlights: (paperId: string) => request<Highlight[]>(`/papers/${paperId}/highlights`),
   createHighlight: (
     paperId: string,
-    body: { page_number: number; rects: Rect[]; quote: string; note?: string; color?: HighlightColor },
+    body: { page_number: number; rects: Rect[]; quote: string; note?: string; color?: HighlightColor; tags?: string[] },
   ) => request<Highlight>(`/papers/${paperId}/highlights`, json("POST", body)),
-  updateHighlight: (id: string, patch: { note?: string; color?: HighlightColor }) =>
+  updateHighlight: (id: string, patch: { note?: string; color?: HighlightColor; tags?: string[] }) =>
     request<Highlight>(`/highlights/${id}`, json("PATCH", patch)),
   deleteHighlight: (id: string) => request<void>(`/highlights/${id}`, { method: "DELETE" }),
 
   marginNotes: (paperId: string) => request<MarginNote[]>(`/papers/${paperId}/margin-notes`),
-  createMarginNote: (paperId: string, body: { page_number: number; y: number; text: string }) =>
+  createMarginNote: (paperId: string, body: { page_number: number; y: number; text: string; tags?: string[] }) =>
     request<MarginNote>(`/papers/${paperId}/margin-notes`, json("POST", body)),
-  updateMarginNote: (id: string, patch: { text?: string; y?: number }) =>
+  updateMarginNote: (id: string, patch: { text?: string; y?: number; tags?: string[] }) =>
     request<MarginNote>(`/margin-notes/${id}`, json("PATCH", patch)),
   deleteMarginNote: (id: string) => request<void>(`/margin-notes/${id}`, { method: "DELETE" }),
 

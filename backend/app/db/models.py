@@ -325,6 +325,8 @@ class Highlight(Owned, Base):
     quote: Mapped[str] = mapped_column(Text)
     note: Mapped[str] = mapped_column(Text, default="")
     color: Mapped[str] = mapped_column(String(20), default="yellow")
+    # The reader's own words to find it by, such as "critiques".
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
     # The one of Zotero's that it was brought in from, so that it is not brought in twice.
     zotero_key: Mapped[str | None] = mapped_column(String(8))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
@@ -342,6 +344,8 @@ class MarginNote(Owned, Base):
     # Vertical anchor as a fraction of page height: the note sits beside that spot.
     y: Mapped[float] = mapped_column(Float)
     text: Mapped[str] = mapped_column(Text)
+    # The reader's own words to find it by, such as "critiques".
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
     zotero_key: Mapped[str | None] = mapped_column(String(8))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(
@@ -532,6 +536,51 @@ class ManuscriptCheck(Owned, Base):
     claims: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     # Counts for "How this was checked".
     stats: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Notebook(Owned, Base):
+    """Something the reader is writing, with their passages, figures and sources in it."""
+
+    __tablename__ = "notebooks"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    title: Mapped[str] = mapped_column(String(300), default="")
+    # What it is for: its notes come first in the sidebar, and its research question is shown.
+    folder_id: Mapped[str | None] = mapped_column(
+        ForeignKey("folders.id", ondelete="SET NULL"), index=True
+    )
+    pin_question: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # The editor's document (ProseMirror JSON). What its nodes hold: app.services.notebooks.
+    content: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # How it begins, and how long it is, for the list of notebooks.
+    excerpt: Mapped[str] = mapped_column(Text, default="")
+    words: Mapped[int] = mapped_column(Integer, default=0)
+    # Goes up each time the writing is saved, so that two windows don't write over each other.
+    revision: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class NotebookPin(Owned, Base):
+    """A highlight or margin note that the reader set aside for a notebook."""
+
+    __tablename__ = "notebook_pins"
+
+    notebook_id: Mapped[str] = mapped_column(
+        ForeignKey("notebooks.id", ondelete="CASCADE"), primary_key=True
+    )
+    # Of a highlight or a margin note. A pin whose note is gone is left out when pins are read.
+    note_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class OutsideSource(Owned, Reference, Base):
+    """An article, website or book that is cited in a notebook but is not in the library."""
+
+    __tablename__ = "outside_sources"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

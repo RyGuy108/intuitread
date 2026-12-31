@@ -33,6 +33,7 @@ export const ENTRY_TYPES: Array<{ value: string; label: string; venueLabel: stri
   { value: "thesis", label: "Thesis", venueLabel: "University" },
   { value: "report", label: "Report", venueLabel: "Institution" },
   { value: "dataset", label: "Dataset", venueLabel: "Repository" },
+  { value: "webpage", label: "Website", venueLabel: "Site" },
 ];
 
 /** Names and adjectives made from names that keep their capital in a sentence-case title. */

@@ -319,6 +319,7 @@ EntryType = Literal[
     "thesis",
     "report",
     "dataset",
+    "webpage",
 ]
 DetailsSource = Literal["crossref", "arxiv", "openalex", "zotero", "pdf", "manual"]
 Short = Annotated[str, StringConstraints(strip_whitespace=True, max_length=50)]
@@ -415,6 +416,115 @@ class PaperDetailsOut(BaseModel):
     source: str | None
 
 
+class OutsideSourceFields(DetailsUpdate):
+    # Where it is read, cited when there is no DOI.
+    source_url: (
+        Annotated[
+            str,
+            StringConstraints(strip_whitespace=True, max_length=1000, pattern=r"^(https?://\S+)?$"),
+        ]
+        | None
+    ) = None
+
+
+class OutsideSourceCreate(OutsideSourceFields):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+class OutsideSourceOut(ORM):
+    """A work cited in a notebook that is not in the library."""
+
+    id: str
+    title: str
+    authors: list[str]
+    year: int | None
+    venue: Venue
+    doi: str | None
+    arxiv_id: str | None
+    source_url: str | None
+    published_url: str | None
+    volume: str | None
+    issue: str | None
+    page_range: str | None
+    publisher: str | None
+    entry_type: str | None
+    cite_key: str | None
+    details_source: str | None
+    created_at: datetime
+
+
+class SourceLookupIn(BaseModel):
+    """A web address, a DOI, an arXiv ID or a title."""
+
+    query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
+class SourceDetailsOut(PaperDetailsOut):
+    """What was found, for the reader to check. The title is empty when a page can't be read."""
+
+    source_url: str | None = None
+
+
+class ReaderNoteOut(BaseModel):
+    """A highlight or a margin note, as it is listed beside a notebook."""
+
+    id: str
+    kind: Literal["highlight", "margin"]
+    paper_id: str
+    page_number: int
+    # The highlighted words; "" for a margin note.
+    quote: str
+    # What the reader wrote; "" for a highlight without a note.
+    text: str
+    color: str | None
+    tags: list[str]
+    created_at: datetime
+    updated_at: datetime
+
+
+NotebookTitle = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
+
+
+class NotebookCreate(BaseModel):
+    title: NotebookTitle = ""
+    folder_id: str | None = None
+
+
+class NotebookUpdate(BaseModel):
+    title: NotebookTitle | None = None
+    # Null takes it out of its folder; left out, it stays where it is.
+    folder_id: str | None = None
+    pin_question: bool | None = None
+
+
+class NotebookContent(BaseModel):
+    content: dict[str, Any]
+    # The revision that this was written over.
+    revision: int = Field(ge=0)
+
+
+class NotebookSummaryOut(ORM):
+    id: str
+    title: str
+    folder_id: str | None
+    pin_question: bool
+    excerpt: str
+    words: int
+    revision: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class NotebookOut(NotebookSummaryOut):
+    content: dict[str, Any]
+
+
+class PinsOut(BaseModel):
+    """The notes set aside for a notebook, the last one first."""
+
+    note_ids: list[str]
+
+
 class PaperOpened(BaseModel):
     """The reader opened the paper, or scrolled to another page of it."""
 
@@ -428,6 +538,24 @@ class Rect(BaseModel):
     h: float = Field(gt=0, le=1)
 
 
+Tag = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+
+
+def _tidy_tags(tags: list[str] | None) -> list[str] | None:
+    """Each tag once, however it is capitalized, with single spaces and no # before it."""
+    if tags is None:
+        return None
+    kept: dict[str, str] = {}
+    for tag in tags:
+        tidy = " ".join(tag.lstrip("#").split())
+        if tidy:
+            kept.setdefault(tidy.casefold(), tidy)
+    return list(kept.values())
+
+
+Tags = Annotated[list[Tag], Field(max_length=20), AfterValidator(_tidy_tags)]
+
+
 class HighlightCreate(BaseModel):
     page_number: int = Field(ge=1)
     # Empty when the highlight was made in the text view; the PDF view then finds the quote.
@@ -435,11 +563,13 @@ class HighlightCreate(BaseModel):
     quote: Annotated[str, StringConstraints(min_length=1, max_length=20_000)]
     note: Annotated[str, StringConstraints(max_length=20_000)] = ""
     color: Annotated[str, StringConstraints(pattern=r"^(yellow|green|blue|pink)$")] = "yellow"
+    tags: Tags = Field(default_factory=list)
 
 
 class HighlightUpdate(BaseModel):
     note: Annotated[str, StringConstraints(max_length=20_000)] | None = None
     color: Annotated[str, StringConstraints(pattern=r"^(yellow|green|blue|pink)$")] | None = None
+    tags: Tags | None = None
 
 
 class HighlightOut(ORM):
@@ -450,6 +580,7 @@ class HighlightOut(ORM):
     quote: str
     note: str
     color: str
+    tags: list[str]
     created_at: datetime
     updated_at: datetime
 
@@ -458,11 +589,13 @@ class MarginNoteCreate(BaseModel):
     page_number: int = Field(ge=1)
     y: float = Field(ge=0, le=1)
     text: Annotated[str, StringConstraints(min_length=1, max_length=20_000)]
+    tags: Tags = Field(default_factory=list)
 
 
 class MarginNoteUpdate(BaseModel):
     text: Annotated[str, StringConstraints(min_length=1, max_length=20_000)] | None = None
     y: float | None = Field(default=None, ge=0, le=1)
+    tags: Tags | None = None
 
 
 class MarginNoteOut(ORM):
@@ -471,6 +604,7 @@ class MarginNoteOut(ORM):
     page_number: int
     y: float
     text: str
+    tags: list[str]
     created_at: datetime
     updated_at: datetime
 

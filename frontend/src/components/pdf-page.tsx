@@ -23,15 +23,17 @@ import { canvasRatio } from "@/lib/zoom";
 import { MarginIcon, Plus } from "./icons";
 import { Markdown } from "./markdown";
 import { NoteEditor } from "./note-editor";
+import { NoteToolbar, TagEditor } from "./note-tags";
 import { PersonName } from "./team-notes";
 
 export type Mode = "select" | "snip";
 
 interface PageActions {
-  onSnip: (page: number, imagePng: string, text: string, y: number, label?: string) => void;
+  /** `box` is where the snip is, in the PDF's own units. */
+  onSnip: (page: number, imagePng: string, text: string, box: Box, label?: string) => void;
   onHighlightNote: (highlight: Highlight, note: string) => void;
   onHighlightDelete: (highlight: Highlight) => void;
-  onNoteCreate: (page: number, y: number, text: string) => Promise<void>;
+  onNoteCreate: (page: number, y: number, text: string, tags: string[]) => Promise<void>;
   onNoteUpdate: (note: MarginNote, text: string) => void;
   onNoteDelete: (note: MarginNote) => void;
 }
@@ -404,7 +406,9 @@ export function PdfPage(props: PdfPageProps) {
     if (!box || !png) return;
     setFlash(box);
     setTimeout(() => setFlash(null), 1200);
-    props.onSnip(pageNumber, png, textInside(textBoxes(), box), box.top / height, label);
+    const unit = size.width / width;
+    const place = { left: box.left * unit, top: box.top * unit, right: box.right * unit, bottom: box.bottom * unit };
+    props.onSnip(pageNumber, png, textInside(textBoxes(), box), place, label);
   }
 
   // The drag is followed over the whole window, as it may end beside the page it began on.
@@ -878,6 +882,7 @@ function HighlightTip({
           </div>
         </>
       )}
+      <NoteToolbar id={highlight.id} kind="highlight" tags={highlight.tags} />
     </div>
   );
 }
@@ -915,7 +920,7 @@ function MarginColumn({
   /** Teammates' margin notes, to read. */
   teamNotes: SharedNote[];
   onTeamNote: (note: SharedNote) => void;
-  onCreate: (page: number, y: number, text: string) => Promise<void>;
+  onCreate: (page: number, y: number, text: string, tags: string[]) => Promise<void>;
   onUpdate: (note: MarginNote, text: string) => void;
   onDelete: (note: MarginNote) => void;
 }) {
@@ -923,6 +928,7 @@ function MarginColumn({
   // A note typed here before a reload and never saved comes back open.
   const [draft, setDraftState] = useState(() => readNewNote(newKey));
   const [restored, setRestored] = useState(draft !== null);
+  const [tags, setTags] = useState<string[]>([]);
   const saving = useRef(false);
   const setDraft = (next: { y: number; text: string } | null) => {
     if (next) keepNewNote(newKey, next);
@@ -937,8 +943,9 @@ function MarginColumn({
     if (!draft?.text.trim() || saving.current) return;
     saving.current = true;
     try {
-      await onCreate(pageNumber, draft.y, draft.text);
+      await onCreate(pageNumber, draft.y, draft.text, tags);
       setDraft(null);
+      setTags([]);
     } catch {
       // said by the reader, and the note is still here
     } finally {
@@ -1062,6 +1069,7 @@ function MarginColumn({
               <Markdown text={note.text} />
             </div>
           )}
+          <NoteToolbar id={note.id} kind="margin" tags={note.tags} />
         </article>
       ))}
       {teamNotes.map((note) => (
@@ -1094,6 +1102,7 @@ function MarginColumn({
             onCancel={() => setDraft(null)}
           />
           {restored && <p className="hint">You typed this earlier but didn’t save it.</p>}
+          <TagEditor tags={tags} onChange={setTags} />
           <div className="tipActions">
             <button
               className="button small primary"

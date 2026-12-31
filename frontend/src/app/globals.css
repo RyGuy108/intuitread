@@ -218,6 +218,8 @@
 :root[data-theme="parchment"] .thumbList canvas,
 :root[data-theme="parchment"] .snipPreview,
 :root[data-theme="parchment"] .objectImage,
+:root[data-theme="parchment"] .nbPeek img,
+:root[data-theme="parchment"] .nbPicture img,
 :root[data-theme="parchment"] .keptImage img {
   mix-blend-mode: multiply;
 }
