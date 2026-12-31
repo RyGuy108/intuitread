@@ -84,6 +84,7 @@ import { MathText } from "./math-text";
 import type { Place } from "./notebook-nodes";
 import { NoteToolsProvider, type NoteTools } from "./note-tags";
 import { KeptObject, ObjectPreview } from "./object-preview";
+import { ReaderTabs } from "./reader-tabs";
 import { Menu } from "./menu";
 import { CreditMeter } from "./credits";
 import { ThemePicker } from "./theme-picker";
@@ -529,6 +530,10 @@ export function Reader({ paperId }: { paperId: string }) {
   // The address says which notebook is open, so that it comes back with the page.
   const inAddress = notebookOpen ? (notebook?.id ?? arrival.notebook) : null;
   useEffect(() => changeAddress({ notebook: inAddress }), [inAddress]);
+  const showNotebookBeside = (id: string) => {
+    setCurrentNotebook(id);
+    openNotebook();
+  };
   useEffect(() => (doc ? shareOpenPaper(paperId, doc.pdf) : undefined), [paperId, doc]);
   // The notebook lists every note, so it hears of the ones made here.
   const notesNow = useRef<unknown>(null);
@@ -1393,6 +1398,7 @@ export function Reader({ paperId }: { paperId: string }) {
 
   return (
     <div className="reader">
+      {!alone && <ReaderTabs paperId={paperId} title={paper.title} beside={inAddress} onBeside={showNotebookBeside} onError={reportError} />}
       <div className="readerBar">
         <Link href={arrival.back} className="iconButton" aria-label={backLabel} title={backLabel} onNavigate={pauseDrawing}>
           {alone ? <Stack /> : <ChevronLeft />}
@@ -1917,6 +1923,7 @@ export function Reader({ paperId }: { paperId: string }) {
         )}
         {notebookUsed && (
           <NotebookPane
+            paperId={paperId}
             folderId={paper.folder_id}
             hidden={!notebookOpen}
             dock={layout.dock}

@@ -55,6 +55,8 @@ let libraryScroll = 0;
 
 /** Whether this is the paper the app came back to, rather than one just opened. */
 export const isReturn = (paperId: string) => returnedTo?.replace(/\/$/, "") === `/papers/${paperId}`;
+/** A paper is opened again from its tab: as it was left, not at its start. */
+export const returnToPaper = (paperId: string) => void (returnedTo = `/papers/${paperId}`);
 export const leftPlace = () => void (returnedTo = null);
 
 /** How far down to scroll the library that was come back to, once. */

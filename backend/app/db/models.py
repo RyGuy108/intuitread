@@ -353,6 +353,60 @@ class MarginNote(Owned, Base):
     )
 
 
+class NotesConnection(Owned, Base):
+    """The reader's Obsidian vault or Notion workspace, where their notes on papers are kept up to
+    date (app.services.notes_sync). It stays when they disconnect, so that connecting again goes on
+    with the same notes. A token is not in here (app.services.notes_sync.Tokens)."""
+
+    __tablename__ = "notes_connections"
+    __table_args__ = (UniqueConstraint("user_id", "app"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    # "obsidian" or "notion".
+    app: Mapped[str] = mapped_column(String(20))
+    # The vault's folder, or the id of the page in Notion that has the notes.
+    home: Mapped[str] = mapped_column(Text)
+    # What the vault or workspace is called.
+    name: Mapped[str] = mapped_column(String(300), default="")
+    on: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Why the last time didn't work, in words for the reader.
+    problem: Mapped[str | None] = mapped_column(Text)
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SentNote(Owned, Base):
+    """A paper's or notebook's note in a vault or workspace, and what IntuitRead wrote there."""
+
+    __tablename__ = "sent_notes"
+    __table_args__ = (
+        UniqueConstraint("user_id", "app", "home", "paper_id"),
+        UniqueConstraint("user_id", "app", "home", "notebook_id", name="uq_sent_notes_notebook_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    # One of the two.
+    paper_id: Mapped[str | None] = mapped_column(
+        ForeignKey("papers.id", ondelete="CASCADE"), index=True
+    )
+    notebook_id: Mapped[str | None] = mapped_column(
+        ForeignKey("notebooks.id", ondelete="CASCADE"), index=True
+    )
+    app: Mapped[str] = mapped_column(String(20))
+    # As in NotesConnection.
+    home: Mapped[str] = mapped_column(Text)
+    # The file in the vault, with "/" between folders, or the id of the page.
+    place: Mapped[str] = mapped_column(Text)
+    # How each item was last written there, by its key (app.services.markdown_export.NoteItem).
+    items: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # Of the whole note the last time, to tell without looking there whether anything is new. Empty
+    # until it has been written.
+    fingerprint: Mapped[str] = mapped_column(String(64), default="")
+    # Changes that were not made because the reader had changed the same part there.
+    left: Mapped[int] = mapped_column(Integer, default=0)
+    # The reader deleted the note there. It is not made again unless they ask.
+    gone: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
 class ChatMessage(Owned, Base):
     __tablename__ = "chat_messages"
 

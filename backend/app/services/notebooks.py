@@ -56,6 +56,16 @@ def plain_text(document: Node) -> str:
     return " ".join("".join(parts).split())
 
 
+def is_empty(document: Node) -> bool:
+    """Only paragraphs without anything in them, as a new notebook is."""
+    blank = {"doc", "paragraph", "hardBreak"}
+    return all(
+        node.get("type") in blank
+        or (node.get("type") == "text" and not str(node.get("text")).strip())
+        for node in _nodes(document)
+    )
+
+
 def excerpt_of(text: str) -> str:
     if len(text) <= EXCERPT:
         return text

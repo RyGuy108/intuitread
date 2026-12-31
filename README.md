@@ -132,6 +132,32 @@ IntuitRead would need OpenAI's approval first ([interest form](https://openai.co
 storage folder and never leaves your computer except to go to OpenAI. IntuitRead uses the plan only
 when you ask for something.
 
+## Connect Obsidian or Notion
+
+Open **Obsidian and Notion** at the bottom of the library's sidebar. Once connected, every paper that
+you have highlighted or written something on gets a note there: why you saved it, your summary, your
+highlights and your margin notes, each with a link back to its page in IntuitRead (while the app is
+running). Notebooks go there too once they have a title. Their passages and citations link to the note
+on the paper and to the page; figures are named, without their picture. A few seconds after you change something in IntuitRead, it changes there too.
+
+It goes one way. What you write or change in Obsidian or Notion stays as it is and is not copied
+back. IntuitRead only updates a part that still reads the way it left it, puts new highlights with the
+others, and never makes a note again that you deleted unless you press **Bring back**. Deleting a
+paper in IntuitRead leaves its note there.
+
+- **Obsidian, with the desktop app:** choose your vault from the list, or paste its folder. The notes
+  go into a folder named IntuitRead. You can move and rename them.
+- **Obsidian, with Docker:** put the folder of your vault in `.env` after `OBSIDIAN_VAULT=`, run
+  `docker compose up` again, then connect it.
+- **Notion:** make a token under
+  [Personal access tokens](https://www.notion.so/developers/tokens) with the **Notion API** capability
+  and paste it. IntuitRead makes a private page named IntuitRead, with a page inside it for each paper and notebook.
+  You can move them. The token is kept in the app's storage folder and is sent only to Notion. Notion
+  tokens expire after a year at most; connecting with a new one goes on with the same pages. In a
+  workspace on the Business or Enterprise plan, an owner may first have to allow these tokens.
+
+A copy that is hosted for others has neither yet. **Export** on a folder's page works everywhere.
+
 ## Use your own model (experimental)
 
 IntuitRead can answer with a model of your own instead of Claude: one that runs on your computer, or
@@ -334,8 +360,10 @@ Websites can't be shared with a team yet.
 | Library | All papers, Unfiled and nested folders (click a selected folder again to leave it; make one with New folder at the bottom of the sidebar, or from Move to, which files the selected papers in it), a Continue reading card, search, status filter and sort. Each paper has a reading status and remembers its last page. Add papers and websites from one menu. |
 | Websites | **Add**, then **Website link** saves a blog post, course or other page to a folder, with a note on why you kept it. Its title is filled in from the page, and the arXiv, DOI and PDF links on it are listed, so a paper can be added to the same folder in one click. A folder shows its websites under its papers, **Websites** in the sidebar lists them all, and search covers their titles, notes and linked papers. The page itself stays on its site: its text is not saved, searched or sent to the AI. A site that refuses to be read is still saved as a link. |
 | Ask a folder | **Ask this folder** at the top of a folder asks one question of every paper in it and in the folders inside it, along with your highlights, notes and summaries. Each claim is followed by a page that opens the paper at the sentence behind it; the back button returns to the answer, and the sentences are also listed under it. The app searches the papers' text first, which takes a fraction of a second and no AI, and sends the closest passages with the start of every paper. The AI points to sentences by number and never copies them, so a citation can't be made up; it can still be read wrongly, so check the ones you rely on. One AI call per question, or two when it asks for other words to be looked for. Each folder keeps one conversation. Scans have no text to search, and the answer names those it left out. Saved websites are not read. |
-| Notebooks | **Notebooks** in the library's sidebar holds your own writing, as many notebooks as you like, each in a folder if you want. It saves as you type, with headings, lists, tables, equations (`$x^2$` or **∑ Equation**) and pictures of figures. If the same notebook was written in on two sides at the same moment, you choose which version to keep, or keep both. It opens again where you were, with the same lists and filters beside it. A folder's research question can stay above the writing. |
-| Drafting a paper in a notebook | Underline, strikethrough, superscript, subscript, quotations and code blocks are under **More**. Add pictures of your own by picking, pasting or dropping them (PNG, JPEG, GIF or WebP, up to 10 MB each), and drag their edge to resize them. Pictures, figures and tables can have a caption. **Find and replace** (Ctrl+F or ⌘F in the writing) never changes a paper's quoted words. The button at the top left shows an outline made from your headings, and the one at the top right folds the notes away. |
+| Notebooks | **Notebooks** in the library's sidebar holds your own writing, as many notebooks as you like, each in a folder if you want. It saves as you type, with headings, lists, tables, equations and pictures of figures. If the same notebook was written in on two sides at the same moment, you choose which version to keep, or keep both. It opens again where you were, with the same lists and filters beside it. A folder's research question can stay above the writing. |
+| Tabs for notebooks and papers | What you open gets a tab in one row, notebooks and papers together, and the row is there while you read too. **+** or Ctrl+P (⌘P on a Mac) goes to anything by typing a part of its name or an author; Enter alone goes back to the one before. The button at the left lists all notebooks by folder. Drag a tab to another place in the row, or onto the writing to show it on that side. A notebook keeps its place, and mostly what can be undone, while you are in another. |
+| Two notebooks side by side | The button with two columns opens another notebook, or a paper, beside the one you are writing in, in the same window; so does Ctrl+Enter after Ctrl+P. Beside a paper, several notebooks can be open in tabs of their own. Each side has its own notes, references and questions. Drag the line between them to resize. What you drag from one to the other is copied, with its link to the paper. The tabs and both sides are there again when you come back. For a second screen, a notebook can still have a window of its own. |
+| Drafting a paper in a notebook | Type **/** in a line, or press the **+** beside it, to add a heading, list, quotation, table, picture, equation (`$x^2$` works too) or code block. Drag the handle beside a line to move it, also to the notebook beside it, or click it to change, copy or delete it. One light row has the common formatting; strikethrough, superscript and subscript are behind the arrow beside **U**. Add pictures of your own by picking, pasting or dropping them (PNG, JPEG, GIF or WebP, up to 10 MB each), and drag their edge to resize them. Pictures, figures and tables can have a caption. **Find and replace** (Ctrl+F or ⌘F in the writing, or under **⋯**) never changes a paper's quoted words. The button beside the notebook's name shows an outline made from your headings, and one at the right folds the notes away. |
 | Your notes while you write | Every highlight and margin note from every paper stands beside the writing. Drag one in, or press **Insert**: the paper's words keep the link to their exact sentence, and your own words stay yours to edit. **All notes**, **Pinned** and **Relevant** are the three lists. One search box matches the words and then what is close in meaning. Filter by paper, folder, type, color, tag, date, and whether a note is used in this notebook yet; each choice is a label you can take off. Relevant follows the paragraph you are in, or the words you select, and changes only when you pause; right-click any passage for **Find related thoughts**. Nothing is sent anywhere: the comparison of meanings runs in your browser with a small table of word meanings, which is weaker than an AI on unusual phrasing. |
 | Tags on notes | Tag a highlight or margin note where you wrote it or in a notebook, to find it by later. |
 | A notebook beside a paper | **Notebook** in the reader (press N) opens one next to the pages. Select text and choose **Add to notebook**, or drag it there; a snip, a figure, a table or an equation goes in the same way. Click a passage or citation in the notebook to go to its sentence in the paper. |
@@ -355,6 +383,7 @@ Websites can't be shared with a team yet.
 | Credits | What the AI does is counted in credits: one is a cent of what the models charge. The meter in the library's sidebar and the reader's bar shows what percentage of the month's usage is left. On your own computer nothing limits you, so the percentage is of a monthly budget you set; without one the sidebar shows what you used and the reader's bar shows nothing. Click it for the credits by day, activity and paper, and the plans. |
 | Copy a note or figure | The copy button on a note gives the note alone, or the quote with its citation and page, then your own words marked as **My note**. **Export** on a figure copies it with its caption and citation, or downloads the image. |
 | Your notes, your files | Notes are Markdown. `[[Paper title]]` links notes to papers, each paper lists its backlinks, and you can export a paper's notes as a `.md` file, or those of the papers you select as a .zip. **Export** on a folder's page exports the notes on every paper in it, and in the folders inside it, as a .zip for Obsidian or Notion: your summary, highlights and margin notes, and the websites kept there, with each page number linking back to its passage in IntuitRead (while the app is running). In Obsidian, unzip it into your vault. In Notion, type `/zip` on a page and upload it. Links between papers become links between the notes. |
+| Obsidian and Notion | Connect once, and your notes on papers and your notebooks stay up to date there by themselves. See [Connect Obsidian or Notion](#connect-obsidian-or-notion). |
 
 ### AI runs only when you ask
 

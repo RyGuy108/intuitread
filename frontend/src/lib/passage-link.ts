@@ -27,11 +27,28 @@ export function sourceHref({ paper_id, page_number, quote, kind }: PassageSource
   return paperHref(paper_id, page_number, kind === "note" || kind === "summary" ? "" : quote, libraryQuery);
 }
 
-/** Where a citation in a notebook leads: the paper at that sentence, with the notebook beside it. */
-export function notebookPassageHref(place: { paperId: string; page: number | null; quote: string | null }, notebookId: string): string {
+/** Notebooks on their own page: one, or two beside each other. */
+export const notebooksHref = (id: string, beside?: string | null): string => `/notebooks/${id}${beside ? `?beside=${beside}` : ""}`;
+
+/** The notebook that an address asks for beside the page's own. */
+export function besideIn(search: URLSearchParams | string, id: string): string | null {
+  const beside = new URLSearchParams(search).get("beside") ?? "";
+  return /^[\w-]+$/.test(beside) && beside !== id ? beside : null;
+}
+
+/**
+ * Where a citation in a notebook leads: the paper at that sentence, with the notebook beside it.
+ * `from` is the page it is on, when that has two notebooks, to come back to both.
+ */
+export function notebookPassageHref(
+  place: { paperId: string; page: number | null; quote: string | null },
+  notebookId: string,
+  from: { id: string; beside: string | null } = { id: notebookId, beside: null },
+): string {
   const href = paperHref(place.paperId, place.page, place.quote ?? "", "");
   const id = encodeURIComponent(notebookId);
-  return `${href}${href.includes("?") ? "&" : "?"}notebook=${id}&from=${id}`;
+  const back = `from=${encodeURIComponent(from.id)}${from.beside ? `&beside=${encodeURIComponent(from.beside)}` : ""}`;
+  return `${href}${href.includes("?") ? "&" : "?"}notebook=${id}&${back}`;
 }
 
 function paperHref(paperId: string, page: number | null, quote: string, libraryQuery: string): string {
@@ -70,7 +87,7 @@ export function readPassageTarget(search: string): PassageTarget {
     summary: params.has("summary"),
     notebook,
     // Always a query on the library's own page, whatever the address says.
-    back: back ? `/?${from}` : origin ? `/notebooks/${origin}` : "/",
-    backLabel: !back && origin ? "Back to your notebook" : from.has("q") ? "Back to search results" : from.has("draft") ? "Back to your draft" : from.has("ask") ? "Back to your question" : "Back to library",
+    back: back ? `/?${from}` : origin ? notebooksHref(origin, besideIn(params, origin)) : "/",
+    backLabel: !back && origin ? (besideIn(params, origin) ? "Back to your notebooks" : "Back to your notebook") : from.has("q") ? "Back to search results" : from.has("draft") ? "Back to your draft" : from.has("ask") ? "Back to your question" : "Back to library",
   };
 }

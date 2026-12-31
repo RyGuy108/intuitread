@@ -10,6 +10,7 @@ import { fetchPdfAhead, loadViewerAhead, readyPaper, whenIdle } from "@/lib/ahea
 import {
   client,
   type Account,
+  type Connection,
   exportUrl,
   folderExportUrl,
   READING_STATUS,
@@ -52,6 +53,7 @@ import {
   QuoteIcon,
   Search,
   Stack,
+  SyncIcon,
   Tray,
   Upload,
   NotebookIcon,
@@ -91,6 +93,7 @@ const ReviewDetail = laterComponent(() => import("./literature-review").then((co
 const ReviewsHome = laterComponent(() => import("./literature-review").then((code) => code.ReviewsHome));
 const ZoteroImport = laterComponent(() => import("./zotero-import").then((code) => code.ZoteroImport));
 const ReferencesDialog = laterComponent(() => import("./references-dialog").then((code) => code.ReferencesDialog));
+const ConnectionsDialog = laterComponent(() => import("./connections-dialog").then((code) => code.ConnectionsDialog));
 const ModelSettingsDialog = laterComponent(() => import("./model-settings").then((code) => code.ModelSettingsDialog));
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -249,6 +252,13 @@ export function Library() {
   const [drawer, setDrawer] = useState<"menu" | "tour" | null>(null);
   const [references, setReferences] = useState<ReferencesOf | null>(null);
   const [modelOpen, setModelOpen] = useState(false);
+  const [connections, setConnections] = useState<Connection[]>([]);
+  const [connectOpen, setConnectOpen] = useState(false);
+  const canConnect = connections.some((each) => each.available);
+  useEffect(() => {
+    // Without an answer there is only no button for it.
+    client.connections().then(setConnections, () => {});
+  }, []);
   const menuButton = useRef<HTMLButtonElement>(null);
   const sidebar = useRef<HTMLElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -807,6 +817,19 @@ export function Library() {
               AI model
             </button>
           )}
+          {canConnect && (
+            <button
+              className="navLink"
+              onClick={() => {
+                setDrawer(null);
+                setConnectOpen(true);
+              }}
+            >
+              <SyncIcon />
+              Obsidian and Notion
+              {connections.some((each) => each.problem) && <span className="navProblem">Needs attention</span>}
+            </button>
+          )}
           <ThemePicker />
           <AccountButton />
         </div>
@@ -1111,6 +1134,16 @@ export function Library() {
                     hint: "A .zip: in Notion, type /zip on a page",
                     onSelect: () => void (window.location.href = folderExportUrl(view.id, "notion")),
                   },
+                  ...(canConnect
+                    ? [
+                        {
+                          label: "Connect Obsidian or Notion",
+                          hint: "Notes stay up to date by themselves",
+                          icon: <SyncIcon />,
+                          onSelect: () => setConnectOpen(true),
+                        },
+                      ]
+                    : []),
                 ]}
               />
             )}
@@ -1584,6 +1617,7 @@ export function Library() {
         />
       )}
       {references && <ReferencesDialog of={references} onChanged={() => void load()} onClose={() => setReferences(null)} />}
+      {connectOpen && <ConnectionsDialog connections={connections} onChanged={setConnections} onClose={() => setConnectOpen(false)} />}
       {modelOpen && <ModelSettingsDialog onClose={() => setModelOpen(false)} />}
       {showsTour && (
         <Tour
