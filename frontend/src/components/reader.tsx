@@ -42,7 +42,7 @@ import { changeAddress, notebookPassageHref, readPassageTarget } from "@/lib/pas
 import { drawFirstPage } from "@/lib/first-page";
 import { isComposing } from "@/lib/composing";
 import { afterFirstPage, pauseDrawing } from "@/lib/draw-order";
-import { dropDraft, highlightDraft, marginDraft, readDraft } from "@/lib/drafts";
+import { dropDraft, highlightDraft, marginDraft, readDraft, remember } from "@/lib/drafts";
 import { answeredBy, hardHint, ownModelNotice } from "@/lib/model-choice";
 import { readPageSelection, snapToWords, type PageSegment } from "@/lib/page-selection";
 import { refreshPaperTitles } from "@/lib/paper-titles";
@@ -314,7 +314,7 @@ export function Reader({ paperId }: { paperId: string }) {
   const setLayout = (patch: Partial<Layout>) =>
     setLayoutState((current) => {
       const next = { ...current, ...patch };
-      window.localStorage.setItem(LAYOUT_KEY, JSON.stringify(next));
+      remember(LAYOUT_KEY, JSON.stringify(next));
       return next;
     });
   // Collapsed each time a paper opens; the labeled rail shows where it is.
@@ -651,7 +651,7 @@ export function Reader({ paperId }: { paperId: string }) {
 
   function setLevelEverywhere(next: Level) {
     setLevel(next);
-    window.localStorage.setItem("intuitread.level", next);
+    remember("intuitread.level", next);
   }
 
   function setStatus(status: ReadingStatus) {
