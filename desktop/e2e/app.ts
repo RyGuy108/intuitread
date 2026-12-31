@@ -8,10 +8,13 @@ import { makePdf } from "./pdf";
 export const TITLE = "Sparse Attention for Long Documents";
 export const PAPER = makePdf([TITLE, "Transformers struggle with long inputs because attention cost grows.", "Our method reduces memory use by a factor of eight."]);
 
-/** "My summary" on a paper's page, unfolded. */
+/** "My summary" on a paper's page, unfolded. It is already where the paper was left with it open. */
 export async function mySummary(page: Page): Promise<Locator> {
-  await page.locator("summary", { hasText: "My summary" }).click();
-  return page.getByRole("textbox", { name: "My summary" });
+  const heading = page.locator("summary", { hasText: "My summary" });
+  const written = page.getByRole("textbox", { name: "My summary" });
+  await expect(heading).toBeVisible();
+  if (!(await written.isVisible())) await heading.click();
+  return written;
 }
 
 export class Desk {

@@ -33,8 +33,7 @@ test("a PDF opened with the app is read, noted on, and still there the next time
 
   await desk.open();
   expect(new URL(desk.page.url()).origin).toBe(new URL(paper).origin);
-  await skipTour(); // the library has one of its own
-  await desk.page.getByText(TITLE).first().click();
+  await desk.page.waitForURL(paper); // where it was left
   await expect(await mySummary(desk.page)).toHaveValue("Attention is made sparse, so é = mc².");
   // The tour was skipped the last time, which the page itself remembers.
   await expect(desk.page.getByRole("button", { name: "Skip" })).toBeHidden();
@@ -150,9 +149,9 @@ test("a figure is previewed, a journal's style is fetched, and a paper is matche
   await desk.page.getByRole("button", { name: "Match paper to code" }).click();
   const search = desk.page.getByRole("searchbox", { name: "Find in this paper's code" });
   await expect(search).toBeVisible({ timeout: 90_000 });
-  await search.fill("back up the library every day");
+  await search.fill("validate quotes");
   await search.press("Enter");
-  await expect(desk.page.locator(".codeMatches").first()).toContainText(/back_?up/i);
+  await expect(desk.page.locator(".codeMatches").first()).toContainText(/validate_quotes/);
 });
 
 test("the server is started again when it stops", async () => {
