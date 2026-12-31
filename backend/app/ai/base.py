@@ -483,7 +483,7 @@ class FolderContext:
 class LibraryContext(FolderContext):
     """The whole library, by title only, as a question asked from a notebook sees it."""
 
-    # What else there is, as Markdown: folders with their research questions, reading maps,
+    # What else there is, as Markdown: folders with their research questions,
     # literature reviews, websites.
     outline: str = ""
     # The titles of the reader's notebooks, which answers name as "[N2]".

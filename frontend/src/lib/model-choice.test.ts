@@ -57,9 +57,9 @@ test("Think harder on the reading model doesn't claim to cost several times as m
 
 test("the model for harder work says what is left for it", () => {
   const saving = (id: string, on: boolean) => ({ id, on, number: 1, title: "", change: "", try_it: "", watch_for: "" });
-  expect(strongFor([])).toContain("Think harder; reading maps");
+  expect(strongFor([])).toContain("Think harder; literature reviews");
   expect(strongFor([saving("think-harder", true), saving("map-picks", true)])).toBe(
-    "For planning and rating literature reviews; chats about your library, reviews and maps.",
+    "For planning and rating literature reviews; chats about your library and reviews.",
   );
 });
 

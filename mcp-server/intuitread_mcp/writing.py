@@ -1,5 +1,5 @@
-"""Tools for work that IntuitRead's own AI would otherwise do: literature reviews, reading maps,
-Guides, summaries and answers. The assistant does the thinking on the user's own plan. IntuitRead
+"""Tools for work that IntuitRead's own AI would otherwise do: literature reviews, Guides,
+summaries and answers. The assistant does the thinking on the user's own plan. IntuitRead
 searches, checks and shows the result, and calls no AI of its own.
 
 What each tool's description asks for follows the app's prompts (backend/app/ai/prompts.py), so
@@ -10,15 +10,12 @@ from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 
 from mcp.server import MCPServer
-from mcp.server.mcpserver import Context
-from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from intuitread_mcp.api import ApiError, IntuitReadApi
+from intuitread_mcp.api import IntuitReadApi
 
 READ = ToolAnnotations(read_only_hint=True, open_world_hint=False)
-SEARCH = ToolAnnotations(read_only_hint=True, open_world_hint=True)
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
 REPLACE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
 
@@ -39,14 +36,12 @@ the user nothing in the app.
 - Literature review of a question: start_literature_review, then rate_review_papers until none are \
 left, follow_review_citations, rate those, finish_literature_review. next_step in each result says \
 what comes next.
-- Reading map (papers on a topic, in the order to read them): find_reading_map_candidates, then \
-create_reading_map.
 - One paper: read it with get_paper_text, then save_guide ("Before you read"), \
 save_answer, save_explanation or save_found_quotes.
 - A question across a folder: search_inside_papers, then save_folder_answer.
 - A passage and what other papers say on it: find_related_passages, then add_margin_note or \
 add_highlight with a link to the other paper, [[Paper title]].
-When the user asks you a question about a paper, folder, review or map, answer in the chat; save \
+When the user asks you a question about a paper, folder or review, answer in the chat; save \
 the answer to IntuitRead too when they ask for it there.
 
 Rules for all of it. Quotes are copied character for character from the text the tools return: \
@@ -75,12 +70,6 @@ class ReviewTheme(Strict):
     name: str
     summary: str
     numbers: list[int]
-
-
-class MapPaper(Strict):
-    reason: str = Field(description="One short sentence: what the reader gets from it here.")
-    link: str = Field(default="", description="The candidate's link, for a paper to add.")
-    paper_id: str = Field(default="", description="For a paper already in the library.")
 
 
 class Concept(Strict):
@@ -133,9 +122,6 @@ def add_writing_tools(
 ) -> None:
     def review_url(review_id: str) -> str:
         return f"{api.web_url}/?review={review_id}"
-
-    def map_url(map_id: str) -> str:
-        return f"{api.web_url}/?map={map_id}"
 
     def work(result: dict[str, Any]) -> dict[str, Any]:
         """A review's state, without what is empty."""
@@ -273,89 +259,6 @@ def add_writing_tools(
         body = _list_answer(question, answer, quotes, papers)
         saved = await call(api.post(f"/own-assistant/reviews/{review_id}/answers", body))
         return {**_saved(saved), "url": review_url(review_id)}
-
-    # Reading maps ------------------------------------------------------------------------
-
-    @mcp.tool(title="Find papers for a reading map", annotations=SEARCH)
-    async def find_reading_map_candidates(topic: str, queries: list[str]) -> dict[str, Any]:
-        """Search OpenAlex, Semantic Scholar and arXiv for a topic and get up to 60 papers to
-        choose a reading map from: the closest matches, then the work the topic builds on.
-        cited_here says how many of the closest matches cite a paper; a high count marks a
-        foundation.
-
-        queries: 3 to 6 other wordings of the topic, 2 to 5 plain keywords each; the topic itself
-        is always searched. Then call create_reading_map.
-        """
-        body = {"topic": topic, "queries": queries}
-        found: dict[str, Any] = await call(api.post("/own-assistant/reading-maps/candidates", body))
-        return found
-
-    @mcp.tool(title="Create a reading map", annotations=WRITE)
-    async def create_reading_map(
-        topic: str, papers: list[MapPaper], ctx: Context, folder: str | None = None
-    ) -> dict[str, Any]:
-        """Save a reading map: 2 to 12 papers in the order to read them. Papers not in the library
-        yet are added first, into a folder named after the topic unless folder says otherwise.
-
-        Order them so that each builds on the ones before: foundations first, then the key
-        advances, then recent work. Prefer the best-known direct answers to the topic over recent
-        refinements, and leave out tangents and retracted papers. Give each a link (from the
-        candidates) or a paper_id (when it is in the library), and a reason of under 15 words. A
-        paper with neither has no open PDF and can't be on a map. If this is interrupted, call it
-        again: papers already added are not added twice.
-        """
-        if not 1 <= len(papers) <= 50:
-            raise ToolError("a reading map holds 1 to 50 papers")
-        if missing := [n for n, p in enumerate(papers, 1) if not (p.link or p.paper_id)]:
-            raise ToolError(f"paper {missing[0]} needs a link or a paper_id")
-        items: list[dict[str, str]] = []
-        failed: list[dict[str, str]] = []
-        folder_id: str | None = None
-        # One at a time: each downloads a PDF, and arXiv asks for gentle traffic.
-        for number, paper in enumerate(papers, 1):
-            await ctx.report_progress(number - 1, len(papers), f"Adding paper {number}")
-            paper_id = paper.paper_id
-            if not paper_id:
-                try:
-                    added = await api.post("/papers/import", {"link": paper.link})
-                except ApiError as error:
-                    failed.append({"link": paper.link, "problem": str(error)})
-                    continue
-                paper_id = added["id"]
-                if not added.get("already_in_library"):
-                    # Made only now, so that a map none of whose papers arrive leaves no folder.
-                    name = folder or topic.replace("/", " ").strip()[:120]
-                    folder_id = folder_id or await resolve_folder(name, create=True)
-                    await call(api.patch(f"/papers/{paper_id}", {"folder_id": folder_id}))
-            if all(item["paper_id"] != paper_id for item in items):
-                items.append({"paper_id": paper_id, "reason": paper.reason[:500]})
-        if not items:
-            raise ToolError(f"no paper could be added, so there is no map: {failed[0]['problem']}")
-        made = await call(
-            api.post("/reading-maps", {"topic": topic, "folder_id": folder_id, "items": items})
-        )
-        return {**_map(made), "url": map_url(made["id"]), "not_added": failed}
-
-    @mcp.tool(title="List reading maps", annotations=READ)
-    async def list_reading_maps() -> dict[str, Any]:
-        """List the user's reading maps with their papers in reading order, why each is there and
-        how far the user has got."""
-        maps = await call(api.get("/reading-maps"))
-        return {"reading_maps": [{**_map(m), "url": map_url(m["id"])} for m in maps]}
-
-    @mcp.tool(title="Save an answer about a reading map", annotations=WRITE)
-    async def save_reading_map_answer(
-        map_id: str,
-        question: str,
-        answer: str,
-        quotes: list[str] | None = None,
-        papers: list[RecommendedPaper] | None = None,
-    ) -> dict[str, Any]:
-        """Add a question about a reading map, and your answer, to its Ask AI chat. Write it as
-        for save_review_answer, with the papers' library ids: [Child et al. 2019](paper:<id>)."""
-        body = _list_answer(question, answer, quotes, papers)
-        saved = await call(api.post(f"/own-assistant/reading-maps/{map_id}/answers", body))
-        return {**_saved(saved), "url": map_url(map_id)}
 
     # One paper ---------------------------------------------------------------------------
 
@@ -553,12 +456,3 @@ def _saved(messages: list[dict[str, Any]]) -> dict[str, Any]:
 def _in_chat(messages: list[dict[str, Any]], reader_url: str) -> dict[str, Any]:
     pages = [{"quote": c["quote"], "page": c["page_number"]} for c in messages[-1]["citations"]]
     return {"quotes": pages, "reader_url": reader_url}
-
-
-def _map(found: dict[str, Any]) -> dict[str, Any]:
-    fields = ("paper_id", "title", "year", "reason", "reading_status")
-    return {
-        "id": found["id"],
-        "topic": found["topic"],
-        "papers": [{f: p[f] for f in fields} for p in found["papers"]],
-    }

@@ -81,11 +81,10 @@ SAVINGS: dict[Saving, SavingInfo] = {
     ),
     Saving.MAP_PICKS: SavingInfo(
         9,
-        "Pick map papers and group themes on the reading model",
-        "The reading model picks the papers of a reading map and groups a review into themes, "
-        "instead of the strongest one.",
-        "Make a reading map on a topic you know well.",
-        "A core paper missing, a poor reading order, or themes that overlap.",
+        "Group themes on the reading model",
+        "The reading model groups a review into themes, instead of the strongest one.",
+        "Run a literature review on a topic you know well.",
+        "Themes that overlap, or that miss a strand of the work.",
     ),
     Saving.OVERNIGHT: SavingInfo(
         11,

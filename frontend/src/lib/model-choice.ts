@@ -27,8 +27,8 @@ export function strongFor(savings: Saving[]): string {
   const on = new Set(savings.filter((saving) => saving.on).map((saving) => saving.id));
   const tasks = [
     ...(on.has("think-harder") ? [] : ["Think harder"]),
-    on.has("map-picks") ? "planning and rating literature reviews" : "reading maps and literature reviews",
-    "chats about your library, reviews and maps",
+    on.has("map-picks") ? "planning and rating literature reviews" : "literature reviews",
+    "chats about your library and reviews",
   ];
   return `For ${tasks.join("; ")}.`;
 }

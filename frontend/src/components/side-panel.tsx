@@ -35,7 +35,7 @@ import { PLAN_USAGE_URL } from "@/lib/model-choice";
 import { pageLabel, shownQuote } from "@/lib/quotes";
 import { useOnReturn } from "@/lib/use-on-return";
 
-import { ArrowRight, BookIcon, Check, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, RouteIcon, Search, Trash } from "./icons";
+import { ArrowRight, BookIcon, Check, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, Search, Trash } from "./icons";
 import { Answer } from "./answer";
 import { ChangesList } from "./changes-made";
 import { CiteTools } from "./cite-tools";
@@ -1892,8 +1892,6 @@ function GuidePanel({
     );
   });
 
-  const mapHref = `/?view=maps&topic=${encodeURIComponent(paper.title)}`;
-
   return (
     <div className="guidePanel">
       <div className="guideHead">
@@ -2030,14 +2028,6 @@ function GuidePanel({
           </p>
         </>
       )}
-      <Link className="mapPromo" href={mapHref}>
-        <RouteIcon />
-        <span>
-          <strong>Reading map</strong>
-          <span>Papers on this topic in reading order, from a real literature search.</span>
-        </span>
-        <ArrowRight />
-      </Link>
     </div>
   );
 }

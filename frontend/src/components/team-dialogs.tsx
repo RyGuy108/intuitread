@@ -21,8 +21,8 @@ export type TeamPopup =
   | { kind: "folder"; teamId: string; folderId?: string }
   /** Papers of one's own to put in a team folder. */
   | { kind: "share"; paperIds: string[]; name?: string; folderId?: string }
-  /** A literature review or reading map of one's own, to put in a team folder. */
-  | { kind: "shareList"; list: "review" | "map"; id: string };
+  /** A literature review of one's own, to put in a team folder. */
+  | { kind: "shareReview"; id: string };
 
 export function TeamPopups({
   popup,
@@ -36,7 +36,7 @@ export function TeamPopups({
   onPopup: (popup: TeamPopup | null) => void;
   /** Resolves once the list of teams is new again. */
   onChanged: () => Promise<void>;
-  /** `lists`: at its reviews and maps. */
+  /** `lists`: at its reviews. */
   onOpenFolder: (id: string, lists?: boolean) => void;
 }) {
   const account = useAccount();
@@ -54,11 +54,11 @@ export function TeamPopups({
       </Dialog>
     );
   }
-  const sharing = popup.kind === "share" || popup.kind === "shareList";
+  const sharing = popup.kind === "share" || popup.kind === "shareReview";
   if (popup.kind === "new" || (sharing && !teams.length)) {
     return <NewTeamDialog onClose={close} onMade={(team) => changed(sharing ? popup : { kind: "team", teamId: team.id })} />;
   }
-  if (popup.kind === "share" || popup.kind === "shareList") {
+  if (popup.kind === "share" || popup.kind === "shareReview") {
     return (
       <ShareDialog
         what={popup}
@@ -66,7 +66,7 @@ export function TeamPopups({
         onClose={close}
         onShared={async (folderId) => {
           await changed(null);
-          onOpenFolder(folderId, popup.kind === "shareList");
+          onOpenFolder(folderId, popup.kind === "shareReview");
         }}
       />
     );
@@ -454,7 +454,6 @@ const ABOUT = {
   share: "Your notes, highlights, chats and reading progress stay private. You choose later, paper by paper, which notes the team sees.",
   review:
     "The team gets a copy: the search, every paper with its rating, and your keep and skip calls with your name. You then screen that copy together. Your own review stays as it is, and its chat stays private.",
-  map: "The map goes into the folder with its papers. Each person follows it in their own copies, so your notes and progress stay private.",
 };
 
 function ShareDialog({
@@ -463,13 +462,12 @@ function ShareDialog({
   onClose,
   onShared,
 }: {
-  what: Extract<TeamPopup, { kind: "share" | "shareList" }>;
+  what: Extract<TeamPopup, { kind: "share" | "shareReview" }>;
   teams: Team[];
   onClose: () => void;
   onShared: (folderId: string) => Promise<void>;
 }) {
   const { name: suggested = "", folderId = undefined } = what.kind === "share" ? what : {};
-  const list = what.kind === "shareList" ? what.list : null;
   const open = teams.flatMap((team) => team.folders.filter((folder) => folder.can_edit));
   // A whole folder of one's own starts a team folder of the same name.
   const [place, setPlace] = useState(folderId ?? (suggested || !open.length ? `${NEW_IN}${teams[0].id}` : open[0].id));
@@ -486,17 +484,16 @@ function ShareDialog({
       setPlace(target);
     }
     if (what.kind === "share") await client.addTeamPapers(target, what.paperIds, withPdf, single ? why : "");
-    else if (what.list === "review") await client.shareReview(target, what.id);
-    else await client.shareMap(target, what.id, withPdf);
+    else await client.shareReview(target, what.id);
     await onShared(target);
   });
   return (
     <Dialog
-      title={`Share ${what.kind === "share" ? paperCount(what.paperIds.length) : list === "review" ? "this review" : "this reading map"} with a team`}
+      title={`Share ${what.kind === "share" ? paperCount(what.paperIds.length) : "this review"} with a team`}
       className="folderDialog"
       onClose={onClose}
     >
-      <p className="folderAbout">{ABOUT[list ?? "share"]}</p>
+      <p className="folderAbout">{what.kind === "share" ? ABOUT.share : ABOUT.review}</p>
       <form className="detailsForm" onSubmit={submit}>
         <label className="wide">
           Folder
@@ -527,7 +524,7 @@ function ShareDialog({
             <input value={why} maxLength={500} placeholder="For example, the method our second experiment builds on" onChange={(event) => setWhy(event.target.value)} />
           </label>
         )}
-        {list !== "review" && <label className="wide checkLine">
+        {what.kind === "share" && <label className="wide checkLine">
           <input type="checkbox" checked={withPdf} onChange={(event) => setWithPdf(event.target.checked)} />
           <span>
             Share the PDFs too. I may pass them on to this team.

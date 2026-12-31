@@ -28,7 +28,6 @@ const context: NoteContext = {
     { id: "outer", parent_id: null },
     { id: "inner", parent_id: "outer" },
   ],
-  maps: [{ id: "map", papers: [{ paper_id: "p2" }] }],
   used: new Set(["2"]),
   now: Date.parse("2026-12-05T00:00:00Z"),
 };
@@ -48,9 +47,8 @@ describe("filterNotes", () => {
     expect(found({ colors: ["green"] })).toEqual(["2"]);
   });
 
-  it("takes in the folders inside a folder, and a map's papers", () => {
+  it("takes in the folders inside a folder", () => {
     expect(found({ folders: ["outer"] })).toEqual(["2", "1"]);
-    expect(found({ maps: ["map"] })).toEqual(["3"]);
     expect(found({ folders: ["outer"], papers: ["p2"] })).toEqual(["3", "2", "1"]);
   });
 

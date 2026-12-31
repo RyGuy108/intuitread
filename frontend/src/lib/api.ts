@@ -924,21 +924,6 @@ export interface Prerequisites {
   created_at: string;
 }
 
-export interface ReadingMapPreview {
-  topic: string;
-  papers: CheckedPaper[];
-  /** Papers much of the topic builds on that are not in the list. */
-  left_out: CheckedPaper[];
-  /** The search services the papers came from. */
-  sources: string[];
-  /** Services that failed at least one search. */
-  failed: string[];
-  /** What to do about it, for the failed services that said why. */
-  problems: Record<string, string>;
-  /** How many papers the search returned before the AI picked and ordered them. */
-  candidates: number;
-}
-
 /** How far the searches in one service are. */
 export interface ServiceProgress {
   state: "searching" | "done" | "failed" | string;
@@ -948,47 +933,8 @@ export interface ServiceProgress {
   found: number;
 }
 
-/** What the server is doing while it finds the papers for a reading map. */
-export interface MapProgress {
-  step: "planning" | "searching" | "citations" | "choosing" | string;
-  queries: string[];
-  services: Record<string, ServiceProgress>;
-  /** Different papers the searches found. */
-  unique: number | null;
-  /** How many of them the picks are made from. */
-  shortlist: number | null;
-}
-
-/** One line of the streamed preview: exactly one of progress, preview and error is set. */
-interface ReadingMapPreviewEvent {
-  progress: MapProgress | null;
-  preview: ReadingMapPreview | null;
-  error: string | null;
-  status: number | null;
-}
-
-interface ReadingMapPaper {
-  paper_id: string;
-  title: string;
-  authors: string[];
-  year: number | null;
-  venue: string | null;
-  reason: string;
-  reading_status: ReadingStatus;
-  last_page: number | null;
-  page_count: number;
-}
-
-export interface ReadingMap {
-  id: string;
-  topic: string;
-  folder_id: string | null;
-  created_at: string;
-  papers: ReadingMapPaper[];
-}
-
-/** The literature review, reading map or folder a chat is about, as its place in the API. */
-export type ListPath = `reviews/${string}` | `reading-maps/${string}` | `folders/${string}` | `notebooks/${string}`;
+/** The literature review, folder or notebook a chat is about, as its place in the API. */
+export type ListPath = `reviews/${string}` | `folders/${string}` | `notebooks/${string}`;
 
 /** Something of another paper that the reader is shown and can open there. */
 export interface PassageSource {
@@ -1066,7 +1012,7 @@ export interface OftenCited {
   works: WantedWork[];
 }
 
-/** A message in the chat of a literature review, a reading map, a folder or the library. */
+/** A message in the chat of a literature review, a folder or the library. */
 export interface ListMessage {
   id: string;
   role: "user" | "assistant";
@@ -1196,28 +1142,9 @@ export interface TeamReview extends Omit<Review, "papers"> {
   papers: TeamReviewPaper[];
 }
 
-export interface TeamMapPaper extends TeamPaper {
-  reason: string;
-  /** Of the viewer's own copy; null until they have one. */
-  reading_status: ReadingStatus | null;
-}
-
-export interface TeamMap {
-  id: string;
-  topic: string;
-  folder_id: string;
-  folder_name: string;
-  team_name: string;
-  shared_by_name: string;
-  created_at: string;
-  can_delete: boolean;
-  papers: TeamMapPaper[];
-}
-
-/** The reviews and reading maps in a team folder. */
+/** The reviews in a team folder. */
 export interface SharedLists {
   reviews: Array<{ id: string; question: string; papers: number; kept: number; left_for_me: number; shared_by_name: string; created_at: string }>;
-  maps: Array<{ id: string; topic: string; papers: number; read: number; shared_by_name: string; created_at: string }>;
 }
 
 export interface ReviewRequest {
@@ -1423,29 +1350,6 @@ export interface SearchScope {
   paper_id?: string;
 }
 
-const INTERRUPTED = "The connection to the IntuitRead server was lost while searching. Try again.";
-
-/** Find papers for a reading map, hearing what the server is doing until it has them. */
-async function previewReadingMap(
-  topic: string,
-  count: number,
-  level: Level,
-  onProgress: (progress: MapProgress) => void,
-): Promise<ReadingMapPreview> {
-  const response = await send("/reading-maps/preview/stream", json("POST", { topic, count, level }));
-  if (!response.body) throw new ApiError(INTERRUPTED, 0);
-  try {
-    for await (const event of readLines<ReadingMapPreviewEvent>(response.body)) {
-      if (event.error !== null) throw new ApiError(event.error, event.status ?? 500);
-      if (event.preview) return event.preview;
-      if (event.progress) onProgress(event.progress);
-    }
-  } catch (caught) {
-    if (caught instanceof ApiError) throw caught;
-  }
-  throw new ApiError(INTERRUPTED, 0);
-}
-
 interface AnswerEvent<T> {
   searching: string[] | null;
   /** What it is doing in the library, such as "Making the changes". */
@@ -1559,8 +1463,6 @@ export const client = {
   sharedLists: (folderId: string) => request<SharedLists>(`/team-folders/${folderId}/lists`),
   shareReview: (folderId: string, reviewId: string) =>
     request<TeamReview>(`/team-folders/${folderId}/reviews`, json("POST", { review_id: reviewId })),
-  shareMap: (folderId: string, mapId: string, withPdf: boolean) =>
-    request<TeamMap>(`/team-folders/${folderId}/maps`, json("POST", { map_id: mapId, with_pdf: withPdf })),
   teamReview: (id: string) => request<TeamReview>(`/team-reviews/${id}`),
   deleteTeamReview: (id: string) => request<void>(`/team-reviews/${id}`, { method: "DELETE" }),
   callTeamPaper: (reviewId: string, paperId: string, decision: ReviewDecision) =>
@@ -1568,8 +1470,6 @@ export const client = {
   /** Hands the relevant and related papers out; with nobody, takes that back. */
   splitTeamReview: (id: string, userIds: string[], readers: 1 | 2) =>
     request<TeamReview>(`/team-reviews/${id}/split`, json("POST", { user_ids: userIds, readers })),
-  teamMap: (id: string) => request<TeamMap>(`/team-maps/${id}`),
-  deleteTeamMap: (id: string) => request<void>(`/team-maps/${id}`, { method: "DELETE" }),
   removeTeamPaper: (id: string) => request<void>(`/team-papers/${id}`, { method: "DELETE" }),
   /** For the whole team: members' copies follow, except details they have changed themselves. */
   updateTeamPaper: (id: string, patch: DetailsPatch) => request<TeamPaper>(`/team-papers/${id}`, json("PATCH", patch)),
@@ -1873,14 +1773,6 @@ export const client = {
   keepListReady: (path: ListPath) => request<void>(`/${path}/keep-ready`, { method: "POST" }),
   clearListChat: (path: ListPath) => request<void>(`/${path}/chat`, { method: "DELETE" }),
 
-  previewReadingMap,
-  readingMaps: () => request<ReadingMap[]>("/reading-maps"),
-  readingMap: (id: string) => request<ReadingMap>(`/reading-maps/${id}`),
-  createReadingMap: (body: { topic: string; folder_id: string | null; items: Array<{ paper_id: string; reason: string }> }) =>
-    request<ReadingMap>("/reading-maps", json("POST", body)),
-  updateReadingMap: (id: string, body: { topic?: string; paper_ids?: string[] }) =>
-    request<ReadingMap>(`/reading-maps/${id}`, json("PATCH", body)),
-  deleteReadingMap: (id: string) => request<void>(`/reading-maps/${id}`, { method: "DELETE" }),
 
   reviews: () => request<ReviewSummary[]>("/reviews"),
   review: (id: string) => request<Review>(`/reviews/${id}`),

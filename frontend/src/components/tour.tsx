@@ -22,11 +22,6 @@ export const LIBRARY_TOUR: TourStep[] = [
     body: "Ask a research question. IntuitRead searches OpenAlex, Semantic Scholar and arXiv, rates each paper against your question, and lets you keep or skip the results.",
   },
   {
-    target: "reading-maps",
-    title: "Reading maps",
-    body: "New to a topic? Name it and get a short list of papers in the order to read them, oldest foundations first. A saved map tracks what you have read.",
-  },
-  {
     target: "add-paper",
     title: "Add a paper",
     body: "Already have one? Upload a PDF, paste an arXiv ID, DOI or link, or import from Zotero. Open a paper to see the reading tools.",

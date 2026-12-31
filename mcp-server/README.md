@@ -1,7 +1,7 @@
 # IntuitRead MCP server
 
 Lets Claude (Claude Desktop, Claude Code) or any other MCP client use your IntuitRead library:
-find papers, read them, add new ones, and write the notes, reviews, reading maps and Guides you will
+find papers, read them, add new ones, and write the notes, reviews and Guides you will
 see in the app. It runs on your computer and talks to the IntuitRead app you started with `docker compose up`.
 
 Setup steps are in the main [README](../README.md#use-intuitread-from-claude).
@@ -35,9 +35,6 @@ it. None of them uses the app's AI key.
 | `continue_literature_review` | Pick up a review that was left unfinished. |
 | `list_literature_reviews`, `get_literature_review` | Read saved reviews. |
 | `save_review_answer` | Save an answer in a review's Ask AI chat. |
-| `find_reading_map_candidates` | Search the paper databases for papers that could go on a reading map. |
-| `create_reading_map` | Save a reading map, adding its papers to the library first. |
-| `list_reading_maps`, `save_reading_map_answer` | Read saved maps, and save an answer in a map's chat. |
 | `get_guide_and_summary` | Read a paper's Guide and the reader's own summary. |
 | `save_guide` | Write the Guide. A saved one is replaced. |
 | `save_answer`, `save_explanation`, `save_found_quotes` | Save an answer, an explained passage or found quotes in the reader. |

@@ -131,7 +131,7 @@ function CopyChooser({
         </label>
       ))}
       <p className="hint">
-        Highlights, notes, chat, your summary and reading progress move to the copy you keep. Reading maps follow it too.
+        Highlights, notes, chat, your summary and reading progress move to the copy you keep.
       </p>
       {error && (
         <p className="error" role="alert">
