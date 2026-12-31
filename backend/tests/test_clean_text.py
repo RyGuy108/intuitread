@@ -26,3 +26,10 @@ def test_requests_with_characters_no_database_keeps(client: TestClient) -> None:
     assert made.json()["name"] == "Pasted from a PDF"
     assert client.get("/api/v1/papers/a%00b").status_code == 404
     assert client.get("/api/v1/papers?q=a%00b").status_code == 200
+
+
+def test_a_password_of_only_spaces_is_refused(client: TestClient) -> None:
+    person = {"name": "Ada", "email": "ada@uni.edu", "password": " " * 12}
+    refused = client.post("/api/v1/account/sign-up", json=person)
+    assert refused.status_code == 422
+    assert "at least 10 characters" in refused.json()["detail"]

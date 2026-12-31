@@ -1257,13 +1257,15 @@ export function whenAsked(callback: () => void) {
 interface Refused {
   type?: string;
   msg: string;
-  ctx?: { max_length?: number };
+  ctx?: { max_length?: number; min_length?: number };
 }
 
 /** Why the server refused what was typed, in words that say what to do. */
 export function refusal({ type, msg, ctx }: Refused): string {
   if (type === "string_too_long" && ctx?.max_length)
     return `This text is too long. Shorten it to ${ctx.max_length.toLocaleString("en-US")} characters or fewer.`;
+  if (type === "string_too_short" && ctx?.min_length)
+    return ctx.min_length === 1 ? "Fill in every field. One is empty or only has spaces." : `This text is too short. Write at least ${ctx.min_length} characters.`;
   return msg;
 }
 

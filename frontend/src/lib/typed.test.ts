@@ -44,6 +44,9 @@ describe("refusal", () => {
     expect(refusal({ type: "string_too_long", msg: "String should have at most 4000 characters", ctx: { max_length: 4000 } })).toBe(
       "This text is too long. Shorten it to 4,000 characters or fewer.",
     );
+    expect(refusal({ type: "string_too_short", msg: "String should have at least 1 character", ctx: { min_length: 1 } })).toBe(
+      "Fill in every field. One is empty or only has spaces.",
+    );
     expect(refusal({ type: "other", msg: "Something else" })).toBe("Something else");
   });
 });
