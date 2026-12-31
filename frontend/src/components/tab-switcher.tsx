@@ -46,8 +46,8 @@ export function TabSwitcher({
   const found = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     const typed = words.join(" ");
-    // The name as it was typed comes before the same words here and there; the order stays otherwise.
-    const rank = (title: string) => (title.startsWith(typed) ? 0 : title.includes(typed) ? 1 : 2);
+    // The whole name comes first, then a name with what was typed in it; the order stays otherwise.
+    const rank = (title: string) => (title.trim() === typed ? 0 : title.startsWith(typed) ? 1 : title.includes(typed) ? 2 : 3);
     return entries
       .map((entry) => ({ entry, title: entry.title.toLowerCase() }))
       .filter(({ entry, title }) => words.every((word) => title.includes(word) || entry.detail.toLowerCase().includes(word)))
@@ -111,7 +111,7 @@ export function TabSwitcher({
             {each.detail && <span>{each.detail}</span>}
           </li>
         ))}
-        <li {...option(found.length)} aria-disabled={loading || undefined}>
+        <li {...{ ...option(found.length), "aria-disabled": loading || undefined }}>
           <Plus />
           <span>{loading ? "Loading your notebooks…" : title ? `New notebook “${title}”` : "New notebook"}</span>
         </li>
