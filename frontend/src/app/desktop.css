@@ -60,10 +60,8 @@ html[data-app] :is(.nbPage .nbBar, .nbPage > .tabRow, .reader > .tabRow, .listCh
   }
 }
 /* With less room in the reader's bar, a paper's title counts for more than the names of the tools. */
-@media (max-width: 1500px) {
-  html[data-app] :is(.barButton, .modeSwitch button) span {
-    display: none;
-  }
+html[data-app] :where(.upTo1500) :is(.barButton, .modeSwitch button) span {
+  display: none;
 }
 
 /* Room for the buttons at the right. */
@@ -112,11 +110,9 @@ html[data-app] .nbPage > .tabRow ~ * {
 html[data-app] .nbPage > .tabRow ~ * .nbBar {
   height: 44px;
 }
-@media (min-width: 761px) {
-  html[data-app] .reader > .tabRow ~ * {
-    --app-left: 0px;
-    --app-right: 0px;
-  }
+html[data-app] .reader:where(:not(.upTo760)) > .tabRow ~ * {
+  --app-left: 0px;
+  --app-right: 0px;
 }
 
 /* The buttons stay where they are, so what scrolls goes under the bar and not under them. */

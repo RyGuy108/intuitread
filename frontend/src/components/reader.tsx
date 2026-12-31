@@ -58,6 +58,7 @@ import { tourSeen } from "@/lib/tour";
 import { useOnReturn, withNew, withSaved } from "@/lib/use-on-return";
 import { useZoom } from "@/lib/use-zoom";
 import { forgetSpot, isReturn, keepSpot, leftPlace, readSince, readSpot, type PagePlace, type Spot } from "@/lib/workspace";
+import { useRoom } from "@/lib/use-room";
 import { useWindowTitle } from "@/lib/use-window-title";
 import { beReading, beWindow, BLOCKED, canOpenWindows, hasWindow, isAlone, notebookWindow, openNotebookWindow, openPaperWindow, paperWindow, showPaper, type Place as WindowPlace } from "@/lib/windows";
 import { clampZoom, MAX_ZOOM, MIN_ZOOM } from "@/lib/zoom";
@@ -192,19 +193,19 @@ interface ExplainJob {
 
 const CITE_HINT = "Copy this passage with its citation, or only the citation";
 
-/** Where the side panel lies over the paper. */
-const NARROW = "(max-width: 960px)";
 /** How high the page in a row is. The margin beside it can be higher while notes in it are open. */
 const pageHeight = (row: HTMLElement) => row.querySelector<HTMLElement>(".pdfPage")?.offsetHeight ?? row.offsetHeight;
 
 const SUMMARY_NOT_SAVED = "Your summary is not saved yet, and is kept in this browser until it is.";
 const TEAM_REFRESH_MS = 30_000;
 
+const windowWidth = () => (typeof window === "undefined" ? 1440 : window.innerWidth);
+
 /** 120%, or on a narrow window the largest size at which a Letter page (612 pt) fits its width. */
 function startingScale(spot: Spot | null): number {
   const usual = spot ? clampZoom(spot.scale) : 1.2;
-  if (typeof window === "undefined" || window.innerWidth > 720) return usual;
-  const room = window.innerWidth - 64; // the contents rail and the padding around the page
+  if (windowWidth() > 720) return usual;
+  const room = windowWidth() - 64; // the contents rail and the padding around the page
   return Math.min(usual, clampZoom(Math.floor((room / 612) * 100) / 100));
 }
 
@@ -293,11 +294,11 @@ export function Reader({ paperId }: { paperId: string }) {
   // The paper has this window to itself, beside the one with the library.
   const [alone] = useState(() => isAlone(address.toString()));
   const router = useRouter();
+  const { measure, className: roomClass, narrow } = useRoom(windowWidth);
   // On narrow screens the panel covers the paper, so it starts closed there,
   // unless the reader came for their summary, which is in it.
   const [panelOpen, setPanelShown] = useState(() => {
-    if (arrival.notebook || arrival.summary || typeof window === "undefined") return true;
-    const narrow = window.matchMedia(NARROW).matches;
+    if (arrival.notebook || arrival.summary) return true;
     // Beside the paper before, it would now lie over it, or the other way round.
     return returned && returned.narrow === narrow ? returned.panelOpen : !narrow;
   });
@@ -324,7 +325,6 @@ export function Reader({ paperId }: { paperId: string }) {
   const [tour, setTour] = useState<"auto" | "open" | "closed">("auto");
   const showsTour = !!doc && (tour === "open" || (tour === "auto" && !tourSeen("reader")));
   // On narrow screens the tour points at the button that opens the panel, not into the panel.
-  const [narrow] = useState(() => typeof window !== "undefined" && window.matchMedia(NARROW).matches);
   // Two of its steps point into the panel, so the panel shows meanwhile even when it is closed.
   const panelShown = panelOpen || (showsTour && !narrow);
   const [currentPage, setCurrentPage] = useState(1);
@@ -661,7 +661,7 @@ export function Reader({ paperId }: { paperId: string }) {
       return;
     }
     // Over the paper on a narrow screen, the notebook makes way for it.
-    if (window.matchMedia(NARROW).matches) openNotebook(false);
+    if (narrow) openNotebook(false);
     setFiguresOpen(false);
     if (figuresOpen) {
       pendingQuote.current = place.quote;
@@ -754,7 +754,7 @@ export function Reader({ paperId }: { paperId: string }) {
         ...lastSpot.current,
         at: Date.now(),
         scale,
-        narrow: window.matchMedia(NARROW).matches,
+        narrow,
         panelOpen,
         panelHidden,
         tab,
@@ -1499,7 +1499,7 @@ export function Reader({ paperId }: { paperId: string }) {
     );
 
   return (
-    <div className="reader">
+    <div className={`reader ${roomClass}`} ref={measure}>
       {!alone && <ReaderTabs paperId={paperId} folderId={paper.folder_id} title={paper.title} beside={inAddress} onBeside={showNotebookBeside} onError={reportError} />}
       <div className="readerBar">
         <Link href={arrival.back} className="iconButton" aria-label={backLabel} title={backLabel} onNavigate={pauseDrawing}>
