@@ -124,7 +124,7 @@ def _aware(moment: datetime) -> datetime:
 
 
 async def _hash_password(password: str, email: str) -> str:
-    if len(password) < MIN_PASSWORD:
+    if len(password.strip()) < MIN_PASSWORD:
         raise AccountError(f"Use a password of at least {MIN_PASSWORD} characters.")
     if password.strip().lower() == email:
         raise AccountError("Use a password that isn’t your email address.")

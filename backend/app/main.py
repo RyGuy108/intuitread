@@ -15,6 +15,7 @@ from app.ai.hosted_models import HostedModels, Provider
 from app.api.answer_stream import AnswerStreams
 from app.api.router import api_router
 from app.api.routes import ai_model
+from app.core.clean_text import CleanTextMiddleware
 from app.core.config import Settings, get_settings
 from app.core.observability import RequestObservabilityMiddleware, configure_logging
 from app.db.session import create_engine, create_session_factory
@@ -265,6 +266,7 @@ def create_app(
     application.state.zotero = zotero or ZoteroClient(
         zotero_client, max_bytes=resolved.max_pdf_bytes
     )
+    application.add_middleware(CleanTextMiddleware)
     application.add_middleware(RequestObservabilityMiddleware)
     application.add_middleware(
         CORSMiddleware,

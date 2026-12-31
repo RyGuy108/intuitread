@@ -24,6 +24,7 @@ import { authorsAndYear } from "@/lib/format";
 import { sourceHref } from "@/lib/passage-link";
 import { shownQuote } from "@/lib/quotes";
 import { useOnReturn } from "@/lib/use-on-return";
+import { keepTyped, useTyped } from "@/lib/typed";
 import { useCopy } from "./cite-tools";
 import { ArrowLeft, Check, Copy, Upload } from "./icons";
 import { ConfirmButton } from "./inline-controls";
@@ -55,8 +56,8 @@ export function DraftChecksHome({
   onOpen: (id: string) => void;
 }) {
   const [checks, setChecks] = useState<DraftCheckSummary[] | null>(null);
-  const [title, setTitle] = useState(prefill?.title ?? "");
-  const [text, setText] = useState(prefill?.text ?? "");
+  const [title, setTitle] = useTyped("draft.title", prefill?.title);
+  const [text, setText] = useTyped("draft.text", prefill?.text);
   const [folderId, setFolderId] = useState(prefill?.folder_id ?? "");
   const [busy, setBusy] = useState<"reading" | "starting" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -95,6 +96,8 @@ export function DraftChecksHome({
     setError(null);
     try {
       const check = await client.checkDraft({ title: title.trim(), text: text.trim(), folder_id: folderId || null });
+      keepTyped("draft.title", "");
+      keepTyped("draft.text", "");
       onOpen(check.id);
     } catch (caught) {
       setError((caught as Error).message);
