@@ -97,7 +97,7 @@ Open **AI model** at the bottom of the library's sidebar, or click the model's n
   not to pass their keys around: to use someone else's account, have them invite you to their
   organization and make a key of your own there.
 - **Model for reading papers** writes the Guide, explanations and answers. **Model for harder
-  work** plans and rates literature reviews and answers in the review and map chats. Each is listed with
+  work** plans and rates literature reviews and answers in the review chats. Each is listed with
   its price.
 - **Effort** is how long they think before they answer. Leave it on **Recommended** unless you have a
   reason not to:
@@ -109,7 +109,7 @@ Open **AI model** at the bottom of the library's sidebar, or click the model's n
   | Check a draft | For reading papers | Low to pick out the claims, medium to check them |
   | Rating papers in a literature review | The cheapest, then the one for harder work | Low |
   | Planning a review | For harder work | Medium |
-  | Reading maps, the themes of a review | For reading papers | Medium |
+  | The themes of a review | For reading papers | Medium |
   | **Think harder** | For reading papers | High |
 
   You can pick one level for everything you see instead. Low is quickest and checks its work less.
@@ -168,7 +168,7 @@ What to know:
 
 IntuitRead comes with an MCP server, so Claude can work in your library for you. You can ask
 Claude Desktop or Claude Code to find related papers and add them to a folder, write a literature
-review, a reading map or a paper's Guide, or answer questions about a paper. The results appear in
+review or a paper's Guide, or answer questions about a paper. The results appear in
 IntuitRead next to the ones its own AI writes. Reviews and Guides say that your own
 assistant wrote them.
 
@@ -212,7 +212,6 @@ More to ask for:
 
 - "Make a literature review in IntuitRead on whether sparse attention keeps accuracy on long
   documents." IntuitRead finds the papers, Claude rates them, and the review fills in as it goes.
-- "Make me a reading map from attention to state space models." The papers are added to your library.
 - "Write the Guide for the paper I added last, at novice level."
 - "What do the papers in my *Thesis* folder disagree on? Save the answer in the folder's chat."
 
@@ -268,11 +267,10 @@ a team of several computers needs IntuitRead on a server ([docs/hosting.md](docs
   one `.bib` or `.ris` file for all of them. Correcting a paper there corrects it in every member's
   copy, except a detail they changed themselves. In the reader, correcting your own copy can correct
   the team's too.
-- **Reviews and reading maps.** **Share with team** on a finished literature review gives the team a
+- **Reviews.** **Share with team** on a finished literature review gives the team a
   copy to screen together: each paper shows who keeps and who skips it, the work can be split between
   people (one or two for each paper), and the kept papers go into the folder. The screening log (CSV)
-  has everyone's calls. A shared reading map brings its papers along, and each person follows it with
-  progress only they see.
+  has everyone's calls.
 - **Owners** manage people and see how many new papers the AI took on for each, never private notes.
 - **"Bo in Vision lab shared a note on this."** Citations in a paper, and the results of a literature
   review, say when a teammate has shared notes on that work, with a link to them. Only shared notes count:
@@ -297,7 +295,7 @@ Websites can't be shared with a team yet.
 |---|---|
 | First-time guide | A short tour points out the main tools the first time the library opens, and another does so in the first paper. Skip or Escape ends it. **Show the tour** in the library sidebar, or in the reader's ⋯ menu, opens it again. |
 | Add papers | Upload PDFs (or drop them; the paper is there at once, and its citation details follow from arXiv and Crossref, see **Citation details**), or paste an arXiv link/ID, a DOI (no key needed; the PDF comes from arXiv, an open copy OpenAlex knows, or the publisher's page) or a direct PDF link. A paper that is already in the library is not added again unless you ask for a second copy. |
-| Duplicate papers | When the library has a paper more than once (the same arXiv ID, DOI or title), a notice on All papers lists the copies. Choose the one to keep: highlights, notes, chat, your summary and reading progress move to it, reading maps follow it, and the other copies are deleted after you confirm. |
+| Duplicate papers | When the library has a paper more than once (the same arXiv ID, DOI or title), a notice on All papers lists the copies. Choose the one to keep: highlights, notes, chat, your summary and reading progress move to it, and the other copies are deleted after you confirm. |
 | Zotero import | Copy a whole Zotero library or one collection, using a read-only Zotero API key. PDFs stored in Zotero come across as they are; other items are fetched by arXiv ID or DOI. Highlights with their comments, and notes, come along on the page where they were made. A paper you already have is not added again but gets the highlights it lacks, found by their words when your PDF is another copy; importing again adds only what is new. Notes on a paper as a whole go to the top of its first page. Boxes around figures and drawings without a comment are left out. |
 | Outline and pages | A sidebar beside the paper, collapsed to a labeled strip when a paper opens. It lists the paper's sections (from the PDF's bookmarks or, when it has none, from its headings) and page thumbnails; click either to jump. |
 | Separate windows | The button beside **⋯** in the reader moves a paper to a window of its own, to read beside another paper or on a second screen; a notebook has the same button, on its page and beside a paper. **⋯** in the library and in the list of notebooks does it too. The windows work as one: **Add to notebook** puts a passage in the notebook that is open in another window, links open in the window that has the paper, at the right sentence, and what you save in one shows in the others straight away, also when the same notebook is open twice. The next window opens where you left the last, at the size you gave it. In a browser, allow pop-ups for IntuitRead when it asks. |
@@ -329,16 +327,15 @@ Websites can't be shared with a team yet.
 | Guides for your question | The Guide also looks at the paper for your research question or, without one, the folder's name, plus your note on why you saved the paper. It adds **Where to look for your research**: places to read closely, each with a question to answer yourself. Each is tied to a sentence of the paper, the rest of the Guide is asked for as before, and when nothing in the paper bears on it, it says so. Part of the same AI call. When the question changes, nothing is written again until you ask. |
 | Terms explained | Click an underlined term in the Guide for what it means in plain words, an example, and where the paper relies on it. This is written along with the Guide, for your level, whichever model writes it. **Explain it step by step** teaches the idea from what you already know, with a worked example and the more basic ideas it builds on, which open the same way; **Explain it more simply** tries another way in. For a word that is not underlined, select it anywhere in the side panel and press **What does this mean?**, or type it under the Guide's concepts. Each explanation is one short AI call the first time, which sends a few passages and not the whole paper, and is saved. |
 | Selecting papers | In the library, drag from an empty part of a row to select every paper the box touches, or drag down the checkboxes. ⌘/Ctrl-click adds one, Shift-click extends, ⌘/Ctrl-A selects all. The bar that appears moves, marks or deletes them together, and dragging a selected paper onto a folder files them all. |
-| Reading maps | Name a topic and how many papers. The AI words the topic as several searches, which run in OpenAlex, Semantic Scholar and arXiv as for a literature review; citations of the closest matches are followed, and the field's most cited papers are put forward beside them. The AI only picks from those real records and puts them in reading order, oldest foundations first. Foundational papers it passed over are listed beside the map, to add if you want them. Untick any, then save them in order, optionally into a new folder. A saved map tracks each paper as Not started, In progress (set when you open it) or Read. |
 | Literature review | For finding the papers on a question quickly. State the question; the AI words it as several searches and writes inclusion criteria (or write both yourself). Every search runs in OpenAlex, Semantic Scholar and arXiv, duplicates are merged, and the AI rates each paper against the question from its title and abstract, with a reason and a sentence from the abstract that is checked to be there. A small model rates them all and the strongest model rates the best of them again; papers with only a first rating say so, and can be checked on request. Citations of the best matches are followed to catch papers the searches missed (a paper with no abstract scores 6 of 10 at most, so it stays under Related until you keep it), and the relevant papers are grouped into themes that map the field. Go through the results with Keep and Skip (J, K, Y, N on the keyboard), export BibTeX, RIS or a CSV screening log, and add the kept papers to a folder. Each search is saved with its queries and counts so it can be checked and run again. The AI never adds a paper of its own. |
-| Ask AI about a list | **Ask AI** at the top of a finished literature review or a saved reading map opens a chat about the papers in it: where to start, how they differ, what is missing. Papers it names are links that bring them into view, and it can only name papers in the list. Its quotes are checked against their abstracts. When the list can't settle a question (is this a gap, what is missing, find me a topic), it searches OpenAlex, Semantic Scholar and arXiv itself and answers from what it finds, with links to those papers, **Add** buttons and the searches it ran. Each review and map keeps its own conversation. One AI call per question, or two when it searches. |
+| Ask AI about a list | **Ask AI** at the top of a finished literature review opens a chat about the papers in it: where to start, how they differ, what is missing. Papers it names are links that bring them into view, and it can only name papers in the list. Its quotes are checked against their abstracts. When the list can't settle a question (is this a gap, what is missing, find me a topic), it searches OpenAlex, Semantic Scholar and arXiv itself and answers from what it finds, with links to those papers, **Add** buttons and the searches it ran. Each review keeps its own conversation. One AI call per question, or two when it searches. |
 | Checked recommendations | AI recommendations are only leads. Every recommended paper is looked up by title in Semantic Scholar, OpenAlex and arXiv, and shown only if a record matches. The record supplies the authors, year and the arXiv ID or DOI used to add it; invented or misremembered titles are left out and counted. |
 | Level | How much explanations assume you know: Novice, Intermediate, Advanced or Expert. A Novice explanation opens with a short version in everyday words; **Show more** opens the rest, with its key terms and quotes. |
 | Library | All papers, Unfiled and nested folders (click a selected folder again to leave it; make one with New folder at the bottom of the sidebar, or from Move to, which files the selected papers in it), a Continue reading card, search, status filter and sort. Each paper has a reading status and remembers its last page. Add papers and websites from one menu. |
 | Websites | **Add**, then **Website link** saves a blog post, course or other page to a folder, with a note on why you kept it. Its title is filled in from the page, and the arXiv, DOI and PDF links on it are listed, so a paper can be added to the same folder in one click. A folder shows its websites under its papers, **Websites** in the sidebar lists them all, and search covers their titles, notes and linked papers. The page itself stays on its site: its text is not saved, searched or sent to the AI. A site that refuses to be read is still saved as a link. |
 | Ask a folder | **Ask this folder** at the top of a folder asks one question of every paper in it and in the folders inside it, along with your highlights, notes and summaries. Each claim is followed by a page that opens the paper at the sentence behind it; the back button returns to the answer, and the sentences are also listed under it. The app searches the papers' text first, which takes a fraction of a second and no AI, and sends the closest passages with the start of every paper. The AI points to sentences by number and never copies them, so a citation can't be made up; it can still be read wrongly, so check the ones you rely on. One AI call per question, or two when it asks for other words to be looked for. Each folder keeps one conversation. Scans have no text to search, and the answer names those it left out. Saved websites are not read. |
 | Notebooks | **Notebooks** in the library's sidebar holds your own writing, as many notebooks as you like, each in a folder if you want. It saves as you type, with headings, lists, tables, equations (`$x^2$` or **∑ Equation**) and pictures of figures. If the same notebook was written in on two sides at the same moment, you choose which version to keep, or keep both. It opens again where you were, with the same lists and filters beside it. A folder's research question can stay above the writing. |
-| Your notes while you write | Every highlight and margin note from every paper stands beside the writing. Drag one in, or press **Insert**: the paper's words keep the link to their exact sentence, and your own words stay yours to edit. **All notes**, **Pinned** and **Relevant** are the three lists. One search box matches the words and then what is close in meaning. Filter by paper, folder, reading map, type, color, tag, date, and whether a note is used in this notebook yet; each choice is a label you can take off. Relevant follows the paragraph you are in, or the words you select, and changes only when you pause; right-click any passage for **Find related thoughts**. Nothing is sent anywhere: the comparison of meanings runs in your browser with a small table of word meanings, which is weaker than an AI on unusual phrasing. |
+| Your notes while you write | Every highlight and margin note from every paper stands beside the writing. Drag one in, or press **Insert**: the paper's words keep the link to their exact sentence, and your own words stay yours to edit. **All notes**, **Pinned** and **Relevant** are the three lists. One search box matches the words and then what is close in meaning. Filter by paper, folder, type, color, tag, date, and whether a note is used in this notebook yet; each choice is a label you can take off. Relevant follows the paragraph you are in, or the words you select, and changes only when you pause; right-click any passage for **Find related thoughts**. Nothing is sent anywhere: the comparison of meanings runs in your browser with a small table of word meanings, which is weaker than an AI on unusual phrasing. |
 | Tags on notes | Tag a highlight or margin note where you wrote it or in a notebook, to find it by later. |
 | A notebook beside a paper | **Notebook** in the reader (press N) opens one next to the pages. Select text and choose **Add to notebook**, or drag it there; a snip, a figure, a table or an equation goes in the same way. Click a passage or citation in the notebook to go to its sentence in the paper. |
 | References in a notebook | Type **@** to cite a paper, or a figure, table or equation in it. **References** beside the writing lists your papers with everything in them that can be cited, and adds an outside source: paste the address of an article and its details are filled in for you to check, or type them. Rest the pointer on a citation, passage or figure to see that place in the paper without leaving the page. The reference list follows the citations by itself, in any of the citation styles. |
@@ -350,7 +347,7 @@ Websites can't be shared with a team yet.
 | Paper and code | Below it on the Overview tab. **Match paper to code** reads the paper's own repositories from GitHub or GitLab, then lists, for each section of the paper, the functions and classes that share words with it, with those words, the lines themselves and a link to them at the commit that was read. Select text in the paper and choose **Find in code** to look for a passage, or type a search. The library and every folder have the same search across the code of all their papers, beside what each repository says it is, its languages and its license. A repository is downloaded once and kept in the storage folder; nothing in it is run. Matching goes by words, with no AI, so a match can be wrong and code named differently is missed. |
 | Ask with files | Attach up to five PDFs or text/Markdown files to a question in Ask. The assistant can use them but never quotes them as the paper. Ask and Find share one stream; Find answers show as exact quotes with Copy and a page link. |
 | Your own model | Experimental. **AI model** in the library's sidebar switches from Claude to a model in Ollama or LM Studio, or a hosted one, and tests it first. See [Use your own model](#use-your-own-model-experimental). |
-| Use from Claude | An MCP server lets Claude Desktop and Claude Code search the library, add papers, leave notes, and write literature reviews, reading maps, Guides and answers on your own Claude plan, without the app's AI key. See [Use IntuitRead from Claude](#use-intuitread-from-claude). |
+| Use from Claude | An MCP server lets Claude Desktop and Claude Code search the library, add papers, leave notes, and write literature reviews, Guides and answers on your own Claude plan, without the app's AI key. See [Use IntuitRead from Claude](#use-intuitread-from-claude). |
 | Credits | What the AI does is counted in credits: one is a cent of what the models charge. The meter in the library's sidebar and the reader's bar shows what percentage of the month's usage is left. On your own computer nothing limits you, so the percentage is of a monthly budget you set; without one the sidebar shows what you used and the reader's bar shows nothing. Click it for the credits by day, activity and paper, and the plans. |
 | Your notes, your files | Notes are Markdown. `[[Paper title]]` links notes to papers, each paper lists its backlinks, and you can export a paper's notes as a `.md` file. **Export** on a folder's page exports the notes on every paper in it, and in the folders inside it, as a .zip for Obsidian or Notion: your summary, highlights and margin notes, and the websites kept there, with each page number linking back to its passage in IntuitRead (while the app is running). In Obsidian, unzip it into your vault. In Notion, type `/zip` on a page and upload it. Links between papers become links between the notes. |
 
@@ -372,7 +369,7 @@ Nearly all the cost of a paper is loading it into Claude and what Claude writes.
   (`ANTHROPIC_NOTES_MODEL`). Everything you read about a paper goes to Sonnet
   (`ANTHROPIC_READER_MODEL`): one model, because Claude's prompt cache is kept per model (and
   effort) and a second one would pay to load the paper again.
-  Literature reviews and the chats about your library, reviews and maps use `ANTHROPIC_MODEL` (Opus).
+  Literature reviews and the chats about your library and reviews use `ANTHROPIC_MODEL` (Opus).
 - **Quick first drafts (off for now).** With `ANTHROPIC_DRAFT_MODEL=claude-haiku-5-5`, Haiku writes the
   first Guide and **Go deeper** has Sonnet write it again, so Sonnet loads a paper only
   when you ask about it or go deeper. What Haiku declines, Sonnet writes. See how Haiku does first:
@@ -387,7 +384,7 @@ Nearly all the cost of a paper is loading it into Claude and what Claude writes.
 - **The paper is loaded once.** Calls made at the same moment wait for the first to load it. While you
   are reading, it is used once more shortly before Claude would forget it (five minutes), which costs
   about a fortieth of loading it again. This stops ten minutes after you leave the page alone.
-- **So are the papers of a review, map or folder you ask about**, for five minutes at a time and up to
+- **So are the papers of a review or folder you ask about**, for five minutes at a time and up to
   about half an hour after your last question. The conversation so far is read from the cache too.
   To see what share of each feature's prompts came from the cache, and what that saved (free):
 
@@ -415,8 +412,8 @@ step is wrong, Claude is asked to put it right before the answer is kept.
 **Savings to check.** Ways to spend less or answer better are built behind switches, because each could
 change an answer. Eight are on, after a test on real answers: clearer answers, more complete
 answers, answers that start at once unless they need a calculation, the
-paper saved for five minutes at a time, Think harder on the reading model, a cheaper first pass in the draft check, map papers and themes
-picked by the reading model, and overnight reviews. **AI model**, then **Cost savings to check**, turns
+paper saved for five minutes at a time, Think harder on the reading model, a cheaper first pass in the draft check, themes
+grouped by the reading model, and overnight reviews. **AI model**, then **Cost savings to check**, turns
 each one on or off and says what to try and what to watch for. `AI_SAVINGS` in `.env` sets which are on
 until someone changes them there. To compare ways to answer, with real answers:
 
@@ -514,7 +511,7 @@ key), checks known answers and that every quote is in the paper, and saves all t
 `ai-check.md` for you to read, with what the run cost. To compare models, choose
 another one in the app and run it again.
 
-To measure the recommendations in reading maps and literature reviews, run:
+To measure the recommendations in literature reviews, run:
 
 ```bash
 docker compose exec backend python -m app.check_recommendations > recommendations.md

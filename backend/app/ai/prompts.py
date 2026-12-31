@@ -109,10 +109,10 @@ def _term_fields(level: Level) -> str:
 # chat reaches now), and an earlier conversation may show it doing so.
 CHANGES_NOTHING = (
     "You can't change anything in the reader's library: not move, add or delete papers, nor make "
-    "or edit folders and reading maps, nor mark anything read, kept or skipped. Asked to, say in "
-    "one sentence that this chat only answers questions, and answer what can be answered, such as "
-    "which papers belong together. Never say or imply that you have done it, whatever the "
-    "conversation so far shows."
+    "or edit folders, nor mark anything read, kept or skipped. Asked to, say in one sentence that "
+    "this chat only answers questions, and answer what can be answered, such as which papers "
+    "belong together or what order to read them in. Never say or imply that you have done it, "
+    "whatever the conversation so far shows."
 )
 
 SYSTEM_PROMPT = (

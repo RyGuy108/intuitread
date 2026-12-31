@@ -54,7 +54,6 @@ from app.ai.base import (
     MapCandidate,
     PaperContext,
     PrereqRequest,
-    ReadingMapRequest,
     Relation,
     ResearchTopic,
     ReviewPlanRequest,
@@ -503,20 +502,6 @@ async def run_checks(
 
     await step("Guide: before you read", guide)
 
-    async def reading_map(result: Result) -> None:
-        draft = await explainer.reading_map(
-            ReadingMapRequest("attention in neural networks", CANDIDATES, 3, Level.GRAD)
-        )
-        titles = [CANDIDATES[pick.number - 1].title for pick in draft.picks]
-        result.output = "\n".join(
-            f"{n}. {title}: {pick.reason}"
-            for n, (title, pick) in enumerate(zip(titles, draft.picks, strict=True), 1)
-        )
-        result.check("leaves out the paper on mosses", CANDIDATES[2].title not in titles)
-        result.check("foundations first", titles == [CANDIDATES[i].title for i in (1, 3, 0)])
-
-    await step("Reading map", reading_map)
-
     async def qualifier(result: Result) -> None:
         draft = await explainer.screen_papers(
             ScreenRequest(
@@ -859,7 +844,7 @@ def main() -> int:
     usage = dict(explainer.usage) if isinstance(explainer, HostedExplainer) else {}
     if isinstance(explainer, HostedExplainer):
         does = explainer.models
-        models = f"{does.reader} for the paper, {does.notes} for notes, {does.strong} for maps"
+        models = f"{does.reader} for the paper, {does.notes} for notes, {does.strong} for reviews"
         models += f" and reviews; {explainer.effort} effort"
     else:
         models = choice.own.model if choice.own else explainer.name

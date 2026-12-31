@@ -12,7 +12,7 @@ describe("linkTarget", () => {
   });
 
   it("knows the library, and leaves every other link alone", () => {
-    expect(linkTarget("/?view=maps", HERE)).toMatchObject({ paperId: null, notebookId: null });
+    expect(linkTarget("/?view=reviews", HERE)).toMatchObject({ paperId: null, notebookId: null });
     expect(linkTarget("/notebooks/n1?window=1", HERE)).toMatchObject({ paperId: null, notebookId: "n1" });
     expect(linkTarget("https://arxiv.org/papers/a1", HERE)).toBeUndefined();
     expect(linkTarget("/api/v1/papers/a1/export.md", HERE)).toBeUndefined();

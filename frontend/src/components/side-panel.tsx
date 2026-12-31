@@ -32,7 +32,7 @@ import { PLAN_USAGE_URL } from "@/lib/model-choice";
 import { pageLabel, shownQuote } from "@/lib/quotes";
 import { useOnReturn } from "@/lib/use-on-return";
 
-import { ArrowRight, BookIcon, Check, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, RouteIcon, Search, Trash } from "./icons";
+import { ArrowRight, BookIcon, Check, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, Search, Trash } from "./icons";
 import { Answer } from "./answer";
 import { ChangesList } from "./changes-made";
 import { CiteTools } from "./cite-tools";
@@ -1202,10 +1202,6 @@ function AskPanel({
               Select text in the paper and choose Explain, or press S and drag a box around an equation or figure. Attach your own notes or
               PDFs to compare them with the paper.
             </p>
-            <p className="hint">
-              Ask can also do things for you: file this paper in a folder, put it on a reading map, or find related papers and
-              add them.
-            </p>
           </div>
         )}
         {messages.map((message, index) => {
@@ -1846,8 +1842,6 @@ function GuidePanel({
     );
   });
 
-  const mapHref = `/?view=maps&topic=${encodeURIComponent(paper.title)}`;
-
   return (
     <div className="guidePanel">
       <div className="guideHead">
@@ -1984,14 +1978,6 @@ function GuidePanel({
           </p>
         </>
       )}
-      <Link className="mapPromo" href={mapHref}>
-        <RouteIcon />
-        <span>
-          <strong>Reading map</strong>
-          <span>Papers on this topic in reading order, from a real literature search.</span>
-        </span>
-        <ArrowRight />
-      </Link>
     </div>
   );
 }

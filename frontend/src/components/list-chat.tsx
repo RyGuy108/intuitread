@@ -80,7 +80,7 @@ export function WithListChat({
 }
 
 /**
- * Questions about the papers in one literature review, reading map or folder. In a folder the
+ * Questions about the papers in one literature review or folder. In a folder the
  * papers themselves are read, so its answers link to passages inside them.
  */
 export function ListChat({

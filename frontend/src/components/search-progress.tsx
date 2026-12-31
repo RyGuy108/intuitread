@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import type { MapProgress, ServiceProgress } from "@/lib/api";
+import type { ServiceProgress } from "@/lib/api";
 import { SOURCE_NAMES, searchGap } from "@/lib/search-gaps";
 import { Check } from "./icons";
 
@@ -53,14 +53,12 @@ export function SearchGaps({
   answered,
   failed,
   problems,
-  what: kind,
 }: {
   answered: string[];
   failed: string[];
   problems: Record<string, string>;
-  what: "review" | "map";
 }) {
-  const gap = searchGap(answered, failed, problems, kind);
+  const gap = searchGap(answered, failed, problems);
   if (!gap) return null;
   return (
     <div className="reviewNote" role="status">
@@ -99,34 +97,5 @@ export function ServiceList({ services }: { services: Record<string, ServiceProg
         );
       })}
     </ul>
-  );
-}
-
-/** What the server is doing while it finds the papers for a reading map. */
-export function MapSearchProgress({ progress, count }: { progress: MapProgress; count: number }) {
-  const { queries, services, unique, shortlist } = progress;
-  return (
-    <SearchSteps
-      current={progress.step}
-      steps={[
-        {
-          key: "planning",
-          label: "Wording the searches",
-          detail: queries.length ? `${queries.length} written` : null,
-        },
-        {
-          key: "searching",
-          label: "Searching OpenAlex, Semantic Scholar and arXiv",
-          detail: unique !== null ? `${counted(unique, "different paper")} found` : null,
-          body: <ServiceList services={services} />,
-        },
-        { key: "citations", label: "Following citations from the closest matches" },
-        {
-          key: "choosing",
-          label: `Choosing up to ${count} papers and checking them against arXiv`,
-          detail: shortlist !== null ? `from a shortlist of ${shortlist}` : null,
-        },
-      ]}
-    />
   );
 }

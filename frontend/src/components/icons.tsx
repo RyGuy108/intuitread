@@ -178,15 +178,6 @@ export const More = (p: IconProps) => (
   </Icon>
 );
 
-/** A path through two stops: reading maps. */
-export const RouteIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <circle cx="3.5" cy="12.5" r="1.75" />
-    <circle cx="12.5" cy="3.5" r="1.75" />
-    <path d="M5 11.5c1.5-1 1.2-3.2 3-3.8s3.2-1.2 3.6-2.6" />
-  </Icon>
-);
-
 export const GridIcon = (p: IconProps) => (
   <Icon {...p}>
     <rect x="2.5" y="2.5" width="4.25" height="4.25" rx="0.75" />

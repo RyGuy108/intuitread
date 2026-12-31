@@ -35,7 +35,7 @@ function start(pathname: string) {
 
 test("the library's page asks for what the library shows", () => {
   start("/");
-  expect(paths()).toEqual(["/account", "/folders", "/papers", "/reading-maps", "/web-links"]);
+  expect(paths()).toEqual(["/account", "/folders", "/papers", "/web-links"]);
 });
 
 test("a paper's page asks for the paper and starts its PDF", () => {

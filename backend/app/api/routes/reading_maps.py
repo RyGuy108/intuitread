@@ -1,4 +1,9 @@
-"""Reading maps: search the literature on a topic, order the papers, save them as a path."""
+"""Reading maps: search the literature on a topic, order the papers, save them as a path.
+
+The app shows no reading maps for now. They were taken out on Dec 30, 2026, as they were easily
+taken for literature reviews. Maps saved before then are kept, so that reverting the commit that
+added this note brings them back.
+"""
 
 import asyncio
 import logging

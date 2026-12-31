@@ -22,7 +22,7 @@ import {
   type Writing,
 } from "@/lib/notebook-notes";
 import { plainCitation } from "@/lib/notebook-schema";
-import { COLOR_NAMES, folders as folderStore, libraryPapers, readerNotes, readingMaps, tagNote, useFreshNotes, type Pins } from "@/lib/notebook-store";
+import { COLOR_NAMES, folders as folderStore, libraryPapers, readerNotes, tagNote, useFreshNotes, type Pins } from "@/lib/notebook-store";
 import { readPlace, keepPlace } from "@/lib/notebook-place";
 import { loadMeanings, type WordMeanings } from "@/lib/word-meanings";
 
@@ -45,7 +45,6 @@ const DATES = [
   { days: 30, label: "Last 30 days" },
   { days: 365, label: "Last year" },
 ];
-const NO_MAPS: never[] = [];
 
 /** Every note the reader has made, beside their writing. */
 export function NotesPanel({
@@ -80,7 +79,6 @@ export function NotesPanel({
   const notes = readerNotes.use();
   const papers = libraryPapers.use();
   const folders = folderStore.use();
-  const maps = readingMaps.use();
   const [q, setQ] = useState(() => readPlace(notebookId).search ?? "");
   useEffect(() => keepPlace(notebookId, { search: q }), [notebookId, q]);
   const [filter, setFilterState] = useState(() => readFilter(notebookId));
@@ -106,7 +104,7 @@ export function NotesPanel({
   }, [wants, meanings]);
 
   const byId = useMemo(() => new Map<string, NotePaper>((papers ?? []).map((paper) => [paper.id, paper])), [papers]);
-  const context = useMemo(() => ({ papers: byId, folders: folders ?? [], maps: maps ?? NO_MAPS, used, now }), [byId, folders, maps, used, now]);
+  const context = useMemo(() => ({ papers: byId, folders: folders ?? [], used, now }), [byId, folders, used, now]);
   const inTab = useMemo(() => {
     if (tab !== "pinned") return notes ?? [];
     const known = new Map((notes ?? []).map((note) => [note.id, note]));
@@ -119,7 +117,7 @@ export function NotesPanel({
     () => (tab === "relevant" ? relevantNotes(q.trim() ? [...found.exact, ...found.close] : filtered, about, meanings) : []),
     [tab, q, found, filtered, about, meanings],
   );
-  const chips = activeChips(filter, setFilter, { byId, folders: folders ?? [], maps: maps ?? NO_MAPS });
+  const chips = activeChips(filter, setFilter, { byId, folders: folders ?? [] });
   const rows = useGrowingList(found.exact.length, `${tab}|${q}|${JSON.stringify(filter)}`);
 
   const card = (note: ReaderNote, shared?: string[]) => (
@@ -168,7 +166,6 @@ export function NotesPanel({
             notes={notes ?? []}
             papers={byId}
             folders={folders ?? []}
-            maps={maps ?? NO_MAPS}
             onClose={() => setFiltering(false)}
           />
         )}
@@ -349,15 +346,13 @@ function NoteCard({
 interface Named {
   byId: ReadonlyMap<string, NotePaper>;
   folders: ReadonlyArray<{ id: string; name: string }>;
-  maps: ReadonlyArray<{ id: string; topic: string }>;
 }
 
-function activeChips(filter: NoteFilter, onChange: (change: Partial<NoteFilter>) => void, { byId, folders, maps }: Named) {
-  const drop = <K extends "papers" | "folders" | "maps" | "kinds" | "colors" | "tags">(name: K, value: NoteFilter[K][number]) =>
+function activeChips(filter: NoteFilter, onChange: (change: Partial<NoteFilter>) => void, { byId, folders }: Named) {
+  const drop = <K extends "papers" | "folders" | "kinds" | "colors" | "tags">(name: K, value: NoteFilter[K][number]) =>
     () => onChange({ [name]: (filter[name] as string[]).filter((each) => each !== value) } as Partial<NoteFilter>);
   return [
     ...filter.folders.map((id) => ({ key: `f${id}`, label: folders.find((folder) => folder.id === id)?.name ?? "Folder", remove: drop("folders", id) })),
-    ...filter.maps.map((id) => ({ key: `m${id}`, label: maps.find((map) => map.id === id)?.topic ?? "Reading map", remove: drop("maps", id) })),
     ...filter.papers.map((id) => ({ key: `p${id}`, label: byId.get(id)?.title ?? "Paper", remove: drop("papers", id) })),
     ...filter.kinds.map((kind) => ({ key: kind, label: NOTE_KINDS.find(({ value }) => value === kind)?.label ?? kind, remove: drop("kinds", kind) })),
     ...filter.colors.map((color) => ({ key: color, label: COLOR_NAMES[color], remove: drop("colors", color) })),
@@ -374,7 +369,6 @@ function FilterMenu({
   notes,
   papers,
   folders,
-  maps,
   onClose,
 }: {
   id: string;
@@ -383,7 +377,6 @@ function FilterMenu({
   notes: ReaderNote[];
   papers: ReadonlyMap<string, NotePaper>;
   folders: ReadonlyArray<{ id: string; name: string; parent_id: string | null }>;
-  maps: ReadonlyArray<{ id: string; topic: string }>;
   onClose: () => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -404,7 +397,7 @@ function FilterMenu({
     return counts;
   }, [notes]);
   const tags = useMemo(() => countTags(notes), [notes]);
-  const toggle = (name: "papers" | "folders" | "maps" | "kinds" | "colors" | "tags", value: string) => {
+  const toggle = (name: "papers" | "folders" | "kinds" | "colors" | "tags", value: string) => {
     const now = filter[name] as string[];
     const has = now.some((each) => (name === "tags" ? sameTag(each, value) : each === value));
     onChange({ [name]: has ? now.filter((each) => !(name === "tags" ? sameTag(each, value) : each === value)) : [...now, value] } as Partial<NoteFilter>);
@@ -423,22 +416,19 @@ function FilterMenu({
     return counts;
   }, [notes]);
   const shownFolders = folders.filter((folder) => matches(folder.name));
-  const shownMaps = maps.filter((map) => matches(map.topic));
   const shownPapers = [...papers.values()].filter((paper) => noted.has(paper.id) && matches(`${paper.title} ${paper.authors.join(" ")}`));
 
   return (
     <div className="nbFilterMenu" id={id} ref={root} role="dialog" aria-label="Filter notes" onKeyDown={(event) => event.key === "Escape" && onClose()}>
       <fieldset>
         <legend>Source</legend>
-        <input type="search" autoFocus value={source} onChange={(event) => setSource(event.target.value)} placeholder="Find a paper, folder or reading map" aria-label="Find a source" />
+        <input type="search" autoFocus value={source} onChange={(event) => setSource(event.target.value)} placeholder="Find a paper or folder" aria-label="Find a source" />
         <div className="nbFilterScroll">
           {!!shownFolders.length && <p>Folders</p>}
           {shownFolders.map((folder) => box("folders", folder.id, folder.name))}
-          {!!shownMaps.length && <p>Reading maps</p>}
-          {shownMaps.map((map) => box("maps", map.id, map.topic))}
           {!!shownPapers.length && <p>Papers with notes</p>}
           {shownPapers.map((paper) => box("papers", paper.id, <MathText text={paper.title} />, noted.get(paper.id)))}
-          {!shownFolders.length && !shownMaps.length && !shownPapers.length && <p>Nothing found.</p>}
+          {!shownFolders.length && !shownPapers.length && <p>Nothing found.</p>}
         </div>
       </fieldset>
       <fieldset>

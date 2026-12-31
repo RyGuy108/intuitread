@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 
-import { client, type Folder, type HighlightColor, type NotebookSummary, type OutsideSource, type Paper, type ReaderNote, type ReadingMap, type WebLink } from "./api";
+import { client, type Folder, type HighlightColor, type NotebookSummary, type OutsideSource, type Paper, type ReaderNote, type WebLink } from "./api";
 import { workKey, type CitedWork, type Works } from "./notebook-citations";
 import { useOnReturn } from "./use-on-return";
 
@@ -53,7 +53,6 @@ export const outsideSources = share<OutsideSource[]>(client.outsideSources);
 // The list has all that a citation needs; its type says less.
 export const libraryPapers = share<Paper[]>(() => client.papers() as Promise<Paper[]>);
 export const folders = share<Folder[]>(client.folders);
-export const readingMaps = share<ReadingMap[]>(client.readingMaps);
 export const websites = share<WebLink[]>(client.webLinks);
 
 /** Asks again when the reader comes back to the window, where they may have been reading. */

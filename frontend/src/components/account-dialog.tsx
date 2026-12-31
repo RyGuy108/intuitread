@@ -352,7 +352,7 @@ function Leave({ account, user }: { account: Account; user: Person }) {
       <p className="folderAbout">
         {account.can_turn_off
           ? "Your library stays on this computer, and IntuitRead opens without signing in, as before. Keys for Claude stop working and are no longer needed."
-          : "This deletes your papers, notes, highlights, chats, maps and reviews. Teams you chose to leave your shared notes with keep a copy without your name. It can’t be undone."}
+          : "This deletes your papers, notes, highlights, chats and reviews. Teams you chose to leave your shared notes with keep a copy without your name. It can’t be undone."}
       </p>
       <form className="detailsForm" onSubmit={submit}>
         {user.has_password && <PasswordField label="Your password" value={password} onChange={setPassword} />}

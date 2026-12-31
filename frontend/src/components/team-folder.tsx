@@ -95,7 +95,7 @@ type FolderTab = "papers" | "references" | "lists";
 const TABS: Array<[FolderTab, string]> = [
   ["papers", "Papers"],
   ["references", "References"],
-  ["lists", "Reviews and maps"],
+  ["lists", "Reviews"],
 ];
 
 export function TeamFolderView({
@@ -103,7 +103,7 @@ export function TeamFolderView({
   folder,
   view: first = "papers",
   notesOf,
-  onOpenList,
+  onOpenReview,
   onPopup,
   onChanged,
   onDeleted,
@@ -114,7 +114,7 @@ export function TeamFolderView({
   view?: FolderTab;
   /** A paper of the folder whose shared notes to open at once. */
   notesOf?: string;
-  onOpenList: (list: "review" | "map", id: string) => void;
+  onOpenReview: (id: string) => void;
   onPopup: (popup: TeamPopup) => void;
   /** The number of papers may have changed, or a paper was added to the viewer's library. */
   onChanged: () => void;
@@ -248,7 +248,7 @@ export function TeamFolderView({
         )}
       </div>
       {view === "lists" ? (
-        <TeamListsTables folder={folder} onOpen={onOpenList} />
+        <TeamListsTables folder={folder} onOpen={onOpenReview} />
       ) : !papers ? (
         !error && (
           <p className="emptyState small" role="status">
