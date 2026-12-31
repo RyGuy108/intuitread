@@ -114,7 +114,7 @@ def written(document: Node, numbers: Mapping[str, int]) -> list[str]:
             blocks.append(mark + text)
 
     for node in _nodes(document):
-        kind, attrs = node.get("type"), _attrs(node)
+        kind, attrs = node.get("type"), attrs_of(node)
         if kind == "text":
             add(str(node.get("text", "")))
         elif kind == "citation":
