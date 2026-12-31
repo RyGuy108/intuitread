@@ -236,6 +236,28 @@ export const Close = (p: IconProps) => (
   </Icon>
 );
 
+export const ArrowUp = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M8 13V3.5M4 7.25 8 3.25l4 4" />
+  </Icon>
+);
+export const ArrowDown = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M8 3v9.5M4 8.75l4 4 4-4" />
+  </Icon>
+);
+export const CodeIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5" />
+  </Icon>
+);
+/** A line across the page. */
+export const LineIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M2 8h12" />
+  </Icon>
+);
+
 export const ArrowRight = (p: IconProps) => (
   <Icon {...p}>
     <path d="M3 8h10M9 4l4 4-4 4" />

@@ -17,7 +17,7 @@ import { insertBlocks, insertClip, takeOver, writingAt } from "@/lib/notebook-ed
 import { drawFigure } from "@/lib/notebook-figures";
 import { citedHtml, figureFiles, figureKey, imageKey, toHtml, toMarkdown, type NotebookExport } from "@/lib/notebook-export";
 import { Find } from "@/lib/notebook-find";
-import { addPicture, pastedPictures, pictureToExport } from "@/lib/notebook-images";
+import { addPicture, pastedPictures, PICTURE_TYPES, pictureToExport } from "@/lib/notebook-images";
 import { NOTHING_WRITTEN, type Writing } from "@/lib/notebook-notes";
 import { listsFromWord } from "@/lib/notebook-paste";
 import { forgetPlace, keepPlace, readPlace, scrollPlace, scrollToPlace, type NotebookPlace } from "@/lib/notebook-place";
@@ -33,7 +33,7 @@ import { fileName, pictureBytes, saveBlob, saveFile, zipOf } from "@/lib/save-fi
 import { isAlone, leaveTo } from "@/lib/windows";
 import { useFormatter, StyleSelect } from "./cite-tools";
 import { Dialog } from "./dialog";
-import { ChevronDown, Copy, DocIcon, Download, FolderIcon, More, OutlineIcon, QuoteIcon, Search, SidebarRight, Trash } from "./icons";
+import { ChevronDown, Copy, DocIcon, Download, FindIcon, FolderIcon, More, OutlineIcon, QuoteIcon, Search, SidebarRight, Trash } from "./icons";
 import { laterComponent } from "@/lib/later";
 import { Menu, type MenuItem } from "./menu";
 import { CiteMenu } from "./notebook-cite-menu";
@@ -43,7 +43,10 @@ import { NotesPanel, type NotesTab } from "./notebook-notes";
 import { FindBar } from "./notebook-find-bar";
 import { Outline } from "./notebook-outline";
 import { ReferencesPanel } from "./notebook-references";
+import { BlockHandle } from "./notebook-block-handle";
+import { SlashMenu } from "./notebook-insert";
 import { Toolbar } from "./notebook-toolbar";
+import { commandKey } from "./tab-switcher";
 import { TrailPanel } from "./notebook-trail";
 import { RecordDialog } from "./notebook-record";
 import { OutsideSourceDialog } from "./outside-source";
@@ -158,7 +161,7 @@ interface EditorProps {
   layout: "page" | "pane";
   onOpen: (place: Place) => void;
   /** Above everything: the way back, or the choice of notebook. */
-  lead: React.ReactNode;
+  lead?: React.ReactNode;
   /** Beside the options, for what can be done with the page or panel itself. */
   tools?: React.ReactNode;
   /** After the options. */
@@ -305,7 +308,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
         onMath: (latex, at, block) => setMath({ latex, at, block }),
       }),
       Find.configure({ onOpen: () => setFinding(true) }),
-      Placeholder.configure({ placeholder: "Write here. Type @ to cite a paper, or drag in a note." }),
+      Placeholder.configure({ placeholder: "Write, press / to add something, or @ to cite" }),
     ],
     content: loaded.content,
     editorProps: {
@@ -733,7 +736,13 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
       onSelect: () => setListing(true),
     },
   ];
+  const picker = useRef<HTMLInputElement>(null);
+  const inserting = { onPicture: () => picker.current?.click(), onMath: () => setMath({ latex: "", at: null, block: false }) };
+  const keys = `${commandKey()}${commandKey() === "⌘" ? "" : "+"}`;
   const items: Array<MenuItem | "divider"> = [
+    { label: "Find and replace", hint: `${keys}F in the writing`, icon: <FindIcon />, onSelect: () => (setPart("write"), setFinding(true)) },
+    ...(layout === "pane" ? [{ label: "Outline", icon: <OutlineIcon />, checked: outlined, onSelect: () => (setOutlined(!outlined), setPart("write")) }] : []),
+    "divider",
     { label: "Record of how it was written", hint: "Sources, your notes and AI use, for an advisor", icon: <DocIcon />, onSelect: () => setRecording(editor!.getJSON()) },
     { label: "Check it against your papers", hint: "Fills in Check a draft, for you to start", icon: <Search />, onSelect: () => void checkDraft() },
     "divider",
@@ -845,20 +854,14 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
       <div className={`notebook ${layout} part-${part}`}>
         <header className="nbBar">
           {lead}
-          <button
-            type="button"
-            className={`iconButton ${outlined ? "on" : ""}`}
-            aria-label="Outline"
-            aria-expanded={outlined}
-            title={outlined ? "Hide the outline" : "Show the outline"}
-            onClick={() => {
-              setOutlined(!outlined);
-              setPart("write");
-            }}
-          >
-            <OutlineIcon />
-          </button>
-          <span className="nbStatus" role="status">
+          {layout === "page" ? (
+            <button type="button" className={`iconButton ${outlined ? "on" : ""}`} aria-label="Outline" aria-expanded={outlined} title={outlined ? "Hide the outline" : "Show the outline"} onClick={() => setOutlined(!outlined)}>
+              <OutlineIcon />
+            </button>
+          ) : (
+            parts
+          )}
+          <span className="nbStatus" role="status" title={busy ?? said ?? SAID[status]}>
             {busy ?? said ?? SAID[status]}
           </span>
           {status === "failed" && (
@@ -900,7 +903,6 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
           <Menu label="Notebook options" buttonClassName="iconButton" button={<More />} align="end" items={items} />
           {end}
         </header>
-        {layout === "pane" && parts}
         {error && (
           <p className="error nbError" role="alert">
             {error}{" "}
@@ -955,9 +957,10 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
         >
           {editor && outlined && <Outline editor={editor} scroller={scroller} hasReferences={!!cites.references.length} referencesId={`references-${id}`} onClose={() => setOutlined(false)} />}
           <div className="nbMain">
-            {editor && <Toolbar editor={editor} onPictures={(files) => void addPictures(files)} finding={finding} onFind={() => setFinding(!finding)} onMath={() => setMath({ latex: "", at: null, block: false })} onLink={() => setLinking(true)} onRelated={related} />}
+            {editor && <Toolbar editor={editor} tools={inserting} onLink={() => setLinking(true)} onRelated={related} />}
             {editor && finding && <FindBar editor={editor} onClose={() => setFinding(false)} />}
             <div ref={scroller} className="nbScroll" onScroll={keepSoon} onMouseDown={(event) => event.target === event.currentTarget && editor && setTimeout(() => editor.commands.focus("end"), 0)}>
+              {editor && <BlockHandle editor={editor} scroller={scroller} />}
               <div className="nbSheet">
                 {showsQuestion && <ResearchQuestion folderId={notebook.folder_id} place="notebook" />}
                 <textarea
@@ -1024,6 +1027,19 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
           )}
         </div>
       </div>
+      <input
+        ref={picker}
+        type="file"
+        accept={PICTURE_TYPES.join(",")}
+        multiple
+        hidden
+        onChange={(event) => {
+          const files = [...(event.target.files ?? [])];
+          event.target.value = "";
+          if (files.length) void addPictures(files);
+        }}
+      />
+      {editor && <SlashMenu editor={editor} tools={inserting} />}
       {editor && <CiteMenu editor={editor} onAddSource={(query, at) => setSource({ query, at })} />}
       {menu && (
         <SelectionMenu

@@ -13,7 +13,7 @@ import { useWindowTitle } from "@/lib/use-window-title";
 import { returnToPaper } from "@/lib/workspace";
 import { beWindow, BLOCKED, canOpenWindows, forgetWindow, hasWindow, isAlone, notebookWindow, openNotebookWindow, showPaper } from "@/lib/windows";
 
-import { ChevronDown, ChevronLeft, Close, Columns, PopOut, SidebarLeft, Stack } from "./icons";
+import { ChevronLeft, Close, Columns, PopOut, SidebarLeft, Stack } from "./icons";
 import { NotebookDivider, readSplit } from "./notebook-divider";
 import { NotebookEditor } from "./notebook-editor";
 import { NotebookExplorer } from "./notebook-explorer";
@@ -258,18 +258,12 @@ function NotebookWorkspace({ opened }: { opened: string }) {
                   goneLabel="Close it"
                   onNotebook={(other) => go(openHere(open, other, id))}
                   lead={
-                    half && (
-                      <button
-                        type="button"
-                        className="nbSwitch"
-                        title="Show another notebook here"
-                        onClick={() => {
-                          setOpen(openHere(open, id));
-                          setSwitching("here");
-                        }}
-                      >
-                        <span>{titleIn(all, id) ?? "Notebook"}</span> <ChevronDown />
-                      </button>
+                    !half && (
+                      <nav className="nbCrumbs" aria-label="Where this is">
+                        <Link href={HOME}>Notebooks</Link>
+                        <span aria-hidden>/</span>
+                        <span>{titleIn(all, id) ?? "Notebook"}</span>
+                      </nav>
                     )
                   }
                   tools={

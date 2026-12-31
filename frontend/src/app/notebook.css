@@ -40,19 +40,41 @@
   border-left: 1px solid var(--line);
 }
 .openTab > button:first-child {
+  display: flex;
   flex: 1;
+  align-items: center;
   align-self: stretch;
+  gap: 7px;
   min-width: 0;
   padding: 0 4px 0 12px;
-  overflow: hidden;
   border: 0;
   background: none;
   color: var(--fg-muted);
   font-size: 13px;
   text-align: left;
+  cursor: pointer;
+}
+.openTab > button > svg {
+  flex: none;
+  width: 14px;
+  color: var(--fg-faint);
+}
+.openTab > button > span {
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  cursor: pointer;
+}
+.openTab.inUse > button > svg {
+  color: var(--accent-text);
+}
+.tabRow > .menuRoot {
+  flex: none;
+}
+.tabRowEnd {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin-left: auto;
 }
 .openTab > .iconButton {
   flex: none;
@@ -206,7 +228,13 @@
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.tabSwitcher li > span:last-child:not(:first-child) {
+.tabSwitcher li > svg {
+  flex: none;
+  align-self: center;
+  width: 14px;
+  color: var(--fg-faint);
+}
+.tabSwitcher li > span + span {
   flex: none;
   max-width: 45%;
   margin-left: auto;
@@ -274,6 +302,28 @@
   height: 44px;
   padding: 0 10px;
   border-bottom: 1px solid var(--line);
+}
+.nbCrumbs {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 8px;
+  min-width: 0;
+  padding-left: 6px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.nbCrumbs a {
+  color: inherit;
+  text-decoration: none;
+}
+.nbCrumbs a:hover {
+  color: var(--fg);
+}
+.nbCrumbs > span:last-child {
+  overflow: hidden;
+  color: var(--fg);
+  text-overflow: ellipsis;
 }
 .nbStatus {
   flex: 1;
@@ -475,19 +525,41 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 2px;
-  padding: 5px 10px;
+  padding: 3px 10px;
   border-bottom: 1px solid var(--line);
 }
-.nbToolbar > select {
-  width: auto;
+.nbStyle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   height: 28px;
-  padding: 0 24px 0 8px;
-  border-color: transparent;
-  background-color: transparent;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg-muted);
   font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
 }
-.nbToolbar > select:hover {
-  background-color: var(--bg-hover);
+.nbStyle:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.nbStyle svg,
+.nbMoreFormats svg {
+  width: 10px;
+}
+.iconButton.nbMoreFormats {
+  width: 18px;
+}
+.nbLetter {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  font-size: 13px;
+  font-weight: 600;
 }
 .nbToolbar .barDivider {
   margin: 0 5px;
@@ -495,29 +567,11 @@
 .notebook.pane .nbToolbar .barDivider {
   display: none;
 }
-.nbToolbar .barButton {
-  height: 28px;
-  padding: 0 8px;
-}
-.nbToolbar .barButton span {
-  display: inline;
-}
-.nbToolbar .barButton:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
 .nbToolbar .iconButton b,
 .nbToolbar .iconButton i {
   font-size: 14px;
 }
-.nbSigma {
-  font-size: 15px;
-  line-height: 1;
-}
 
-.nbToolbar .barButton svg {
-  width: 11px;
-}
 .nbToolbar .iconButton u {
   font-size: 14px;
   text-underline-offset: 2px;
@@ -647,6 +701,7 @@
 
 /* The writing */
 .nbScroll {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -658,10 +713,10 @@
   max-width: 780px;
   min-height: 100%;
   margin: 0 auto;
-  padding: 36px 40px 120px;
+  padding: 40px 64px 120px;
 }
 .notebook.pane .nbSheet {
-  padding: 20px 22px 80px;
+  padding: 24px 24px 80px 58px;
 }
 .nbTitle {
   field-sizing: content;
@@ -672,12 +727,12 @@
   outline: none;
   background: none;
   color: var(--heading);
-  font: 600 26px/1.3 var(--font);
+  font: 700 32px/1.25 var(--font);
   letter-spacing: -0.015em;
   resize: none;
 }
 .notebook.pane .nbTitle {
-  font-size: 20px;
+  font-size: 24px;
 }
 .nbTitle::placeholder {
   color: var(--fg-faint);
@@ -793,7 +848,7 @@
 .nbWriting .selectedCell {
   background: var(--accent-tint);
 }
-.nbWriting p.is-editor-empty:first-child::before {
+.nbWriting > p.is-empty::before {
   content: attr(data-placeholder);
   float: left;
   height: 0;
@@ -1127,6 +1182,60 @@
 .nbContextMenu {
   position: fixed;
   z-index: 70;
+}
+
+/* Beside the line under the pointer */
+.nbHandle {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  height: 24px;
+  transform: translateX(calc(-100% - 6px));
+}
+.nbHandle .iconButton {
+  width: 22px;
+  height: 24px;
+  color: var(--fg-faint);
+}
+.nbHandle span > .menuRoot > .iconButton {
+  cursor: grab;
+}
+/* The handle beside the line takes its place. */
+.nbWriting > .react-renderer .nbGrip {
+  display: none;
+}
+
+/* Adding with "/" */
+.nbSlash {
+  width: 290px;
+}
+.nbSlash button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.nbSlash button.active {
+  background: var(--bg-hover);
+}
+.nbSlash svg {
+  flex: none;
+  width: 16px;
+  color: var(--fg-muted);
+}
+.nbSlash .hint {
+  margin-left: auto;
+  color: var(--fg-faint);
+  font-size: 12px;
+  text-align: right;
 }
 
 /* Citing while writing */
@@ -1844,6 +1953,12 @@ button.nbRefTitle:hover {
 }
 
 @media (hover: none) {
+  .nbHandle {
+    display: none;
+  }
+  .notebook.pane .nbSheet {
+    padding-inline: 20px;
+  }
   .nbBlockTools {
     opacity: 1;
     pointer-events: auto;
@@ -1914,7 +2029,22 @@ button.nbRefTitle:hover {
 }
 /* Beside a paper there is no room for both, and whether it is saved matters more. */
 .nbPane .nbStatus {
-  flex: 1 0 auto;
+  text-align: right;
+}
+.nbPane .nbBar {
+  gap: 2px;
+  padding: 0 6px 0 0;
+}
+.nbPane .nbBar > .nbParts {
+  flex: 0 1 auto;
+  align-self: stretch;
+  min-width: 0;
+  overflow-x: auto;
+  border-bottom: 0;
+  scrollbar-width: none;
+}
+.nbPane .nbBar > .nbParts button {
+  height: 100%;
 }
 .nbPane .nbWords {
   display: none;
