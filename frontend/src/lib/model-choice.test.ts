@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import type { Hosted } from "./api";
-import { answeredBy, dearer, hardHint, modelLabel, ownModelNotice, parseContext, strongFor, whereTextGoes } from "./model-choice";
+import { answeredBy, dearer, hardHint, keysReady, modelLabel, ownModelNotice, parseContext, startKeys, strongFor, toKeyChange, whereTextGoes, withoutKey } from "./model-choice";
 
 test("no notice unless the reader's own model answers", () => {
   expect(ownModelNotice({ provider: "anthropic", model: "claude-opus-5-5", pages_read: null, pages_total: null })).toBeNull();
@@ -23,7 +23,8 @@ const hosted: Hosted = {
   provider: "openai",
   label: "ChatGPT",
   key_from: null,
-  env_key: false,
+  keys: [],
+  use_others: null,
   models: [
     { id: "gpt-6.3-astra", name: "GPT-6.3 Astra", note: "the strongest", input_price: 8, output_price: 40 },
     { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", note: "balanced", input_price: 2, output_price: 10 },
@@ -74,4 +75,35 @@ test("models are listed with their price, and a dearer choice says so", () => {
 test("an empty context size means automatic", () => {
   expect(parseContext("")).toBeNull();
   expect(parseContext("16384")).toBe(16384);
+});
+
+const key = (id: string, name: string, more = {}) => ({ id, name, env: false, pays: false, problem: null, ...more });
+const two: Hosted = { ...hosted, keys: [key("a", "Ryan", { pays: true }), key("b", "Atharv")] };
+
+test("the line above the chat says whose key pays", () => {
+  expect(answeredBy({ provider: "openai", model: "gpt-6.2-sol", paid_by: "Atharv", pages_read: null, pages_total: null })).toContain(", paid by Atharv");
+});
+
+test("the first key starts as the one being added, and pays", () => {
+  const edits = startKeys(hosted);
+  expect(keysReady(hosted, edits)).toBe(false);
+  const typed = { ...edits, adding: { name: "", key: " sk-1 " } };
+  expect(keysReady(hosted, typed)).toBe(true);
+  expect(toKeyChange(hosted, typed)).toEqual({ api_key: "sk-1", key_name: undefined, paying: "new", remove_keys: [], rename_keys: {} });
+});
+
+test("a second key leaves the first one paying, and takes over by itself unless unticked", () => {
+  const adding = { ...startKeys(two), adding: { name: "Lab", key: "sk-3" } };
+  expect(toKeyChange(two, adding)).toMatchObject({ api_key: "sk-3", key_name: "Lab", paying: "a", use_others: true });
+  expect(startKeys({ ...two, use_others: false }).useOthers).toBe(false);
+  expect(keysReady(two, { ...adding, adding: { name: "Lab", key: "" } })).toBe(false);
+});
+
+test("removing the key that pays hands over to the next, and only changed names are sent", () => {
+  const edits = withoutKey(two, startKeys(two), "a");
+  expect(edits.paying).toBe("b");
+  expect(toKeyChange(two, { ...edits, names: { a: "x", b: " A. " } })).toEqual({ paying: "b", remove_keys: ["a"], rename_keys: { b: "A." } });
+  const none = withoutKey(two, edits, "b");
+  expect(none.adding).not.toBeNull();
+  expect(none.paying).toBe("new");
 });

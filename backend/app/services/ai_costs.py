@@ -1,8 +1,9 @@
 """Keeps what each AI call cost, so the reader can see what a paper really costs."""
 
 import logging
+from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import Table, func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -61,12 +62,26 @@ class CostLog:
                     output_tokens=tokens.output,
                     cost_usd=cost,
                     on_plan=use.on_plan,
+                    key_id=use.key_id,
                 )
             )
             if self._limited and cost:
                 await session.flush()
                 await settle(session, cost)
             await session.commit()
+
+
+async def spent_by_key(session: AsyncSession) -> dict[str, float]:
+    """What each key paid this month (in UTC), in dollars, whoever asked."""
+    # The table itself, as a key's use is more than the viewer's own (app.db.access).
+    calls: Table = AICall.__table__  # type: ignore[assignment]
+    start = datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    rows = await session.execute(
+        select(calls.c.key_id, func.sum(calls.c.cost_usd))
+        .where(calls.c.key_id.is_not(None), calls.c.created_at >= start)
+        .group_by(calls.c.key_id)
+    )
+    return {key_id: spent or 0.0 for key_id, spent in rows}
 
 
 async def paper_cost(

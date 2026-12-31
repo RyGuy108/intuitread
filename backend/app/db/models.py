@@ -325,6 +325,8 @@ class Highlight(Owned, Base):
     quote: Mapped[str] = mapped_column(Text)
     note: Mapped[str] = mapped_column(Text, default="")
     color: Mapped[str] = mapped_column(String(20), default="yellow")
+    # The one of Zotero's that it was brought in from, so that it is not brought in twice.
+    zotero_key: Mapped[str | None] = mapped_column(String(8))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_now, onupdate=_now
@@ -340,6 +342,7 @@ class MarginNote(Owned, Base):
     # Vertical anchor as a fraction of page height: the note sits beside that spot.
     y: Mapped[float] = mapped_column(Float)
     text: Mapped[str] = mapped_column(Text)
+    zotero_key: Mapped[str | None] = mapped_column(String(8))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_now, onupdate=_now
@@ -384,6 +387,8 @@ class AICall(Owned, Base):
     cost_usd: Mapped[float | None] = mapped_column(Float)
     # Paid for by the reader's ChatGPT plan; its cost is then 0.
     on_plan: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # The API key that paid (app.ai.keys), which may be gone by now. Null when that is not known.
+    key_id: Mapped[str | None] = mapped_column(String(40))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

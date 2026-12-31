@@ -24,6 +24,7 @@ from app.ai.hosted_explainer import (
     Reply,
     Stop,
 )
+from app.ai.keys import KeyCannotPayError, Keys, Payer
 from app.ai.overnight import GIVE_UP_AFTER, Overnight, tonight
 from app.ai.pricing import Tokens
 from app.ai.savings import Saving
@@ -66,7 +67,7 @@ class AnthropicExplainer(HostedExplainer):
 
     def __init__(
         self,
-        client: anthropic.AsyncAnthropic,
+        client: anthropic.AsyncAnthropic | Keys,
         *,
         model: str,
         effort: str,
@@ -87,11 +88,11 @@ class AnthropicExplainer(HostedExplainer):
             max_tokens=max_tokens,
             long_term=CACHE_SECONDS[cache_ttl],
             short_term=CACHE_SECONDS["5m"],
+            keys=client if isinstance(client, Keys) else Keys([Payer(None, "", client)]),
             record=record,
             allow=allow,
             savings=savings,
         )
-        self._client = client
         self._ttl = {Keep.LONG: cache_ttl, Keep.SHORT: "5m"}
 
     def _block(self, block: Block) -> dict[str, Any]:
@@ -150,8 +151,9 @@ class AnthropicExplainer(HostedExplainer):
         if first and "haiku" not in call.model:
             params["betas"] = [FALLBACK_BETA, *params.get("betas", [])]
             params["fallbacks"] = "default"
+        client: anthropic.AsyncAnthropic = call.payer.client
         try:
-            async with self._client.beta.messages.stream(**params) as stream:
+            async with client.beta.messages.stream(**params) as stream:
                 if on_start is not None or on_text is not None:
                     shown = ""
                     async for event in stream:
@@ -197,8 +199,10 @@ class AnthropicExplainer(HostedExplainer):
         params = self._params(call)
         betas = params.pop("betas", [])
         mark = hashlib.sha256(json.dumps(params, sort_keys=True).encode()).hexdigest()[:40]
-        batches = self._client.beta.messages.batches
+        client: anthropic.AsyncAnthropic = call.payer.client
+        batches = client.beta.messages.batches
         batch_id = work.sent(mark)
+        picked_up = batch_id is not None
         if batch_id is None:
             try:
                 sent = await batches.create(
@@ -219,6 +223,9 @@ class AnthropicExplainer(HostedExplainer):
                 pass  # the night is long: look again later
             except anthropic.APIError as error:
                 work.forget(mark)
+                if picked_up and isinstance(error, anthropic.NotFoundError):
+                    # Sent before the app was closed, with the key of another account.
+                    return await self._later(call, work)
                 raise _explained(error) from error
             if time.monotonic() - started > GIVE_UP_AFTER:
                 raise AIProviderError("Claude did not get to this within a day; try again")
@@ -236,6 +243,11 @@ class AnthropicExplainer(HostedExplainer):
 
 def _explained(error: anthropic.APIError) -> AIProviderError:
     """What went wrong, in words the reader can act on."""
+    if _at_spending_limit(error):
+        return KeyCannotPayError(
+            "the Claude account for this API key has reached its spending limit; raise it at "
+            "platform.claude.com"
+        )
     if isinstance(error, anthropic.RateLimitError):
         return AIProviderError("Claude is rate limited; try again in a moment")
     if isinstance(error, anthropic.AuthenticationError | anthropic.PermissionDeniedError):
@@ -244,8 +256,8 @@ def _explained(error: anthropic.APIError) -> AIProviderError:
             f"ANTHROPIC_API_KEY in {SETTINGS_FILE}"
         )
     if isinstance(error, anthropic.APIStatusError):
-        if "credit balance" in str(error).lower():
-            return AIProviderError(
+        if error.status_code == 402 or "credit balance" in str(error).lower():
+            return KeyCannotPayError(
                 "the Claude account for this API key is out of credit; add some at "
                 "platform.claude.com"
             )
@@ -253,6 +265,14 @@ def _explained(error: anthropic.APIError) -> AIProviderError:
     if isinstance(error, anthropic.APIConnectionError):
         return AIProviderError("could not reach Claude")
     return AIProviderError("Claude request failed")
+
+
+def _at_spending_limit(error: anthropic.APIError) -> bool:
+    """A limit of Claude's comes as a rate limit with a code of its own, and one that the account's
+    owner set as a bad request that only its message tells apart."""
+    if isinstance(error, anthropic.BadRequestError):
+        return "api usage limits" in str(error).lower()
+    return isinstance(error, anthropic.RateLimitError) and "enforced_spend_limit" in str(error.body)
 
 
 def _reason(declined: BetaMessage) -> str | None:
@@ -276,6 +296,10 @@ def _read(response: BetaMessage, *, batch: bool = False) -> Reply:
 
 
 def _content(question: Question) -> str | list[dict[str, Any]]:
+    if question.earlier:
+        turns: list[dict[str, Any]] = [{"type": "text", "text": t} for t in question.earlier]
+        turns[-1]["cache_control"] = {"type": "ephemeral", "ttl": "5m"}
+        return [*turns, {"type": "text", "text": question.text}]
     if question.image_png is None:
         return question.text
     data = base64.b64encode(question.image_png).decode("ascii")

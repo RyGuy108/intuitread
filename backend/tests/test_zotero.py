@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from app.core.config import Settings
 from app.main import create_app
 from app.providers.zotero import ZoteroClient, item_metadata
+from app.services.zotero_notes import PageBox, note_text, position
 from tests.conftest import PAPER_PAGES, FakeImporter, _create_schema
 from tests.pdf_factory import make_pdf
 
@@ -42,6 +43,21 @@ ITEMS = [
 ]
 
 
+def annotation(key: str, kind: str, page: int, **fields: str) -> dict[str, object]:
+    place = {"pageIndex": page, "rects": [[72, 700, 372, 712]]}
+    data = {"itemType": "annotation", "annotationType": kind, "annotationColor": "#5fb236"}
+    data |= {"annotationPosition": json.dumps(place), "annotationSortIndex": f"0000{page}|{key}"}
+    return {"key": key, "data": data | {f"annotation{k}": v for k, v in fields.items()}}
+
+
+QUOTE = "We find that global tokens are essential for question answering accuracy."
+ANNOTATIONS = [
+    annotation("HIGH0001", "highlight", 1, Text=QUOTE, Comment="Only on <i>QA</i>?"),
+    annotation("STIC0001", "note", 0, Comment="Read the appendix"),
+    annotation("AREA0001", "image", 0),
+]
+
+
 def zotero_handler(request: httpx.Request) -> httpx.Response:
     if request.url.host == "storage.example":
         # Where Zotero keeps files is not Zotero, and has no business with the reader's key.
@@ -56,8 +72,17 @@ def zotero_handler(request: httpx.Request) -> httpx.Response:
     if path in ("/users/42/items/top", "/users/42/collections/COLL0001/items/top"):
         return httpx.Response(200, json=ITEMS)
     if path == "/users/42/items/AAAA1111/children":
-        attachment = {"contentType": "application/pdf", "linkMode": "imported_file"}
-        return httpx.Response(200, json=[{"key": "FILE0001", "data": attachment}])
+        attachment = {
+            "itemType": "attachment",
+            "contentType": "application/pdf",
+            "linkMode": "imported_file",
+        }
+        note = {"itemType": "note", "note": "<p>Compare with <strong>Longformer</strong></p>"}
+        rows = [{"key": "FILE0001", "data": attachment}, {"key": "NOTE0001", "data": note}]
+        return httpx.Response(200, json=rows)
+    if path == "/users/42/items/FILE0001/children":
+        start = int(request.url.params["start"])
+        return httpx.Response(200, json=ANNOTATIONS[start : start + 100])
     if path.endswith("/children"):
         return httpx.Response(200, json=[])
     if path == "/users/42/items/FILE0001/file":
@@ -120,7 +145,10 @@ def test_imports_into_collection_folder(zclient: TestClient, importer: FakeImpor
     assert [f["name"] for f in folders] == ["Reading group"]
     assert all(p["folder_id"] == result["folder_id"] for p in result["imported"])
 
+    assert (result["notes"], result["left_out"], result["notes_failed"]) == (3, 1, [])
+
     again = zclient.post("/api/v1/import/zotero", json=body).json()
+    assert (again["notes"], again["noted_before"]) == (0, 0)
     assert again["imported"] == []
     assert {s["reason"] for s in again["skipped"]} >= {"already in your library"}
     assert json.dumps(again).count(KEY) == 0
@@ -142,3 +170,57 @@ def test_network_failure_is_502(settings: Settings) -> None:
         )
     assert response.status_code == 502
     assert "couldn't reach Zotero" in response.json()["detail"]
+
+
+def imported(client: TestClient) -> str:
+    result = client.post("/api/v1/import/zotero", json={"user_id": "42", "api_key": KEY}).json()
+    return next(str(p["id"]) for p in result["imported"] if p["title"] == "Stored PDF Paper")
+
+
+def test_highlights_and_notes_come_along(zclient: TestClient) -> None:
+    paper = imported(zclient)
+    [mark] = zclient.get(f"/api/v1/papers/{paper}/highlights").json()
+    assert (mark["page_number"], mark["quote"], mark["color"]) == (2, QUOTE, "green")
+    assert mark["note"] == "Only on QA?"
+    [rect] = mark["rects"]
+    assert rect == pytest.approx({"x": 72 / 612, "y": 80 / 792, "w": 300 / 612, "h": 12 / 792})
+    notes = zclient.get(f"/api/v1/papers/{paper}/margin-notes").json()
+    assert {(n["page_number"], n["text"]) for n in notes} == {
+        (1, "Read the appendix"),
+        (1, "Compare with **Longformer**"),
+    }
+
+
+def test_a_paper_here_before_gets_its_highlights(zclient: TestClient) -> None:
+    """Its PDF may be another copy, so the highlight is found by its words."""
+    pages = [["A cover page"], *PAPER_PAGES]
+    files = {"file": ("mine.pdf", make_pdf(pages, title="Stored PDF Paper"), "application/pdf")}
+    paper = zclient.post("/api/v1/papers/upload", files=files).json()["id"]
+    zclient.patch(f"/api/v1/papers/{paper}/details", json={"doi": "10.1000/stored"})
+    body = {"user_id": "42", "api_key": KEY}
+    result = zclient.post("/api/v1/import/zotero", json=body).json()
+    assert "Stored PDF Paper" in [s["title"] for s in result["skipped"]]
+    assert (result["notes"], result["noted_before"]) == (3, 1)
+    [mark] = zclient.get(f"/api/v1/papers/{paper}/highlights").json()
+    assert (mark["page_number"], mark["rects"], mark["quote"]) == (3, [], QUOTE)
+
+
+@pytest.mark.parametrize(
+    ("turn", "expected"),
+    [(0, (0.1, 0.8)), (90, (0.1, 0.1)), (180, (0.8, 0.1)), (270, (0.8, 0.8))],
+)
+def test_places_on_turned_pages(turn: int, expected: tuple[float, float]) -> None:
+    """A mark near the bottom left corner of the unturned page, on a page with a shifted origin."""
+    box = PageBox(50, 50, 150, 150, turn=turn)
+    rect = box.fraction([60, 60, 70, 70])
+    assert rect is not None
+    assert (rect["x"], rect["y"]) == pytest.approx(expected)
+    assert box.fraction([0, 0, 10, 10]) is None
+
+
+def test_unreadable_places_and_notes() -> None:
+    assert position("") == position("[]") == position('{"rects": []}') == (-1, [])
+    listed = "<h2>Why</h2><ul><li>one</li><li>two <em>x</em></li></ul><p>End &amp; done</p>"
+    assert note_text(listed) == "## Why\n\n- one\n- two *x*\n\nEnd & done"
+    made = '<h1>Annotations<br/>(1/2/2026)</h1><p><span data-annotation="%7B">x</span></p>'
+    assert note_text(made) == ""

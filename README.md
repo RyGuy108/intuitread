@@ -89,6 +89,13 @@ Open **AI model** at the bottom of the library's sidebar, or click the model's n
   [Manage usage](https://chatgpt.com/settings/usage) in ChatGPT.
 - **ChatGPT, with an API key** needs a key from [platform.openai.com](https://platform.openai.com/api-keys)
   and is billed by use. A ChatGPT subscription does not pay for this one.
+- **Several API keys** can be saved side by side, each with a name, such as one from each person's
+  account. Click **Add another key** and select the one that pays. When it runs out of credit, the
+  next one takes over and your question is sent again, unless you untick that. This happens only when
+  the account is out of credit or at its spending limit, not when the AI is busy. The dialog shows
+  what each key paid this month, and the line above a chat says who pays now. Anthropic asks people
+  not to pass their keys around: to use someone else's account, have them invite you to their
+  organization and make a key of your own there.
 - **Model for reading papers** writes the Guide, explanations and answers. **Model for harder
   work** plans and rates literature reviews and answers in the library, review and map chats. Each is
   listed with its price.
@@ -280,7 +287,7 @@ Websites can't be shared with a team yet.
 | First-time guide | A short tour points out the main tools the first time the library opens, and another does so in the first paper. Skip or Escape ends it. **Show the tour** in the library sidebar, or in the reader's ⋯ menu, opens it again. |
 | Add papers | Upload PDFs (or drop them; the paper is there at once, and its citation details follow from arXiv and Crossref, see **Citation details**), or paste an arXiv link/ID, a DOI (no key needed; the PDF comes from arXiv, an open copy OpenAlex knows, or the publisher's page) or a direct PDF link. A paper that is already in the library is not added again unless you ask for a second copy. |
 | Duplicate papers | When the library has a paper more than once (the same arXiv ID, DOI or title), a notice on All papers lists the copies. Choose the one to keep: highlights, notes, chat, your summary and reading progress move to it, reading maps follow it, and the other copies are deleted after you confirm. |
-| Zotero import | Copy a whole Zotero library or one collection, using a read-only Zotero API key. PDFs stored in Zotero come across as they are; other items are fetched by arXiv ID or DOI. |
+| Zotero import | Copy a whole Zotero library or one collection, using a read-only Zotero API key. PDFs stored in Zotero come across as they are; other items are fetched by arXiv ID or DOI. Highlights with their comments, and notes, come along on the page where they were made. A paper you already have is not added again but gets the highlights it lacks, found by their words when your PDF is another copy; importing again adds only what is new. Notes on a paper as a whole go to the top of its first page. Boxes around figures and drawings without a comment are left out. |
 | Outline and pages | A sidebar beside the paper, collapsed to a labeled strip when a paper opens. It lists the paper's sections (from the PDF's bookmarks or, when it has none, from its headings) and page thumbnails; click either to jump. |
 | Separate windows | The button beside **⋯** in the reader moves a paper to a window of its own, to read beside another paper or on a second screen; **⋯** on a paper in the library does the same. The windows work as one: links open in the window that has the paper, at the right sentence, and what you save in one shows in the others straight away. The next window opens where you left the last, at the size you gave it. In a browser, allow pop-ups for IntuitRead when it asks. |
 | Your layout | Drag the side panel's grip to move it left or right, drag its edge to resize it, and press ] to hide it. The toolbar can hide margin notes. The reader remembers your layout. |
@@ -363,6 +370,14 @@ Nearly all the cost of a paper is loading it into Claude and what Claude writes.
 - **The paper is loaded once.** Calls made at the same moment wait for the first to load it. While you
   are reading, it is used once more shortly before Claude would forget it (five minutes), which costs
   about a fortieth of loading it again. This stops ten minutes after you leave the page alone.
+- **So are the papers of a review, map or folder you ask about**, for five minutes at a time and up to
+  about half an hour after your last question. The conversation so far is read from the cache too.
+  To see what share of each feature's prompts came from the cache, and what that saved (free):
+
+  ```bash
+  docker compose exec backend python -m app.cache_report
+  ```
+
 - **Reviews rate twice, on two models.** Haiku (`ANTHROPIC_SCREEN_MODEL`) rates every abstract, then
   Opus rates the strongest again: 30 of about 90 in a quick review, 60 of 180 in a thorough one. The
   rest are listed with their first ratings, marked **First rating only**, and Opus checks more of them

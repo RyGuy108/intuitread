@@ -1,4 +1,4 @@
-import type { AIStatus, Effort, EffortLevel, Hosted, HostedModel, HostedTuning, ModelLocation, Saving } from "./api";
+import type { AIStatus, Effort, EffortLevel, Hosted, HostedModel, HostedTuning, KeyChange, ModelLocation, Saving } from "./api";
 import { modelName } from "./paper-cost";
 
 /** Where ChatGPT shows how much of a plan is used, and by which apps. */
@@ -18,7 +18,8 @@ const EFFORT_NAMES: Record<EffortLevel, string> = { low: "low", medium: "medium"
 /** "Sonnet 5.6, medium effort", for the line above a chat. Null when nothing can be tweaked there. */
 export function answeredBy(status: AIStatus | null): string | null {
   if (!status?.model) return null;
-  return status.effort ? `${modelName(status.model)}, ${EFFORT_NAMES[status.effort]} effort` : modelName(status.model);
+  const model = status.effort ? `${modelName(status.model)}, ${EFFORT_NAMES[status.effort]} effort` : modelName(status.model);
+  return status.paid_by ? `${model}, paid by ${status.paid_by}` : model;
 }
 
 /** What the model for harder work does, which depends on the savings that hand its work to the reading model. */
@@ -94,4 +95,58 @@ export function ownModelNotice(status: AIStatus): string | null {
     `${start} It can read about ${pages} of this paper’s ${status.pages_total} at once, chosen for each question, ` +
     "so it can miss things. Find searches every page."
   );
+}
+
+export const NEW_KEY = "new";
+
+/** The API keys of Claude or ChatGPT as edited so far. Nothing changes until the reader saves. */
+export interface KeyEdits {
+  /** The id of the key that pays, or NEW_KEY. */
+  paying: string;
+  names: Record<string, string>;
+  removed: string[];
+  /** The key being added; null while none is. */
+  adding: { name: string; key: string } | null;
+  useOthers: boolean;
+}
+
+export function startKeys(hosted: Hosted): KeyEdits {
+  return {
+    paying: hosted.keys.find((key) => key.pays)?.id ?? NEW_KEY,
+    names: Object.fromEntries(hosted.keys.map((key) => [key.id, key.name])),
+    removed: [],
+    adding: hosted.keys.length ? null : { name: "", key: "" },
+    // Someone who adds a second key means it to be used, and can untick this.
+    useOthers: hosted.use_others ?? true,
+  };
+}
+
+export const keptKeys = (hosted: Hosted, edits: KeyEdits) => hosted.keys.filter((key) => !edits.removed.includes(key.id));
+
+export const severalKeys = (hosted: Hosted, edits: KeyEdits) => keptKeys(hosted, edits).length + (edits.adding ? 1 : 0) > 1;
+
+/** Takes a key out, or stops adding one. If it was the one that pays, the first that is left pays. */
+export function withoutKey(hosted: Hosted, edits: KeyEdits, id: string): KeyEdits {
+  const next = id === NEW_KEY ? { ...edits, adding: null } : { ...edits, removed: [...edits.removed, id] };
+  const first = keptKeys(hosted, next)[0]?.id;
+  if (!first && !next.adding) next.adding = { name: "", key: "" };
+  return { ...next, paying: edits.paying === id ? (first ?? NEW_KEY) : edits.paying };
+}
+
+/** Whether the keys can be saved like this: one that is being added has to be there. */
+export const keysReady = (hosted: Hosted, edits: KeyEdits) =>
+  edits.adding ? edits.adding.key.trim() !== "" : keptKeys(hosted, edits).length > 0;
+
+export function toKeyChange(hosted: Hosted, edits: KeyEdits): KeyChange {
+  const renamed = keptKeys(hosted, edits).filter((key) => {
+    const name = edits.names[key.id].trim();
+    return !key.env && name && name !== key.name;
+  });
+  return {
+    ...(edits.adding?.key.trim() ? { api_key: edits.adding.key.trim(), key_name: edits.adding.name.trim() || undefined } : {}),
+    ...(severalKeys(hosted, edits) ? { use_others: edits.useOthers } : {}),
+    paying: edits.paying,
+    remove_keys: edits.removed,
+    rename_keys: Object.fromEntries(renamed.map((key) => [key.id, edits.names[key.id].trim()])),
+  };
 }

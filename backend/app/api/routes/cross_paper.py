@@ -19,12 +19,19 @@ from app.ai.base import (
     FolderContext,
     FolderDraft,
     FolderRequest,
+    Kept,
     SourcePaper,
 )
 from app.api.answer_stream import SearchWatcher, StepWatcher
 from app.api.deps import AnswersDep, ExplainerDep, OrganizerDep, SessionDep, load_paper
 from app.api.routes.library_search import with_subfolders
-from app.api.routes.list_chat import NDJSON, messages_out, organized_answer, save_turn
+from app.api.routes.list_chat import (
+    NDJSON,
+    keep_list_ready,
+    messages_out,
+    organized_answer,
+    save_turn,
+)
 from app.api.schemas import (
     ConnectedPassage,
     ConnectIn,
@@ -41,6 +48,7 @@ from app.services.cross_paper import (
     Sources,
     clean_lookups,
     conversation,
+    latest,
     linking_watcher,
     listed,
     load_openings,
@@ -82,6 +90,21 @@ async def _messages(session: AsyncSession, folder_id: str) -> list[ListMessage]:
     return list((await session.scalars(query)).all())
 
 
+async def _opened(
+    session: AsyncSession, folder_id: str
+) -> tuple[FolderContext, Scope, Sources, set[tuple[str, str]]]:
+    """The folder as every question sees it, where to look for passages, and what is shown
+    already."""
+    folder = await _folder(session, folder_id)
+    scope = Scope(folder_ids=await with_subfolders(session, folder_id))
+    papers = await session.scalars(
+        select(Paper).where(*scope.conditions()).order_by(Paper.created_at, Paper.id)
+    )
+    sources = Sources([listed(paper) for paper in papers])
+    opened, shown = await load_openings(session, sources)
+    return FolderContext(folder.name, opened, f"folder:{folder_id}"), scope, sources, shown
+
+
 def _query(question: str, earlier: Sequence[ListMessage]) -> str:
     words = query_words(question)
     if len(words) < SHORT_QUESTION:
@@ -101,16 +124,9 @@ async def _ask(
     on_search: SearchWatcher,
     on_step: StepWatcher,
 ) -> list[ListMessageOut]:
-    folder = await _folder(session, folder_id)
-    scope = Scope(folder_ids=await with_subfolders(session, folder_id))
-    papers = await session.scalars(
-        select(Paper).where(*scope.conditions()).order_by(Paper.created_at, Paper.id)
-    )
-    sources = Sources([listed(paper) for paper in papers])
+    context, scope, sources, shown = await _opened(session, folder_id)
     where: dict[str, str | None] = {"folder_id": folder_id}
     earlier = await _messages(session, folder_id)
-    opened, shown = await load_openings(session, sources)
-    context = FolderContext(folder.name, opened)
 
     async def look(queries: Sequence[str]) -> list[Excerpt]:
         excerpts: list[Excerpt] = []
@@ -126,7 +142,7 @@ async def _ask(
         question=payload.question,
         level=payload.level,
         excerpts=await look([_query(payload.question, earlier)]),
-        conversation=conversation(earlier[-history_limit:]),
+        conversation=conversation(latest(earlier, history_limit)),
         on_text=linking_watcher(on_text, sources),
     )
     await session.commit()  # hold no database connection while the answer is written
@@ -173,7 +189,7 @@ async def _ask(
     await _folder(session, folder_id)  # it may have been deleted meanwhile
     extra: dict[str, Any] = {"searched": looked_for} if looked_for else {}
     # A scan has no text to look in. The answer can't take it into account, so the reader is told.
-    if unread := [paper.title for paper in opened if paper.opening is None]:
+    if unread := [paper.title for paper in context.papers if paper.opening is None]:
         extra["unread"] = unread
     answer = ListMessage(
         folder_id=folder_id,
@@ -223,6 +239,20 @@ async def ask_folder(
             )
 
     return answers.respond(work)
+
+
+@router.post("/folders/{folder_id}/keep-ready", status_code=status.HTTP_204_NO_CONTENT)
+async def keep_folder_ready(
+    folder_id: str, session: SessionDep, explainer: ExplainerDep
+) -> Response:
+    """As for a review."""
+
+    await _folder(session, folder_id)
+
+    async def load() -> Kept:
+        return (await _opened(session, folder_id))[0]
+
+    return await keep_list_ready(session, explainer, f"folder:{folder_id}", load)
 
 
 @router.delete("/folders/{folder_id}/chat", status_code=status.HTTP_204_NO_CONTENT)

@@ -131,7 +131,7 @@ async def merge_into(
 ) -> None:
     """Move everything the reader made in ``others`` onto ``kept`` and delete those rows. The
     caller commits, and then removes the files of the deleted copies."""
-    pages = await _pages(session, kept.id)
+    pages = await page_texts(session, kept.id)
     for other in others:
         same = await _move_annotations(session, kept, pages, other)
         await _move_team_copies(session, kept, other, same_pages=same)
@@ -159,7 +159,7 @@ def merged_memory_notes(memory: ChatMemory, kept: Paper, others: Iterable[Paper]
     return "\n\n".join(dict.fromkeys(note for note in notes if note))
 
 
-async def _pages(session: AsyncSession, paper_id: str) -> Pages:
+async def page_texts(session: AsyncSession, paper_id: str) -> Pages:
     rows = (
         await session.execute(
             select(PaperPage.page_number, PaperPage.text)
@@ -188,7 +188,7 @@ async def _move_team_copies(
 async def _move_annotations(session: AsyncSession, kept: Paper, pages: Pages, other: Paper) -> bool:
     """Whether both have the same words on the same pages."""
     ours = dict(pages)
-    theirs = dict(await _pages(session, other.id))
+    theirs = dict(await page_texts(session, other.id))
     # A page with the same words is laid out the same way, so marks keep their exact place.
     same = {
         number
@@ -201,7 +201,7 @@ async def _move_annotations(session: AsyncSession, kept: Paper, pages: Pages, ot
         if highlight.page_number in same:
             highlight.paper_id = kept.id
             continue
-        found = _find(pages, highlight.quote)
+        found = find_quote(pages, highlight.quote)
         if found is not None:
             highlight.paper_id = kept.id
             highlight.page_number = found[0]
@@ -235,14 +235,14 @@ async def _move_annotations(session: AsyncSession, kept: Paper, pages: Pages, ot
     return all_same
 
 
-def _find(pages: Pages, quote: str) -> tuple[int, int | None] | None:
+def find_quote(pages: Pages, quote: str) -> tuple[int, int | None] | None:
     citations = validate_quotes(pages, [quote]).citations
     return (citations[0].page_number, citations[0].page_end) if citations else None
 
 
 def _relocated(pages: Pages, citation: dict[str, object]) -> dict[str, object]:
     """A chat citation with its page in the kept copy, or as it was when the words differ."""
-    found = _find(pages, str(citation.get("quote", "")))
+    found = find_quote(pages, str(citation.get("quote", "")))
     if found is None:
         return citation
     moved = {k: v for k, v in citation.items() if k != "page_end"} | {"page_number": found[0]}
