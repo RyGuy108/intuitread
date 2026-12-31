@@ -85,11 +85,14 @@ const same = (a: Box | null, b: Box | null) =>
 export function Tour({
   id,
   steps,
+  within,
   onStep,
   onClose,
 }: {
   id: TourId;
   steps: TourStep[];
+  /** Where to look for what the steps point at, when there can be two of it on the page. */
+  within?: React.RefObject<HTMLElement | null>;
   /** Told what each step points at, so the page can bring it into view. */
   onStep?: (target: string | undefined) => void;
   onClose: () => void;
@@ -109,7 +112,7 @@ export function Tour({
     let frame = 0;
     let scrolled = false;
     const follow = () => {
-      const element = step.target ? document.querySelector<HTMLElement>(`[data-tour="${step.target}"]`) : null;
+      const element = step.target ? (within?.current ?? document).querySelector<HTMLElement>(`[data-tour="${step.target}"]`) : null;
       if (element && !scrolled) {
         scrolled = true;
         element.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
@@ -129,7 +132,7 @@ export function Tour({
     };
     follow();
     return () => cancelAnimationFrame(frame);
-  }, [step]);
+  }, [step, within]);
 
   // Focus moves into the card, and back to where it was when the tour ends.
   useLayoutEffect(() => {

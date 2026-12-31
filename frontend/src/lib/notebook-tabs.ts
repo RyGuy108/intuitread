@@ -68,17 +68,10 @@ export function arriveAt(kept: OpenTabs, first: string, second: string | null): 
 }
 
 const otherSide = ({ first, second }: OnScreen, id: string) => (id === second ? first : second);
-/** Two papers have no room beside each other. */
-const clash = (one: string, other: string | null) => !!other && paperIn(one) !== null && paperIn(other) !== null;
-/**
- * Puts one in the place of another that is in view, or of the paper that it has no room beside. A
- * notebook always goes where one is being chosen.
- */
+/** Puts one in the place of another that is in view. A notebook always goes where one is being chosen. */
 function put(open: OnScreen, id: string, wanted: string): OnScreen {
   const at = !paperIn(id) && open.second && inView(open).includes(CHOOSE) ? CHOOSE : wanted;
-  const other = otherSide(open, at);
-  const out = clash(id, other) ? other : at;
-  return out === open.second ? { ...open, second: id } : { ...open, first: id };
+  return at === open.second ? { ...open, second: id } : { ...open, first: id };
 }
 
 /** Shows one where the one in use is, or goes to it when it is in view. */
@@ -92,18 +85,16 @@ export function openBeside(open: OnScreen, id: string, to = open.active, stays =
   const done = (next: OnScreen) => using(next, stays && inView(next).includes(to) ? to : id);
   if (inView(open).includes(id)) return done(open);
   if (second) return done(put(open, id, otherSide(open, to)!));
-  if (clash(id, first)) return openHere(open, id);
   // A paper goes to the left of what is written about it.
-  return done(paperIn(id) ? { ...open, first: id, second: first } : { ...open, second: id });
+  return done(paperIn(id) && !paperIn(first) ? { ...open, first: id, second: first } : { ...open, second: id });
 }
 
 /** Puts one on a side. What was alone in view goes to the other side. */
 export function openOn(open: OnScreen, id: string, side: Side): OnScreen {
   const { first, second } = open;
   // Already in view, it changes places with the other, or with what was used before it.
-  const stays = second ? (first === id ? second : second === id ? first : side === "left" ? second : first) : first === id ? open.recent.findLast((each) => each !== id && !clash(id, each)) : first;
+  const stays = second ? (first === id ? second : second === id ? first : side === "left" ? second : first) : first === id ? open.recent.findLast((each) => each !== id) : first;
   if (!stays) return open;
-  if (clash(id, stays)) return openHere(open, id, stays);
   return using({ ...open, first: side === "left" ? id : stays, second: side === "left" ? stays : id }, id);
 }
 

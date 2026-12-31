@@ -10,9 +10,9 @@ import { rememberNotebook } from "@/lib/notebook-beside";
 import { keepPlace } from "@/lib/notebook-place";
 import { folders as folderStore, libraryPapers, notebooks, startNotebook } from "@/lib/notebook-store";
 import { arriveAt, CHOOSE, closeSide, closeTab, inView, keepReady, keepTabs, moveTab, openBeside, openHere, openOn, openTabs, paperIn, paperTab, withoutTab, type OnScreen, type Side } from "@/lib/notebook-tabs";
-import { readPassageTarget, screenHref, screenIn } from "@/lib/passage-link";
+import { readPassageTarget, screenHref, screenIn, type PassageTarget } from "@/lib/passage-link";
 import { useWindowTitle } from "@/lib/use-window-title";
-import { returnToPaper } from "@/lib/workspace";
+import { returnToTabs } from "@/lib/workspace";
 import { beWindow, BLOCKED, canOpenWindows, forgetWindow, hasWindow, isAlone, linkTarget, notebookWindow, openNotebookWindow, showPaper } from "@/lib/windows";
 
 import { FolderTrail } from "./folder-trail";
@@ -44,6 +44,7 @@ if (typeof window !== "undefined") void (window.location.pathname.startsWith("/p
 const NOTEBOOKS = "/?view=notebooks";
 const IN_NO_FOLDER = { name: "Notebooks", href: NOTEBOOKS };
 const START: Omit<Place, "paperId"> = { page: null, quote: null };
+const NO_PLACE = { ...START, summary: false };
 const NONE: [] = [];
 const LIST_KEY = "intuitread.notebooks.list";
 /** On a phone one side is shown at a time, as in the stylesheet. */
@@ -56,6 +57,13 @@ function readListed(): boolean {
   } catch {
     return false; // storage is blocked
   }
+}
+
+/** Where each paper in view starts: at the place that the address names in the first of them. */
+function arrivalsAt({ first, second }: { first: string; second: string | null }, search: string): Record<string, PassageTarget> {
+  const target = readPassageTarget(search);
+  const [one, two] = [first, second].filter((id) => id && paperIn(id));
+  return { ...(one && { [one]: target }), ...(two && { [two]: { ...target, ...NO_PLACE } }) };
 }
 
 /** Papers and notebooks: one, or two beside each other, under one row of tabs for all that are open. */
@@ -79,7 +87,7 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
   // The window is for this one alone. It has no tabs, and another opens in a window of its own.
   const [alone] = useState(() => isAlone(address.toString()));
   const [open, setOpen] = useState(() => arriveAt(alone ? { tabs: [], recent: [] } : openTabs(), at.first, at.second));
-  const [arrival, setArrival] = useState(() => readPassageTarget(address.toString()));
+  const [arrivals, setArrivals] = useState(() => arrivalsAt(at, address.toString()));
   // What is in view changes without the page being loaded again, so that each notebook keeps its
   // caret and what can be undone. The address follows a moment later: when it changes to something
   // else, a link or the way back led there.
@@ -88,12 +96,15 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
     setSeen(asked);
     if (screenHref(at.first, at.second) !== screenHref(open.first, open.second)) {
       setOpen(arriveAt(open, at.first, at.second));
-      setArrival(readPassageTarget(address.toString()));
+      setArrivals(arrivalsAt(at, address.toString()));
     }
   }
   const { first, second, active } = open;
   const view = inView(open);
   const paper = view.find((id) => paperIn(id));
+  /** The paper that is read, which the keys are for: the one in use, or the one beside the notebook that is. */
+  const read = paperIn(active) ? active : paper;
+  const papersOnly = view.length > 1 && view.every(paperIn);
   /** The notebook that is written in: the one in use, or the one beside the paper that is. */
   const written = active !== CHOOSE && !paperIn(active) ? active : view.find((id) => id !== CHOOSE && !paperIn(id));
   const [ready, setReady] = useState(view);
@@ -120,7 +131,7 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
   const [listed, setListed] = useState(readListed);
   const [switching, setSwitching] = useState<Switching>(null);
   const [dragged, setDragged] = useState<string | null>(null);
-  const [split, setSplit] = useSplit(paper ? "paper" : "notebooks", !!paper && paper === second);
+  const [split, setSplit] = useSplit(papersOnly ? "papers" : paper ? "paper" : "notebooks", !!paper && paper === second);
 
   useWindowTitle(view.flatMap((id) => titleOf(id) ?? []).join(" and ") || undefined);
   const aloneWith = alone && !paper ? first : null;
@@ -141,19 +152,20 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
   function go(next: OnScreen, { place, instead = false }: { place?: Place; instead?: boolean } = {}) {
     const after = inView(next);
     const added = after.filter((id) => !view.includes(id));
-    for (const id of added) {
-      const opened = paperIn(id);
-      if (opened) {
-        if (!place) returnToPaper(opened);
-      } else if (!after.some(paperIn) && !ready.includes(id)) keepPlace(id, { part: "write" }); // beside a paper it was at its notes
-    }
+    const papersAdded = added.filter(paperIn);
+    for (const id of added) if (!after.some(paperIn) && !ready.includes(id)) keepPlace(id, { part: "write" }); // beside a paper it was at its notes
     setOpen(next);
     const { pathname, search } = window.location;
-    const href = screenHref(next.first, next.second, search, place);
+    const cited = place && paperTab(place.paperId);
+    const href = screenHref(next.first, next.second, search, after.find(paperIn) === cited ? place : undefined);
+    if (papersAdded.length && !place) returnToTabs(href);
     // The browser's way back leads to what was there before, but not to what was closed.
     const further = !instead && added.some((id) => paperIn(id) || (id !== CHOOSE && view.some((each) => !after.includes(each) && each !== CHOOSE)));
     if (href !== pathname + search) window.history[further ? "pushState" : "replaceState"](null, "", href);
-    if (place || added.some(paperIn)) setArrival(readPassageTarget(href.split("?")[1] ?? ""));
+    if (place || papersAdded.length) {
+      const start = { ...readPassageTarget(search), ...NO_PLACE };
+      setArrivals({ ...arrivals, ...Object.fromEntries(papersAdded.map((id) => [id, start])), ...(cited && { [cited]: { ...start, page: place.page, quote: place.quote } }) });
+    }
     // The keyboard goes along, but not when a side is only clicked in: it is where the click was then.
     if (!place && !paperIn(next.active)) setFocus(({ count }) => ({ id: next.active, count: count + 1 }));
   }
@@ -178,7 +190,8 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
     else if (alone && isSmall() && view.includes(cited)) setOpen(openHere(open, cited));
   };
   const start = (title: string, beside: boolean) => void startNotebook(title, folderId).then((made) => openOne(made.id, beside), report);
-  const home = paper ? arrival.back : NOTEBOOKS;
+  const { back, backLabel } = useMemo(() => readPassageTarget(address.toString()), [address]);
+  const home = paper ? back : NOTEBOOKS;
   const close = (id: string) => {
     const next = closeTab(open, id);
     if (next) return view.includes(id) ? go(next, { instead: true }) : setOpen(next);
@@ -237,13 +250,13 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
   }, [arrived]);
 
   const lead = useMemo(() => {
-    const label = alone ? (paper ? "Show the library" : "Show your notebooks") : paper ? arrival.backLabel : "Your notebooks";
+    const label = alone ? (paper ? "Show the library" : "Show your notebooks") : paper ? backLabel : "Your notebooks";
     return (
       <Link href={home} className="iconButton sideLead" aria-label={label} title={label} onNavigate={pauseDrawing}>
         {alone ? <Stack /> : <ChevronLeft />}
       </Link>
     );
-  }, [alone, paper, home, arrival.backLabel]);
+  }, [alone, paper, home, backLabel]);
   const closeOne = (id: string) => <CloseSide onClick={() => go(closeSide(open, id), { instead: true })} />;
   const besideThis: MenuItem = { label: "Open something beside this", hint: "Another notebook, or a paper", icon: <Columns />, onSelect: () => setSwitching("beside") };
 
@@ -306,7 +319,8 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
                 {paperIn(id) ? (
                   <PaperSide
                     id={id}
-                    arrival={arrival}
+                    arrival={arrivals[id]}
+                    inUse={id === read}
                     alone={alone}
                     beside={second && (id === first ? second : first)}
                     share={half ? (id === first ? split : 1 - split) : 1}
@@ -394,7 +408,7 @@ function PaperSide({
   closable,
   actions,
   ...rest
-}: Pick<ReaderProps, "arrival" | "alone" | "beside" | "share" | "lead"> & { id: string; closable: boolean; actions: PaperActions }) {
+}: Pick<ReaderProps, "arrival" | "inUse" | "alone" | "beside" | "share" | "lead"> & { id: string; closable: boolean; actions: PaperActions }) {
   // Only how it starts: from then on the paper measures what it has.
   const [startsWith] = useState(share);
   const other = rest.beside;

@@ -25,8 +25,8 @@ type Message =
   | { type: "here" | "gone"; name: string }
   | { type: "show"; name: string; place: Place }
   | { type: "saved" }
-  /** The paper that a window with the rest of the app is at, or none. */
-  | { type: "reading"; from: string; paperId: string | null; main: boolean }
+  /** The papers that a window with the rest of the app is at: none, one, or two beside each other. */
+  | { type: "reading"; from: string; paperIds: string[]; main: boolean }
   | { type: "place"; to: string; paperId: string; place: Place }
   | { type: "placed"; from: string };
 
@@ -39,8 +39,8 @@ const watching = new Set<(open: ReadonlySet<string>) => void>();
 const savedElsewhere = new Set<() => void>();
 const ID = Math.random().toString(36).slice(2);
 /** The papers open in windows that have the rest of the app too. */
-const reading = new Map<string, { paperId: string; main: boolean }>();
-let readingHere: { paperId: string; onShow: (place: Place) => void } | null = null;
+const reading = new Map<string, { paperIds: string[]; main: boolean }>();
+const readingHere = new Map<string, (place: Place) => void>();
 const answered = new Set<string>();
 let me: { name: string; onShow: (place: Place) => void } | null = null;
 let channel: BroadcastChannel | null = null;
@@ -52,7 +52,7 @@ function join(): BroadcastChannel | null {
   channel.onmessage = ({ data }: MessageEvent<Message>) => {
     if (data.type === "who") {
       if (me) tell({ type: "here", name: me.name });
-      if (readingHere) tellReading();
+      if (readingHere.size) tellReading();
     } else if (data.type === "here") {
       open.add(data.name);
       watching.forEach((callback) => callback(open));
@@ -63,12 +63,13 @@ function join(): BroadcastChannel | null {
     } else if (data.type === "show") {
       if (me?.name === data.name) me.onShow(data.place);
     } else if (data.type === "reading") {
-      if (data.paperId) reading.set(data.from, { paperId: data.paperId, main: data.main });
+      if (data.paperIds.length) reading.set(data.from, { paperIds: data.paperIds, main: data.main });
       else reading.delete(data.from);
     } else if (data.type === "place") {
-      if (data.to !== ID || readingHere?.paperId !== data.paperId) return;
+      const onShow = data.to === ID && readingHere.get(data.paperId);
+      if (!onShow) return;
       tell({ type: "placed", from: ID });
-      readingHere.onShow(data.place);
+      onShow(data.place);
     } else if (data.type === "placed") {
       answered.add(data.from);
     } else if (data.type === "saved") savedElsewhere.forEach((callback) => callback());
@@ -126,22 +127,20 @@ export function beWindow(name: string, onShow: (place: Place) => void): () => vo
 function tellReading(): void {
   const main = window.name === MAIN || inDesktopApp();
   // The main window can be brought forward. A tab in the background can't.
-  tell({ type: "reading", from: ID, paperId: main || !document.hidden ? (readingHere?.paperId ?? null) : null, main });
+  tell({ type: "reading", from: ID, paperIds: main || !document.hidden ? [...readingHere.keys()] : [], main });
 }
 
 /** This window, with the rest of the app in it, is at a paper: links in windows apart lead here. */
 export function beReading(paperId: string, onShow: (place: Place) => void): () => void {
-  const mine = { paperId, onShow };
-  readingHere = mine;
-  tellReading();
+  const back = () => {
+    readingHere.set(paperId, onShow);
+    tellReading();
+  };
+  back();
   // Its own window was closed a moment ago, so this is where to come back to.
   if (!open.has(paperWindow(paperId))) forgetWindow(paperWindow(paperId));
   const leave = () => {
-    if (readingHere === mine) readingHere = null;
-    tell({ type: "reading", from: ID, paperId: null, main: false });
-  };
-  const back = () => {
-    readingHere = mine;
+    if (readingHere.get(paperId) === onShow) readingHere.delete(paperId);
     tellReading();
   };
   window.addEventListener("pagehide", leave);
@@ -151,13 +150,13 @@ export function beReading(paperId: string, onShow: (place: Place) => void): () =
     window.removeEventListener("pagehide", leave);
     window.removeEventListener("pageshow", back);
     document.removeEventListener("visibilitychange", tellReading);
-    if (readingHere === mine) leave();
+    leave();
   };
 }
 
 /** Shows a place in a paper that another window is at. False when none is. */
 function showWhereRead(paperId: string, place: Place): boolean {
-  const [to, at] = [...reading].findLast(([, each]) => each.paperId === paperId) ?? [];
+  const [to, at] = [...reading].findLast(([, each]) => each.paperIds.includes(paperId)) ?? [];
   if (!to || !at) return false;
   answered.delete(to);
   tell({ type: "place", to, paperId, place });

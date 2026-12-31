@@ -34,13 +34,16 @@ export function screenIn(pathname: string, search: URLSearchParams | string): { 
   const [, kind, name] = /^\/(papers|notebooks)\/([\w-]+)\/?$/.exec(pathname) ?? [];
   if (!name) return null;
   const params = new URLSearchParams(search);
-  const paper = kind === "notebooks" && id(params.get("paper"));
+  const paper = id(params.get("paper"));
   const first = kind === "papers" ? paperTab(name) : name;
   const second = paper ? paperTab(paper) : id(params.get(kind === "papers" ? "notebook" : "beside"));
   return { first, second: second === first ? null : second };
 }
 
-/** The address of that. `kept` is what stays of the address before it: the way back, and the window. */
+/**
+ * The address of that. `kept` is what stays of the address before it: the way back, and the window.
+ * A place is in the paper, or in the first of two.
+ */
 export function screenHref(first: string, second: string | null = null, kept: URLSearchParams | string = "", place?: { page: number | null; quote: string | null }): string {
   const before = new URLSearchParams(kept);
   const params = new URLSearchParams();

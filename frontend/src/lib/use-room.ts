@@ -15,6 +15,8 @@ export interface Room {
   className: string;
   /** Whether the side panel lies over the paper. */
   narrow: boolean;
+  /** Whether a page at its usual size is wider than this. */
+  small: boolean;
 }
 
 /** The room a paper has. It is taken to be `guess` until the paper is on screen. */
@@ -29,5 +31,5 @@ export function useRoom(guess: () => number): Room {
     return () => watch.disconnect();
   }, []);
   const under = STEPS.slice(0, steps);
-  return { measure, className: under.map((step) => `upTo${step}`).join(" "), narrow: under.includes(960) };
+  return { measure, className: under.map((step) => `upTo${step}`).join(" "), narrow: under.includes(960), small: under.includes(760) };
 }

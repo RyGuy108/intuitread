@@ -70,7 +70,7 @@ describe("links to a passage", () => {
     ];
     for (const [first, second, href] of pairs) {
       expect(screenHref(first, second)).toBe(href);
-      if (second !== q) expect(at(href)).toEqual({ first, second });
+      expect(at(href)).toEqual({ first, second });
     }
     // What is only being chosen is not in it.
     expect(screenHref(p, CHOOSE)).toBe("/papers/p1");

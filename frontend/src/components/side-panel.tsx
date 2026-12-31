@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import {
   client,
@@ -220,8 +220,8 @@ export const MAX_PANEL = 640;
 const MIN_MARGIN = 140;
 
 /** How much wider the side panel can get before the widest page and its margin stop fitting. */
-function spareWidth(): number {
-  const pages = document.querySelector<HTMLElement>(".readerBody > .pages");
+function spareWidth(panel: HTMLElement): number {
+  const pages = panel.closest(".readerBody")?.querySelector<HTMLElement>(":scope > .pages");
   if (!pages) return MAX_PANEL;
   const style = getComputedStyle(pages);
   const inner = pages.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
@@ -255,7 +255,7 @@ export function ResizeHandle({
   function start(event: React.PointerEvent) {
     event.preventDefault();
     const box = panel.current!.getBoundingClientRect();
-    const limit = Math.max(MIN_PANEL, Math.min(max, box.width + spareWidth()));
+    const limit = Math.max(MIN_PANEL, Math.min(max, box.width + spareWidth(panel.current!)));
     const onMove = (move: PointerEvent) => {
       const wanted = dock === "right" ? box.right - move.clientX : move.clientX - box.left;
       onWidth(Math.round(Math.min(limit, Math.max(MIN_PANEL, wanted))));
@@ -283,7 +283,7 @@ export function ResizeHandle({
       onKeyDown={(event) => {
         const grow = dock === "right" ? "ArrowLeft" : "ArrowRight";
         const shrink = dock === "right" ? "ArrowRight" : "ArrowLeft";
-        if (event.key === grow) onWidth(Math.max(width, Math.min(max, width + Math.min(20, spareWidth()))));
+        if (event.key === grow) onWidth(Math.max(width, Math.min(max, width + Math.min(20, spareWidth(panel.current!)))));
         if (event.key === shrink) onWidth(Math.max(MIN_PANEL, width - 20));
       }}
     />
@@ -348,6 +348,8 @@ export function SidePanel(props: SidePanelProps) {
   const [moving, setMoving] = useState<{ to: Dock; style: React.CSSProperties } | null>(null);
   const panel = useRef<HTMLElement>(null);
   const tabRow = useRef<HTMLDivElement>(null);
+  /** Two papers beside each other have a panel each. */
+  const own = useId();
   const dragged = useRef(false);
   const noteCount = props.highlights.length + props.notes.length;
   const tabs: Tab[] = props.places.length ? [...TABS, "team"] : TABS;
@@ -367,8 +369,8 @@ export function SidePanel(props: SidePanelProps) {
 
   // Keep the open tab in view when the row is too narrow for all of them.
   useEffect(() => {
-    document.getElementById(`tab-${props.tab}`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [props.tab, props.width]);
+    document.getElementById(`${own}tab-${props.tab}`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [own, props.tab, props.width]);
 
   const scrollTabs = (direction: 1 | -1) => tabRow.current?.scrollBy({ left: direction * 120, behavior: "smooth" });
 
@@ -401,7 +403,7 @@ export function SidePanel(props: SidePanelProps) {
     const index = tabs.indexOf(props.tab);
     const next = tabs[(index + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
     props.onTab(next);
-    document.getElementById(`tab-${next}`)?.focus();
+    document.getElementById(`${own}tab-${next}`)?.focus();
   }
 
   return (
@@ -424,10 +426,10 @@ export function SidePanel(props: SidePanelProps) {
             <button
               key={id}
               role="tab"
-              id={`tab-${id}`}
+              id={`${own}tab-${id}`}
               data-tour={`${id}-tab`}
               aria-selected={props.tab === id}
-              aria-controls={`panel-${id}`}
+              aria-controls={`${own}panel-${id}`}
               tabIndex={props.tab === id ? 0 : -1}
               className={props.tab === id ? "active" : ""}
               onClick={() => props.onTab(id)}
@@ -461,7 +463,7 @@ export function SidePanel(props: SidePanelProps) {
         </button>
       </div>
       {props.kept}
-      <div className="panelBody" role="tabpanel" id={`panel-${props.tab}`} aria-labelledby={`tab-${props.tab}`}>
+      <div className="panelBody" role="tabpanel" id={`${own}panel-${props.tab}`} aria-labelledby={`${own}tab-${props.tab}`}>
         <ConceptHelp
           key={props.paper.id}
           paperId={props.paper.id}

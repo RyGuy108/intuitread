@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { openPaperPdf, storedLevel, whenIdle } from "@/lib/ahead";
 import { openFeedback } from "@/lib/feedback";
@@ -34,6 +34,7 @@ import { pageLocator } from "@/lib/citation";
 import { citationContext, citedEntries, type CitedPlace } from "@/lib/cited-passage";
 import { noteClip, sendClip, workOf, writeClip, type Clip } from "@/lib/notebook-clips";
 import { figureOf, shareOpenPaper } from "@/lib/notebook-figures";
+import { paperIn } from "@/lib/notebook-tabs";
 import type { Cut } from "@/lib/notebook-schema";
 import { notebookNow, rememberNotebook, useNotebookBeside } from "@/lib/notebook-beside";
 import { notebooks, refreshNotes, useNotebookUses } from "@/lib/notebook-store";
@@ -194,13 +195,15 @@ const SUMMARY_NOT_SAVED = "Your summary is not saved yet, and is kept in this br
 const TEAM_REFRESH_MS = 30_000;
 
 const windowWidth = () => (typeof window === "undefined" ? 1440 : window.innerWidth);
+/** On a phone each side has the whole window. */
+const widthOf = (share: number) => (windowWidth() > 760 ? windowWidth() * share : windowWidth());
 
-/** 120%, or with little room the largest size at which a Letter page (612 pt) fits its width. */
-function startingScale(spot: Spot | null, width: number): number {
-  const usual = spot ? clampZoom(spot.scale) : 1.2;
-  if (width > 760) return usual;
-  const room = width - 64; // the contents rail and the padding around the page
-  return Math.min(usual, clampZoom(Math.floor((room / 612) * 100) / 100));
+const usualScale = (spot: Spot | null) => (spot ? clampZoom(spot.scale) : 1.2);
+/** The usual size, or with little room the largest one at which a Letter page (612 pt) fits its width. */
+function startingScale(spot: Spot | null, width: number, split: boolean): number {
+  if (width > 760 && !split) return usualScale(spot);
+  const room = width - (width > 760 ? 128 : 100); // the rails on both sides and the padding around the page
+  return Math.min(usualScale(spot), clampZoom(Math.floor((room / 612) * 100) / 100));
 }
 
 export interface ReaderProps {
@@ -209,7 +212,9 @@ export interface ReaderProps {
   arrival: PassageTarget;
   /** It has a window to itself, beside the one with the library. */
   alone: boolean;
-  /** What is beside it: a notebook, `CHOOSE` for as long as none is chosen, or nothing. */
+  /** Whether the keys are for it, and not for another paper beside it. */
+  inUse: boolean;
+  /** What is beside it: a notebook or another paper, `CHOOSE` for as long as no notebook is chosen, or nothing. */
   beside: string | null;
   /** The part of the window's width that it starts with. */
   share: number;
@@ -227,7 +232,7 @@ export interface ReaderProps {
 }
 
 /** A paper. It is drawn again only for what changes in it, and not for each change on the screen. */
-export const Reader = memo(function Reader({ paperId, arrival, alone, beside, share, lead, end, onBeside, onNotebook, onCloseNotebook, onLeave, onTitle }: ReaderProps) {
+export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, beside, share, lead, end, onBeside, onNotebook, onCloseNotebook, onLeave, onTitle }: ReaderProps) {
   // How the paper was left. Its place and zoom come back whenever it is opened; the panel, its tab
   // and what was open in it only when the app itself was closed or reloaded with the paper in it.
   const [spot] = useState(() => readSpot(paperId));
@@ -308,9 +313,18 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, beside, sh
   const [openHighlight, setOpenHighlight] = useState<string | null>(null);
   // Opened from a search result, say: the passage to show first.
   const [start] = useState(arrival);
-  const room = () => windowWidth() * share;
-  const { measure, className: roomClass, narrow } = useRoom(room);
-  // With little room, or a notebook beside the paper, the panel starts closed, unless the reader came
+  const room = () => widthOf(share);
+  const { measure, className: roomClass, narrow, small } = useRoom(room);
+  const root = useRef<HTMLDivElement | null>(null);
+  const setRoot = useCallback(
+    (element: HTMLDivElement | null) => {
+      root.current = element;
+      return measure(element);
+    },
+    [measure],
+  );
+  const bookBeside = beside && !paperIn(beside) ? beside : null;
+  // With little room, or something beside the paper, the panel starts closed, unless the reader came
   // for their summary, which is in it. It is as it was once there is room again.
   const tight = narrow || beside !== null;
   const [panel, setPanel] = useState(() => ({
@@ -330,7 +344,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, beside, sh
   );
   // "auto" opens the first-time guide once the first paper is on screen; the ⋯ menu opens it again.
   const [tour, setTour] = useState<"auto" | "open" | "closed">("auto");
-  const showsTour = !!doc && (tour === "open" || (tour === "auto" && !tourSeen("reader")));
+  const showsTour = !!doc && inUse && (tour === "open" || (tour === "auto" && !tourSeen("reader")));
   // On narrow screens the tour points at the button that opens the panel, not into the panel.
   // Two of its steps point into the panel, so the panel shows meanwhile even when it is closed.
   const panelShown = panelOpen || (showsTour && !narrow);
@@ -347,13 +361,25 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, beside, sh
   const [structure, setStructure] = useState<Block[][] | null>(null);
   const [outline, setOutline] = useState<OutlineEntry[] | null>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
-  const { scale, step: zoomStep, fit: zoomToFit } = useZoom(pagesRef, !!doc, () => startingScale(spot, room()));
+  const {
+    scale,
+    choice: chosenScale,
+    step: zoomStep,
+    fit: zoomToFit,
+  } = useZoom(pagesRef, {
+    ready: !!doc,
+    chosen: () => usualScale(spot),
+    starting: () => startingScale(spot, room(), share < 1),
+    inUse,
+    snug: small || beside !== null,
+  });
   // Citing: the Cite panel under its button, the Cite list on a selection, and the details screen.
   const [citeOpen, setCiteOpen] = useState(false);
   const [selectionCite, setSelectionCite] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const citeRef = useRef<HTMLDivElement>(null);
+  const pageInput = useId();
   // The PDF's own page labels, when it has them: a journal's page numbers, or i, ii, iii.
   const [pageLabels, setPageLabels] = useState<string[] | null>(null);
   useEffect(() => {
@@ -415,7 +441,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, beside, sh
           () => undefined,
         );
         const loaded = await opening;
-        if (!cancelled) drawFirstPage(loaded.doc, Math.min(page, loaded.doc.numPages), startingScale(spot, windowWidth() * share));
+        if (!cancelled) drawFirstPage(loaded.doc, Math.min(page, loaded.doc.numPages), startingScale(spot, widthOf(share), share < 1));
         if (!cancelled) setDoc({ pdf: loaded.doc, sizes: loaded.sizes });
       })
       .catch((caught: Error) => {
@@ -530,7 +556,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, beside, sh
   // While none is open here, one in view in another window is where things go.
   const inOtherWindow = useNotebookElsewhere();
   const allNotebooks = notebooks.use();
-  const notebook = allNotebooks?.find((each) => each.id === (beside ?? inOtherWindow)) ?? chosenNotebook;
+  const notebook = allNotebooks?.find((each) => each.id === (bookBeside ?? inOtherWindow)) ?? chosenNotebook;
   const [sent, setSent] = useState<{ notebookId: string; title: string } | null>(null);
   useEffect(() => {
     if (!sent) return;
@@ -544,9 +570,9 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, beside, sh
     if (id && hasWindow(notebookWindow(id))) openNotebookWindow(id);
     else onNotebook(id, stays);
   };
-  const toggleNotebook = () => (beside ? onCloseNotebook() : void openNotebook());
+  const toggleNotebook = () => (bookBeside ? onCloseNotebook() : void openNotebook());
   // The one that is open is where this paper and its folder come back to.
-  const openId = allNotebooks?.some((each) => each.id === beside) ? beside : null;
+  const openId = allNotebooks?.some((each) => each.id === bookBeside) ? bookBeside : null;
   const inFolder = paper?.folder_id;
   useEffect(() => {
     if (openId && inFolder !== undefined) rememberNotebook(openId, { paperId, folderId: inFolder });
@@ -576,7 +602,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, beside, sh
       try {
         const id = await whichNotebook();
         if (!id) return;
-        if (!beside && (await sendClipElsewhere(id, clip))) {
+        if (!bookBeside && (await sendClipElsewhere(id, clip))) {
           setSent({ notebookId: id, title: notebooks.now()?.find((each) => each.id === id)?.title || "your notebook" });
           return;
         }
@@ -587,7 +613,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, beside, sh
         reportError(caught);
       }
     },
-    [whichNotebook, beside, onNotebook, paperId, reportError],
+    [whichNotebook, bookBeside, onNotebook, paperId, reportError],
   );
   const addObject = (object: PaperObject) => {
     setPreview(null);
@@ -724,7 +750,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, beside, sh
       keepSpot(paperId, {
         ...lastSpot.current,
         at: Date.now(),
-        scale,
+        scale: chosenScale(),
         narrow: tight,
         panelOpen,
         panelHidden,
@@ -1020,7 +1046,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, beside, sh
 
   // While someone is reading, the server is told so every minute. It uses the paper once more
   // shortly before the model would forget it, so the next question is still quick and cheap.
-  useEffect(() => keepWhileReading(() => void client.keepReady(paperId).catch(() => undefined)), [paperId]);
+  useEffect(() => (inUse ? keepWhileReading(() => void client.keepReady(paperId).catch(() => undefined)) : undefined), [paperId, inUse]);
 
   const dropCite = (question: string) => setCiteFailed((all) => all.filter((each) => each.question !== question));
 
@@ -1051,7 +1077,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, beside, sh
     setAttached({ text, page: citations[0]?.page_number ?? currentPage, label: `Found: ${question}` });
     openAsk("ask");
     setPanelOpen(true);
-    setTimeout(() => document.querySelector<HTMLTextAreaElement>(".askForm textarea")?.focus(), 0);
+    setTimeout(() => root.current?.querySelector<HTMLTextAreaElement>(".askForm textarea")?.focus(), 0);
   }
 
   function explainSnip(snip: { page: number; image: string; text: string; label: string }) {
@@ -1066,7 +1092,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, beside, sh
     setAttached({ text: snip.text, page: snip.page, image: snip.image, label: snip.label });
     openAsk("ask");
     setPanelOpen(true);
-    setTimeout(() => document.querySelector<HTMLTextAreaElement>(".askForm textarea")?.focus(), 0);
+    setTimeout(() => root.current?.querySelector<HTMLTextAreaElement>(".askForm textarea")?.focus(), 0);
   }
 
   function explainText(text: string, page: number, label = "Selection") {
@@ -1076,7 +1102,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, beside, sh
     );
   }
 
-  const selectionTop = selection && mode === "select" && !figuresOpen ? barTop(selection.place) : null;
+  const selectionTop = selection && inUse && mode === "select" && !figuresOpen ? barTop(selection.place) : null;
   /** The selected text while its bar is on screen: its keys do nothing to text that is out of sight. */
   const selectionShown = selection && selectionTop !== null ? { ...selection, anchor: { x: selection.place.x, y: selectionTop } } : null;
 
@@ -1132,6 +1158,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, beside, sh
   const pressed = useRef<(event: KeyboardEvent) => void>(() => undefined);
   useEffect(() => {
     pressed.current = (event) => {
+      if (!inUse) return;
       if (event.key === "Escape" && !isTyping(event.target)) {
         setMode("select");
         setSelection(null);
@@ -1153,7 +1180,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, beside, sh
 
   // Alt+Left goes back after a citation, as it does in a PDF viewer or a browser.
   useEffect(() => {
-    if (!cameFrom) return;
+    if (!cameFrom || !inUse) return;
     function onKey(event: KeyboardEvent) {
       if (event.altKey && event.key === "ArrowLeft") {
         event.preventDefault();
@@ -1162,7 +1189,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, beside, sh
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cameFrom, returnTo]);
+  }, [cameFrom, inUse, returnTo]);
 
   function captureSelection() {
     if (mode !== "select" || !pagesRef.current) return;
@@ -1477,7 +1504,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, beside, sh
     );
 
   return (
-    <div className={`reader ${roomClass}`} ref={measure}>
+    <div className={`reader ${roomClass}`} ref={setRoot}>
       <div className="readerBar">
         {lead}
         <div className="readerHeading">
@@ -1553,10 +1580,10 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, beside, sh
                 input.blur();
               }}
             >
-              <label className="visuallyHidden" htmlFor="page-input">
+              <label className="visuallyHidden" htmlFor={pageInput}>
                 Go to page
               </label>
-              <input id="page-input" name="page" key={currentPage} defaultValue={currentPage} inputMode="numeric" />
+              <input id={pageInput} name="page" key={currentPage} defaultValue={currentPage} inputMode="numeric" />
               <span>/ {doc.sizes.length}</span>
             </form>
             <button
@@ -1629,13 +1656,13 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, beside, sh
           <span>Figures</span>
         </button>
         <button
-          className={`barButton ${beside ? "on" : ""}`}
+          className={`barButton ${bookBeside ? "on" : ""}`}
           data-tour="notebook"
-          aria-pressed={!!beside}
+          aria-pressed={!!bookBeside}
           onClick={toggleNotebook}
           // Text or a note can be dragged here while the notebook is closed.
-          onDragEnter={() => beside || void openNotebook(true)}
-          title={withKey(beside ? "Close the notebook" : "Write beside the paper", "notebook")}
+          onDragEnter={() => bookBeside || void openNotebook(true)}
+          title={withKey(bookBeside ? "Close the notebook" : "Write beside the paper", "notebook")}
         >
           <NotebookIcon />
           <span>Notebook</span>
@@ -1655,7 +1682,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, beside, sh
           button={<More />}
           align="end"
           items={[
-            ...(alone ? [] : [{ label: "Open something beside this", hint: "A notebook, to write while you read", icon: <Columns />, onSelect: onBeside }]),
+            ...(alone ? [] : [{ label: "Open something beside this", hint: "Another paper, or a notebook", icon: <Columns />, onSelect: onBeside }]),
             ...(!alone && canOpenWindows() ? [{ label: "Open in its own window", hint: "To read beside something else", icon: <PopOut />, onSelect: popOut }] : []),
             ...(alone ? [] : ["divider" as const]),
             {
@@ -2233,7 +2260,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, beside, sh
           onClose={() => setDetailsOpen(false)}
         />
       )}
-      {showsTour && <Tour id="reader" steps={narrow ? READER_TOUR_NARROW : READER_TOUR} onClose={() => setTour("closed")} />}
+      {showsTour && <Tour id="reader" within={root} steps={narrow ? READER_TOUR_NARROW : READER_TOUR} onClose={() => setTour("closed")} />}
     </div>
   );
 });

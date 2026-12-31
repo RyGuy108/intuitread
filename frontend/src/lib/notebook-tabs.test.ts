@@ -63,14 +63,19 @@ describe("what is on screen", () => {
     expect(openBeside(openOn(one, p, "right"), q, "a")).toMatchObject({ first: "a", second: q });
   });
 
-  it("puts a paper in the place of the other paper, never beside it", () => {
-    const [p, q] = [paperTab("p"), paperTab("q")];
-    const reading = arriveAt({ tabs: [p, "a"], recent: ["a", p] }, p, null);
-    expect(openBeside(reading, q)).toMatchObject({ first: q, second: null });
-    const beside = openHere(openBeside(reading, "a"), "a");
-    // The notebook is in use, but its place is not where a second paper fits.
-    expect(openHere(beside, q)).toMatchObject({ first: q, second: "a", active: q });
-    expect(openOn(beside, q, "right")).toMatchObject({ first: q, second: "a" });
+  it("shows two papers beside each other, and a third in the place of the one used last", () => {
+    const [p, q, r] = ["p", "q", "r"].map(paperTab);
+    const both = openBeside(arriveAt({ tabs: [p, "a"], recent: ["a", p] }, p, null), q);
+    // The one that was there stays where it was.
+    expect(both).toMatchObject({ tabs: [p, q, "a"], first: p, second: q, active: q });
+    expect(openHere(both, r)).toMatchObject({ first: p, second: r, active: r });
+    expect(openHere(openHere(both, p), r)).toMatchObject({ first: r, second: q, active: r });
+    expect(openOn(both, r, "left")).toMatchObject({ tabs: [p, q, r, "a"], first: r, second: q });
+    expect(openOn(both, p, "right")).toMatchObject({ first: q, second: p });
+    // The same rule for a notebook that was used last.
+    const writing = openHere(openBeside(openHere(both, p), "a"), "a");
+    expect(writing).toMatchObject({ first: p, second: "a" });
+    expect(openHere(writing, q)).toMatchObject({ first: p, second: q });
   });
 
   it("has a side for the choice of a notebook, without a tab", () => {

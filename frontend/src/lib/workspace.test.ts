@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { canReturnTo, isReturn, leftPlace, readSince, returning, returnToPaper, type Last, type Spot } from "./workspace";
+import { canReturnTo, isReturn, leftPlace, readSince, returning, returnToTabs, type Last, type Spot } from "./workspace";
 
 describe("canReturnTo", () => {
   it("comes back to the library as it was, and to a paper", () => {
@@ -18,7 +18,9 @@ describe("isReturn", () => {
       returning({ path } as Last);
       expect([isReturn("a1"), isReturn("n1"), isReturn("b2")]).toEqual([true, false, false]);
     }
-    returnToPaper("b2");
+    returnToTabs("/papers/a1?paper=b2");
+    expect([isReturn("a1"), isReturn("b2")]).toEqual([true, true]);
+    returnToTabs("/papers/b2");
     expect([isReturn("a1"), isReturn("b2")]).toEqual([false, true]);
     leftPlace();
     expect(isReturn("b2")).toBe(false);

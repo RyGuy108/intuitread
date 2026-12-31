@@ -28,9 +28,29 @@ interface GestureEvent extends UIEvent {
  * While fingers move, only the `--zoom` CSS property changes, which stretches the pages already
  * drawn. `scale` follows once they rest, and the pages are then drawn sharp.
  */
-export function useZoom(pagesRef: RefObject<HTMLElement | null>, ready: boolean, starting: () => number) {
+export function useZoom(
+  pagesRef: RefObject<HTMLElement | null>,
+  {
+    ready,
+    chosen,
+    starting,
+    inUse,
+    snug,
+  }: {
+    ready: boolean;
+    /** The size that the reader likes, and the one to start at, which can be smaller so that it fits. */
+    chosen: () => number;
+    starting: () => number;
+    /** The keys are only for a paper in use, as there can be another beside it. */
+    inUse: boolean;
+    /** With little room, all of a page's width stays in view, at the size the reader likes at most. */
+    snug: boolean;
+  },
+) {
   const [scale, setScale] = useState(starting);
   const live = useRef(scale);
+  /** The size that was made to fit, and what it was chosen to be. Any other size was chosen by hand. */
+  const [own] = useState(() => ({ chosen: chosen(), fitted: scale }));
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useLayoutEffect(() => {
@@ -88,10 +108,13 @@ export function useZoom(pagesRef: RefObject<HTMLElement | null>, ready: boolean,
 
   const step = useCallback((direction: 1 | -1) => zoomTo(stepZoom(live.current, direction)), [zoomTo]);
 
-  /** As large as the page can be with all of its width, and its margin notes, in view. */
-  const fit = useCallback(() => {
+  /** The size that the reader chose, whether or not there is room for it now. */
+  const choice = useCallback(() => (live.current === own.fitted ? own.chosen : live.current), [own]);
+
+  /** As large as the page can be with all of its width in view, and its margin notes if asked. */
+  const whole = useCallback((withMargin: boolean) => {
     const element = pagesRef.current;
-    if (!element) return;
+    if (!element?.clientWidth) return null; // hidden
     const style = getComputedStyle(element);
     const room = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
     let next = Infinity;
@@ -99,26 +122,60 @@ export function useZoom(pagesRef: RefObject<HTMLElement | null>, ready: boolean,
       const page = row.querySelector<HTMLElement>(".pdfPage");
       const margin = row.querySelector<HTMLElement>(".marginColumn");
       if (!page) continue;
-      const beside = margin?.offsetWidth ? parseFloat(getComputedStyle(margin).width) + parseFloat(getComputedStyle(row).columnGap) : 0;
+      const beside = withMargin && margin?.offsetWidth ? parseFloat(getComputedStyle(margin).width) + parseFloat(getComputedStyle(row).columnGap) : 0;
       next = Math.min(next, (room - beside) / (page.offsetWidth / live.current));
     }
     // Rounded down, so that a fraction of a pixel does not bring up a scroll bar.
-    if (Number.isFinite(next)) zoomTo(Math.floor(next * 100) / 100);
-  }, [pagesRef, zoomTo]);
+    return Number.isFinite(next) ? Math.floor(next * 100) / 100 : null;
+  }, [pagesRef]);
+  const fit = useCallback(() => {
+    const next = whole(true);
+    if (next) zoomTo(next);
+  }, [whole, zoomTo]);
+
+  const resting = useCallback(() => {
+    const element = pagesRef.current;
+    if (settle.current) clearTimeout(settle.current);
+    element?.classList.add("zooming");
+    settle.current = setTimeout(() => {
+      settle.current = null;
+      element?.classList.remove("zooming");
+      setScale(live.current);
+    }, SETTLE_MS);
+  }, [pagesRef]);
+
+  useEffect(() => {
+    const element = pagesRef.current;
+    if (!ready || !snug || !element) return;
+    let most = Infinity;
+    const keepWhole = () => {
+      const now = whole(false);
+      if (now === null) return;
+      // Made larger by hand, to look at a part of the page: it stays so.
+      const partly = live.current > most && live.current !== own.fitted;
+      most = now;
+      if (partly) return;
+      const chosen = choice();
+      const next = clampZoom(Math.min(chosen, now));
+      if (next !== live.current) {
+        const box = element.getBoundingClientRect();
+        const [x, y] = [box.left + box.width / 2, box.top];
+        show(next, placeAt(x, y), x, y);
+        resting();
+      }
+      Object.assign(own, { chosen, fitted: live.current });
+    };
+    const watch = new ResizeObserver(keepWhole);
+    watch.observe(element);
+    return () => {
+      watch.disconnect();
+      if (element.isConnected && choice() !== live.current) zoomTo(choice());
+    };
+  }, [pagesRef, ready, snug, own, choice, whole, show, placeAt, resting, zoomTo]);
 
   useEffect(() => {
     const element = pagesRef.current;
     if (!ready || !element) return;
-
-    const resting = () => {
-      if (settle.current) clearTimeout(settle.current);
-      element.classList.add("zooming");
-      settle.current = setTimeout(() => {
-        settle.current = null;
-        element.classList.remove("zooming");
-        setScale(live.current);
-      }, SETTLE_MS);
-    };
 
     // Several events can come between two frames; the pages are laid out once for all of them.
     let frame = 0;
@@ -181,15 +238,6 @@ export function useZoom(pagesRef: RefObject<HTMLElement | null>, ready: boolean,
       touching = event.touches.length > 0;
     };
 
-    const onKey = (event: KeyboardEvent) => {
-      const zoom = zoomKey(event);
-      // In the side panel or a dialog the browser's own zoom still makes the text larger.
-      if (!zoom || (event.target as HTMLElement).closest(".sidePanel, [role=dialog]") || !element.offsetWidth) return;
-      event.preventDefault();
-      if (zoom === "fit") fit();
-      else step(zoom === "in" ? 1 : -1);
-    };
-
     const active = { passive: false };
     element.addEventListener("wheel", onWheel, active);
     element.addEventListener("touchstart", onTouchStart, { passive: true });
@@ -198,7 +246,6 @@ export function useZoom(pagesRef: RefObject<HTMLElement | null>, ready: boolean,
     element.addEventListener("touchcancel", onTouchEnd);
     const gestures = ["gesturestart", "gesturechange", "gestureend"];
     for (const name of gestures) element.addEventListener(name, onGesture, active);
-    window.addEventListener("keydown", onKey);
     return () => {
       cancelAnimationFrame(frame);
       if (settle.current) clearTimeout(settle.current);
@@ -208,9 +255,22 @@ export function useZoom(pagesRef: RefObject<HTMLElement | null>, ready: boolean,
       element.removeEventListener("touchend", onTouchEnd);
       element.removeEventListener("touchcancel", onTouchEnd);
       for (const name of gestures) element.removeEventListener(name, onGesture);
-      window.removeEventListener("keydown", onKey);
     };
-  }, [pagesRef, ready, placeAt, show, fit, step]);
+  }, [pagesRef, ready, placeAt, show, resting]);
 
-  return { scale, step, fit };
+  useEffect(() => {
+    if (!inUse) return;
+    const onKey = (event: KeyboardEvent) => {
+      const zoom = zoomKey(event);
+      // In the side panel or a dialog the browser's own zoom still makes the text larger.
+      if (!zoom || (event.target as HTMLElement).closest(".sidePanel, [role=dialog]") || !pagesRef.current?.offsetWidth) return;
+      event.preventDefault();
+      if (zoom === "fit") fit();
+      else step(zoom === "in" ? 1 : -1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pagesRef, inUse, fit, step]);
+
+  return { scale, choice, step, fit };
 }

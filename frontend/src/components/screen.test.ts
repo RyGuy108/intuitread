@@ -26,12 +26,13 @@ vi.mock("next/navigation", () => {
 });
 
 // Stand-ins that keep what they were given, and how often each was put on the page.
-const seen = vi.hoisted(() => ({ paper: null as unknown, notebooks: new Map<string, unknown>(), mounted: [] as string[] }));
+const seen = vi.hoisted(() => ({ paper: null as unknown, papers: new Map<string, unknown>(), notebooks: new Map<string, unknown>(), mounted: [] as string[] }));
 vi.mock("./reader", () => ({
   Reader: (props: ReaderProps) => {
     const { paperId } = props;
     useEffect(() => {
       seen.paper = props;
+      seen.papers.set(paperId, props);
     });
     useEffect(() => void seen.mounted.push(paperId), [paperId]);
     return createElement("div", { "data-paper": paperId }, props.lead, createElement("a", { href: "/papers/p2?page=4&quote=Two" }, "cited"), createElement("a", { href: "/notebooks/n2" }, "noted"), props.end);
@@ -52,6 +53,7 @@ vi.mock("./notebook-editor", () => ({
 const PAPERS = ["p1", "p2"].map((id) => ({ id, title: `Paper ${id}`, authors: [], year: null, folder_id: "f" }));
 const NOTEBOOKS = ["n1", "n2", "n3"].map((id) => ({ id, title: `Notebook ${id}`, folder_id: "f" }));
 const paper = () => seen.paper as ReaderProps;
+const paperOf = (id: string) => seen.papers.get(id) as ReaderProps;
 const notebook = (id: string) => seen.notebooks.get(id) as EditorProps;
 
 let root: Root;
@@ -102,6 +104,7 @@ beforeEach(() => {
   });
   seen.mounted = [];
   seen.notebooks.clear();
+  seen.papers.clear();
   router.push.mockClear();
   page = document.body.appendChild(document.createElement("div"));
   root = createRoot(page);
@@ -125,10 +128,40 @@ it("keeps the notebook, with what can be undone in it, while papers are switched
   expect(at()).toBe("/papers/p2?notebook=n1");
   expect(side("n1").textContent).toContain("x");
   expect(seen.mounted.filter((id) => id === "n1")).toHaveLength(1);
-  // Now the other way round.
+  // Now the notebook is used last. It makes room, and is as it was when it comes back.
   await click(side("n1"));
   await click(tab("Paper p1"));
-  expect(sides()).toEqual(["p1*", "n1"]);
+  expect(sides()).toEqual(["p2", "p1*"]);
+  await click(tab("Notebook n1"));
+  expect(sides()).toEqual(["p2", "n1*"]);
+  expect(side("n1").textContent).toContain("x");
+  expect(seen.mounted.filter((id) => id === "n1")).toHaveLength(1);
+});
+
+it("shows two papers, each at its own place, with the keys for the one in use", async () => {
+  await visit("/papers/p1?paper=p2&page=5&quote=Five", [paperTab("p1"), paperTab("p2"), "n1"]);
+  expect(sides()).toEqual(["p1*", "p2"]);
+  expect([paperOf("p1").arrival, paperOf("p2").arrival]).toMatchObject([{ page: 5, quote: "Five" }, { page: null, quote: null }]);
+  expect([paperOf("p1").inUse, paperOf("p2").inUse]).toEqual([true, false]);
+  await click(side("p2"));
+  expect([paperOf("p1").inUse, paperOf("p2").inUse]).toEqual([false, true]);
+  // A link in one to a place in the other shows it there, and the first stays where it is.
+  const before = paperOf("p1").arrival;
+  await click(inSide("p1", "cited"));
+  expect(sides()).toEqual(["p1", "p2*"]);
+  expect(paperOf("p2").arrival).toMatchObject({ page: 4, quote: "Two" });
+  expect(paperOf("p1").arrival).toBe(before);
+  // That place is not the first paper's, so the address doesn't say that it is.
+  expect(at()).toBe("/papers/p1?paper=p2");
+  expect(seen.mounted).toEqual(["p1", "p2"]);
+});
+
+it("puts a notebook in the place of the other paper, and keeps the keys for the paper beside it", async () => {
+  await visit("/papers/p1?paper=p2", [paperTab("p1"), paperTab("p2"), "n1"]);
+  await act(async () => paperOf("p1").onNotebook("n1", false));
+  expect([sides(), at()]).toEqual([["p1", "n1*"], "/papers/p1?notebook=n1"]);
+  expect(paperOf("p1").inUse).toBe(true);
+  expect(openTabs().tabs).toContain(paperTab("p2"));
 });
 
 it("changes the side that was used last, and goes back with the browser", async () => {
