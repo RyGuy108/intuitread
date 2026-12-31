@@ -34,6 +34,9 @@ it; `frontend/src/app/desktop.css` leaves room there for the window's own button
 that is named there too, and a test looks for anything that ends up under the buttons. On Windows and Linux
 the menu opens from the button beside "IntuitRead", which asks for the window name `app-menu`, or with Alt.
 
+A PDF of a notebook is made by the app itself, which asks where to put it: the page lays it out in a frame
+named `save-pdf` and asks for the window name `save-pdf-now` (`frontend/src/lib/print.ts`).
+
 ## Work on it
 
 You need Node 22 and [uv](https://docs.astral.sh/uv/).
