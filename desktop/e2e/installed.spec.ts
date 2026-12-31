@@ -32,8 +32,7 @@ test("the installed app reads a PDF, keeps a note and lets Claude in", async () 
 
   const second = await open(program, desk);
   try {
-    await second.page.getByRole("button", { name: "Skip" }).click();
-    await second.page.getByText(TITLE).first().click();
+    await second.page.waitForURL(/\/papers\/[0-9a-f]{32}$/); // where it was left
     await expect(await mySummary(second.page)).toHaveValue("Kept by the installed app.");
     await second.quit();
   } finally {

@@ -1,6 +1,8 @@
 import type { JSONContent } from "@tiptap/core";
 
 import { ApiError, client } from "./api";
+import { forget, keep } from "./durable";
+import { announceWriting } from "./notebook-windows";
 
 /** Where the writing stands: "changed" means someone wrote in another window meanwhile. */
 export type SaveStatus = "saved" | "unsaved" | "saving" | "failed" | "changed";
@@ -28,19 +30,11 @@ export function unsavedWriting(id: string): Draft | null {
 }
 
 export function forgetWriting(id: string): void {
-  try {
-    window.localStorage.removeItem(draftKey(id));
-  } catch {
-    // storage is blocked, so nothing was kept
-  }
+  forget(draftKey(id));
 }
 
 function keepWriting(id: string, draft: Draft): void {
-  try {
-    window.localStorage.setItem(draftKey(id), JSON.stringify(draft));
-  } catch {
-    // storage is full or blocked: the writing is still on screen
-  }
+  keep(draftKey(id), { ...draft, at: Date.now() });
 }
 
 /** Saves still on their way when their page was left, for the next page to wait for. */
@@ -61,7 +55,23 @@ export class NotebookSaver {
     private revision: number,
     private onStatus: (status: SaveStatus, words?: number) => void,
     private send = client.saveNotebook,
+    private ask: (id: string) => Promise<{ content: unknown; revision: number }> = client.notebook,
   ) {}
+
+  /** The version on screen, as the server knows it. */
+  get at(): number {
+    return this.revision;
+  }
+
+  /** Whether there is writing on screen that the server doesn't have. */
+  get behind(): boolean {
+    return this.read !== null || this.running !== null || this.stopped;
+  }
+
+  /** The writing on screen is now a later version, which another window saved. */
+  follow(revision: number): void {
+    this.revision = revision;
+  }
 
   /** `read` gives the document when it is time to save, so that typing costs nothing. */
   change(read: () => JSONContent): void {
@@ -108,10 +118,20 @@ export class NotebookSaver {
         const saved = await this.send(this.id, content, this.revision);
         this.revision = saved.revision;
         forgetWriting(this.id);
+        announceWriting(this.id, saved.revision);
         this.onStatus(this.read ? "unsaved" : "saved", saved.words);
       } catch (caught) {
         this.read ??= read;
         if (caught instanceof ApiError && caught.status === 409) {
+          // The same writing, saved by the window that this one was opened from, is no conflict.
+          const saved = await this.ask(this.id).catch(() => null);
+          if (saved && saved.revision > this.revision && JSON.stringify(saved.content) === JSON.stringify(content)) {
+            this.revision = saved.revision;
+            if (this.read === read) this.read = null;
+            forgetWriting(this.id);
+            this.onStatus(this.read ? "unsaved" : "saved");
+            continue;
+          }
           this.stopped = true;
           this.onStatus("changed");
           return;

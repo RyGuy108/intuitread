@@ -35,6 +35,7 @@ import { citationContext, citedEntries, type CitedPlace } from "@/lib/cited-pass
 import { noteClip, sendClip, workOf, writeClip, type Clip } from "@/lib/notebook-clips";
 import { figureOf, shareOpenPaper } from "@/lib/notebook-figures";
 import type { Cut } from "@/lib/notebook-schema";
+import { sendClipElsewhere, useNotebookElsewhere } from "@/lib/notebook-windows";
 import { notebooks, readerNotes, setCurrentNotebook, startNotebook, useCurrentNotebook } from "@/lib/notebook-store";
 import { changeAddress, notebookPassageHref, readPassageTarget } from "@/lib/passage-link";
 import { drawFirstPage } from "@/lib/first-page";
@@ -52,7 +53,8 @@ import { tourSeen } from "@/lib/tour";
 import { useOnReturn, withNew, withSaved } from "@/lib/use-on-return";
 import { useZoom } from "@/lib/use-zoom";
 import { forgetSpot, isReturn, keepSpot, leftPlace, readSince, readSpot, type PagePlace, type Spot } from "@/lib/workspace";
-import { beWindow, BLOCKED, canOpenWindows, isAlone, openPaperWindow, paperWindow, type Place as WindowPlace } from "@/lib/windows";
+import { useWindowTitle } from "@/lib/use-window-title";
+import { beReading, beWindow, BLOCKED, canOpenWindows, hasWindow, isAlone, notebookWindow, openNotebookWindow, openPaperWindow, paperWindow, showPaper, type Place as WindowPlace } from "@/lib/windows";
 import { clampZoom, MAX_ZOOM, MIN_ZOOM } from "@/lib/zoom";
 import { outlineFromBlocks, type Block, type OutlineEntry } from "@/lib/structure";
 
@@ -496,7 +498,22 @@ export function Reader({ paperId }: { paperId: string }) {
 
   const reportError = useCallback((caught: unknown) => setError((caught as Error).message), []);
 
-  const notebook = useCurrentNotebook(paper?.folder_id ?? null);
+  const chosenNotebook = useCurrentNotebook(paper?.folder_id ?? null);
+  // While none is open here, one in view in another window is where things go.
+  const inOtherWindow = useNotebookElsewhere();
+  const allNotebooks = notebooks.use();
+  const notebook = (!notebookOpen && allNotebooks?.find((each) => each.id === inOtherWindow)) || chosenNotebook;
+  const [sent, setSent] = useState<{ notebookId: string; title: string } | null>(null);
+  useEffect(() => {
+    if (!sent) return;
+    const timer = setTimeout(() => setSent(null), 5000);
+    return () => clearTimeout(timer);
+  }, [sent]);
+  /** The button and its key: a notebook that has its own window comes forward instead. */
+  const toggleNotebook = useCallback(() => {
+    if (!notebookOpen && notebook && hasWindow(notebookWindow(notebook.id))) openNotebookWindow(notebook.id);
+    else openNotebook(!notebookOpen);
+  }, [notebook, notebookOpen, openNotebook]);
   useEffect(() => {
     const wanted = arrival.notebook;
     if (!wanted) return;
@@ -531,14 +548,19 @@ export function Reader({ paperId }: { paperId: string }) {
   const addToNotebook = useCallback(
     async (clip: Clip) => {
       try {
-        await ensureNotebook();
+        const id = await ensureNotebook();
+        if (!notebookOpen && (await sendClipElsewhere(id, clip))) {
+          setSent({ notebookId: id, title: notebooks.now()?.find((each) => each.id === id)?.title || "your notebook" });
+          return;
+        }
+        setCurrentNotebook(id);
         sendClip(clip);
         openNotebook();
       } catch (caught) {
         reportError(caught);
       }
     },
-    [ensureNotebook, openNotebook, reportError],
+    [ensureNotebook, notebookOpen, openNotebook, reportError],
   );
   const addObject = (object: PaperObject) => {
     setPreview(null);
@@ -589,9 +611,9 @@ export function Reader({ paperId }: { paperId: string }) {
   function openPlace(place: Place) {
     if (place.paperId !== paperId) {
       // A window of its own stays with its paper.
-      if (alone) {
-        if (!openPaperWindow(place.paperId, place)) setError(BLOCKED);
-      } else if (notebook) router.push(notebookPassageHref(place, notebook.id));
+      const where = showPaper(place.paperId, place);
+      if (where === "blocked") setError(BLOCKED);
+      else if (where === "here" && notebook) router.push(notebookPassageHref(place, notebook.id));
       return;
     }
     // Over the paper on a narrow screen, the notebook makes way for it.
@@ -1052,7 +1074,7 @@ export function Reader({ paperId }: { paperId: string }) {
       if (event.key === "]") setPanelOpen((open) => !open || notebookOpen);
       if (event.key === "n") {
         event.preventDefault();
-        openNotebook(!notebookOpen);
+        toggleNotebook();
       }
       if (event.key === "c") {
         event.preventDefault();
@@ -1065,7 +1087,7 @@ export function Reader({ paperId }: { paperId: string }) {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [openAsk, openNotebook, notebookOpen, setPanelOpen]);
+  }, [openAsk, toggleNotebook, notebookOpen, setPanelOpen]);
 
   // Alt+Left goes back after a citation, as it does in a PDF viewer or a browser.
   useEffect(() => {
@@ -1242,23 +1264,12 @@ export function Reader({ paperId }: { paperId: string }) {
       } else jumpTo(Math.min(page, doc.sizes.length), true, quote ?? undefined);
     };
   });
-  useEffect(() => (alone ? beWindow(paperWindow(paperId), (place) => showPlace.current(place)) : undefined), [alone, paperId]);
-
-  const title = paper?.title;
   useEffect(() => {
-    // What tells the windows apart in the system's own list of them.
-    if (!title) return;
-    const name = `${title} - IntuitRead`;
-    const put = () => void (document.title !== name && (document.title = name));
-    put();
-    // The page's own title, the same for every paper, can arrive after this one.
-    const watch = new MutationObserver(put);
-    watch.observe(document.head, { childList: true, subtree: true, characterData: true });
-    return () => {
-      watch.disconnect();
-      document.title = "IntuitRead";
-    };
-  }, [title]);
+    const onShow = (place: WindowPlace) => showPlace.current(place);
+    return alone ? beWindow(paperWindow(paperId), onShow) : beReading(paperId, onShow);
+  }, [alone, paperId]);
+
+  useWindowTitle(paper?.title);
 
   /** Move the paper to its own window, which leaves this one free for something else. */
   function popOut() {
@@ -1529,7 +1540,7 @@ export function Reader({ paperId }: { paperId: string }) {
           className={`barButton ${notebookOpen ? "on" : ""}`}
           data-tour="notebook"
           aria-pressed={notebookOpen}
-          onClick={() => openNotebook(!notebookOpen)}
+          onClick={toggleNotebook}
           // Text or a note can be dragged here while the notebook is closed.
           onDragEnter={() => openNotebook()}
           title={notebookOpen ? "Close the notebook (N)" : "Write beside the paper (N)"}
@@ -1898,12 +1909,24 @@ export function Reader({ paperId }: { paperId: string }) {
             onWidth={(notebook) => setLayout({ notebook })}
             onOpen={openPlace}
             onClose={() => openNotebook(false)}
+            onPopOut={(id) => (openNotebookWindow(id) ? openNotebook(false) : setError(BLOCKED))}
             onError={reportError}
           />
         )}
         </FoldsProvider>
       </div>
       </NoteToolsProvider>
+
+      {sent && (
+        <div className="sentAway" role="status">
+          <span>Added to {sent.title}</span>
+          {hasWindow(notebookWindow(sent.notebookId)) && (
+            <button type="button" className="textButton" onClick={() => openNotebookWindow(sent.notebookId)}>
+              Show it
+            </button>
+          )}
+        </div>
+      )}
 
       {preview && doc && !figuresOpen && (
         <ObjectPreview
