@@ -21,7 +21,7 @@ A page opens a paper or notebook in a window of its own with `window.open(path, 
 
 - The name is the same each time for the same thing: `paper-<id>` or `notebook-<id>`. If that window is
   open, it comes to the front. It stays as it is when the path is the same, and goes there when it is not.
-- The name `main` only brings the library's window forward.
+- The name `main` brings the library's window forward. Only a path other than `/` is loaded there.
 - `window.open` answers `null` in the app, although the window opened. Pages know the app by
   `IntuitRead/` in the user agent. Windows talk to each other through a `BroadcastChannel`.
 - The app remembers the size and place of each window, on any screen, and opens them again after it was

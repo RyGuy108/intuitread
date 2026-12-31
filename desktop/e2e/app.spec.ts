@@ -131,19 +131,22 @@ test("a paper popped out has a window of its own, which comes back where it was"
 
   // The two talk to each other.
   await own.evaluate(() => {
-    const channel = new BroadcastChannel("test");
-    channel.onmessage = ({ data }) => (document.title = data as string);
-    (window as unknown as { kept: string }).kept = "as it was";
+    const page = window as unknown as { kept: string; heard: string };
+    new BroadcastChannel("test").onmessage = ({ data }) => (page.heard = data as string);
+    page.kept = "as it was";
   });
   await desk.page.evaluate(() => new BroadcastChannel("test").postMessage("Heard"));
-  await expect.poll(() => own.title()).toBe("Heard");
+  await expect.poll(() => own.evaluate(() => (window as unknown as { heard: string }).heard)).toBe("Heard");
 
   // The library's window comes to the front without going anywhere, and so does the paper's.
   await desk.page.evaluate(() => (window.location.href = "/"));
   await expect(desk.page.getByText(TITLE).first()).toBeVisible();
-  await own.evaluate(() => window.open("/papers/none", "main"));
+  await own.evaluate(() => window.open("/", "main"));
   await expect.poll(onTop).not.toContain("window=1");
   expect(new URL(desk.page.url()).pathname).toBe("/");
+  // Asked to show something there, it does.
+  await own.evaluate(() => window.open("/?view=unfiled", "main"));
+  await desk.page.waitForURL(/view=unfiled/);
   await popOut(`${paper}?window=1`);
   await expect.poll(onTop).toContain("window=1");
   expect(await own.evaluate(() => (window as unknown as { kept: string }).kept)).toBe("as it was");
@@ -169,7 +172,7 @@ test("a paper popped out has a window of its own, which comes back where it was"
 
   // A second one, to come back with the first.
   const other = new URL(desk.page.url()).pathname;
-  await popOut(`${other}?window=1`, `paper-${other.split("/").pop()}`);
+  await desk.page.getByRole("button", { name: "Open in its own window" }).click();
   await expect.poll(() => popped().length).toBe(2);
 
   await (await mySummary(own)).fill("Written in its own window.");
@@ -241,9 +244,9 @@ test("a figure is previewed, a journal's style is fetched, and a paper is matche
   await desk.page.getByRole("button", { name: "Match paper to code" }).click();
   const search = desk.page.getByRole("searchbox", { name: "Find in this paper's code" });
   await expect(search).toBeVisible({ timeout: 90_000 });
-  await search.fill("back up the library every day");
+  await search.fill("validate quotes");
   await search.press("Enter");
-  await expect(desk.page.locator(".codeMatches").first()).toContainText(/back_?up/i);
+  await expect(desk.page.locator(".codeMatches").first()).toContainText(/validate_quotes/);
 });
 
 test("the server is started again when it stops", async () => {

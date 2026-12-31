@@ -103,7 +103,7 @@ interface PopOut {
   /** The same thing has the same name each time, such as "paper-<id>". */
   name: string;
   path: string;
-  size?: { width?: number; height?: number };
+  size?: Partial<Electron.Rectangle>;
   from?: BrowserWindow;
   /** Open it behind the window in front. */
   quietly?: boolean;
@@ -122,9 +122,12 @@ export function popOut(front: Front, { name, path, size, from, quietly }: PopOut
   const last = places[name];
   // A new one is as large as the last of its kind.
   const kind = name.split("-")[0];
+  // Unless the page says where, as it does when the reader pops out a paper.
+  const said = size?.x !== undefined && size.y !== undefined && size.width && size.height ? (size as Electron.Rectangle) : undefined;
   const alike = Object.keys(places).findLast((each) => each.split("-")[0] === kind);
   const wanted = (alike && places[alike]?.bounds) || { width: size?.width ?? SIZE.width, height: size?.height ?? SIZE.height };
-  const window = makeWindow(front, path, last && onScreen(last.bounds) ? last.bounds : from ? besides(from, wanted) : { width: wanted.width, height: wanted.height });
+  const free = from ? besides(from, wanted) : { width: wanted.width, height: wanted.height };
+  const window = makeWindow(front, path, [last?.bounds, said].find((each) => each && onScreen(each)) ?? free);
   popouts.set(name, window);
   if (last?.maximized) window.maximize();
   if (last?.onTop) window.setAlwaysOnTop(true);
@@ -208,9 +211,12 @@ function makeWindow(front: Front, path: string, place: Partial<Electron.Rectangl
     }
     if (ours(front, url)) {
       const page = url.slice(front.url.length);
-      // "main" only asks for the library's window, where someone may be reading.
+      // At "/" this only asks for the library's window, where someone may be reading.
       const main = frameName === "main" && mainWindow();
-      if (main) raise(main);
+      if (main) {
+        if (page !== "/") goTo(main, url);
+        raise(main);
+      }
       else if (named(frameName)) popOut(front, { name: frameName, path: page, size: sizeIn(features), from: window });
       else openWindow(front, page);
     }
@@ -260,13 +266,14 @@ function makeWindow(front: Front, path: string, place: Partial<Electron.Rectangl
   return window;
 }
 
-/** From what a page asks for, as in "popup,width=900,height=800". */
+/** From what a page asks for, as in "popup,width=900,height=800,left=0,top=0". */
 function sizeIn(features: string): PopOut["size"] {
   const asked = (what: string) => {
-    const value = Number(new RegExp(`(?:^|[,\\s])(?:inner)?${what}=(\\d+)`, "i").exec(features)?.[1]);
-    return value ? Math.max(value, 420) : undefined;
+    const value = new RegExp(`(?:^|[,\\s])(?:inner)?${what}=(-?\\d+)`, "i").exec(features)?.[1];
+    return value === undefined ? undefined : Number(value);
   };
-  return { width: asked("width"), height: asked("height") };
+  const [width, height] = [asked("width"), asked("height")];
+  return { x: asked("left"), y: asked("top"), width: width && Math.max(width, 480), height: height && Math.max(height, 420) };
 }
 
 /** To the right of a window or to its left, if there is room on that screen, or else a step over it. */
