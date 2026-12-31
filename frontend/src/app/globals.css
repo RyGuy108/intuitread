@@ -8002,13 +8002,7 @@ section > .keyList .signInWay:last-child {
 }
 
 /* The research question: a quiet line while reading and writing */
-.readerPlace {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-.readerPlace,
+.readerHeading > .folderTrail,
 .nbBar > .folderTrail,
 .questionToggle {
   color: var(--fg-muted);
@@ -8054,15 +8048,24 @@ section > .keyList .signInWay:last-child {
   padding: 0;
   font-size: 12px;
 }
-/* In line with the paper's title, past the Back button if there is one. */
-.reader > .questionText {
-  padding: 6px 16px 6px calc(var(--bar-edge) + var(--app-left, 0px) + var(--bar-lead));
-  border-bottom: 1px solid var(--line);
-}
 .researchQuestion {
   display: grid;
   justify-items: start;
   gap: 4px;
+}
+/* A bar under the header, in line with the paper's title, past the Back button if there is one. The question goes
+   under its label where there is little room beside it. */
+.reader > .researchQuestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding: 6px 16px 6px calc(var(--bar-edge) + var(--app-left, 0px) + var(--bar-lead));
+  border-bottom: 1px solid var(--line);
+}
+.reader > .researchQuestion > .questionText {
+  flex: 1 1 280px;
+  min-width: 0;
 }
 .ownQuestions {
   margin-top: 8px;

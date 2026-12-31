@@ -95,7 +95,7 @@ import { CreditMeter } from "./credits";
 import { ContentsPanel } from "./contents-panel";
 import { FoldsProvider } from "./fold";
 import { FolderTrail } from "./folder-trail";
-import { QuestionText, QuestionToggle, useResearchQuestion } from "./research-question";
+import { ResearchQuestion } from "./research-question";
 import { PdfPage, type Mode } from "./pdf-page";
 import {
   MAX_PANEL,
@@ -245,7 +245,6 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
   const [noteStart, setNoteStart] = useState<number | null>(null);
   // The team folders the paper is in, and what is shared there.
   const [places, setPlaces] = useState<PaperInTeam[]>([]);
-  const questionNow = useResearchQuestion(paper?.folder_id ?? null, "reader");
   const [teamFocus, setTeamFocus] = useState<{ id: string; key: number } | null>(null);
   const [backlinks, setBacklinks] = useState<Backlink[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -1508,10 +1507,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
       <div className="readerBar">
         {lead}
         <div className="readerHeading">
-          <div className="readerPlace">
-            <FolderTrail folderId={paper.folder_id} places={places} />
-            <QuestionToggle now={questionNow} />
-          </div>
+          <FolderTrail folderId={paper.folder_id} places={places} />
           {editingTitle ? (
             <input
               className="titleInput"
@@ -1745,7 +1741,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
         </button>
         {end}
       </div>
-      <QuestionText now={questionNow} />
+      <ResearchQuestion folderId={paper.folder_id} place="reader" />
       {modelOpen && <ModelSettingsDialog onClose={() => setModelOpen(false)} />}
       {shortcutsOpen && <ShortcutsDialog command={commandKey()} onClose={() => setShortcutsOpen(false)} />}
       {ownModel && <p className="demoBanner">{ownModel}</p>}
