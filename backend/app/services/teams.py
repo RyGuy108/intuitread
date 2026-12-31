@@ -28,6 +28,7 @@ from app.db.models import (
     Paper,
     PaperPage,
     Reference,
+    Team,
     TeamCopy,
     TeamFolder,
     TeamKey,
@@ -485,6 +486,52 @@ async def shared_notes(session: AsyncSession, team_paper_ids: Sequence[str]) -> 
         placed = copies.get((share.team_paper_id, share.user_id), False)
         found.append(SharedNote(share, row["user_id"], row, placed, replies[share.id], question))
     return found
+
+
+@dataclass(frozen=True)
+class NotedPaper:
+    """A team's paper that other members have shared notes on."""
+
+    paper: TeamPaper
+    team_id: str
+    team: str
+    names: list[str]
+    notes: int
+
+
+async def noted_papers(session: AsyncSession) -> list[NotedPaper]:
+    """Those in all of the viewer's teams. Only shared notes count: who has read what is private."""
+    rows = (
+        await session.execute(
+            select(TeamPaper, Team.id, Team.name)
+            .join(TeamFolder, TeamFolder.id == TeamPaper.folder_id)
+            .join(Team, Team.id == TeamFolder.team_id)
+            .join(TeamMember, TeamMember.team_id == Team.id)
+            .where(
+                TeamMember.user_id == viewer_id(),
+                TeamPaper.id.in_(select(NoteShare.team_paper_id)),
+            )
+            .order_by(TeamPaper.created_at)
+        )
+    ).all()
+    if not rows:
+        return []
+    writers: defaultdict[str, list[str]] = defaultdict(list)
+    for note in await shared_notes(session, [paper.id for paper, _, _ in rows]):
+        if note.by != viewer_id():
+            writers[note.share.team_paper_id].append(note.by)
+    known = await names(session, {by for each in writers.values() for by in each})
+    return [
+        NotedPaper(
+            paper,
+            team_id,
+            team,
+            [known[by] for by in dict.fromkeys(writers[paper.id])],
+            len(writers[paper.id]),
+        )
+        for paper, team_id, team in rows
+        if paper.id in writers
+    ]
 
 
 async def _question(session: AsyncSession, answer: dict[str, Any]) -> str | None:

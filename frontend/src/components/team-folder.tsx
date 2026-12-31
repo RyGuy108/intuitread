@@ -102,6 +102,7 @@ export function TeamFolderView({
   team,
   folder,
   view: first = "papers",
+  notesOf,
   onOpenList,
   onPopup,
   onChanged,
@@ -111,6 +112,8 @@ export function TeamFolderView({
   folder: TeamFolder;
   /** What to show first. */
   view?: FolderTab;
+  /** A paper of the folder whose shared notes to open at once. */
+  notesOf?: string;
   onOpenList: (list: "review" | "map", id: string) => void;
   onPopup: (popup: TeamPopup) => void;
   /** The number of papers may have changed, or a paper was added to the viewer's library. */
@@ -134,6 +137,9 @@ export function TeamFolderView({
   // Again when papers are added from elsewhere on the page.
   useEffect(() => void load(), [load, folder.papers]);
   useOnReturn(() => void load());
+  useEffect(() => {
+    if (notesOf) client.teamPaper(notesOf).then(setReading, (caught: Error) => setError(caught.message));
+  }, [notesOf]);
 
   const shown = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);

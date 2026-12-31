@@ -423,6 +423,41 @@ def test_notes_stay_when_their_writer_chose_that(client: TestClient, ask: Ask, l
     assert ask("DELETE", f"/shared-notes/{note['id']}")["notes"] == []
 
 
+def test_a_cited_work_a_teammate_has_notes_on(client: TestClient, ask: Ask, lab: Json) -> None:
+    entry = "[1] A. Child. Sparse Attention for Long Documents. 2019."
+    sign_in(client, ADA)
+    ada_other = upload(client, "A Study That Cites Another")
+
+    def marked() -> Any:
+        at = f"/papers/{ada_other}/references"
+        [one] = ask("POST", at, {"references": [entry]})
+        return one["team_notes"]
+
+    assert marked() == []
+    ada_note = {"kind": "summary", "note_id": lab["ada_paper"]}
+    ask("PATCH", f"/papers/{lab['ada_paper']}", {"summary": "Ada's own"})
+    ask("POST", f"/team-papers/{lab['paper']}/notes", ada_note)
+    assert marked() == []  # one's own notes are no news
+
+    sign_in(client, BO)
+    mine = ask("POST", f"/team-papers/{lab['paper']}/open")["paper_id"]
+    ask("PATCH", f"/papers/{mine}", {"summary": "Bo's take", "reading_status": "read"})
+    sign_in(client, ADA)
+    assert marked() == []  # that Bo read it is not told
+    sign_in(client, BO)
+    ask("POST", f"/team-papers/{lab['paper']}/notes", {"kind": "summary", "note_id": mine})
+    sign_in(client, ADA)
+    [on] = marked()
+    assert (on["names"], on["notes"], on["team_name"]) == (["Bo"], 1, "Lab")
+    assert (on["team_paper_id"], on["folder_id"]) == (lab["paper"], lab["folder"])
+
+    # Someone in no team with them sees nothing.
+    sign_up(client, CY)
+    theirs = upload(client, "Another Study Citing Things")
+    [one] = ask("POST", f"/papers/{theirs}/references", {"references": [entry]})
+    assert one["team_notes"] == []
+
+
 def test_a_paper_says_why_it_matters(client: TestClient, ask: Ask, lab: Json) -> None:
     at = f"/team-papers/{lab['paper']}"
     assert ask("PUT", f"{at}/why", {"why": " Our baseline "})["why"] == "Our baseline"

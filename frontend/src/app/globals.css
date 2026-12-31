@@ -4724,6 +4724,14 @@ code.citeValue {
 .citeMark.shared {
   border-bottom: 1.5px dotted var(--fg-muted);
 }
+.citeMark.team {
+  border-bottom-color: var(--person-3);
+}
+.teamNotesLink svg {
+  width: 14px;
+  height: 14px;
+  color: var(--person-3);
+}
 .linkTipHint {
   margin: 4px 0 0;
   font-size: 11px;

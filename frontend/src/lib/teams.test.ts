@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import type { PaperInTeam, SharedNote } from "./api";
-import { inReadingOrder, personColor, shareOf, teamNotesMarkdown } from "./teams";
+import { inReadingOrder, personColor, sharedOn, shareOf, teamNotesMarkdown } from "./teams";
 
 const note = (over: Partial<SharedNote>): SharedNote => ({
   id: "s1",
@@ -91,4 +91,10 @@ test("a team's notes export together, and papers without any are left out", () =
     "# Attention\n\n## Sparse Attention\n\nR. Child, S. Gray. 2019. https://arxiv.org/abs/1904.10509\n\n" +
       "**Ada** (highlight, p. 2)\n\n> a sparse\n> pattern\n\nKey claim\n\n- Bo: Agreed.\n  See p. 4.\n",
   );
+});
+
+test("says who shared notes on a work", () => {
+  const on = { team_paper_id: "t", folder_id: "f", team_name: "Lab", names: ["Bo"], notes: 1 };
+  expect(sharedOn(on)).toBe("Bo in Lab shared a note on this");
+  expect(sharedOn({ ...on, names: ["Bo", "Cy", "Di"], notes: 4 })).toBe("Bo and 2 others in Lab shared 4 notes on this");
 });

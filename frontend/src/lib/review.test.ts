@@ -24,7 +24,7 @@ const paper = (patch: Partial<ReviewPaper>): ReviewPaper => ({
   theme: "",
   decision: null,
   link: null,
-  library_paper_id: null,
+  library_paper_id: null, team_notes: [],
   ...patch,
 });
 

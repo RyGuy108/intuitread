@@ -129,7 +129,7 @@ export type View =
   | { kind: "all" }
   | { kind: "unfiled" }
   | { kind: "folder"; id: string }
-  | { kind: "teamFolder"; id: string; lists?: boolean }
+  | { kind: "teamFolder"; id: string; lists?: boolean; notes?: string }
   | { kind: "teamReview"; id: string }
   | { kind: "teamMap"; id: string }
   | { kind: "websites" }
@@ -145,7 +145,7 @@ function viewFromParams(params: URLSearchParams): View {
   const folder = params.get("folder");
   if (folder) return { kind: "folder", id: folder };
   const teamFolder = params.get("team-folder");
-  if (teamFolder) return { kind: "teamFolder", id: teamFolder, lists: params.get("show") === "lists" };
+  if (teamFolder) return { kind: "teamFolder", id: teamFolder, lists: params.get("show") === "lists", notes: params.get("notes") ?? undefined };
   const teamReview = params.get("team-review");
   if (teamReview) return { kind: "teamReview", id: teamReview };
   const teamMap = params.get("team-map");
@@ -865,6 +865,7 @@ export function Library() {
             team={openTeam}
             folder={openTeamFolder}
             view={view.lists ? "lists" : undefined}
+            notesOf={view.notes}
             onOpenList={(list, id) => go({ kind: list === "review" ? "teamReview" : "teamMap", id })}
             onPopup={openTeamPopup}
             onChanged={() => void loadTeams()}
