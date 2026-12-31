@@ -41,8 +41,6 @@ const NotebookEditor = laterComponent<EditorProps>(
 );
 if (typeof window !== "undefined") void (window.location.pathname.startsWith("/papers/") ? Reader : NotebookEditor).load();
 
-const NOTEBOOKS = "/?view=notebooks";
-const IN_NO_FOLDER = { name: "Notebooks", href: NOTEBOOKS };
 const START: Omit<Place, "paperId"> = { page: null, quote: null };
 const NO_PLACE = { ...START, summary: false };
 const NONE: [] = [];
@@ -191,7 +189,8 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
   };
   const start = (title: string, beside: boolean) => void startNotebook(title, folderId).then((made) => openOne(made.id, beside), report);
   const { back, backLabel } = useMemo(() => readPassageTarget(address.toString()), [address]);
-  const home = paper ? back : NOTEBOOKS;
+  const home = paper ? back : folderId ? `/?folder=${folderId}` : "/";
+  const homeLabel = alone ? "Show the library" : paper ? backLabel : folderId ? "Back to its folder" : "Back to the library";
   const close = (id: string) => {
     const next = closeTab(open, id);
     if (next) return view.includes(id) ? go(next, { instead: true }) : setOpen(next);
@@ -250,13 +249,12 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
   }, [arrived]);
 
   const lead = useMemo(() => {
-    const label = alone ? (paper ? "Show the library" : "Show your notebooks") : paper ? backLabel : "Your notebooks";
     return (
-      <Link href={home} className="iconButton sideLead" aria-label={label} title={label} onNavigate={pauseDrawing}>
+      <Link href={home} className="iconButton sideLead" aria-label={homeLabel} title={homeLabel} onNavigate={pauseDrawing}>
         {alone ? <Stack /> : <ChevronLeft />}
       </Link>
     );
-  }, [alone, paper, home, backLabel]);
+  }, [alone, home, homeLabel]);
   const closeOne = (id: string) => <CloseSide onClick={() => go(closeSide(open, id), { instead: true })} />;
   const besideThis: MenuItem = { label: "Open something beside this", hint: "Another notebook, or a paper", icon: <Columns />, onSelect: () => setSwitching("beside") };
 
@@ -359,7 +357,7 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
                       !half && (
                         <>
                           {lead}
-                          {allNotebooks && <FolderTrail folderId={folderOf(id)} loose={IN_NO_FOLDER} />}
+                          {allNotebooks && <FolderTrail folderId={folderOf(id)} />}
                         </>
                       )
                     }

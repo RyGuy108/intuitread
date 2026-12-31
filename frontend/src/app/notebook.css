@@ -2113,53 +2113,108 @@ button.nbRefTitle:hover {
   height: 12px;
 }
 
-/* The list of notebooks in the library */
-.pageHeader:has(+ .mapsBody > .nbList) > .button {
-  margin-left: auto;
+/* The notebooks of a folder, over its papers in the library */
+.folderNotebooks {
+  padding: 4px 24px 20px;
 }
-.nbFind {
-  margin-bottom: 8px;
+@media (max-width: 720px) {
+  .folderNotebooks {
+    padding-inline: 16px;
+  }
 }
-.nbNone {
-  max-width: 560px;
+.folderNotebooks > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-bottom: 10px;
 }
-.nbList {
-  max-width: 860px;
+.folderNotebooks h2 {
+  margin: 0 auto 0 0;
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.folderNotebooks > .hint {
+  margin: 0;
+}
+.nbTiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: 12px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.nbList > li {
+.nbTile {
   position: relative;
-  padding: 14px 44px 14px 0;
-  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 8px 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
 }
-.nbList > li > a {
+.nbTile:hover {
+  border-color: var(--line-strong);
+  background: var(--bg-row-hover);
+}
+.nbTile > svg {
+  flex: none;
+  color: var(--fg-faint);
+}
+.nbTile > div:not(.menuRoot) {
+  flex: 1;
+  min-width: 0;
+}
+.nbTile > div > a,
+.nbTile > div > p {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nbTile > div > a {
   color: var(--fg);
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 550;
+}
+.nbTile > div > a:hover {
   text-decoration: none;
 }
-.nbList > li > a:hover {
-  color: var(--accent-text);
+/* The whole tile opens the notebook; its menu lies over that. */
+.nbTile > div > a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
 }
-.nbList > li > p {
-  margin: 3px 0 0;
+.nbTile > div > a:focus-visible {
+  outline: none;
+}
+.nbTile > div > a:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.nbTile > div > p {
+  margin: 1px 0 0;
   color: var(--fg-muted);
-  font-size: 13px;
-  line-height: 1.5;
-}
-.nbList > li > .nbListMeta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 16px;
-  color: var(--fg-faint);
   font-size: 12px;
 }
-.nbList > li > .menuRoot {
-  position: absolute;
-  top: 10px;
-  right: 0;
+.nbTile > div > p > span + span::before {
+  content: "·";
+  margin: 0 6px;
+}
+.nbTile > div > .inlineInput {
+  width: 100%;
+}
+.nbTile > .menuRoot {
+  flex: none;
+  z-index: 1;
+}
+.nbTile > .menuRoot:has([aria-expanded="true"]) {
+  z-index: 2;
 }
 
 @media (hover: none) {

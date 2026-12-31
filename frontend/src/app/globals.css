@@ -2507,7 +2507,9 @@ body.resizing {
     z-index: 59;
     background: var(--scrim);
   }
-  .listToolbar,
+  .listToolbar {
+    padding-inline: 16px;
+  }
   .paperTable th:first-child,
   .paperTable td:first-child {
     padding-left: 16px;
