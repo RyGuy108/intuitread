@@ -272,6 +272,8 @@ export interface TeamMember {
   name: string;
   email: string | null;
   role: TeamRole;
+  /** Whether they use AI on the team's plan. Null where the team shares none. */
+  uses_ai: boolean | null;
   /** New papers the AI took on for them this month. Null for those who don't own the team. */
   papers_this_month: number | null;
 }
@@ -296,6 +298,8 @@ export interface Team {
   folders: TeamFolder[];
   /** Empty for those who don't own the team. */
   invites: Array<{ id: string; email: string; expires_at: string }>;
+  /** Whether the team keeps a copy of the viewer's shared notes when they leave. */
+  leaves_notes: boolean;
 }
 
 /** Whom an invitation is for. */
@@ -332,7 +336,11 @@ export interface TeamPaper {
   has_pdf: boolean;
   /** The viewer's own copy, once they have one. */
   paper_id: string | null;
+  /** Why it matters to the team. */
+  why: string;
   notes: number;
+  /** Who shared them. */
+  notes_by: string[];
 }
 
 export type SharedKind = "highlight" | "margin_note" | "summary" | "answer";
@@ -353,6 +361,9 @@ export interface SharedNote {
   user_id: string;
   name: string;
   mine: boolean;
+  can_remove: boolean;
+  /** A copy that its writer left with the team on leaving. */
+  kept: boolean;
   created_at: string;
   text: string;
   page_number: number | null;
@@ -943,6 +954,15 @@ export interface Nearby {
   passages: ConnectedPassage[];
 }
 
+/** Notes that teammates have shared on a work. */
+export interface TeamNotesOn {
+  team_paper_id: string;
+  folder_id: string;
+  team_name: string;
+  names: string[];
+  notes: number;
+}
+
 /** What the library knows of a work that a paper cites. */
 export interface KnownReference {
   paper_id: string | null;
@@ -950,6 +970,7 @@ export interface KnownReference {
   saved_note: string;
   /** How many of the other papers in the library cite it. */
   cited_by: number;
+  team_notes: TeamNotesOn[];
 }
 
 /** A work that papers cite. */
@@ -1039,6 +1060,7 @@ export interface ReviewPaper {
   decision: ReviewDecision;
   link: string | null;
   library_paper_id: string | null;
+  team_notes: TeamNotesOn[];
 }
 
 export interface ReviewSummary {
@@ -1458,6 +1480,10 @@ export const client = {
   addTeamKey: (teamId: string, name: string, apiKey: string) =>
     request<TeamKeys>(`/teams/${teamId}/keys`, json("POST", { name, api_key: apiKey })),
   removeTeamKey: (teamId: string, keyId: string) => request<void>(`/teams/${teamId}/keys/${keyId}`, { method: "DELETE" }),
+  setUsesAI: (id: string, userId: string, usesAI: boolean) =>
+    request<Team>(`/teams/${id}/members/${userId}/ai`, json("PUT", { uses_ai: usesAI })),
+  chooseLeavesNotes: (id: string, leavesNotes: boolean) =>
+    request<Team>(`/teams/${id}/leaves-notes`, json("PUT", { leaves_notes: leavesNotes })),
   createTeamFolder: (teamId: string, name: string, access: TeamAccess) =>
     request<TeamFolder>(`/teams/${teamId}/folders`, json("POST", { name, access })),
   updateTeamFolder: (
@@ -1466,8 +1492,9 @@ export const client = {
   ) => request<TeamFolder>(`/team-folders/${id}`, json("PATCH", change)),
   deleteTeamFolder: (id: string) => request<void>(`/team-folders/${id}`, { method: "DELETE" }),
   teamPapers: (folderId: string) => request<TeamPaper[]>(`/team-folders/${folderId}/papers`),
-  addTeamPapers: (folderId: string, paperIds: string[], withPdf: boolean) =>
-    request<TeamPaper[]>(`/team-folders/${folderId}/papers`, json("POST", { paper_ids: paperIds, with_pdf: withPdf })),
+  addTeamPapers: (folderId: string, paperIds: string[], withPdf: boolean, why = "") =>
+    request<TeamPaper[]>(`/team-folders/${folderId}/papers`, json("POST", { paper_ids: paperIds, with_pdf: withPdf, why })),
+  sayWhy: (id: string, why: string) => request<TeamPaper>(`/team-papers/${id}/why`, json("PUT", { why })),
   sharedLists: (folderId: string) => request<SharedLists>(`/team-folders/${folderId}/lists`),
   shareReview: (folderId: string, reviewId: string) =>
     request<TeamReview>(`/team-folders/${folderId}/reviews`, json("POST", { review_id: reviewId })),

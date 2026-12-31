@@ -75,6 +75,8 @@ def lab(app: TestClient) -> dict[str, str]:
     token = invited["link"].split("/join#")[1]
     bo = sign_up(app, BO | {"invitation": token})["user"]["id"]
     sign_in(app, ADA)
+    on = app.put(f"{API}/teams/{team}/members/{bo}/ai", json={"uses_ai": True})
+    assert on.status_code == 200, on.text
     return {"team": team, "ada": ada, "bo": bo, "cy": cy, "url": f"{API}/teams/{team}/keys"}
 
 

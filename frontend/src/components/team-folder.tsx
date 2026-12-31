@@ -16,6 +16,7 @@ import { TeamListsTables } from "./team-lists";
 import { TeamNotes } from "./team-notes";
 import { TeamReferences } from "./team-references";
 import type { TeamPopup } from "./team-dialogs";
+import { WhySavedForm } from "./why-saved";
 
 const DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
@@ -101,6 +102,7 @@ export function TeamFolderView({
   team,
   folder,
   view: first = "papers",
+  notesOf,
   onOpenList,
   onPopup,
   onChanged,
@@ -110,6 +112,8 @@ export function TeamFolderView({
   folder: TeamFolder;
   /** What to show first. */
   view?: FolderTab;
+  /** A paper of the folder whose shared notes to open at once. */
+  notesOf?: string;
   onOpenList: (list: "review" | "map", id: string) => void;
   onPopup: (popup: TeamPopup) => void;
   /** The number of papers may have changed, or a paper was added to the viewer's library. */
@@ -133,11 +137,14 @@ export function TeamFolderView({
   // Again when papers are added from elsewhere on the page.
   useEffect(() => void load(), [load, folder.papers]);
   useOnReturn(() => void load());
+  useEffect(() => {
+    if (notesOf) client.teamPaper(notesOf).then(setReading, (caught: Error) => setError(caught.message));
+  }, [notesOf]);
 
   const shown = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     return (papers ?? []).filter((paper) => {
-      const text = `${paper.title} ${paper.authors.join(" ")} ${paper.venue ?? ""} ${paper.year ?? ""} ${paper.added_by_name}`.toLowerCase();
+      const text = `${paper.title} ${paper.authors.join(" ")} ${paper.venue ?? ""} ${paper.year ?? ""} ${paper.added_by_name} ${paper.notes_by.join(" ")} ${paper.why}`.toLowerCase();
       return words.every((word) => text.includes(word));
     });
   }, [papers, query]);
@@ -226,7 +233,7 @@ export function TeamFolderView({
           <label className="searchField">
             <Search />
             <span className="visuallyHidden">Search this folder</span>
-            <input type="search" placeholder="Search titles, authors or who added it" value={query} onChange={(event) => setQuery(event.target.value)} />
+            <input type="search" placeholder="Search titles, authors, people or why it matters" value={query} onChange={(event) => setQuery(event.target.value)} />
           </label>
         )}
         {busy && (
@@ -295,6 +302,10 @@ export function TeamFolderView({
                 canEdit={folder.can_edit}
                 onOpen={() => void open(paper)}
                 onNotes={() => void readNotes(paper)}
+                onWhy={async (why) => {
+                  const said = await client.sayWhy(paper.id, why);
+                  setPapers((all) => all?.map((one) => (one.id === said.id ? said : one)) ?? null);
+                }}
                 onRemove={() =>
                   void run("Removing…", async () => {
                     await client.removeTeamPaper(paper.id);
@@ -328,15 +339,18 @@ function TeamPaperRow({
   canEdit,
   onOpen,
   onNotes,
+  onWhy,
   onRemove,
 }: {
   paper: TeamPaper;
   canEdit: boolean;
   onOpen: () => void;
   onNotes: () => void;
+  onWhy: (why: string) => Promise<unknown>;
   onRemove: () => void;
 }) {
   const [removing, setRemoving] = useState(false);
+  const [explaining, setExplaining] = useState(false);
   const record = paper.doi ? `https://doi.org/${paper.doi}` : paper.arxiv_id ? `https://arxiv.org/abs/${paper.arxiv_id}` : paper.published_url;
   return (
     <tr>
@@ -348,6 +362,22 @@ function TeamPaperRow({
           {authorLine(paper.authors, paper.year)}
           {paper.venue && <span className="venue">{paper.venue}</span>}
         </span>
+        {explaining ? (
+          <WhySavedForm
+            label={`Why ${paper.title} matters to the team`}
+            placeholder="For example, the method our second experiment builds on"
+            initial={paper.why}
+            autoFocus
+            onSave={onWhy}
+            onClose={() => setExplaining(false)}
+          />
+        ) : (
+          paper.why && (
+            <span className="savedNote" title={paper.why}>
+              {paper.why}
+            </span>
+          )
+        )}
         {!paper.has_pdf && !paper.paper_id && (
           <span className="authors">
             The PDF is not shared. Add your own copy to read it with the team.{" "}
@@ -363,7 +393,7 @@ function TeamPaperRow({
       <td className="statusCol">
         {paper.notes ? (
           <button className="textButton" onClick={onNotes}>
-            {paper.notes} {paper.notes === 1 ? "note" : "notes"}
+            {paper.notes} {paper.notes === 1 ? "note" : "notes"} by {paper.notes_by.join(", ")}
           </button>
         ) : (
           <span className="muted">None</span>
@@ -389,7 +419,7 @@ function TeamPaperRow({
             align="end"
             items={[
               { label: "Open", hint: paper.paper_id ? undefined : "Adds a copy to your library", onSelect: onOpen },
-              ...(canEdit ? (["divider", { label: "Remove from team folder", hint: "Everyone keeps their own copy", danger: true, onSelect: () => setRemoving(true) }] as const) : []),
+              ...(canEdit ? ([{ label: paper.why ? "Change why it matters" : "Say why it matters", hint: "For the team, and whoever joins later", onSelect: () => setExplaining(true) }, "divider", { label: "Remove from team folder", hint: "Everyone keeps their own copy", danger: true, onSelect: () => setRemoving(true) }] as const) : []),
             ]}
           />
         )}

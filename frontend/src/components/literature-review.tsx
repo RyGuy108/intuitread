@@ -40,6 +40,7 @@ import { MathText } from "./math-text";
 import { Menu } from "./menu";
 import { Byline, RecordTitle } from "./paper-record";
 import { SearchGaps, SearchSteps, ServiceList } from "./search-progress";
+import { TeamNotesLinks } from "./team-notes";
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 const NUMBER = new Intl.NumberFormat();
@@ -1034,6 +1035,11 @@ export function PaperRow({
         {paper.reason && <span className="recordReason"><MathText text={paper.reason} /></span>}
         {paper.quote && !open && <q className="reviewQuote" title="From the abstract, word for word"><MathText text={paper.quote} /></q>}
         {open && paper.abstract && <p className="reviewAbstract"><MathText text={paper.abstract} /></p>}
+        {!!paper.team_notes.length && (
+          <span className="reviewTags">
+            <TeamNotesLinks on={paper.team_notes} />
+          </span>
+        )}
         <span className="reviewTags">
           {paper.abstract && (
             <button className="textButton" aria-expanded={open} onClick={onToggle}>

@@ -47,7 +47,7 @@ from app.services.browser_name import browser_name
 from app.services.mailer import Mailer, code_mail, email_changed_mail, reset_mail
 from app.services.plans import HistoryOut, UsageOut, history, month_so_far
 from app.services.team_keys import TeamKeys
-from app.services.teams import is_last_owner
+from app.services.teams import is_last_owner, remove_member
 
 router = APIRouter(prefix="/account", tags=["account"])
 
@@ -545,6 +545,10 @@ async def delete_account(
         await accounts.confirm(session, user, payload.password, request.cookies.get(SESSION_COOKIE))
     except AccountError as error:
         raise failed(error) from error
+    # Teams that they chose to leave their shared notes with keep a copy, without their name.
+    theirs = select(TeamMember).where(TeamMember.user_id == user.id)
+    for member in (await session.scalars(theirs)).all():
+        await remove_member(session, member)
     await discard_account(request.app.state, session, user)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     response.delete_cookie(SESSION_COOKIE)

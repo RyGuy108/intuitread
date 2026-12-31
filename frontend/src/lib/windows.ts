@@ -1,5 +1,5 @@
-// Papers in windows of their own, beside each other or on another screen, that work as one app:
-// a paper has at most one such window, links to it go there, and what is saved in one window shows
+// Papers and notebooks in windows of their own, beside each other or on another screen, that work
+// as one app: each has at most one such window, links to it go there, and what is saved in one window shows
 // in the others. The windows talk over a BroadcastChannel, which every window of this browser hears,
 // however it was opened. In the desktop app the same calls open real windows (see docs/desktop.md).
 
@@ -24,14 +24,24 @@ type Message =
   | { type: "who" }
   | { type: "here" | "gone"; name: string }
   | { type: "show"; name: string; place: Place }
-  | { type: "saved" };
+  | { type: "saved" }
+  /** The paper that a window with the rest of the app is at, or none. */
+  | { type: "reading"; from: string; paperId: string | null; main: boolean }
+  | { type: "place"; to: string; paperId: string; place: Place }
+  | { type: "placed"; from: string };
 
 export const paperWindow = (paperId: string) => `paper-${paperId}`;
+export const notebookWindow = (notebookId: string) => `notebook-${notebookId}`;
 
 /** The windows open now, by name, as far as they have been heard of. */
 const open = new Set<string>();
 const watching = new Set<(open: ReadonlySet<string>) => void>();
 const savedElsewhere = new Set<() => void>();
+const ID = Math.random().toString(36).slice(2);
+/** The papers open in windows that have the rest of the app too. */
+const reading = new Map<string, { paperId: string; main: boolean }>();
+let readingHere: { paperId: string; onShow: (place: Place) => void } | null = null;
+const answered = new Set<string>();
 let me: { name: string; onShow: (place: Place) => void } | null = null;
 let channel: BroadcastChannel | null = null;
 
@@ -42,6 +52,7 @@ function join(): BroadcastChannel | null {
   channel.onmessage = ({ data }: MessageEvent<Message>) => {
     if (data.type === "who") {
       if (me) tell({ type: "here", name: me.name });
+      if (readingHere) tellReading();
     } else if (data.type === "here") {
       open.add(data.name);
       watching.forEach((callback) => callback(open));
@@ -49,9 +60,17 @@ function join(): BroadcastChannel | null {
       open.delete(data.name);
       // Closed on its own, while the app goes on. When all of it is closed, nobody is left to do this.
       setTimeout(() => !open.has(data.name) && forgetWindow(data.name), RELOAD_MS);
-    }
-    else if (data.type === "show") {
+    } else if (data.type === "show") {
       if (me?.name === data.name) me.onShow(data.place);
+    } else if (data.type === "reading") {
+      if (data.paperId) reading.set(data.from, { paperId: data.paperId, main: data.main });
+      else reading.delete(data.from);
+    } else if (data.type === "place") {
+      if (data.to !== ID || readingHere?.paperId !== data.paperId) return;
+      tell({ type: "placed", from: ID });
+      readingHere.onShow(data.place);
+    } else if (data.type === "placed") {
+      answered.add(data.from);
     } else if (data.type === "saved") savedElsewhere.forEach((callback) => callback());
   };
   tell({ type: "who" });
@@ -98,6 +117,66 @@ export function beWindow(name: string, onShow: (place: Place) => void): () => vo
   };
 }
 
+function tellReading(): void {
+  const main = window.name === MAIN || inDesktopApp();
+  // The main window can be brought forward. A tab in the background can't.
+  tell({ type: "reading", from: ID, paperId: main || !document.hidden ? (readingHere?.paperId ?? null) : null, main });
+}
+
+/** This window, with the rest of the app in it, is at a paper: links in windows apart lead here. */
+export function beReading(paperId: string, onShow: (place: Place) => void): () => void {
+  const mine = { paperId, onShow };
+  readingHere = mine;
+  tellReading();
+  // Its own window was closed a moment ago, so this is where to come back to.
+  if (!open.has(paperWindow(paperId))) forgetWindow(paperWindow(paperId));
+  const leave = () => tell({ type: "reading", from: ID, paperId: null, main: false });
+  window.addEventListener("pagehide", leave);
+  window.addEventListener("pageshow", tellReading);
+  document.addEventListener("visibilitychange", tellReading);
+  return () => {
+    window.removeEventListener("pagehide", leave);
+    window.removeEventListener("pageshow", tellReading);
+    document.removeEventListener("visibilitychange", tellReading);
+    if (readingHere !== mine) return;
+    readingHere = null;
+    leave();
+  };
+}
+
+/** Shows a place in a paper that another window is at. False when none is. */
+function showWhereRead(paperId: string, place: Place): boolean {
+  const [to, at] = [...reading].findLast(([, each]) => each.paperId === paperId) ?? [];
+  if (!to || !at) return false;
+  answered.delete(to);
+  tell({ type: "place", to, paperId, place });
+  // One that crashed never said that it was closed: the next click opens the paper anew.
+  setTimeout(() => !answered.has(to) && reading.delete(to), 1000);
+  if (at.main) showMainWindow();
+  return true;
+}
+
+/**
+ * Shows a paper in the window it belongs in, when that is not this one: its own, or, from a window
+ * that is itself apart, the one that is at it, or else a new one. "here" leaves it to this window.
+ */
+export function showPaper(paperId: string, place: Place): "shown" | "blocked" | "here" {
+  if (showHere(paperId, place)) return "shown";
+  const apart = isAlone(window.location.search);
+  if (!hasWindow(paperWindow(paperId))) {
+    if (!apart) return "here";
+    if (showWhereRead(paperId, place)) return "shown";
+  }
+  return openPaperWindow(paperId, place) ? "shown" : "blocked";
+}
+
+/** From a window apart: goes to a page of the app in the window for it. False when it stays here. */
+export function leaveTo(href: string): boolean {
+  if (!isAlone(window.location.search)) return false;
+  const target = linkTarget(href, window.location.origin);
+  return target?.notebookId ? openNotebookWindow(target.notebookId) : showMainWindow(href);
+}
+
 /** Calls back when a window has opened. Returns the stop. */
 export function onWindows(callback: (open: ReadonlySet<string>) => void): () => void {
   join();
@@ -108,7 +187,7 @@ export function onWindows(callback: (open: ReadonlySet<string>) => void): () => 
 /** Starts hearing which windows are open, so that a click can be answered at once. */
 export const watchWindows = () => void join();
 
-export const hasWindow = (paperId: string) => open.has(paperWindow(paperId));
+export const hasWindow = (name: string) => open.has(name);
 
 /** Shows a place in this window's own paper. False when this is not that paper's window. */
 export function showHere(paperId: string, place: Place): boolean {
@@ -207,7 +286,8 @@ export function closedWindows(): Popped[] {
 export function wasPoppedOut(path: string): boolean {
   const target = linkTarget(path, window.location.origin);
   try {
-    return !!target?.paperId && window.localStorage.getItem(POPPED + paperWindow(target.paperId)) !== null;
+    const name = target && windowOf(target);
+    return !!name && window.localStorage.getItem(POPPED + name) !== null;
   } catch {
     return false;
   }
@@ -239,7 +319,10 @@ function openWindow(name: string, href: string, box?: Box): boolean {
     return true;
   }
   // So that the new window can find its way back to this one.
-  if (!window.name) window.name = MAIN;
+  if (!window.name) {
+    window.name = MAIN;
+    if (readingHere) tellReading();
+  }
   // Without an address, a window that is open stays as it is: its place, and what is being typed.
   const target = window.open("", name, box && features(box));
   if (!target) return false;
@@ -264,6 +347,9 @@ export function openPaperWindow(paperId: string, place?: Place): boolean {
   return openWindow(name, paperWindowHref(paperId, there && inDesktopApp() ? undefined : place), nextBox());
 }
 
+/** Shows a notebook in its own window. False when that was blocked. */
+export const openNotebookWindow = (notebookId: string) => openWindow(notebookWindow(notebookId), `/notebooks/${notebookId}?${ALONE}=1`, nextBox());
+
 /**
  * Shows the window with the library, from one that has a paper to itself. It stays at what it was
  * showing, unless it is to show something in particular, such as a new reading map.
@@ -279,18 +365,24 @@ export function showMainWindow(href = "/"): boolean {
 
 export interface LinkTo {
   paperId: string | null;
+  notebookId: string | null;
   place: Place;
 }
 
-/** What a link inside the app leads to: a paper, or (null) the library. Undefined for other links. */
+/** The name of the window that what a link leads to can have for itself. */
+export const windowOf = ({ paperId, notebookId }: LinkTo) => (paperId ? paperWindow(paperId) : notebookId ? notebookWindow(notebookId) : null);
+
+/** What a link inside the app leads to: a paper, a notebook, or (neither) the library. Undefined for other links. */
 export function linkTarget(href: string, origin: string): LinkTo | undefined {
   const url = new URL(href, origin);
   if (url.origin !== origin) return undefined;
   const paper = /^\/papers\/([\w-]+)\/?$/.exec(url.pathname);
-  if (!paper && url.pathname !== "/") return undefined;
+  const notebook = /^\/notebooks\/([\w-]+)\/?$/.exec(url.pathname);
+  if (!paper && !notebook && url.pathname !== "/") return undefined;
   const page = Number(url.searchParams.get("page"));
   return {
     paperId: paper?.[1] ?? null,
+    notebookId: notebook?.[1] ?? null,
     place: { page: Number.isInteger(page) && page > 0 ? page : null, quote: url.searchParams.get("quote") },
   };
 }

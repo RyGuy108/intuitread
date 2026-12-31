@@ -71,8 +71,10 @@ export function knownNote(known: KnownReference): string {
   return `Not in your library. Cited by ${known.cited_by === 1 ? "one of your other papers" : others}`;
 }
 
-/** How a citation is marked in the text: the works the reader has, and those their papers share. */
-export function markOf(known: KnownReference | undefined): "owned" | "shared" | null {
+/** How a citation is marked in the text: the works teammates shared notes on, those the reader has, and those their
+ *  papers share. */
+export function markOf(known: KnownReference | undefined): "team" | "owned" | "shared" | null {
+  if (known?.team_notes.length) return "team";
   if (known?.paper_id) return "owned";
   return known && known.cited_by >= 2 ? "shared" : null;
 }

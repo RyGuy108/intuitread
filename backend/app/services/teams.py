@@ -28,6 +28,7 @@ from app.db.models import (
     Paper,
     PaperPage,
     Reference,
+    Team,
     TeamCopy,
     TeamFolder,
     TeamKey,
@@ -42,6 +43,7 @@ from app.services.link_parser import arxiv_id_of
 from app.services.paper_service import create_paper
 from app.services.pdf_fetcher import PdfDownloadError
 from app.services.pdf_text import InvalidPdfError, read_pdf
+from app.services.plans import end_seat
 from app.services.storage import PdfStorage
 
 OWNER, MEMBER = "owner", "member"
@@ -357,9 +359,12 @@ async def is_last_owner(session: AsyncSession, member: TeamMember) -> bool:
 
 
 async def remove_member(session: AsyncSession, member: TeamMember) -> None:
-    """The papers they added stay with the team. Their notes go with them, and so do their
-    API keys, as they are theirs. Commits."""
+    """The papers they added stay with the team. Their API keys go with them, as they are theirs,
+    and so do their notes, unless they chose to leave the team a copy. Does not commit."""
     papers = [p.id for p in await team_papers_of(session, member.team_id)]
+    await end_seat(session, member)
+    if member.leaves_notes:
+        await _leave_copies(session, member.user_id, papers)
     for shared in (NoteShare, TeamCopy):
         await session.execute(
             delete(shared).where(shared.user_id == member.user_id, shared.team_paper_id.in_(papers))
@@ -373,7 +378,20 @@ async def remove_member(session: AsyncSession, member: TeamMember) -> None:
         delete(TeamKey).where(TeamKey.team_id == member.team_id, TeamKey.added_by == member.user_id)
     )
     await session.delete(member)
-    await session.commit()
+
+
+async def _leave_copies(session: AsyncSession, user_id: str, papers: Sequence[str]) -> None:
+    """The team keeps the notes as they are now; what happens to the originals no longer shows."""
+    for note in await shared_notes(session, papers):
+        if note.share.user_id == user_id:
+            note.share.kept = {
+                "by": user_id,
+                "row": {name: note.row[name] for name in _KEPT if name in note.row},
+                "placed": note.placed,
+                "question": note.question,
+            }
+            note.share.user_id = None
+    await session.flush()
 
 
 # Shared notes
@@ -384,11 +402,16 @@ _TABLES: dict[str, Table] = {
     "summary": Paper.__table__,  # type: ignore[dict-item]
     "answer": ChatMessage.__table__,  # type: ignore[dict-item]
 }
+# What members see of a note: its words and its place.
+TEXT = {"highlight": "note", "margin_note": "text", "summary": "summary", "answer": "content"}
+_KEPT = (*TEXT.values(), "page_number", "quote", "rects", "y")
 
 
 @dataclass(frozen=True)
 class SharedNote:
     share: NoteShare
+    # The writer, who may have left.
+    by: str
     # The note's own row, by column name.
     row: dict[str, Any]
     # On the same file as the team's, so that its place on the page holds.
@@ -437,21 +460,80 @@ async def shared_notes(session: AsyncSession, team_paper_ids: Sequence[str]) -> 
     }
     rows: dict[tuple[str, str], dict[str, Any]] = {}
     for kind, table in _TABLES.items():
-        ids = [s.note_id for s in shares if s.kind == kind]
+        ids = [s.note_id for s in shares if s.kind == kind and s.kept is None]
         if ids:
             for found_row in await session.execute(select(table).where(table.c.id.in_(ids))):
                 rows[kind, found_row.id] = dict(found_row._mapping)
     found = []
     for share in shares:
+        if share.kept is not None:
+            kept = share.kept
+            found.append(
+                SharedNote(
+                    share,
+                    kept["by"],
+                    kept["row"],
+                    kept["placed"],
+                    replies[share.id],
+                    kept["question"],
+                )
+            )
+            continue
         row = rows.get((share.kind, share.note_id))
-        if row is None or row["user_id"] != share.user_id:
+        if row is None or share.user_id is None or row["user_id"] != share.user_id:
             continue  # deleted since
         if share.kind == "summary" and not row["summary"].strip():
             continue
         question = await _question(session, row) if share.kind == "answer" else None
         placed = copies.get((share.team_paper_id, share.user_id), False)
-        found.append(SharedNote(share, row, placed, replies[share.id], question))
+        found.append(SharedNote(share, row["user_id"], row, placed, replies[share.id], question))
     return found
+
+
+@dataclass(frozen=True)
+class NotedPaper:
+    """A team's paper that other members have shared notes on."""
+
+    paper: TeamPaper
+    team_id: str
+    team: str
+    names: list[str]
+    notes: int
+
+
+async def noted_papers(session: AsyncSession) -> list[NotedPaper]:
+    """Those in all of the viewer's teams. Only shared notes count: who has read what is private."""
+    rows = (
+        await session.execute(
+            select(TeamPaper, Team.id, Team.name)
+            .join(TeamFolder, TeamFolder.id == TeamPaper.folder_id)
+            .join(Team, Team.id == TeamFolder.team_id)
+            .join(TeamMember, TeamMember.team_id == Team.id)
+            .where(
+                TeamMember.user_id == viewer_id(),
+                TeamPaper.id.in_(select(NoteShare.team_paper_id)),
+            )
+            .order_by(TeamPaper.created_at)
+        )
+    ).all()
+    if not rows:
+        return []
+    writers: defaultdict[str, list[str]] = defaultdict(list)
+    for note in await shared_notes(session, [paper.id for paper, _, _ in rows]):
+        if note.by != viewer_id():
+            writers[note.share.team_paper_id].append(note.by)
+    known = await names(session, {by for each in writers.values() for by in each})
+    return [
+        NotedPaper(
+            paper,
+            team_id,
+            team,
+            [known[by] for by in dict.fromkeys(writers[paper.id])],
+            len(writers[paper.id]),
+        )
+        for paper, team_id, team in rows
+        if paper.id in writers
+    ]
 
 
 async def _question(session: AsyncSession, answer: dict[str, Any]) -> str | None:

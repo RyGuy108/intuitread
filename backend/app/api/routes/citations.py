@@ -25,6 +25,7 @@ from app.api.schemas import (
     ReferenceTextIn,
     WantedWorkOut,
 )
+from app.api.team_notes import TeamNotes
 from app.db.models import Paper
 from app.services.cited_passage import (
     OPENING_CHARS,
@@ -44,6 +45,7 @@ from app.services.references import (
     often_cited,
     parse_reference,
 )
+from app.services.teams import noted_papers
 
 router = APIRouter(tags=["citations"])
 
@@ -76,6 +78,7 @@ async def known_references(
     await load_paper(session, paper_id)
     papers, records = await _library(session)
     others = [record for record in records if record.id != paper_id]
+    team_notes = TeamNotes(await noted_papers(session))
     read = await lists.of(session, [record.id for record in others])
     shelf = Shelf(others)
     found: list[KnownReferenceOut] = []
@@ -94,6 +97,7 @@ async def known_references(
                 reading_status=paper.reading_status if paper else None,
                 saved_note=paper.saved_note if paper else "",
                 cited_by=len(cited_by),
+                team_notes=team_notes.on_reference(text),
             )
         )
     return found
