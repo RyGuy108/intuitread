@@ -236,6 +236,7 @@ def ada_and_bo(client: TestClient) -> Iterator[tuple[TestClient, dict[str, str]]
         "message_id": made(f"/papers/{paper}/chat", {"question": "secret?", "level": "grad"}),
         "review_id": made("/reviews", {"question": "A secret question here?", "depth": "quick"}),
         "manuscript_id": made("/manuscripts", {"text": "This secret draft cites nothing at all."}),
+        "notebook_id": made("/notebooks", {"title": "Secret notebook"}),
     }
     team = made("/teams", {"name": "Secret team"})
     team_folder = made(f"/teams/{team}/folders", {"name": "Secret team folder"})
@@ -345,6 +346,7 @@ def test_nothing_of_someone_else_can_be_opened_or_changed(
     ("path", "body"),
     [
         ("/papers/{paper_id}/chat", {"question": "what?", "level": "grad"}),
+        ("/notebooks/{notebook_id}/keep-ready", {}),
         ("/papers/{paper_id}/explain", {"target": "paper", "level": "grad"}),
         ("/papers/{paper_id}/cite", {"question": "what?"}),
         ("/papers/{paper_id}/structured-summary", {"level": "grad"}),

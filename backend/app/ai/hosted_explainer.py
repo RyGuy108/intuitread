@@ -90,7 +90,6 @@ from app.ai.prompts import (
     COMPLETE_ANSWER,
     CONCEPT_SYSTEM_PROMPT,
     CONNECT_SYSTEM_PROMPT,
-    FOLDER_SYSTEM_PROMPT,
     LIST_SYSTEM_PROMPT,
     NO_THINKING,
     ONLY_IF_SURE,
@@ -115,6 +114,7 @@ from app.ai.prompts import (
     explain_instruction,
     folder_block,
     folder_instruction,
+    folder_rules,
     list_block,
     list_chat_instruction,
     organize_block,
@@ -848,7 +848,7 @@ class HostedExplainer(ABC):
         reader has done with them, and the passages found, go with the question."""
         keep = self._everyday_keep
         if isinstance(listed, FolderContext):
-            rules, papers, schema = FOLDER_SYSTEM_PROMPT, folder_block(listed), FOLDER_SCHEMA
+            rules, papers, schema = folder_rules(listed), folder_block(listed), FOLDER_SCHEMA
         else:
             rules, papers, schema = LIST_SYSTEM_PROMPT, list_block(listed), LIST_SCHEMA
         return [Block(rules, keep), Block(papers, keep)], schema
@@ -909,7 +909,7 @@ class HostedExplainer(ABC):
             FolderDraft,
             folder,
             with_turns(folder_instruction(request)),
-            Task.FOLDER,
+            Task.NOTEBOOK if request.writing else Task.FOLDER,
             self._reader_model,
             must_answer=request.must_answer,
             on_text=request.on_text,

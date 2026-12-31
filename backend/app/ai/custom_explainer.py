@@ -46,6 +46,7 @@ from app.ai.base import (
     FoundClaim,
     Kept,
     KeyTerm,
+    LibraryContext,
     ListChatDraft,
     ListChatRequest,
     ListContext,
@@ -93,7 +94,6 @@ from app.ai.prompts import (
     CLAIMS_SYSTEM_PROMPT,
     CONCEPT_SYSTEM_PROMPT,
     CONNECT_SYSTEM_PROMPT,
-    FOLDER_SYSTEM_PROMPT,
     LIST_SYSTEM_PROMPT,
     ORGANIZE_SYSTEM_PROMPT,
     READING_MAP_SYSTEM_PROMPT,
@@ -112,6 +112,7 @@ from app.ai.prompts import (
     explain_instruction,
     folder_block,
     folder_instruction,
+    folder_rules,
     list_block,
     list_chat_instruction,
     organize_block,
@@ -315,11 +316,12 @@ class CustomExplainer:
 
     async def ask_folder(self, folder: FolderContext, request: FolderRequest) -> FolderDraft:
         brief = replace(request, conversation=request.conversation[-MEMORY_CHARS:])
+        cited = max((excerpt.paper for excerpt in request.excerpts), default=0)
 
         def build(room: int) -> tuple[str, str]:
             shown, asked = folder, brief
             while True:
-                system = f"{FOLDER_SYSTEM_PROMPT}\n\n{folder_block(shown)}"
+                system = f"{folder_rules(folder)}\n\n{folder_block(shown)}"
                 user = folder_instruction(asked)
                 if len(system) + len(user) <= room:
                     return system, user
@@ -330,6 +332,13 @@ class CustomExplainer:
                 elif len(asked.excerpts) > 1:
                     fewer = asked.excerpts[: len(asked.excerpts) * 3 // 4]
                     asked = replace(asked, excerpts=fewer)
+                elif isinstance(shown, LibraryContext) and len(shown.papers) > cited:
+                    # Titles alone. Those the passages are from keep their place and number.
+                    shown = replace(shown, outline="", papers=shown.papers[:cited])
+                elif asked.writing and len(asked.writing.notebook.text) > 2_000:
+                    own = asked.writing.notebook
+                    own = replace(own, text=own.text[-(len(own.text) * 3 // 4) :])
+                    asked = replace(asked, writing=replace(asked.writing, notebook=own))
                 else:
                     return system, user
 
