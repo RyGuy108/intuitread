@@ -519,6 +519,10 @@ class NotebookOut(NotebookSummaryOut):
     content: dict[str, Any]
 
 
+class NotebookImageOut(ORM):
+    id: str
+
+
 class PinsOut(BaseModel):
     """The notes set aside for a notebook, the last one first."""
 
