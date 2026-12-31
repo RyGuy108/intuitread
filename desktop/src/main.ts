@@ -19,6 +19,8 @@ let front: Front;
 let quitting = false;
 /** The reader asked to quit, and the windows are saving before they close. */
 let leaving = false;
+/** The library itself. At "/" a new window goes on where the last one was. */
+const LIBRARY = "/?fresh=1";
 /** PDFs opened with the app before it was ready for them. */
 const waiting: string[] = [];
 
@@ -39,7 +41,7 @@ function showWindow(path?: string): void {
   const window = mainWindow();
   if (!window) return void openWindow(front, path);
   // Loading the paper that is there would lose the place in it. The library has to show what is new.
-  if (path && (path === "/" || window.webContents.getURL() !== front.url + path)) void window.loadURL(front.url + path).catch(() => {});
+  if (path && (path === "/" || path === LIBRARY || window.webContents.getURL() !== front.url + path)) void window.loadURL(front.url + path).catch(() => {});
   raise(window);
 }
 
@@ -60,7 +62,7 @@ async function addPdfs(paths: string[]): Promise<void> {
       failed.push(`${basename(path)}: ${(error as Error).message}`);
     }
   }
-  if (added.length) showWindow(added.length === 1 && !failed.length ? `/papers/${added[0]}` : "/");
+  if (added.length) showWindow(added.length === 1 && !failed.length ? `/papers/${added[0]}` : LIBRARY);
   if (failed.length) await ask({ type: "warning", message: "Not every PDF was added", detail: failed.join("\n") });
 }
 
@@ -164,7 +166,7 @@ async function start(): Promise<void> {
   Menu.setApplicationMenu(
     buildMenu({
       openPdf: () => void choosePdfs(),
-      newWindow: () => openWindow(front),
+      newWindow: () => openWindow(front, LIBRARY),
       fromDocker: () => void bringOverFromDocker(library).catch(report),
       showLibrary: showLibraryFolder,
       openSettings,

@@ -27,6 +27,7 @@ const popouts = new Map<string, BrowserWindow>();
 const PLACES_KEPT = 100;
 let leaving = false;
 app.on("before-quit", () => (leaving = true));
+app.on("activate", () => (leaving = false));
 
 /** A page that closes its own window would otherwise be gone before anything is saved. */
 const CLOSE = "close-this-window";

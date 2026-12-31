@@ -158,34 +158,48 @@ test("a paper popped out has a window of its own, which comes back where it was"
   await expect.poll(onTop).toContain("window=1");
   expect(popped()).toHaveLength(1);
 
+  // The library is asked for as such, so that the page doesn't go back to where it last was.
+  await desk.app.evaluate(({ Menu }) => {
+    const items = Menu.getApplicationMenu()!.items.flatMap((each) => each.submenu?.items ?? []);
+    items.find((each) => each.label === "New Window")!.click();
+  });
+  const library = () => desk.app.windows().find((each) => each.url().startsWith("http") && new URL(each.url()).pathname === "/");
+  await expect.poll(library).toBeTruthy();
+  await library()!.getByRole("button", { name: "Skip" }).click(); // the library has a tour of its own
+
+  // A second one, to come back with the first.
+  const other = new URL(desk.page.url()).pathname;
+  await popOut(`${other}?window=1`, `paper-${other.split("/").pop()}`);
+  await expect.poll(() => popped().length).toBe(2);
+
   await (await mySummary(own)).fill("Written in its own window.");
-  const at = await desk.app.evaluate(({ BrowserWindow }) => {
-    const window = BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().includes("window=1"))!;
+  const at = await desk.app.evaluate(({ BrowserWindow }, paper) => {
+    const window = BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().includes(paper))!;
     window.setBounds({ x: 40, y: 60, width: 980, height: 600 });
     return window.getBounds();
-  });
+  }, `${paper}?window=1`);
   await desk.quit();
 
   await desk.open();
-  await expect.poll(() => popped().length).toBe(1);
-  const again = popped()[0]!;
+  await expect.poll(() => popped().length).toBe(2);
+  const again = popped().find((each) => each.url().includes(paper))!;
   await expect(await mySummary(again)).toHaveValue("Written in its own window.");
-  const back = await desk.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().includes("window=1"))!.getBounds());
+  const back = await desk.app.evaluate(({ BrowserWindow }, paper) => BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().includes(paper))!.getBounds(), `${paper}?window=1`);
   expect([back.width, back.height]).toEqual([at.width, at.height]);
   expect(Math.abs(back.x - at.x) + Math.abs(back.y - at.y)).toBeLessThan(60); // a frame can move it
 
   // Closed from its page, it saves first and stays closed.
   await again.getByRole("textbox", { name: "My summary" }).fill("Closed by its page.");
   await again.evaluate(() => window.close()).catch(() => {});
-  await expect.poll(() => popped().length).toBe(0);
-  desk.page = desk.app.windows().find((each) => each.url().startsWith("http"))!;
+  await expect.poll(() => popped().length).toBe(1);
+  desk.page = desk.app.windows().find((each) => each.url().startsWith("http") && !each.url().includes("window=1"))!;
   await desk.quit();
   await desk.open();
-  const first = desk.page;
-  await skipTour(); // the library has one of its own
+  await expect.poll(library).toBeTruthy();
+  const first = library()!;
   await first.getByText(TITLE).first().click();
   await expect(await mySummary(first)).toHaveValue("Closed by its page.");
-  expect(popped()).toHaveLength(0);
+  expect(popped().map((each) => new URL(each.url()).pathname)).toEqual([other]);
 });
 
 test("a figure is previewed, a journal's style is fetched, and a paper is matched to its code", async () => {
