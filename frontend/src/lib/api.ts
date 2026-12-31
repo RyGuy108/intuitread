@@ -1254,6 +1254,19 @@ export function whenAsked(callback: () => void) {
   onAsked = callback;
 }
 
+interface Refused {
+  type?: string;
+  msg: string;
+  ctx?: { max_length?: number };
+}
+
+/** Why the server refused what was typed, in words that say what to do. */
+export function refusal({ type, msg, ctx }: Refused): string {
+  if (type === "string_too_long" && ctx?.max_length)
+    return `This text is too long. Shorten it to ${ctx.max_length.toLocaleString("en-US")} characters or fewer.`;
+  return msg;
+}
+
 /** Send a request, turning a failure into an ApiError the reader can act on. */
 async function send(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
@@ -1273,7 +1286,7 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
     try {
       const body = (await response.json()) as { detail?: unknown };
       if (typeof body.detail === "string") message = body.detail;
-      else if (Array.isArray(body.detail) && body.detail[0]?.msg) message = String(body.detail[0].msg);
+      else if (Array.isArray(body.detail) && body.detail[0]?.msg) message = refusal(body.detail[0] as Refused);
     } catch {
       // keep the generic message
     }

@@ -12,6 +12,8 @@ import { Byline, RecordTitle } from "./paper-record";
 const PAUSE = 120;
 const MIN_LETTERS = 2;
 const KEPT = 30;
+/** The longest text the server searches for. A pasted paragraph is searched by its start. */
+const LONGEST = 200;
 
 /** Past results, so that coming back from a paper shows them at once, scrolled where they were. */
 const remembered = new Map<string, LibrarySearch>();
@@ -26,7 +28,8 @@ export interface InsideSearch {
 
 /** Search the text of the papers as the reader types. */
 export function useInsideSearch(query: string, scope: SearchScope): InsideSearch {
-  const wanted = query.trim().length >= MIN_LETTERS ? JSON.stringify([query.trim(), scope]) : null;
+  const text = query.trim().slice(0, LONGEST);
+  const wanted = text.length >= MIN_LETTERS ? JSON.stringify([text, scope]) : null;
   const [found, setFound] = useState<{ key: string; results: LibrarySearch } | null>(() => {
     const results = wanted && remembered.get(wanted);
     return results ? { key: wanted, results } : null;

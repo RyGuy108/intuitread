@@ -250,7 +250,9 @@ export function PdfPage(props: PdfPageProps) {
         shownCanvas.getContext("2d")?.drawImage(canvas, 0, 0);
         freeSpare();
       }
+      // The reader may have left the page while its text was fetched.
       const container = textLayerRef.current;
+      if (cancelled || !container) return;
       container.replaceChildren();
       const layer = new pdfjs.TextLayer({
         textContentSource: (await first?.text.catch(() => null)) ?? page.streamTextContent(),

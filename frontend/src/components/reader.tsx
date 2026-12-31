@@ -1107,9 +1107,9 @@ export function Reader({ paperId }: { paperId: string }) {
     const pending = selection;
     setSelection(null);
     window.getSelection()?.removeAllRanges();
+    // A selection that runs onto the next page becomes one highlight per page.
+    const created: Highlight[] = [];
     try {
-      // A selection that runs onto the next page becomes one highlight per page.
-      const created: Highlight[] = [];
       for (const segment of pending.segments) {
         created.push(
           await client.createHighlight(paperId, {
@@ -1120,11 +1120,12 @@ export function Reader({ paperId }: { paperId: string }) {
           }),
         );
       }
-      setHighlights((current) => [...current, ...created]);
       if (withNote && created[0]) setOpenHighlight(created[0].id);
     } catch (caught) {
       reportError(caught);
     }
+    // Also those made before one failed: they are saved.
+    setHighlights((current) => [...current, ...created]);
   }
 
   function jumpTo(page: number, smooth = true, quote?: string, pageEnd?: number | null) {
