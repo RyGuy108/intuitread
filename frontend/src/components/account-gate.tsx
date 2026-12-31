@@ -6,6 +6,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { loadAccount, mustSignIn, useAccount, wasOpen } from "@/lib/account";
 
 import { SignInPage } from "./sign-in";
+import { Workspace } from "./workspace";
 
 const never = () => () => {};
 
@@ -21,7 +22,7 @@ export function AccountGate({ children }: { children: React.ReactNode }) {
   }, []);
 
   if (path === "/reset" || path === "/join") return children;
-  if (account) return mustSignIn(account) ? <SignInPage /> : children;
+  if (account && mustSignIn(account)) return <SignInPage />;
   // The pages say themselves that the server can't be reached.
-  return open || unreachable ? children : null;
+  return account || open || unreachable ? <Workspace user={account ? (account.user?.id ?? null) : undefined}>{children}</Workspace> : null;
 }
