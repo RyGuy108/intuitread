@@ -2,28 +2,16 @@
 
 import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
-import { useRef } from "react";
 
-import { PICTURE_TYPES } from "@/lib/notebook-images";
-
-import { ChevronDown, FindIcon, LinkIcon, ListIcon, NumbersIcon, PictureIcon, QuoteIcon, RedoIcon, Search, TableIcon, UndoIcon } from "./icons";
+import { ChevronDown, LinkIcon, ListIcon, NumbersIcon, RedoIcon, Search, UndoIcon } from "./icons";
 import { Menu } from "./menu";
-
-const BLOCKS = [
-  { value: "0", label: "Text" },
-  { value: "1", label: "Heading 1" },
-  { value: "2", label: "Heading 2" },
-  { value: "3", label: "Heading 3" },
-];
+import { INSERTS, startCiting, STYLES, type InsertTools } from "./notebook-insert";
 
 interface ToolbarProps {
   editor: Editor;
-  onMath: () => void;
+  tools: InsertTools;
   onLink: () => void;
   onRelated: (text: string) => void;
-  onPictures: (files: File[]) => void;
-  finding: boolean;
-  onFind: () => void;
 }
 
 /** The table the caret is in, and where it stands. */
@@ -36,12 +24,20 @@ function tableAt(editor: Editor): { pos: number; caption: string | null } | null
   return null;
 }
 
-export function Toolbar({ editor, onMath, onLink, onRelated, onPictures, finding, onFind }: ToolbarProps) {
-  const picker = useRef<HTMLInputElement>(null);
+/** The key of what the line at the caret is. */
+function styleAt(editor: Editor): string {
+  const level = [1, 2, 3].find((each) => editor.isActive("heading", { level: each }));
+  if (level) return `h${level}`;
+  const names = { codeBlock: "code", blockquote: "quote", bulletList: "bullets", orderedList: "numbers" };
+  return Object.entries(names).find(([name]) => editor.isActive(name))?.[1] ?? "text";
+}
+
+/** One light row. The rest is under "/" and beside each line. */
+export function Toolbar({ editor, tools, onLink, onRelated }: ToolbarProps) {
   const now = useEditorState({
     editor,
     selector: ({ editor }) => ({
-      block: String([1, 2, 3].find((level) => editor.isActive("heading", { level })) ?? 0),
+      style: styleAt(editor),
       bold: editor.isActive("bold"),
       italic: editor.isActive("italic"),
       underline: editor.isActive("underline"),
@@ -49,12 +45,10 @@ export function Toolbar({ editor, onMath, onLink, onRelated, onPictures, finding
       raised: editor.isActive("superscript"),
       lowered: editor.isActive("subscript"),
       code: editor.isActive("code"),
-      codeBlock: editor.isActive("codeBlock"),
       undo: editor.can().undo(),
       redo: editor.can().redo(),
       bullets: editor.isActive("bulletList"),
       numbers: editor.isActive("orderedList"),
-      quote: editor.isActive("blockquote"),
       link: editor.isActive("link"),
       table: editor.isActive("table"),
       caption: tableAt(editor)?.caption ?? null,
@@ -82,21 +76,17 @@ export function Toolbar({ editor, onMath, onLink, onRelated, onPictures, finding
       {button("Undo", <UndoIcon />, undefined, () => chain().undo().run(), `Undo (${keys}Z)`, !now.undo)}
       {button("Redo", <RedoIcon />, undefined, () => chain().redo().run(), `Redo (${mac ? "⇧⌘Z" : "Ctrl+Y"})`, !now.redo)}
       <span className="barDivider" aria-hidden />
-      <select
-        aria-label="Paragraph style"
-        value={now.block}
-        onChange={(event) => {
-          const level = Number(event.target.value);
-          if (level) chain().setHeading({ level: level as 1 | 2 | 3 }).run();
-          else chain().setParagraph().run();
-        }}
-      >
-        {BLOCKS.map(({ value, label }) => (
-          <option key={value} value={value}>
-            {label}
-          </option>
-        ))}
-      </select>
+      <Menu
+        label="Style of the line"
+        title="Style of the line"
+        buttonClassName="nbStyle"
+        button={
+          <>
+            <span>{STYLES.find((each) => each.key === now.style)?.label}</span> <ChevronDown />
+          </>
+        }
+        items={STYLES.map((each) => ({ label: each.label, checked: each.key === now.style, onSelect: () => each.run(editor, tools) }))}
+      />
       <span className="barDivider" aria-hidden />
       {button("Bold", <b>B</b>, now.bold, () => chain().toggleBold().run(), `Bold (${keys}B)`)}
       {button("Italic", <i>I</i>, now.italic, () => chain().toggleItalic().run(), `Italic (${keys}I)`)}
@@ -104,81 +94,53 @@ export function Toolbar({ editor, onMath, onLink, onRelated, onPictures, finding
       <Menu
         label="More formatting"
         title="More formatting"
-        buttonClassName="barButton"
-        button={
-          <>
-            <span>More</span> <ChevronDown />
-          </>
-        }
+        buttonClassName="iconButton small nbMoreFormats"
+        button={<ChevronDown />}
         items={[
           { label: "Strikethrough", checked: now.strike, onSelect: () => chain().toggleStrike().run() },
           { label: "Superscript", checked: now.raised, onSelect: () => chain().unsetSubscript().toggleSuperscript().run() },
           { label: "Subscript", checked: now.lowered, onSelect: () => chain().unsetSuperscript().toggleSubscript().run() },
           { label: "Code", checked: now.code, onSelect: () => chain().toggleCode().run() },
           "divider",
-          { label: "Quotation", checked: now.quote, onSelect: () => chain().toggleBlockquote().run() },
-          { label: "Code block", checked: now.codeBlock, onSelect: () => chain().toggleCodeBlock().run() },
-          { label: "Dividing line", checked: false, onSelect: () => chain().setHorizontalRule().run() },
+          {
+            label: "Find related thoughts",
+            hint: "Your notes that go with the selected words",
+            icon: <Search />,
+            disabled: !now.selected,
+            onSelect: () => {
+              const { from, to } = editor.state.selection;
+              onRelated(editor.state.doc.textBetween(from, to, " ", " ").trim());
+            },
+          },
         ]}
       />
+      <span className="barDivider" aria-hidden />
       {button("Link", <LinkIcon />, now.link, onLink)}
       <span className="barDivider" aria-hidden />
       {button("Bulleted list", <ListIcon />, now.bullets, () => chain().toggleBulletList().run())}
       {button("Numbered list", <NumbersIcon />, now.numbers, () => chain().toggleOrderedList().run())}
-      {button("Table", <TableIcon />, now.table, () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), "Insert a table")}
-      {button("Picture", <PictureIcon />, undefined, () => picker.current?.click(), "Add a picture. You can also paste one, or drag it in.")}
-      <input
-        ref={picker}
-        type="file"
-        accept={PICTURE_TYPES.join(",")}
-        multiple
-        hidden
-        onChange={(event) => {
-          const files = [...(event.target.files ?? [])];
-          event.target.value = "";
-          if (files.length) onPictures(files);
-        }}
-      />
-      <button type="button" className="barButton" onMouseDown={(event) => event.preventDefault()} onClick={onMath} title="Insert an equation. You can also type $x^2$.">
-        <span className="nbSigma" aria-hidden>
-          ∑
-        </span>
-        <span>Equation</span>
-      </button>
       <span className="barDivider" aria-hidden />
-      <button
-        type="button"
-        className="barButton"
-        onMouseDown={(event) => event.preventDefault()}
-        title="Cite a paper, figure or outside source. You can also type @."
-        onClick={() => {
-          const { from, $from } = editor.state.selection;
-          const before = $from.parent.isTextblock ? editor.state.doc.textBetween($from.start(), from, "\n", "\ufffc").at(-1) : undefined;
-          chain().insertContentAt(from, before && !/[\s(]/.test(before) ? " @" : "@").run();
-        }}
-      >
-        <QuoteIcon />
-        <span>Cite</span>
-      </button>
-      <button
-        type="button"
-        className="barButton"
-        disabled={!now.selected}
-        onMouseDown={(event) => event.preventDefault()}
-        title={now.selected ? "Find your notes that go with the selected words" : "Select some words first"}
-        onClick={() => {
-          const { from, to } = editor.state.selection;
-          onRelated(editor.state.doc.textBetween(from, to, " ", " ").trim());
-        }}
-      >
-        <Search />
-        <span>Find related thoughts</span>
-      </button>
+      <Menu
+        label="Insert"
+        title="Insert an equation, a table or a picture. You can also type /."
+        buttonClassName="nbStyle"
+        button={
+          <>
+            <span>Insert</span> <ChevronDown />
+          </>
+        }
+        items={INSERTS.map((each) => ({ label: each.label, hint: each.hint, icon: each.icon, onSelect: () => each.run(editor, tools) }))}
+      />
+      {button("Cite a source", <b className="nbLetter">@</b>, undefined, () => startCiting(editor), "Cite a paper, figure or outside source. You can also type @.")}
       {now.table && (
         <Menu
           label="Table"
-          buttonClassName="barButton"
-          button={<span>Change table</span>}
+          buttonClassName="nbStyle"
+          button={
+            <>
+              <span>Table</span> <ChevronDown />
+            </>
+          }
           items={[
             { label: "Add a row below", onSelect: () => chain().addRowAfter().run() },
             { label: "Add a column to the right", onSelect: () => chain().addColumnAfter().run() },
@@ -191,7 +153,6 @@ export function Toolbar({ editor, onMath, onLink, onRelated, onPictures, finding
           ]}
         />
       )}
-      {button("Find and replace", <FindIcon />, finding, onFind, `Find and replace (${keys}F)`)}
     </div>
   );
 }

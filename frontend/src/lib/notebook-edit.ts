@@ -1,6 +1,6 @@
 import type { Editor, JSONContent } from "@tiptap/core";
 import { Fragment, Slice } from "@tiptap/pm/model";
-import { Selection } from "@tiptap/pm/state";
+import { NodeSelection, Selection } from "@tiptap/pm/state";
 import { dropPoint } from "@tiptap/pm/transform";
 
 import { clipNodes, type Clip } from "./notebook-clips";
@@ -110,4 +110,75 @@ export function openCite(editor: Editor): OpenCite | null {
   const match = /(?:^|[\s(“"\ufffc])@([^@\n\ufffc]{0,60})$/.exec(before);
   if (!match || /^\s/.test(match[1])) return null;
   return { query: match[1], from: from - match[1].length - 1, to: from };
+}
+
+/** What is being typed after a "/" at the start of a line or after a space, to add something there. */
+export function openSlash(editor: Editor): OpenCite | null {
+  const { selection, doc } = editor.state;
+  const { $from, empty, from } = selection;
+  if (!empty || !$from.parent.isTextblock || $from.parent.type.name === "codeBlock") return null;
+  const before = doc.textBetween($from.start(), from, "\n", "\ufffc");
+  const match = /(?:^|\s)\/((?:\p{L}[\p{L}\d ]{0,24})?)$/u.exec(before);
+  return match && { query: match[1], from: from - match[1].length - 1, to: from };
+}
+
+/** A paragraph, list item or other part of the writing that can be moved as one. */
+export interface Block {
+  pos: number;
+  /** The element that shows it. */
+  element: HTMLElement;
+}
+
+/** The block at a height on the screen: an item in a list, or else what is at the top level. */
+export function blockAt(editor: Editor, y: number): Block | null {
+  const { view } = editor;
+  const root = view.dom.getBoundingClientRect();
+  if (y < root.top || y > root.bottom) return null;
+  // Asks the page what is there, as measuring every block of a long notebook would be slow.
+  const inside = document.elementsFromPoint(root.left + root.width / 2, y).find((each) => view.dom.contains(each) && each !== view.dom);
+  if (!inside) return null;
+  let element: Element = inside;
+  while (element.parentElement !== view.dom) element = element.parentElement!;
+  if (element.matches("ul, ol")) {
+    const item = [...element.querySelectorAll("li")].findLast((each) => {
+      const box = each.getBoundingClientRect();
+      return box.top <= y && y <= box.bottom;
+    });
+    if (item) element = item;
+  }
+  const pos = view.posAtDOM(element.parentElement!, [...element.parentElement!.childNodes].indexOf(element as ChildNode));
+  return element instanceof HTMLElement && editor.state.doc.nodeAt(pos) ? { pos, element } : null;
+}
+
+/** Selects a block and gives it to a drag, for this notebook or another one. */
+export function carryBlock(editor: Editor, pos: number, data: DataTransfer, element: HTMLElement): void {
+  const { view } = editor;
+  const selection = NodeSelection.create(view.state.doc, pos);
+  view.dispatch(view.state.tr.setSelection(selection));
+  const slice = selection.content();
+  const { dom, text } = view.serializeForClipboard(slice);
+  data.clearData();
+  data.setData("text/html", dom.innerHTML);
+  data.setData("text/plain", text);
+  data.effectAllowed = "copyMove";
+  data.setDragImage(element, 0, 0);
+  view.dragging = { slice, move: true };
+}
+
+/** Swaps a block with the one before or after it. False at the end. */
+export function moveBlock(editor: Editor, pos: number, by: -1 | 1): boolean {
+  const { doc, tr } = editor.state;
+  const $pos = doc.resolve(pos);
+  const node = $pos.nodeAfter;
+  const other = by < 0 ? $pos.nodeBefore : $pos.parent.maybeChild($pos.index() + 1);
+  if (!node || !other) return false;
+  const to = by < 0 ? pos - other.nodeSize : pos + other.nodeSize;
+  tr.delete(pos, pos + node.nodeSize).insert(to, node);
+  editor.view.dispatch(tr.setSelection(Selection.near(tr.doc.resolve(to + 1))).scrollIntoView());
+  return true;
+}
+
+/** The drag of a block has ended, wherever it was dropped. */
+export function letGoOfBlock(editor: Editor): void {
+  if (!editor.isDestroyed) editor.view.dragging = null;
 }

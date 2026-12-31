@@ -113,6 +113,21 @@ export const SidebarRight = (p: IconProps) => (
   </Icon>
 );
 
+export const SidebarLeft = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="2" y="3" width="12" height="10" rx="1.5" />
+    <path d="M6 3v10" />
+  </Icon>
+);
+
+/** Two pages beside each other. */
+export const Columns = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="2" y="3" width="12" height="10" rx="1.5" />
+    <path d="M8 3v10" />
+  </Icon>
+);
+
 /** A page that leaves for a window of its own. */
 export const PopOut = (p: IconProps) => (
   <Icon {...p}>
@@ -218,6 +233,28 @@ export const Paperclip = (p: IconProps) => (
 export const Close = (p: IconProps) => (
   <Icon {...p}>
     <path d="M4 4l8 8M12 4l-8 8" />
+  </Icon>
+);
+
+export const ArrowUp = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M8 13V3.5M4 7.25 8 3.25l4 4" />
+  </Icon>
+);
+export const ArrowDown = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M8 3v9.5M4 8.75l4 4 4-4" />
+  </Icon>
+);
+export const CodeIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5" />
+  </Icon>
+);
+/** A line across the page. */
+export const LineIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M2 8h12" />
   </Icon>
 );
 
