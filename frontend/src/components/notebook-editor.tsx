@@ -24,7 +24,8 @@ import { listsFromWord } from "@/lib/notebook-paste";
 import { forgetPlace, keepPlace, readPlace, scrollPlace, scrollToPlace, type NotebookPlace } from "@/lib/notebook-place";
 import { citeCopiesAs, countWords, eachNode, notebookSchema, usedNotes, type FigureAttrs, type ImageAttrs } from "@/lib/notebook-schema";
 import { forgetWriting, lastSave, NotebookSaver, unsavedWriting, type SaveStatus } from "@/lib/notebook-saver";
-import { changeNotebook, folders as folderStore, libraryPapers, notebooks, outsideSources, refreshUses, setCurrentNotebook, usePins, useWorks } from "@/lib/notebook-store";
+import { rememberNotebook } from "@/lib/notebook-beside";
+import { changeNotebook, folders as folderStore, libraryPapers, notebooks, outsideSources, refreshUses, usePins, useWorks } from "@/lib/notebook-store";
 import { NO_TRAIL, goToUse, placeOfUse, receiveUses, trailAt } from "@/lib/notebook-trail";
 import { followWriting, showNotebook } from "@/lib/notebook-windows";
 import { notebookPassageHref } from "@/lib/passage-link";
@@ -109,7 +110,7 @@ export function NotebookEditor({ id, ...rest }: EditorProps) {
         const differs = !!draft && JSON.stringify(draft.content) !== JSON.stringify(saved);
         if (!differs) forgetWriting(id);
         const mine = differs && draft.revision === notebook.revision;
-        setCurrentNotebook(id);
+        rememberNotebook(id, { folderId: notebook.folder_id });
         setLoaded({ notebook, content: mine ? draft.content : saved, apart: differs && !mine ? draft.content : null, unsaved: mine });
       } catch (caught) {
         if (!stopped) setError((caught as Error).message);
@@ -193,8 +194,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
   const { id } = loaded.notebook;
   const showNotebookHere = (other: string) => {
     if (onNotebook) onNotebook(other);
-    else if (layout === "page") go(`/notebooks/${other}`);
-    else setCurrentNotebook(other);
+    else go(`/notebooks/${other}`);
   };
   const toNotebook = useRef(showNotebookHere);
   useEffect(() => {

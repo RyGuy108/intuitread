@@ -29,6 +29,7 @@ import { COLOR_NAMES, folders as folderStore, libraryPapers, tagNote, useFreshNo
 import { readPlace, keepPlace } from "@/lib/notebook-place";
 import { loadMeanings, type WordMeanings } from "@/lib/word-meanings";
 
+import { FolderHead } from "./folder-head";
 import { Close, FilterIcon, FolderIcon, PinIcon, Search } from "./icons";
 import { Markdown } from "./markdown";
 import { MathText } from "./math-text";
@@ -282,7 +283,7 @@ export function NotesPanel({
               const starts = inUse.length > 1 && (!index || folderOf(all[index - 1]) !== from);
               return (
                 <Fragment key={note.id}>
-                  {starts && <FolderHead path={folderPath(family, from)} notes={inFolder.get(from) ?? 0} />}
+                  {starts && <FolderHead path={folderPath(family, from)} count={inFolder.get(from) ?? 0} />}
                   {card(note, undefined, false)}
                 </Fragment>
               );
@@ -359,20 +360,6 @@ function Scope({
         <span>{own.name}</span>
       )}
     </div>
-  );
-}
-
-/** Starts the notes of one folder. The folders around it are named too, up to the outermost. */
-function FolderHead({ path, notes }: { path: Folder[]; notes: number }) {
-  const around = path.slice(1, -1);
-  const name = path.at(-1)?.name ?? "No folder";
-  return (
-    <h3 className="nbFolderHead" title={path.map((folder) => folder.name).join(" › ")}>
-      <FolderIcon />
-      {!!around.length && <span className="around">{around.map((folder) => folder.name).join(" › ")} ›</span>}
-      <span>{name}</span>
-      <span className="foldCount">{notes}</span>
-    </h3>
   );
 }
 

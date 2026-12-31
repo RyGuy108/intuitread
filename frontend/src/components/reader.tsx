@@ -36,7 +36,8 @@ import { citationContext, citedEntries, type CitedPlace } from "@/lib/cited-pass
 import { noteClip, sendClip, workOf, writeClip, type Clip } from "@/lib/notebook-clips";
 import { figureOf, shareOpenPaper } from "@/lib/notebook-figures";
 import type { Cut } from "@/lib/notebook-schema";
-import { notebooks, refreshNotes, setCurrentNotebook, startNotebook, useCurrentNotebook, useNotebookUses } from "@/lib/notebook-store";
+import { notebookNow, rememberNotebook, useNotebookBeside } from "@/lib/notebook-beside";
+import { notebooks, refreshNotes, useNotebookUses } from "@/lib/notebook-store";
 import { goToUse, usesOfNote } from "@/lib/notebook-trail";
 import { sendClipElsewhere, useNotebookElsewhere } from "@/lib/notebook-windows";
 import { changeAddress, notebookPassageHref, readPassageTarget } from "@/lib/passage-link";
@@ -89,6 +90,7 @@ import { MathText } from "./math-text";
 import type { Place } from "./notebook-nodes";
 import { NoteToolsProvider, type NoteTools } from "./note-tags";
 import { KeptObject, ObjectPreview } from "./object-preview";
+import { Dialog } from "./dialog";
 import { ReaderTabs } from "./reader-tabs";
 import { Menu } from "./menu";
 import { CreditMeter } from "./credits";
@@ -118,6 +120,7 @@ import { READER_TOUR, READER_TOUR_NARROW, Tour } from "./tour";
 // Not on screen when a paper opens, so the paper doesn't wait for their code.
 const PaperDetailsDialog = laterComponent(() => import("./paper-details").then((code) => code.PaperDetailsDialog));
 const ModelSettingsDialog = laterComponent(() => import("./model-settings").then((code) => code.ModelSettingsDialog));
+const NotebookChoice = laterComponent(() => import("./notebook-choice").then((code) => code.NotebookChoice));
 const NotebookPane = laterComponent(() => import("./notebook-pane").then((code) => code.NotebookPane));
 const FiguresView = laterComponent(() => import("./gallery-panel").then((code) => code.FiguresView));
 const ShortcutsDialog = laterComponent(() => import("./shortcuts-dialog").then((code) => code.ShortcutsDialog));
@@ -516,7 +519,7 @@ export function Reader({ paperId }: { paperId: string }) {
 
   const reportError = useCallback((caught: unknown) => setError((caught as Error).message), []);
 
-  const chosenNotebook = useCurrentNotebook(paper?.folder_id ?? null);
+  const chosenNotebook = useNotebookBeside(paperId, paper?.folder_id);
   // While none is open here, one in view in another window is where things go.
   const inOtherWindow = useNotebookElsewhere();
   const allNotebooks = notebooks.use();
@@ -535,19 +538,24 @@ export function Reader({ paperId }: { paperId: string }) {
   useEffect(() => {
     const wanted = arrival.notebook;
     if (!wanted) return;
-    setCurrentNotebook(wanted);
+    rememberNotebook(wanted, { paperId });
     // Deleted since this address was kept: the paper opens without it.
     void notebooks.refresh().then(() => {
       if (notebooks.now()?.some((each) => each.id === wanted)) return;
-      setCurrentNotebook(null);
       openNotebook(false);
     }, () => undefined);
-  }, [arrival, openNotebook]);
+  }, [arrival, paperId, openNotebook]);
+  // The one that is open is where this paper and its folder come back to.
+  const openId = notebookOpen && notebook?.id;
+  const inFolder = paper?.folder_id;
+  useEffect(() => {
+    if (openId && inFolder !== undefined) rememberNotebook(openId, { paperId, folderId: inFolder });
+  }, [openId, paperId, inFolder]);
   // The address says which notebook is open, so that it comes back with the page.
   const inAddress = notebookOpen ? (notebook?.id ?? arrival.notebook) : null;
   useEffect(() => changeAddress({ notebook: inAddress }), [inAddress]);
   const showNotebookBeside = (id: string) => {
-    setCurrentNotebook(id);
+    rememberNotebook(id, { paperId });
     openNotebook();
   };
   useEffect(() => (doc ? shareOpenPaper(paperId, doc.pdf) : undefined), [paperId, doc]);
@@ -562,27 +570,31 @@ export function Reader({ paperId }: { paperId: string }) {
   }, [highlights, notes]);
 
   const folderId = paper?.folder_id ?? null;
-  const ensureNotebook = useCallback(async (): Promise<string> => {
+  /** Waits for the reader to choose a notebook, or to close the question. */
+  const [choosing, setChoosing] = useState<{ done: (id: string | null) => void } | null>(null);
+  /** The notebook that things from this paper go to. The reader is asked once, and none is made for them. */
+  const whichNotebook = useCallback(async (): Promise<string | null> => {
     await (notebooks.now() ? undefined : notebooks.refresh());
-    return notebook?.id ?? notebooks.now()?.[0]?.id ?? (await startNotebook("", folderId)).id;
-  }, [notebook, folderId]);
-  /** Put something in the notebook, opening it beside the paper, or starting the first one. */
+    return notebook?.id ?? notebookNow(paperId, folderId)?.id ?? new Promise((done) => setChoosing({ done }));
+  }, [notebook, paperId, folderId]);
+  /** Put something in the notebook, opening it beside the paper. */
   const addToNotebook = useCallback(
     async (clip: Clip) => {
       try {
-        const id = await ensureNotebook();
+        const id = await whichNotebook();
+        if (!id) return;
         if (!notebookOpen && (await sendClipElsewhere(id, clip))) {
           setSent({ notebookId: id, title: notebooks.now()?.find((each) => each.id === id)?.title || "your notebook" });
           return;
         }
-        setCurrentNotebook(id);
+        rememberNotebook(id, { paperId });
         sendClip(clip);
         openNotebook();
       } catch (caught) {
         reportError(caught);
       }
     },
-    [ensureNotebook, notebookOpen, openNotebook, reportError],
+    [whichNotebook, notebookOpen, openNotebook, paperId, reportError],
   );
   const addObject = (object: PaperObject) => {
     setPreview(null);
@@ -597,7 +609,7 @@ export function Reader({ paperId }: { paperId: string }) {
       notebookId: notebook?.id ?? null,
       notebookTitle: notebook?.title ?? "",
       onError: reportError,
-      onStart: ensureNotebook,
+      onChoose: whichNotebook,
       onTags: ({ id, kind }, tags) => {
         if (kind === "margin") setNotes((all) => all.map((note) => (note.id === id ? { ...note, tags } : note)));
         else setHighlights((all) => all.map((each) => (each.id === id ? { ...each, tags } : each)));
@@ -607,7 +619,7 @@ export function Reader({ paperId }: { paperId: string }) {
         return found ? usesOfNote(uses, { id, page: found.page_number, quote: "quote" in found ? found.quote : "" }) : [];
       },
       onUse: (use) => {
-        setCurrentNotebook(use.notebook_id);
+        rememberNotebook(use.notebook_id, { paperId });
         openNotebook();
         goToUse({ notebookId: use.notebook_id, paperId, use });
       },
@@ -618,7 +630,7 @@ export function Reader({ paperId }: { paperId: string }) {
         void addToNotebook(noteClip({ quote: "", color: null, ...found, paper_id: paperId, kind, text } as unknown as ReaderNote, workOf(paper)));
       },
     }),
-    [notebook, highlights, notes, paper, paperId, uses, openNotebook, addToNotebook, ensureNotebook, reportError],
+    [notebook, highlights, notes, paper, paperId, uses, openNotebook, addToNotebook, whichNotebook, reportError],
   );
   /** The selected words with their place in the paper, for a drag, a copy or the notebook. */
   const passageOf = (segments: PageSegment[], text: string): Clip => ({
@@ -1478,7 +1490,7 @@ export function Reader({ paperId }: { paperId: string }) {
 
   // With less room, more of what can be done with a selection goes into the menu at the end of its bar.
   const roomy = !!selection && window.innerWidth >= 560;
-  const notebookHint = `Put it in ${notebook?.title || "your notebook"} with a link to this sentence`;
+  const notebookHint = `Put it in ${notebook ? notebook.title || "your untitled notebook" : "a notebook"} with a link to this sentence`;
   const selectionLocator =
     selection &&
     pageLocator(
@@ -1488,7 +1500,7 @@ export function Reader({ paperId }: { paperId: string }) {
 
   return (
     <div className="reader">
-      {!alone && <ReaderTabs paperId={paperId} title={paper.title} beside={inAddress} onBeside={showNotebookBeside} onError={reportError} />}
+      {!alone && <ReaderTabs paperId={paperId} folderId={paper.folder_id} title={paper.title} beside={inAddress} onBeside={showNotebookBeside} onError={reportError} />}
       <div className="readerBar">
         <Link href={arrival.back} className="iconButton" aria-label={backLabel} title={backLabel} onNavigate={pauseDrawing}>
           {alone ? <Stack /> : <ChevronLeft />}
@@ -2054,6 +2066,28 @@ export function Reader({ paperId }: { paperId: string }) {
         </FoldsProvider>
       </div>
       </NoteToolsProvider>
+
+      {choosing && (
+        <Dialog
+          title="Choose a notebook"
+          className="tabSwitcher"
+          onClose={() => {
+            choosing.done(null);
+            setChoosing(null);
+          }}
+        >
+          <p className="hint">What you add or pin from this paper goes there.</p>
+          <NotebookChoice
+            folderId={folderId}
+            onChoose={(id) => {
+              rememberNotebook(id, { paperId, folderId });
+              choosing.done(id);
+              setChoosing(null);
+            }}
+            onError={reportError}
+          />
+        </Dialog>
+      )}
 
       {sent && (
         <div className="sentAway" role="status">

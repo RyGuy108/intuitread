@@ -64,6 +64,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.openTab > button > .tabPlace {
+  /* Tells it from the other of its name, so the name gives way first */
+  flex: none;
+  max-width: 50%;
+  color: var(--fg-faint);
+  font-size: 12px;
+}
 .openTab.inUse > button > svg {
   color: var(--accent-text);
 }
@@ -127,17 +134,16 @@
   padding-left: 8px;
   background: var(--bg-sidebar);
 }
-.nbExplorer h2,
-.nbExplorer h3 {
+.nbExplorer h2 {
   margin: 0;
   font-size: 13px;
   font-weight: 600;
 }
-.nbExplorer h3 {
+.nbExplorer .nbFolderHead {
   padding: 14px 8px 4px;
-  color: var(--fg-muted);
-  font-size: 12px;
-  overflow-wrap: anywhere;
+}
+.nbExplorerAll {
+  margin: 14px 8px 0;
 }
 .nbExplorer ul {
   margin: 0;
@@ -208,41 +214,93 @@
   width: min(560px, 100%);
   margin-top: 8vh;
 }
-.tabSwitcher input {
+/* What can be opened, folder by folder */
+.openList {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.openList > input {
+  flex: none;
   width: 100%;
 }
-.tabSwitcher ul {
+.openList ul {
   max-height: 46vh;
   margin: 8px 0 0;
   padding: 0;
   overflow: auto;
   list-style: none;
 }
-.tabSwitcher li {
+.openList [role="option"] {
   display: flex;
   align-items: baseline;
-  gap: 12px;
+  gap: 10px;
   padding: 7px 10px;
   border-radius: var(--radius);
+  color: var(--fg);
   font-size: 13.5px;
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.tabSwitcher li > svg {
+.openList [role="option"] > svg {
   flex: none;
   align-self: center;
   width: 14px;
+  height: 14px;
   color: var(--fg-faint);
 }
-.tabSwitcher li > span + span {
+.openList .openListAbout {
   flex: none;
   max-width: 45%;
   margin-left: auto;
-  color: var(--fg-faint);
+  color: var(--fg-muted);
   font-size: 12px;
 }
-.tabSwitcher li[aria-selected="true"] {
+.openList [aria-selected="true"] {
   background: var(--bg-active);
+}
+.openList .openListMore {
+  color: var(--fg-muted);
+}
+.openListNone {
+  padding: 10px;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+.openList .nbFolderHead,
+.openListPart,
+.nbExplorer .nbFolderHead {
+  position: static;
+  margin: 0;
+  padding: 12px 10px 4px;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+.openList li:first-child > h3 {
+  padding-top: 6px;
+}
+/* Which notebook goes beside the paper */
+.nbChoice h3:not(.nbFolderHead, .openListPart) {
+  margin: 20px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.tabSwitcher .hint + .nbChoice {
+  margin-top: 14px;
+}
+.nbChoice > .hint {
+  margin: 6px 0 0;
+}
+.nbPane .nbChoice .openList ul {
+  max-height: none;
+}
+/* In the pane nothing is chosen until the list is used */
+.nbPane .openList:not(:focus-within) [aria-selected="true"]:not(:hover) {
+  background: none;
 }
 .tabSwitcher .hint {
   margin: 10px 0 0;
@@ -383,7 +441,9 @@
   white-space: normal;
 }
 .nbPane > .emptyPanel {
-  padding: 8px 24px;
+  min-height: 0;
+  padding: 8px 24px 24px;
+  overflow: auto;
 }
 .nbError,
 .nbChanged {
@@ -1454,7 +1514,9 @@
   text-overflow: ellipsis;
 }
 .nbFolderHead > .around {
-  flex: 0 4 auto;
+  /* Gives way long before the name of the folder itself */
+  flex: 0 1000 auto;
+  min-width: 0;
   color: var(--fg-muted);
   font-weight: 400;
 }

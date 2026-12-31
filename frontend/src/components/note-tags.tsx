@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 
 import type { NotebookUse, ReaderNote } from "@/lib/api";
 import { countTags, sameTag } from "@/lib/notebook-notes";
-import { readerNotes, tagNote, usePins } from "@/lib/notebook-store";
+import { pinNote, readerNotes, tagNote, usePins } from "@/lib/notebook-store";
 
 import { Check, Close, PinIcon, Plus, TagIcon } from "./icons";
 
@@ -101,8 +101,8 @@ export interface NoteTools {
   /** Called after tags change, for the page's own copy of the note. */
   onTags: (note: { id: string; kind: ReaderNote["kind"] }, tags: string[]) => void;
   onError: (caught: unknown) => void;
-  /** Start a notebook, for the first note that is pinned. */
-  onStart: () => Promise<string>;
+  /** Asks which notebook, for the first note that is pinned. Null when none was chosen. */
+  onChoose: () => Promise<string | null>;
   /** Put the note in the notebook. */
   onAdd: (note: { id: string; kind: ReaderNote["kind"] }) => void;
   /** Where in the notebooks the note is used. */
@@ -128,16 +128,15 @@ function Tools({ id, kind, tags, tools }: { id: string; kind: ReaderNote["kind"]
     if (tools.notebookId) return pins.toggle(id).catch(tools.onError);
     setAsking(true);
     try {
-      const { client } = await import("@/lib/api");
-      const made = await tools.onStart();
-      await client.setPinned(made, id, true);
+      const chosen = await tools.onChoose();
+      if (chosen) await pinNote(chosen, id, true);
     } catch (caught) {
       tools.onError(caught);
     } finally {
       setAsking(false);
     }
   }
-  const name = tools.notebookTitle || "your notebook";
+  const name = !tools.notebookId ? "a notebook" : tools.notebookTitle || "your untitled notebook";
   return (
     <div className="noteTools" onClick={(event) => event.stopPropagation()} onMouseUp={(event) => event.stopPropagation()}>
       <TagEditor

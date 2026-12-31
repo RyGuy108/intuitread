@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 
 import { client, type NotebookSummary } from "@/lib/api";
 import { folderPath } from "@/lib/folder-path";
-import { changeNotebook, folders as folderStore, notebooks, setCurrentNotebook, startNotebook } from "@/lib/notebook-store";
+import { changeNotebook, folders as folderStore, notebooks, startNotebook } from "@/lib/notebook-store";
 import { useOnReturn } from "@/lib/use-on-return";
 
 import { BLOCKED, canOpenWindows, openNotebookWindow } from "@/lib/windows";
@@ -102,7 +102,7 @@ export function NotebooksHome() {
                   }}
                 />
               ) : (
-                <Link href={`/notebooks/${each.id}`} onClick={() => setCurrentNotebook(each.id)}>
+                <Link href={`/notebooks/${each.id}`}>
                   {each.title || "Untitled notebook"}
                 </Link>
               )}
