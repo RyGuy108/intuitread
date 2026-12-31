@@ -655,7 +655,7 @@ export function Library() {
   useLayoutEffect(() => {
     rowActions.current = {
       toggle: selection.toggle,
-      drag: (event, id) => startPaperDrag(event, selection.ids.has(id) ? [...selection.ids] : [id]),
+      drag: (event, id) => startPaperDrag(event, selection.ids.has(id) ? [...selection.ids] : [id], papers),
       move: (id, folderId) =>
         void run("Moving…", () => client.updatePaper(id, folderId ? { folder_id: folderId } : { move_to_root: true })),
       moveToNew: (id) => newFolder(null, [id]),
@@ -719,6 +719,7 @@ export function Library() {
           <NavButton
             active={view.kind === "unfiled"}
             onClick={() => go({ kind: "unfiled" })}
+            onDropPapers={(ids) => void movePapers(ids, null)}
             icon={<Tray />}
             label="Unfiled"
             count={known ? papers.filter((p) => !p.folder_id).length : undefined}
@@ -1661,6 +1662,7 @@ export function Library() {
 function NavButton({
   active,
   onClick,
+  onDropPapers,
   icon,
   label,
   hint,
@@ -1669,6 +1671,7 @@ function NavButton({
 }: {
   active: boolean;
   onClick: () => void;
+  onDropPapers?: (ids: string[]) => void;
   icon: React.ReactNode;
   label: string;
   /** A second line saying what it is for. */
@@ -1677,9 +1680,10 @@ function NavButton({
   /** The first-time guide points at it by this name. */
   tour?: string;
 }) {
+  const drop = usePaperDrop(onDropPapers);
   return (
     <li data-tour={tour}>
-      <button className={`${active ? "active" : ""} ${hint ? "hinted" : ""}`} aria-current={active ? "page" : undefined} onClick={onClick}>
+      <button className={`${active ? "active" : ""} ${hint ? "hinted" : ""} ${drop.over ? "dropTarget" : ""}`} aria-current={active ? "page" : undefined} onClick={onClick} {...drop.handlers}>
         {icon}
         <span className="navLabel">
           {label}
@@ -1707,15 +1711,36 @@ const PAPER_DRAG = "text/x-paper";
 const NEW_FOLDER = "new";
 
 /** Dragging several papers shows how many are being carried, not just the row under the pointer. */
-function startPaperDrag(event: React.DragEvent, ids: string[]) {
+function startPaperDrag(event: React.DragEvent, ids: string[], papers: PaperSummary[]) {
   event.dataTransfer.setData(PAPER_DRAG, ids.join("\n"));
-  if (ids.length < 2) return;
+  // A whole row would cover the folders that it is dragged to.
   const label = document.createElement("div");
   label.className = "dragCount";
-  label.textContent = paperCount(ids.length);
+  label.textContent = ids.length > 1 ? paperCount(ids.length) : (papers.find(({ id }) => id === ids[0])?.title ?? paperCount(1));
   document.body.append(label);
   event.dataTransfer.setDragImage(label, -10, -10);
   setTimeout(() => label.remove(), 0);
+}
+
+/** Papers dropped on a folder, which stands out while they are over it. */
+function usePaperDrop(onDrop?: (ids: string[]) => void) {
+  const [over, setOver] = useState(false);
+  const handlers = onDrop && {
+    onDragOver: (event: React.DragEvent) => {
+      if (!event.dataTransfer.types.includes(PAPER_DRAG)) return;
+      event.preventDefault();
+      setOver(true);
+    },
+    onDragLeave: () => setOver(false),
+    onDrop: (event: React.DragEvent) => {
+      const ids = event.dataTransfer.getData(PAPER_DRAG).split("\n").filter(Boolean);
+      setOver(false);
+      if (!ids.length) return;
+      event.preventDefault(); // Firefox would follow the title's link
+      onDrop(ids);
+    },
+  };
+  return { over, handlers };
 }
 
 /** What can be done to one paper from its row. */
@@ -1757,12 +1782,11 @@ const PaperRow = memo(function PaperRow({
 }) {
   const [mode, setMode] = useState<"move" | "why" | "delete" | null>(null);
   return (
-    // A selected row can be dragged from anywhere. Otherwise only its title drags, and the rest of
-    // the row starts a selection.
+    // Dragged from anywhere, but not while something is being written in it.
     <tr
       data-paper-id={paper.id}
       className={selected ? "selected" : ""}
-      draggable={selected}
+      draggable={mode === null}
       onDragStart={(event) => actions.current?.drag(event, paper.id)}
     >
       <td className="selectCol">
@@ -1874,68 +1898,46 @@ const PaperRow = memo(function PaperRow({
   );
 });
 
-function FolderTree({
-  folders,
-  parentId,
-  selected,
-  onSelect,
-  onNewSubfolder,
-  onDropPapers,
-}: {
+interface FolderTreeProps {
   folders: Folder[];
-  parentId: string | null;
   selected: string | null;
   onSelect: (id: string) => void;
   onNewSubfolder: (id: string) => void;
   onDropPapers: (paperIds: string[], folderId: string) => void;
-}) {
-  const children = folders.filter((f) => f.parent_id === parentId).sort((a, b) => a.name.localeCompare(b.name));
-  const [over, setOver] = useState<string | null>(null);
+}
+
+function FolderTree({ parentId, ...tree }: FolderTreeProps & { parentId: string | null }) {
+  const children = tree.folders.filter((f) => f.parent_id === parentId).sort((a, b) => a.name.localeCompare(b.name));
   if (!children.length) return null;
   return (
     <ul className="navList folderTree">
       {children.map((folder) => (
-        <li key={folder.id} className="folderRow">
-          <button
-            className={`${selected === folder.id ? "active" : ""} ${over === folder.id ? "dropTarget" : ""}`}
-            aria-current={selected === folder.id ? "page" : undefined}
-            title={selected === folder.id ? "Click again to close this folder" : undefined}
-            onClick={() => onSelect(folder.id)}
-            onDragOver={(event) => {
-              if (event.dataTransfer.types.includes(PAPER_DRAG)) {
-                event.preventDefault();
-                setOver(folder.id);
-              }
-            }}
-            onDragLeave={() => setOver(null)}
-            onDrop={(event) => {
-              const ids = event.dataTransfer.getData(PAPER_DRAG).split("\n").filter(Boolean);
-              setOver(null);
-              if (ids.length) onDropPapers(ids, folder.id);
-            }}
-          >
-            <FolderIcon />
-            <span className="navLabel">{folder.name}</span>
-          </button>
-          <button
-            className="iconButton small rowAdd"
-            aria-label={`New folder inside ${folder.name}`}
-            title="New folder inside"
-            onClick={() => onNewSubfolder(folder.id)}
-          >
-            <Plus />
-          </button>
-          <FolderTree
-            folders={folders}
-            parentId={folder.id}
-            selected={selected}
-            onSelect={onSelect}
-            onNewSubfolder={onNewSubfolder}
-            onDropPapers={onDropPapers}
-          />
-        </li>
+        <FolderBranch key={folder.id} folder={folder} {...tree} />
       ))}
     </ul>
+  );
+}
+
+function FolderBranch({ folder, ...tree }: FolderTreeProps & { folder: Folder }) {
+  const open = tree.selected === folder.id;
+  const drop = usePaperDrop((ids) => tree.onDropPapers(ids, folder.id));
+  return (
+    <li className="folderRow">
+      <button
+        className={`${open ? "active" : ""} ${drop.over ? "dropTarget" : ""}`}
+        aria-current={open ? "page" : undefined}
+        title={open ? "Click again to close this folder" : undefined}
+        onClick={() => tree.onSelect(folder.id)}
+        {...drop.handlers}
+      >
+        <FolderIcon />
+        <span className="navLabel">{folder.name}</span>
+      </button>
+      <button className="iconButton small rowAdd" aria-label={`New folder inside ${folder.name}`} title="New folder inside" onClick={() => tree.onNewSubfolder(folder.id)}>
+        <Plus />
+      </button>
+      <FolderTree parentId={folder.id} {...tree} />
+    </li>
   );
 }
 
