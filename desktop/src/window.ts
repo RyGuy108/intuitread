@@ -1,3 +1,6 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
 import { app, BrowserWindow, clipboard, dialog, Menu, screen, session, shell, type MenuItemConstructorOptions, type WebContents } from "electron";
 
 import { recall, remember, type Place } from "./files";
@@ -38,6 +41,32 @@ const CLOSE_AS_THE_BUTTON_DOES = `window.close = () => void window.open("about:b
 const MENU = "app-menu";
 function showMenu(window: BrowserWindow, at?: { x: number; y: number }): void {
   if (!window.isDestroyed()) Menu.getApplicationMenu()?.popup({ window, ...at });
+}
+
+/** A page has laid out what is to be a PDF in a frame of its own (frontend/src/lib/print.ts). */
+const PDF = "save-pdf-now";
+const PDF_FRAME = "save-pdf";
+const LETTER = ["US", "CA", "MX", "PH", "CO", "CL", "VE"];
+async function savePdf(window: BrowserWindow): Promise<void> {
+  const frame = window.webContents.mainFrame.frames.findLast((each) => each.name === PDF_FRAME);
+  if (!frame) return;
+  try {
+    const title = String(await frame.executeJavaScript("document.title"));
+    const data = await frame.printToPDF({
+      pageSize: LETTER.includes(app.getLocaleCountryCode()) ? "Letter" : "A4",
+      preferCSSPageSize: true,
+      printBackground: true,
+      generateTaggedPDF: true,
+      generateDocumentOutline: true,
+    });
+    const name = title.replace(/[^\p{L}\p{N} _-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 120) || "Notebook";
+    const { filePath } = await dialog.showSaveDialog(window, { defaultPath: join(app.getPath("downloads"), `${name}.pdf`), filters: [{ name: "PDF", extensions: ["pdf"] }] });
+    if (filePath) await writeFile(filePath, data);
+  } catch (error) {
+    void ask({ type: "error", message: "The PDF could not be saved", detail: (error as Error).message });
+  } finally {
+    if (!frame.isDestroyed()) void frame.executeJavaScript('window.dispatchEvent(new Event("afterprint"))').catch(() => {});
+  }
 }
 
 /** As high as the bar at the top of the pages, which takes the place of a title bar. */
@@ -239,6 +268,10 @@ function makeWindow(front: Front, path: string, place: Partial<Electron.Rectangl
     if (frameName === MENU) {
       const { x, y } = sizeIn(features)!;
       setImmediate(() => showMenu(window, x !== undefined && y !== undefined ? { x, y } : undefined));
+      return { action: "deny" };
+    }
+    if (frameName === PDF) {
+      void savePdf(window);
       return { action: "deny" };
     }
     if (ours(front, url)) {

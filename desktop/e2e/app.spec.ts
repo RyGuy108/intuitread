@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { get } from "node:http";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -272,6 +272,53 @@ test("a notebook is written in its own window, beside a paper", async () => {
   await expect.poll(alone).toBeTruthy();
   const again = alone()!.getByRole("textbox", { name: "Notebook", exact: true });
   for (const words of ["What long inputs cost.", "reduces memory use", "Written last."]) await expect(again).toContainText(words);
+});
+
+test("a notebook is saved in every format, and kept up to date in Obsidian", async () => {
+  test.setTimeout(120_000);
+  await desk.open([desk.file("paper.pdf", PAPER)]);
+  await desk.page.waitForURL(/\/papers\/[0-9a-f]{32}$/);
+  await skipTour();
+  await desk.page.evaluate(() => (window.location.href = "/?view=notebooks"));
+  await desk.page.getByRole("button", { name: "New notebook" }).click();
+  const writing = desk.page.getByRole("textbox", { name: "Notebook", exact: true });
+  await writing.click();
+  await desk.page.keyboard.type("What long inputs cost.");
+  await desk.page.getByPlaceholder("Untitled notebook").fill("Zoë: a review");
+
+  // Saved without the system's window, which a test can't answer.
+  const saved = join(desk.folder, "saved");
+  mkdirSync(saved);
+  await desk.app.evaluate(({ dialog, session }, folder) => {
+    session.defaultSession.on("will-download", (_, item) => item.setSavePath(`${folder}/${item.getFilename()}`));
+    dialog.showSaveDialog = ((...args: unknown[]) => {
+      const { defaultPath } = args.at(-1) as { defaultPath: string };
+      return Promise.resolve({ canceled: false, filePath: `${folder}/${defaultPath.split(/[\\/]/).pop()}` });
+    }) as typeof dialog.showSaveDialog;
+  }, saved);
+  for (const [format, file, start] of [
+    ["Word", "Zoë a review.docx", "PK"],
+    ["LaTeX", "Zoë a review.zip", "PK"],
+    ["Markdown", "Zoë a review.md", "# Zoë"],
+    ["PDF", "Zoë a review.pdf", "%PDF"],
+  ] as const) {
+    await desk.page.getByRole("button", { name: "Export this notebook" }).click();
+    await desk.page.getByRole("menuitem", { name: new RegExp(`^${format}`) }).click();
+    await expect.poll(() => (existsSync(join(saved, file)) ? readFileSync(join(saved, file), "utf8").slice(0, start.length) : readdirSync(saved)), format).toBe(start);
+  }
+  // The frame that was laid out for the PDF is gone again.
+  await expect(desk.page.locator('iframe[name="save-pdf"]')).toHaveCount(0);
+  await expect(desk.page).toHaveTitle("Zoë: a review - IntuitRead");
+
+  const vault = join(desk.folder, "My vault");
+  mkdirSync(join(vault, ".obsidian"), { recursive: true });
+  await desk.page.evaluate(() => (window.location.href = "/?fresh=1"));
+  await desk.page.getByRole("button", { name: "Skip" }).click();
+  await desk.page.getByRole("button", { name: "Obsidian and Notion" }).click();
+  await desk.page.getByRole("textbox", { name: "Folder of the vault" }).fill(vault);
+  await desk.page.getByRole("region", { name: "Obsidian" }).getByRole("button", { name: "Connect", exact: true }).last().click();
+  const notes = () => (existsSync(join(vault, "IntuitRead")) ? (readdirSync(join(vault, "IntuitRead"), { recursive: true }) as string[]).filter((each) => each.endsWith(".md")) : []);
+  await expect.poll(() => notes().map((each) => readFileSync(join(vault, "IntuitRead", each), "utf8")).join("\n")).toContain("What long inputs cost.");
 });
 
 test("the page's own bar is the top of the window, and nothing lies under the window's buttons", async () => {

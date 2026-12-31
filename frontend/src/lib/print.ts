@@ -1,6 +1,7 @@
 import katex from "katex";
 
 import { escapeHtml } from "./copy";
+import { inDesktopApp } from "./windows";
 
 /** Pages for printing or a PDF: the writing alone, in black on white, whatever the app looks like. */
 const PRINTED = `
@@ -50,11 +51,15 @@ function sharedRules(): string {
 
 export const printedMath = (latex: string, display: boolean) => katex.renderToString(latex, { displayMode: display, throwOnError: false, strict: false });
 
-/** Opens the browser's print window for a page of its own, where it can be saved as a PDF. */
+/**
+ * Opens the browser's print window for a page of its own, where it can be saved as a PDF. The desktop
+ * app makes the PDF itself, and asks where to put it.
+ */
 export async function printDocument(title: string, body: string): Promise<void> {
   const frame = document.createElement("iframe");
   frame.setAttribute("aria-hidden", "true");
   frame.tabIndex = -1;
+  frame.name = "save-pdf"; // by which the desktop app and use-window-title.ts find it
   // Out of sight but laid out: a frame that isn't displayed prints an empty page.
   frame.style.cssText = "position:fixed;left:-10000px;top:0;width:794px;height:1123px;border:0;visibility:hidden";
   document.body.append(frame);
@@ -77,6 +82,8 @@ export async function printDocument(title: string, body: string): Promise<void> 
   };
   page.addEventListener("afterprint", end);
   document.title = title;
+  // The app says "afterprint" too, once the PDF is saved or that was called off.
+  if (inDesktopApp()) return void window.open("about:blank", "save-pdf-now");
   page.focus();
   page.print();
   // Safari goes on at once, and may never say when it is done.

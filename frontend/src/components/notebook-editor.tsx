@@ -30,7 +30,7 @@ import { notebookPassageHref } from "@/lib/passage-link";
 import { folderQuestion } from "@/lib/research-topic";
 import { copyLater } from "@/lib/copy";
 import { fileName, pictureBytes, saveBlob, saveFile, zipOf } from "@/lib/save-file";
-import { isAlone, leaveTo } from "@/lib/windows";
+import { inDesktopApp, isAlone, leaveTo } from "@/lib/windows";
 import { useFormatter, StyleSelect } from "./cite-tools";
 import { Dialog } from "./dialog";
 import { ChevronDown, Copy, DocIcon, Download, FindIcon, FolderIcon, More, OutlineIcon, QuoteIcon, Search, SidebarRight, Trash } from "./icons";
@@ -725,7 +725,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, tools, end, away = false
     { label: "Word", hint: "A .docx, for Word or Google Docs", onSelect: () => void downloadWord() },
     { label: "LaTeX", hint: "A .zip with the text, references and figures, for Overleaf", onSelect: () => void downloadLatex() },
     { label: "Markdown", hint: "For Obsidian or Notion", onSelect: () => void downloadMarkdown() },
-    { label: "PDF", hint: "Opens the print window: choose Save as PDF", onSelect: () => void printPdf() },
+    { label: "PDF", hint: inDesktopApp() ? "To print or send" : "Opens the print window: choose Save as PDF", onSelect: () => void printPdf() },
     "divider",
     { label: "Copy all", hint: "With citations and figures, to paste into Google Docs or Word", icon: <Copy />, onSelect: () => void copyAs("rich", false) },
     {
