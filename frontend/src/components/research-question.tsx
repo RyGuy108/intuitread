@@ -66,7 +66,8 @@ export function QuestionToggle({ now }: { now: QuestionNow }) {
   if (now.question) {
     return (
       <button type="button" className="questionToggle" aria-expanded={now.open} onClick={() => now.setOpen(!now.open)}>
-        Research question <ChevronDown />
+        <span>Research question</span>
+        <ChevronDown />
       </button>
     );
   }
@@ -75,7 +76,7 @@ export function QuestionToggle({ now }: { now: QuestionNow }) {
   return (
     <>
       <button type="button" className="questionToggle" onClick={() => setEditing(true)}>
-        Add research question
+        <span>Add research question</span>
       </button>
       {editing && <FolderTopicDialog folder={now.folder} folders={now.folders} onClose={() => setEditing(false)} />}
     </>

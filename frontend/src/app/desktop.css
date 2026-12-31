@@ -87,6 +87,9 @@ html[data-app] .listChatHead {
 }
 
 /* Room for the buttons at the left. */
+html[data-app] .reader {
+  --bar-edge: 10px;
+}
 html[data-app] :is(.readerBar, .nbPage .nbBar, .nbPage > .tabRow, .reader > .tabRow) {
   padding-left: calc(10px + var(--app-left));
 }

@@ -4,6 +4,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useEffect, useRef, useState } from "react";
 
 import type { PageSize } from "@/lib/pdf";
+import { withKey } from "@/lib/shortcuts";
 import type { OutlineEntry } from "@/lib/structure";
 
 import { ChevronLeft, ChevronRight, ListIcon } from "./icons";
@@ -35,7 +36,7 @@ export function ContentsPanel(props: ContentsPanelProps) {
           onClick={props.onToggle}
           aria-expanded={false}
           aria-controls="contents-panel"
-          title="Show outline and pages"
+          title={withKey("Show outline and pages", "outline")}
         >
           <ListIcon />
           <span>Outline &amp; pages</span>
@@ -65,7 +66,7 @@ export function ContentsPanel(props: ContentsPanelProps) {
           onClick={props.onToggle}
           aria-expanded
           aria-label="Hide outline and pages"
-          title="Hide outline and pages"
+          title={withKey("Hide outline and pages", "outline")}
         >
           <ChevronLeft />
         </button>

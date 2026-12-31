@@ -281,7 +281,14 @@ export const HelpIcon = (p: IconProps) => (
   </Icon>
 );
 
-/** A speech bubble: telling the makers something. */
+export const KeyboardIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="1.5" y="4" width="13" height="8.5" rx="1.5" />
+    <path d="M4.25 6.75h.01M6.75 6.75h.01M9.25 6.75h.01M11.75 6.75h.01M5.5 9.75h5" />
+  </Icon>
+);
+
+/** A speech bubble: asking, or telling the makers something. */
 export const FeedbackIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M3.75 3h8.5c.7 0 1.25.55 1.25 1.25v5.5c0 .7-.55 1.25-1.25 1.25H8l-3 2.5V11H3.75c-.7 0-1.25-.55-1.25-1.25v-5.5C2.5 3.55 3.05 3 3.75 3Z" />

@@ -181,6 +181,8 @@ export interface Spot extends PagePlace {
   /** Whether the panel lay over the paper, as it does in a narrow window. */
   narrow: boolean;
   panelOpen: boolean;
+  /** Whether the strip that stands for the closed panel was taken away too. */
+  panelHidden: boolean;
   tab: string;
   askMode: string;
   contentsOpen: boolean;
@@ -202,6 +204,7 @@ export function readSpot(paperId: string): Spot | null {
     scale: spot.scale!,
     narrow: !!spot.narrow,
     panelOpen: !!spot.panelOpen,
+    panelHidden: !!spot.panelHidden,
     tab: String(spot.tab),
     askMode: String(spot.askMode),
     contentsOpen: !!spot.contentsOpen,
