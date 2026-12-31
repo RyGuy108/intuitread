@@ -1,4 +1,4 @@
-import { entryType, type CitablePaper } from "./citation";
+import { entryType, workAddress, type CitablePaper } from "./citation";
 
 /** A spreadsheet runs a cell that starts with = + - or @ as a formula; a quote stops it. */
 function cell(value: string | number | null | undefined): string {
@@ -22,7 +22,7 @@ export function referencesCsv(papers: CitablePaper[]): string {
     entryType(paper),
     paper.doi,
     paper.arxiv_id,
-    paper.doi ? `https://doi.org/${paper.doi}` : (paper.published_url ?? (paper.arxiv_id ? `https://arxiv.org/abs/${paper.arxiv_id}` : paper.source_url)),
+    workAddress(paper),
   ]);
   const head = ["Key", "Title", "Authors", "Year", "Journal or proceedings", "Volume", "Issue", "Pages", "Publisher", "Type", "DOI", "arXiv ID", "Link"];
   // The mark at the start makes Excel read accents rightly.

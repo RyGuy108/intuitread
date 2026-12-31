@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { READING_STATUS, type Folder, type ReadingStatus } from "@/lib/api";
 import { combine, edgeScroll, rangeOf, rowsBetween, type CombineMode } from "@/lib/multi-select";
-import { ChevronDown, Close, FolderIcon, Plus } from "./icons";
+import { ChevronDown, Close, Download, FolderIcon, Plus, QuoteIcon } from "./icons";
 import { Menu } from "./menu";
 
 /** Mouse travel, in pixels, before a press counts as a drag rather than a click. */
@@ -255,6 +255,7 @@ export function SelectionBar({
   onMoveToNew,
   onShare,
   onCite,
+  onExportNotes,
   onStatus,
   onDelete,
 }: {
@@ -268,6 +269,8 @@ export function SelectionBar({
   onShare?: () => void;
   /** Show the selection as a reference list. */
   onCite: () => void;
+  /** Save the notes on the selection as files. */
+  onExportNotes: () => void;
   onStatus: (status: ReadingStatus) => void;
   onDelete: () => void;
 }) {
@@ -327,9 +330,20 @@ export function SelectionBar({
               onSelect: () => onStatus(status),
             }))}
           />
-          <button className="button small" onClick={onCite}>
-            Cite
-          </button>
+          <Menu
+            label="Export selected papers"
+            buttonClassName="button small"
+            disabled={disabled}
+            button={
+              <>
+                Export <ChevronDown />
+              </>
+            }
+            items={[
+              { label: "Reference list", hint: "In any style, or as BibTeX, RIS or CSV", icon: <QuoteIcon />, onSelect: onCite },
+              { label: "Notes as Markdown", hint: count === 1 ? "Highlights, margin notes and your summary" : "A .zip with a file for each paper", icon: <Download />, onSelect: onExportNotes },
+            ]}
+          />
           {onShare && (
             <button className="button small" disabled={disabled} onClick={onShare}>
               Share with team
