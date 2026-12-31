@@ -2340,16 +2340,19 @@ body.resizing {
 }
 
 @media (max-width: 1180px) {
-  .sidePanel {
-    max-width: 330px;
-  }
-  .marginColumn {
-    width: 170px;
-  }
-  .toolbarLabel,
-  .modeSwitch button span {
+  .toolbarLabel {
     display: none;
   }
+}
+/* With less room for a paper, which can have a part of the window. `useRoom` sets these classes. */
+:where(.upTo1180) .sidePanel {
+  max-width: 330px;
+}
+:where(.upTo1180) .marginColumn {
+  width: 170px;
+}
+:where(.upTo1180) .modeSwitch button span {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2390,39 +2393,39 @@ body.resizing {
 }
 
 /* Below tablet width the side panel slides over the paper instead of squeezing it. */
+:where(.upTo960) .readerBody {
+  position: relative;
+}
+:where(.upTo960) .sidePanel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  width: min(380px, 100%);
+  max-width: none;
+  box-shadow: var(--shadow-float);
+}
+:where(.upTo960) .sidePanel.dock-left {
+  right: auto;
+  left: 0;
+}
+:where(.upTo960) .resizeHandle,
+:where(.upTo960) .dockPreview {
+  display: none;
+}
+:where(.upTo960) .contentsPanel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 25;
+  box-shadow: var(--shadow-float);
+}
+:where(.upTo960) .pageCounter span {
+  display: none;
+}
 @media (max-width: 960px) {
-  .readerBody {
-    position: relative;
-  }
-  .sidePanel {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 30;
-    width: min(380px, 100%);
-    max-width: none;
-    box-shadow: var(--shadow-float);
-  }
-  .sidePanel.dock-left {
-    right: auto;
-    left: 0;
-  }
-  .resizeHandle,
-  .dockPreview {
-    display: none;
-  }
-  .contentsPanel {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 25;
-    box-shadow: var(--shadow-float);
-  }
-  .pageCounter span {
-    display: none;
-  }
   .pageHeader {
     flex-wrap: wrap;
     height: auto;
@@ -3449,10 +3452,8 @@ a.button {
   background: var(--bg-active);
   color: var(--fg);
 }
-@media (max-width: 1180px) {
-  .barButton span {
-    display: none;
-  }
+:where(.upTo1180) .barButton span {
+  display: none;
 }
 .pages.hiddenPages {
   display: none;
@@ -4183,12 +4184,10 @@ a.button {
   font-weight: 600;
   color: var(--heading);
 }
-@media (max-width: 720px) {
-  .citePopover {
-    position: fixed;
-    top: 52px;
-    right: 12px;
-  }
+:where(.upTo720) .citePopover {
+  position: fixed;
+  top: 52px;
+  right: 12px;
 }
 .citeTools2 {
   font-size: 13px;
@@ -4969,11 +4968,9 @@ code.citeValue {
   margin: 0 auto;
   object-fit: contain;
 }
-/* On a narrow window the panel covers the paper, so nothing can be kept beside it. */
-@media (max-width: 960px) {
-  .keepButton {
-    display: none;
-  }
+/* With little room the panel covers the paper, so nothing can be kept beside it. */
+:where(.upTo960) .keepButton {
+  display: none;
 }
 .backPill {
   position: sticky;
@@ -5876,52 +5873,52 @@ kbd {
 
 /* Narrow windows and phones -------------------------------------------------- */
 
-@media (max-width: 720px) {
-  /* The reader's bar takes a second row for its tools instead of running off the edge. */
-  .readerBar {
-    flex-wrap: wrap;
-    justify-content: center;
-    height: auto;
-    row-gap: 6px;
-    padding-block: 6px;
-  }
-  .reader {
-    --bar-edge: 8px;
-    --bar-gap: 8px;
-  }
-  .panelButton span {
-    display: none;
-  }
-  .readerBar .readerHeading {
-    /* What Back, More and the panel button leave of the first row, however long the title is. */
-    flex: 1 1 0;
-  }
-  .readerBar > .menuRoot,
-  .readerBar > a.iconButton,
-  .readerBar .readerHeading,
-  .readerBar > .panelButton {
-    order: -1;
-  }
-  .readerBar::after {
-    content: "";
-    order: -1;
-    flex-basis: 100%;
-  }
-  /* The margin column is hidden at this width, so its button would do nothing. */
-  .barDivider,
-  .readerBar > .popOut,
-  .readerBar > .marginToggle {
-    display: none;
-  }
-  .citePopover {
-    top: 92px;
-    left: 12px;
-    width: auto;
-  }
-  .pages {
-    padding: 14px 14px 80px;
-  }
+/* The reader's bar takes a second row for its tools instead of running off the edge. */
+:where(.upTo720) .readerBar {
+  flex-wrap: wrap;
+  justify-content: center;
+  height: auto;
+  row-gap: 6px;
+  padding-block: 6px;
+}
+.reader:where(.upTo720) {
+  --bar-edge: 8px;
+  --bar-gap: 8px;
+}
+:where(.upTo720) .panelButton span {
+  display: none;
+}
+:where(.upTo720) .readerBar .readerHeading {
+  /* What Back, More and the panel button leave of the first row, however long the title is. */
+  flex: 1 1 0;
+}
+:where(.upTo720) .readerBar > .menuRoot,
+:where(.upTo720) .readerBar > a.iconButton,
+:where(.upTo720) .readerBar .readerHeading,
+:where(.upTo720) .readerBar > .panelButton {
+  order: -1;
+}
+:where(.upTo720) .readerBar::after {
+  content: "";
+  order: -1;
+  flex-basis: 100%;
+}
+/* The margin column is hidden at this width, so its button would do nothing. */
+:where(.upTo720) .barDivider,
+:where(.upTo720) .readerBar > .popOut,
+:where(.upTo720) .readerBar > .marginToggle {
+  display: none;
+}
+:where(.upTo720) .citePopover {
+  top: 92px;
+  left: 12px;
+  width: auto;
+}
+:where(.upTo720) .pages {
+  padding: 14px 14px 80px;
+}
 
+@media (max-width: 720px) {
   /* Library: the title gets the width, on as many lines as it needs. */
   .paperTable .folderCol:not(:has(select)) {
     display: none;

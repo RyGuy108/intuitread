@@ -2218,10 +2218,11 @@ button.nbRefTitle:hover {
     opacity: 1;
   }
 }
-@media (max-width: 960px) {
-  .sidePanel.nbPane {
-    width: min(560px, 100%);
-  }
+:where(.upTo960) .sidePanel.nbPane {
+  width: min(560px, 100%);
+}
+.reader:where(.upTo760) > .tabRow {
+  display: none;
 }
 @media (max-width: 1000px) {
   .notebook.page .nbOutline {
@@ -2236,7 +2237,6 @@ button.nbRefTitle:hover {
 }
 /* On a phone the notes go under the writing, and of two notebooks the one in use is shown. */
 @media (max-width: 760px) {
-  .reader > .tabRow,
   .nbBesideButton,
   .nbCrumbs,
   .nbBar .nbWords,
@@ -2273,10 +2273,8 @@ button.nbRefTitle:hover {
   }
 }
 /* One more button in the reader's bar: on a tablet, scrolling and the number stand in for these. */
-@media (max-width: 900px) {
-  .pageNav > .iconButton {
-    display: none;
-  }
+:where(.upTo900) .pageNav > .iconButton {
+  display: none;
 }
 /* Beside a paper there is no room for both, and whether it is saved matters more. */
 .nbPane .nbStatus {
