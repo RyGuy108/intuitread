@@ -83,18 +83,18 @@ def _unused_name(name: str, item_id: str, used: set[str]) -> str:
     return name
 
 
-def _file_name(title: str) -> str:
+def file_name(title: str) -> str:
     """A name every system takes: Windows drops a dot at the end, and one in front hides a file."""
     name = safe_filename("".join(c if c.isprintable() else " " for c in title))
     return name.encode()[:_NAME_BYTES].decode(errors="ignore").strip(". ") or "Untitled"
 
 
 def _folder_paths(folder: Folder, subfolders: Sequence[Folder]) -> dict[str, PurePosixPath]:
-    paths = {folder.id: PurePosixPath(_file_name(folder.name))}
+    paths = {folder.id: PurePosixPath(file_name(folder.name))}
     waiting = list(subfolders)
     while ready := [f for f in waiting if f.parent_id in paths]:
         for child in ready:
-            paths[child.id] = paths[child.parent_id or ""] / _file_name(child.name)
+            paths[child.id] = paths[child.parent_id or ""] / file_name(child.name)
         waiting = [f for f in waiting if f.id not in paths]
     return paths
 
@@ -105,7 +105,7 @@ def _paper_paths(
     paths: dict[str, PurePosixPath] = {}
     used: set[str] = set()
     for paper in papers:
-        name = _unused_name(_file_name(paper.title), paper.id, used)
+        name = _unused_name(file_name(paper.title), paper.id, used)
         paths[paper.id] = folders[paper.folder_id or ""] / f"{name}.md"
     return paths
 
@@ -119,10 +119,10 @@ def _obsidian_links(
             name = paths[paper_id].stem
         else:
             # Another folder's paper, whose file has this name if it is exported too.
-            name = _file_name(titles[paper_id] if paper_id else target)
+            name = file_name(titles[paper_id] if paper_id else target)
         return f"[[{name}|{label}]]" if label else f"[[{name}]]"
 
-    return lambda text: _rewrite(text, link)
+    return lambda text: rewrite_links(text, link)
 
 
 def _notion_links(
@@ -136,17 +136,20 @@ def _notion_links(
         paper_id = resolver.resolve(target)
         if paper_id is None:
             return written
-        text = " ".join((label or titles[paper_id]).split())
-        text = text.replace("[", "\\[").replace("]", "\\]")
+        text = link_text(label or titles[paper_id])
         if paper_id in paths:
             path = paths[paper_id].relative_to(source.parent, walk_up=True)
             return f"[{text}]({percent_encode(str(path))})"
         return f"[{text}]({paper_url(app_url, paper_id)})" if app_url else text
 
-    return lambda text: _rewrite(text, link)
+    return lambda text: rewrite_links(text, link)
 
 
-def _rewrite(text: str, link: Callable[[str, str | None, str], str]) -> str:
+def link_text(text: str) -> str:
+    return " ".join(text.split()).replace("[", "\\[").replace("]", "\\]")
+
+
+def rewrite_links(text: str, link: Callable[[str, str | None, str], str]) -> str:
     return WIKILINK.sub(
         lambda m: link(m.group(1).strip(), (m.group(2) or "").strip() or None, m.group()), text
     )

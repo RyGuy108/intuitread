@@ -4,7 +4,7 @@ import { canReturnTo, readSince, type Spot } from "./workspace";
 
 describe("canReturnTo", () => {
   it("comes back to the library as it was, and to a paper", () => {
-    for (const path of ["/", "/?folder=a1", "/papers/a1", "/papers/a1?back=q%3Dx", "/papers/a1?notebook=n1", "/notebooks/n1"]) expect(canReturnTo(path)).toBe(true);
+    for (const path of ["/", "/?folder=a1", "/papers/a1", "/papers/a1?back=q%3Dx", "/papers/a1?notebook=n1", "/notebooks/n1", "/notebooks/n1?beside=n2"]) expect(canReturnTo(path)).toBe(true);
   });
 
   it("does not take the main window to a page that is over, or that has its own window", () => {

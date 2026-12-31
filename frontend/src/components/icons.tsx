@@ -113,6 +113,21 @@ export const SidebarRight = (p: IconProps) => (
   </Icon>
 );
 
+export const SidebarLeft = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="2" y="3" width="12" height="10" rx="1.5" />
+    <path d="M6 3v10" />
+  </Icon>
+);
+
+/** Two pages beside each other. */
+export const Columns = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="2" y="3" width="12" height="10" rx="1.5" />
+    <path d="M8 3v10" />
+  </Icon>
+);
+
 /** A page that leaves for a window of its own. */
 export const PopOut = (p: IconProps) => (
   <Icon {...p}>
@@ -221,6 +236,28 @@ export const Close = (p: IconProps) => (
   </Icon>
 );
 
+export const ArrowUp = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M8 13V3.5M4 7.25 8 3.25l4 4" />
+  </Icon>
+);
+export const ArrowDown = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M8 3v9.5M4 8.75l4 4 4-4" />
+  </Icon>
+);
+export const CodeIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5" />
+  </Icon>
+);
+/** A line across the page. */
+export const LineIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M2 8h12" />
+  </Icon>
+);
+
 export const ArrowRight = (p: IconProps) => (
   <Icon {...p}>
     <path d="M3 8h10M9 4l4 4-4 4" />
@@ -273,6 +310,13 @@ export const ChipIcon = (p: IconProps) => (
   <Icon {...p}>
     <rect x="4" y="4" width="8" height="8" rx="1.25" />
     <path d="M6.25 1.75V4M9.75 1.75V4M6.25 12v2.25M9.75 12v2.25M1.75 6.25H4M1.75 9.75H4M12 6.25h2.25M12 9.75h2.25" />
+  </Icon>
+);
+
+/** Two arrows in a circle: kept up to date somewhere else. */
+export const SyncIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M13.25 6.75A5.5 5.5 0 0 0 3.5 4.9L2.25 6.25M2.25 2.75v3.5h3.5M2.75 9.25a5.5 5.5 0 0 0 9.75 1.85l1.25-1.35M13.75 13.25v-3.5h-3.5" />
   </Icon>
 );
 

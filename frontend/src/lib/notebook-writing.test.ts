@@ -2,7 +2,9 @@
 import { Editor, type JSONContent } from "@tiptap/core";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { insertBlocks } from "./notebook-edit";
+import { findInserts } from "@/components/notebook-insert";
+
+import { insertBlocks, moveBlock, openSlash } from "./notebook-edit";
 import { Find, find, findIn, findNext, findState, replaceAll, replaceOne, stopFinding } from "./notebook-find";
 import { pastedPictures, sizeWithin } from "./notebook-images";
 import { outlineOf, sectionAt } from "./notebook-outline";
@@ -145,5 +147,42 @@ describe("lists pasted from Word", () => {
   it("leave anything else as it is", () => {
     const html = "<p>Plain <b>words</b></p>";
     expect(listsFromWord(html)).toBe(html);
+  });
+});
+
+describe("adding with a slash", () => {
+  const typed = (words: string) => {
+    open(p(text(words)));
+    editor.commands.setTextSelection(words.length + 1);
+    return openSlash(editor)?.query ?? null;
+  };
+  it("opens at the start of a line or after a space, and not within words, dates and addresses", () => {
+    expect(["/", "/head", "See /tab"].map(typed)).toEqual(["", "head", "tab"]);
+    expect(["and/or", "1/2", "a / b", "https://x", "/1"].map(typed)).toEqual([null, null, null, null, null]);
+  });
+
+  it("is only a slash in code", () => {
+    open({ type: "codeBlock", content: [text("/usr")] });
+    editor.commands.setTextSelection(5);
+    expect(openSlash(editor)).toBeNull();
+  });
+
+  it("finds by the name first, and by other words for it", () => {
+    expect(findInserts("h2").map((each) => each.key)).toEqual(["h2"]);
+    expect(findInserts("num")[0].key).toBe("numbers");
+    expect(findInserts("image")[0].key).toBe("picture");
+    expect(findInserts("latex")[0].key).toBe("equation");
+    expect(findInserts("that lines")).toEqual([]);
+  });
+});
+
+describe("moving a block", () => {
+  it("swaps it with its neighbour, and stops at the ends", () => {
+    open(h(1, "One"), p(text("Two")), p(text("Three")));
+    expect(moveBlock(editor, 0, -1)).toBe(false);
+    expect(moveBlock(editor, 0, 1)).toBe(true);
+    expect([wordsOf(0), wordsOf(1), wordsOf(2)]).toEqual(["Two", "One", "Three"]);
+    expect(moveBlock(editor, editor.state.doc.child(0).nodeSize, -1)).toBe(true);
+    expect(kinds()).toEqual(["heading", "paragraph", "paragraph"]);
   });
 });
