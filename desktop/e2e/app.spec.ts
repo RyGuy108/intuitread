@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { get } from "node:http";
@@ -33,8 +33,7 @@ test("a PDF opened with the app is read, noted on, and still there the next time
 
   await desk.open();
   expect(new URL(desk.page.url()).origin).toBe(new URL(paper).origin);
-  await skipTour(); // the library has one of its own
-  await desk.page.getByText(TITLE).first().click();
+  await desk.page.waitForURL(paper); // where it was left
   await expect(await mySummary(desk.page)).toHaveValue("Attention is made sparse, so é = mc².");
   // The tour was skipped the last time, which the page itself remembers.
   await expect(desk.page.getByRole("button", { name: "Skip" })).toBeHidden();
@@ -195,14 +194,31 @@ test("a paper popped out has a window of its own, which comes back where it was"
   await again.getByRole("textbox", { name: "My summary" }).fill("Closed by its page.");
   await again.evaluate(() => window.close()).catch(() => {});
   await expect.poll(() => popped().length).toBe(1);
-  desk.page = desk.app.windows().find((each) => each.url().startsWith("http") && !each.url().includes("window=1"))!;
-  await desk.quit();
-  await desk.open();
+
+  // One paper in the library's window and one in its own come back as they were left.
   await expect.poll(library).toBeTruthy();
-  const first = library()!;
-  await first.getByText(TITLE).first().click();
-  await expect(await mySummary(first)).toHaveValue("Closed by its page.");
+  const main = library()!;
+  await main.getByText(TITLE).first().click();
+  await expect(await mySummary(main)).toHaveValue("Closed by its page.");
+  const zoom = (page: Page) => page.locator(".zoomLevel"); // hidden where there is little room
+  const changed = async (page: Page, how: string) => {
+    const before = (await zoom(page).textContent())!;
+    await page.getByRole("button", { name: how }).click();
+    await expect(zoom(page)).not.toHaveText(before);
+    return (await zoom(page).textContent())!;
+  };
+  const larger = await changed(main, "Zoom in");
+  const smaller = await changed(popped()[0]!, "Zoom out");
+  await main.bringToFront();
+  // The page takes three seconds to be sure that a window was closed, not only reloaded.
+  await expect.poll(() => main.evaluate((name) => localStorage.getItem(`intuitread.popout.${name}`), name)).toBeNull();
+  await desk.quit();
+
+  await desk.open();
+  await expect.poll(() => desk.app.windows().map((each) => new URL(each.url()).pathname).sort()).toEqual([paper, other].sort());
   expect(popped().map((each) => new URL(each.url()).pathname)).toEqual([other]);
+  await expect(zoom(popped()[0]!)).toHaveText(smaller);
+  await expect(zoom(desk.app.windows().find((each) => !popped().includes(each))!)).toHaveText(larger);
 });
 
 test("a figure is previewed, a journal's style is fetched, and a paper is matched to its code", async () => {
