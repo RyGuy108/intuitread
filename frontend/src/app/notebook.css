@@ -583,6 +583,27 @@
   margin: 14px auto;
 }
 
+/* Sources for a sentence, between the buttons and the writing, which stays in view */
+.nbSources {
+  flex: none;
+  max-height: 45%;
+  padding: 10px 14px;
+  overflow: auto;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-sidebar);
+}
+.nbSources > .hint {
+  margin: 0;
+}
+.nbSources .sourceFinder {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.nbSources .sourceFinder .passages {
+  max-height: none;
+}
+
 /* Find and replace */
 .nbFind {
   position: relative;
@@ -1365,6 +1386,89 @@
   flex-direction: column;
   min-height: 0;
 }
+/* The research the notes are from */
+.nbScope {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  margin: 8px 14px -2px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+.nbScope > svg,
+.nbFolderHead > svg,
+.nbFrom svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--fg-faint);
+}
+.nbScope > span {
+  overflow: hidden;
+  color: var(--fg);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nbScope select {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  height: 28px;
+  margin-left: -4px;
+  padding: 0 24px 0 4px;
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--fg);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+}
+.nbScope select:hover {
+  border-color: var(--line);
+}
+/* Stays at the top while the notes of its folder scroll by */
+.nbFolderHead {
+  position: sticky;
+  z-index: 2;
+  top: -4px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 10px -14px 0;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-sidebar);
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.nbCount + .nbFolderHead {
+  margin-top: 2px;
+}
+.nbFolderHead > span:not(.foldCount) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nbFolderHead > .around {
+  flex: 0 4 auto;
+  color: var(--fg-muted);
+  font-weight: 400;
+}
+.nbFolderHead > .foldCount {
+  margin-left: auto;
+}
+.nbFrom {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
 .nbSearch {
   position: relative;
   display: flex;
@@ -1873,17 +1977,68 @@ button.nbRefTitle:hover {
   gap: 4px 6px;
   max-width: 100%;
 }
-.marginNote .noteTools {
-  display: none;
-}
-.marginNote:hover .noteTools,
-.marginNote:focus-within .noteTools,
-.marginNote .noteTools:has(.noteTag) {
-  display: flex;
-}
 .tagPicker {
   position: relative;
   display: inline-flex;
+}
+/* On a margin note the buttons are in its first line, so the note stays as high as it is when the
+   pointer reaches it and the notes under it don't move. */
+.marginNote .noteTools {
+  flex: none;
+  gap: 0;
+  margin: 0;
+}
+.marginNote .noteTags:has(.noteTag),
+.marginNote .noteUses {
+  margin-top: 6px;
+}
+.marginNote .noteTools .tagPicker,
+.marginNote .noteTools > .textButton {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  opacity: 0;
+}
+.marginNote .noteTools > .textButton {
+  right: 30px;
+}
+.marginNote .noteTools > .textButton ~ .textButton {
+  right: 6px;
+}
+.marginNote .noteTools .tagPicker {
+  right: 54px;
+}
+.marginNote .noteTools .tagPicker > .textButton,
+.marginNote .noteTools > .textButton {
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  font-size: 0;
+}
+.marginNote .noteTools .tagPicker > .textButton:hover,
+.marginNote .noteTools > .textButton:hover {
+  background: var(--bg-hover);
+}
+.marginNote .noteTools .tagPicker svg,
+.marginNote .noteTools > .textButton svg {
+  width: 13px;
+  height: 13px;
+}
+.marginNote:hover .noteTools .tagPicker,
+.marginNote:hover .noteTools > .textButton,
+.marginNote:focus-within .noteTools .tagPicker,
+.marginNote:focus-within .noteTools > .textButton,
+.marginNote .noteTools > .textButton.on {
+  opacity: 1;
+}
+.marginNote .noteUses li span {
+  display: none;
+}
+@container margin (max-width: 200px) {
+  .marginNote:has(.noteTools):is(:hover, :focus-within) .marginNoteLabel span {
+    visibility: hidden;
+  }
 }
 .tagMenu {
   position: absolute;
@@ -1996,8 +2151,9 @@ button.nbRefTitle:hover {
   .nbSizer {
     opacity: 1;
   }
-  .marginNote .noteTools {
-    display: flex;
+  .marginNote .noteTools .tagPicker,
+  .marginNote .noteTools > .textButton {
+    opacity: 1;
   }
 }
 @media (max-width: 960px) {

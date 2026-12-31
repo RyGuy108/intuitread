@@ -71,7 +71,7 @@
   --selection: rgb(31 95 209 / 0.22);
   --overlay: rgb(255 255 255 / 0.85);
   --scrim: rgb(0 0 0 / 0.25);
-  --margin-hover: rgb(255 255 255 / 0.35);
+  --margin-bg: #efefec;
   --hl-mark: rgb(0 0 0 / 0.35);
   --toast-bg: var(--fg);
   --toast-fg: #ffffff;
@@ -124,7 +124,7 @@
   --selection: rgb(214 140 40 / 0.32);
   --overlay: rgb(251 232 202 / 0.9);
   --scrim: rgb(52 32 8 / 0.3);
-  --margin-hover: rgb(251 232 202 / 0.45);
+  --margin-bg: #f2d3a8;
   --hl-mark: rgb(60 35 5 / 0.45);
   --toast-bg: #3a2810;
   --toast-fg: #fbe8ca;
@@ -195,7 +195,7 @@
   --selection: rgb(121 168 255 / 0.32);
   --overlay: rgb(28 28 31 / 0.88);
   --scrim: rgb(0 0 0 / 0.55);
-  --margin-hover: rgb(255 255 255 / 0.04);
+  --margin-bg: #1a1a1d;
   --hl-mark: rgb(0 0 0 / 0.5);
   --toast-bg: #ececef;
   --toast-fg: #1c1c1f;
@@ -1341,15 +1341,15 @@ textarea {
   width: 240px;
   min-width: 140px;
   border-radius: var(--radius);
-  cursor: copy;
+  /* A step away from what is around it: a click anywhere on it writes there. */
+  background: var(--margin-bg);
+  cursor: text;
+  /* Its cards and buttons go by its width, which the side panel changes. */
+  container: margin / inline-size;
   /* Dragging a selection past a page must not pick up the notes beside it. */
   user-select: none;
 }
-.marginColumn:hover {
-  background: var(--margin-hover);
-}
 .marginHeading,
-.marginAdd,
 .marginNoteLabel {
   display: flex;
   align-items: center;
@@ -1360,42 +1360,44 @@ textarea {
   white-space: nowrap;
 }
 .marginHeading svg,
-.marginAdd svg,
 .marginNoteLabel svg {
   flex: none;
   width: 12px;
   height: 12px;
 }
+/* On a line of its own above the notes (lib/margin-layout.ts), where a click still writes. */
 .marginHeading {
-  position: absolute;
-  bottom: calc(100% + 4px);
-  left: 0;
+  height: 30px;
+  padding: 2px 10px 0 11px;
   pointer-events: none;
 }
-.marginAdd {
+/* For the keyboard: with a pointer, a click in the margin does it. */
+.marginStart {
+  margin-left: auto;
+  pointer-events: auto;
+}
+.marginStart:not(:focus-visible) {
   position: absolute;
-  left: 0;
-  right: 0;
-  padding: 5px 8px;
-  transform: translateY(-50%);
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--radius);
+  opacity: 0;
   pointer-events: none;
 }
-.marginNote .marginNoteLabel {
+.marginNoteLabel {
+  flex: none;
   margin: 0 0 4px;
 }
-/* Writing needs more room than a narrow margin has, so the box reaches over the page's edge. */
-.marginNote.editing {
-  z-index: 4;
-  left: auto;
-  width: max(100%, 232px);
+.marginNoteLabel span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .marginNote {
   position: absolute;
-  left: 0;
-  right: 0;
+  left: 6px;
+  right: 6px;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
+  /* A long note scrolls, and leaves room on the page for the others. */
+  max-height: calc(var(--page-height) * 0.6);
   /* Long words and URLs wrap instead of running off the page. */
   overflow-wrap: anywhere;
   padding: 8px 10px;
@@ -1406,10 +1408,20 @@ textarea {
   border-radius: var(--radius);
   box-shadow: var(--shadow-subtle);
 }
-.marginNote.draft {
+.marginNote.editing {
+  max-height: none;
+}
+/* Its menu of tags opens over the notes under it. */
+.marginNote:focus-within {
   z-index: 2;
+}
+.marginNote.draft {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-tint);
+}
+/* In a closed stack. Still laid out, to know whether it fits by itself again. */
+.marginNote.stacked {
+  visibility: hidden;
 }
 .marginNote .markdown {
   font-size: 13px;
@@ -1419,15 +1431,79 @@ textarea {
   width: 100%;
   min-width: 0;
   resize: vertical;
+  /* A narrow margin breaks a note into more lines, so the box grows with it. */
+  field-sizing: content;
+  min-height: 92px;
+  max-height: 50vh;
 }
 .marginNoteBody {
+  min-height: 0;
+  overflow-y: auto;
   cursor: text;
+}
+.marginNoteBody.read {
+  cursor: auto;
 }
 .marginNote .markdown > :first-child {
   margin-top: 0;
 }
 .marginNote .markdown > :last-child {
   margin-bottom: 0;
+}
+.marginNote .teamPerson,
+.marginNote > .textButton {
+  flex: none;
+}
+/* Notes that have no room of their own, as a pile of cards with their number on it. */
+.marginStack {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  box-shadow:
+    0 3px 0 -1px var(--bg-elevated),
+    0 3px 0 0 var(--line-strong);
+  color: var(--fg);
+  font-size: 12.5px;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+}
+.marginStack:hover {
+  border-color: var(--line-strong);
+}
+.marginStack.open {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  color: var(--fg-muted);
+}
+.marginStack.open:hover {
+  color: var(--fg);
+}
+.marginStack svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+.marginStack svg:last-child {
+  margin-left: auto;
+}
+.marginStack.open svg:last-child {
+  transform: rotate(180deg);
+}
+@container margin (max-width: 200px) {
+  .marginNote .editorTools .toolLabel,
+  .marginNote .toolDivider {
+    display: none;
+  }
 }
 
 /* Under the middle of what was selected, and moved in from the edges of the window by its own size. */
@@ -4061,6 +4137,7 @@ a.button {
 
 /* Note editor toolbar */
 .editorTools {
+  flex-wrap: wrap;
   justify-content: flex-start;
   gap: 2px;
 }

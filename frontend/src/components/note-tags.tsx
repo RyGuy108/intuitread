@@ -44,7 +44,7 @@ export function TagEditor({ tags, onChange, quiet = false }: { tags: string[]; o
         </span>
       ))}
       <span className="tagPicker">
-        <button type="button" className="textButton quiet" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(!open)}>
+        <button type="button" className="textButton quiet" aria-expanded={open} aria-haspopup="dialog" title="Tag this note" onClick={() => setOpen(!open)}>
           <TagIcon /> {tags.length ? "Tags" : "Add tag"}
         </button>
         {open && (

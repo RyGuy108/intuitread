@@ -1788,6 +1788,7 @@ function NotesPanel({
                     <>
                       <NoteEditor
                         label={item.kind === "highlight" ? "Note on this highlight" : "Margin note"}
+                        sources={item.kind === "highlight"}
                         value={editing.text}
                         onChange={(text) => {
                           setEditing({ id: item.id, text });

@@ -18,6 +18,10 @@ class Shared<T> {
     return () => void this.listeners.delete(listener);
   };
   now = (): T | null => this.value;
+  /** Whether any part of the page shows it. */
+  get watched(): boolean {
+    return this.listeners.size > 0;
+  }
   set(change: (value: T | null) => T | null): void {
     this.value = change(this.value);
     this.listeners.forEach((listener) => listener());
@@ -55,10 +59,25 @@ export const libraryPapers = share<Paper[]>(() => client.papers() as Promise<Pap
 export const folders = share<Folder[]>(client.folders);
 export const websites = share<WebLink[]>(client.webLinks);
 
+const beside = new Map<string, Sharing<ReaderNote[]>>();
+/** The notes to write a notebook with. They are others once it is moved to another `folderId`. */
+export function useNotebookNotes(notebookId: string, folderId: string | null, ownFolder: boolean): ReaderNote[] | null {
+  const key = `${notebookId} ${folderId} ${ownFolder}`;
+  let shared = beside.get(key);
+  if (!shared) beside.set(key, (shared = share(() => client.notebookNotes(notebookId, ownFolder))));
+  return shared.use();
+}
+
+/** After a note is made, changed or deleted. */
+export function refreshNotes(): void {
+  for (const shared of [readerNotes, ...[...beside.values()].filter(({ watched }) => watched)]) void shared.refresh().catch(() => undefined);
+}
+
 /** Asks again when the reader comes back to the window, where they may have been reading. */
 export function useFreshNotes(): void {
   useOnReturn(() => {
-    for (const shared of [readerNotes, libraryPapers, outsideSources]) void shared.refresh().catch(() => undefined);
+    refreshNotes();
+    for (const shared of [libraryPapers, folders, outsideSources]) void shared.refresh().catch(() => undefined);
   });
 }
 
@@ -180,7 +199,9 @@ export function usePins(notebookId: string | null): Pins {
 /** Give a note its tags, everywhere it is listed. */
 export async function tagNote(note: { id: string; kind: ReaderNote["kind"] }, tags: string[]): Promise<string[]> {
   const saved = note.kind === "margin" ? await client.updateMarginNote(note.id, { tags }) : await client.updateHighlight(note.id, { tags });
-  readerNotes.set((all) => all?.map((each) => (each.id === note.id ? { ...each, tags: saved.tags } : each)) ?? null);
+  for (const shared of [readerNotes, ...beside.values()]) {
+    shared.set((all) => all?.map((each) => (each.id === note.id ? { ...each, tags: saved.tags } : each)) ?? null);
+  }
   return saved.tags;
 }
 

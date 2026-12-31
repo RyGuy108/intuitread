@@ -15,6 +15,8 @@ export interface NotebookPlace {
   side?: "notes" | "references" | "trail" | "ask";
   tab?: "all" | "pinned" | "relevant";
   search?: string;
+  /** The notes listed are those of its own folder alone. */
+  ownFolder?: boolean;
   /** Whether the outline is shown, and the notes beside the writing are folded away. */
   outline?: boolean;
   folded?: boolean;

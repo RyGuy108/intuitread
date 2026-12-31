@@ -1584,6 +1584,8 @@ export const client = {
   notebookAIUse: (id: string) => request<NotebookAIUse>(`/notebooks/${id}/ai-use`),
   duplicateNotebook: (id: string) => request<NotebookSummary>(`/notebooks/${id}/duplicate`, { method: "POST" }),
   /** The notes set aside for a notebook, the last one first. */
+  /** The notes of the notebook's research, or of its own folder alone. */
+  notebookNotes: (id: string, ownFolder: boolean) => request<ReaderNote[]>(`/notebooks/${id}/notes${ownFolder ? "?own_folder=true" : ""}`),
   pins: (id: string) => request<{ note_ids: string[] }>(`/notebooks/${id}/pins`),
   setPinned: (id: string, noteId: string, pinned: boolean) =>
     request<{ note_ids: string[] }>(`/notebooks/${id}/pins/${noteId}`, { method: pinned ? "PUT" : "DELETE" }),

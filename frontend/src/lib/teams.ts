@@ -11,6 +11,8 @@ export function personColor(userId: string): string {
   return `var(--person-${(hash % PERSON_COLORS) + 1})`;
 }
 
+export const replyCount = ({ replies }: SharedNote) => `${replies.length} ${replies.length === 1 ? "reply" : "replies"}`;
+
 export const KIND_LABEL: Record<SharedKind, string> = {
   highlight: "Highlight",
   margin_note: "Margin note",

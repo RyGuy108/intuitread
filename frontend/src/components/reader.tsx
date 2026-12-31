@@ -36,7 +36,7 @@ import { citationContext, citedEntries, type CitedPlace } from "@/lib/cited-pass
 import { noteClip, sendClip, workOf, writeClip, type Clip } from "@/lib/notebook-clips";
 import { figureOf, shareOpenPaper } from "@/lib/notebook-figures";
 import type { Cut } from "@/lib/notebook-schema";
-import { notebooks, readerNotes, setCurrentNotebook, startNotebook, useCurrentNotebook, useNotebookUses } from "@/lib/notebook-store";
+import { notebooks, refreshNotes, setCurrentNotebook, startNotebook, useCurrentNotebook, useNotebookUses } from "@/lib/notebook-store";
 import { goToUse, usesOfNote } from "@/lib/notebook-trail";
 import { sendClipElsewhere, useNotebookElsewhere } from "@/lib/notebook-windows";
 import { changeAddress, notebookPassageHref, readPassageTarget } from "@/lib/passage-link";
@@ -191,6 +191,8 @@ const CITE_HINT = "Copy this passage with its citation, or only the citation";
 
 /** Where the side panel lies over the paper. */
 const NARROW = "(max-width: 960px)";
+/** How high the page in a row is. The margin beside it can be higher while notes in it are open. */
+const pageHeight = (row: HTMLElement) => row.querySelector<HTMLElement>(".pdfPage")?.offsetHeight ?? row.offsetHeight;
 
 const SUMMARY_NOT_SAVED = "Your summary is not saved yet, and is kept in this browser until it is.";
 const TEAM_REFRESH_MS = 30_000;
@@ -212,6 +214,8 @@ export function Reader({ paperId }: { paperId: string }) {
   const [doc, setDoc] = useState<{ pdf: PDFDocumentProxy; sizes: PageSize[] } | null>(null);
   const [highlights, setHighlights] = useState<Highlight[]>([]);
   const [notes, setNotes] = useState<MarginNote[]>([]);
+  /** The page to start a margin note on, asked for from the keyboard. */
+  const [noteStart, setNoteStart] = useState<number | null>(null);
   // The team folders the paper is in, and what is shared there.
   const [places, setPlaces] = useState<PaperInTeam[]>([]);
   const questionNow = useResearchQuestion(paper?.folder_id ?? null, "reader");
@@ -553,7 +557,7 @@ export function Reader({ paperId }: { paperId: string }) {
     const first = !notesNow.current;
     notesNow.current = [highlights, notes];
     if (first) return;
-    const timer = setTimeout(() => void readerNotes.refresh().catch(() => undefined), 400);
+    const timer = setTimeout(() => refreshNotes(), 400);
     return () => clearTimeout(timer);
   }, [highlights, notes]);
 
@@ -684,7 +688,7 @@ export function Reader({ paperId }: { paperId: string }) {
     const container = pagesRef.current;
     const row = container?.querySelector<HTMLElement>(`[data-page="${place.page}"]`);
     if (container && row) {
-      const top = row.getBoundingClientRect().top - container.getBoundingClientRect().top + place.fraction * row.offsetHeight;
+      const top = row.getBoundingClientRect().top - container.getBoundingClientRect().top + place.fraction * pageHeight(row);
       container.scrollBy({ top, behavior: "instant" });
     }
     setCameFrom(null);
@@ -730,7 +734,7 @@ export function Reader({ paperId }: { paperId: string }) {
         const rows = [...container.querySelectorAll<HTMLElement>("[data-page]")];
         const row = rows.find((each) => each.getBoundingClientRect().bottom > top) ?? rows.at(-1);
         if (row) {
-          const fraction = (top - row.getBoundingClientRect().top) / row.offsetHeight;
+          const fraction = (top - row.getBoundingClientRect().top) / pageHeight(row);
           lastSpot.current = { page: Number(row.dataset.page), fraction, left: container.scrollLeft };
         }
       }
@@ -1121,7 +1125,12 @@ export function Reader({ paperId }: { paperId: string }) {
   const shortcuts: Record<ShortcutId, () => void> = {
     explain: () => selectionShown && explainSelection(selectionShown),
     highlight: () => selectionShown && void addHighlight("yellow", false),
-    note: () => selectionShown && void addHighlight("yellow", true),
+    note: () => {
+      if (selectionShown) return void addHighlight("yellow", true);
+      if (figuresOpen) return;
+      if (!layout.margin) setLayout({ margin: true });
+      setNoteStart(currentPage);
+    },
     citeText: () => selectionShown && setSelectionCite((open) => !open),
     keepText: () => selectionShown && selectionToNotebook(selectionShown),
     select: () => setMode("select"),
@@ -1257,7 +1266,7 @@ export function Reader({ paperId }: { paperId: string }) {
     const container = pagesRef.current;
     if (!container) return;
     const place = () => {
-      const offset = row.getBoundingClientRect().top - container.getBoundingClientRect().top + fraction * row.offsetHeight - 140;
+      const offset = row.getBoundingClientRect().top - container.getBoundingClientRect().top + fraction * pageHeight(row) - 140;
       const before = container.scrollTop;
       if (Math.abs(offset) > 1) container.scrollTo({ top: Math.max(0, before + offset), behavior: "instant" });
     };
@@ -1327,7 +1336,7 @@ export function Reader({ paperId }: { paperId: string }) {
     // Keep the first place the reader left, so a chain of links still leads back to the reading.
     const left = container.querySelector<HTMLElement>(`[data-page="${currentPage}"]`);
     // As a part of its page, so that it is still right after zooming.
-    const fraction = left ? (container.getBoundingClientRect().top - left.getBoundingClientRect().top) / left.offsetHeight : 0;
+    const fraction = left ? (container.getBoundingClientRect().top - left.getBoundingClientRect().top) / pageHeight(left) : 0;
     setCameFrom((current) => current ?? { page: currentPage, fraction });
     holdPlace(row, target.top / size.height);
     const box = target.box && {
@@ -1866,6 +1875,9 @@ export function Reader({ paperId }: { paperId: string }) {
                   }}
                   blocks={structure?.[index]}
                   showMargin={layout.margin}
+                  current={number === currentPage}
+                  startsNote={number === noteStart}
+                  onNoteStarted={() => setNoteStart(null)}
                   onSnip={(page, image, text, box, label) => {
                     const { x, y } = lastPointer.current;
                     setSnipChoice({

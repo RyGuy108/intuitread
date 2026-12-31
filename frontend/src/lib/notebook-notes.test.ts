@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ReaderNote } from "./api";
-import { countTags, filterNotes, keepFilter, NO_FILTER, NOTHING_WRITTEN, readFilter, relevantNotes, searchNotes, type NoteContext, type NoteFilter } from "./notebook-notes";
+import { byFolder, countTags, filterNotes, keepFilter, NO_FILTER, NOTHING_WRITTEN, readFilter, relevantNotes, searchNotes, type NoteContext, within, type NoteFilter } from "./notebook-notes";
 import type { WordMeanings } from "./word-meanings";
 
 const note = (id: string, more: Partial<ReaderNote> = {}): ReaderNote => ({
@@ -120,5 +120,20 @@ describe("the filter a notebook was left with", () => {
     expect(readFilter("other")).toEqual(NO_FILTER);
     saved.set("intuitread.notebook.filter.n", '{"tags":"cost"}');
     expect(readFilter("n")).toEqual(NO_FILTER);
+  });
+});
+
+describe("the notes of the folders in use", () => {
+  it("come folder by folder, and within each in the order they had", () => {
+    const order = (folders: string[]) => byFolder(notes, context.papers, folders).map(({ id }) => id);
+    expect(order(["inner", "outer"])).toEqual(["1", "2", "3"]);
+    const papers = new Map([...context.papers, ["p2", paper("p2", "Apples", "outer")] as const]);
+    expect(byFolder(notes, papers, ["outer", "inner"]).map(({ id }) => id)).toEqual(["3", "1", "2"]);
+  });
+
+  it("are not hidden by a filter for a paper or a folder that is no longer among them", () => {
+    const filter = { ...NO_FILTER, papers: ["p1", "p2", "gone"], folders: ["inner", "outer"], tags: ["cost"] };
+    expect(within(filter, context.papers, new Set(["inner"]))).toEqual({ ...filter, papers: ["p1"], folders: ["inner"] });
+    expect(within(filter, context.papers, new Set([null]))).toEqual({ ...filter, papers: ["p2"], folders: [] });
   });
 });
