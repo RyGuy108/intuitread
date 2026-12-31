@@ -13,7 +13,7 @@ import { FolderTopicDialog, useQuestionChanged } from "./research-topic";
 type Place = "reader" | "notebook";
 const hiddenKey = (place: Place) => `intuitread.question-hidden.${place}`;
 
-export interface QuestionNow {
+interface QuestionNow {
   /** Null until it is known, and when there is no folder. */
   folder: Folder | null;
   folders: Folder[];
@@ -23,7 +23,7 @@ export interface QuestionNow {
 }
 
 /** The research question of a folder, kept up to date when it is changed anywhere on the page. */
-export function useResearchQuestion(folderId: string | null, place: Place): QuestionNow {
+function useResearchQuestion(folderId: string | null, place: Place): QuestionNow {
   const folders = useFolders(folderId);
   // Nothing is drawn before the folders arrive, so the server never renders the saved choice.
   const [open, setOpen] = useState(() => {
@@ -52,7 +52,7 @@ export function useResearchQuestion(folderId: string | null, place: Place): Ques
 }
 
 /** Shows and hides the question, or offers to write one for a folder that has none. */
-export function QuestionToggle({ now }: { now: QuestionNow }) {
+function QuestionToggle({ now }: { now: QuestionNow }) {
   const [editing, setEditing] = useState(false);
   if (!now.folder) return null;
   if (now.question) {
@@ -63,8 +63,6 @@ export function QuestionToggle({ now }: { now: QuestionNow }) {
       </button>
     );
   }
-  // Someone who turned it off is not asked again. The folder's menu still has it.
-  if (now.folder.topic === "") return null;
   return (
     <>
       <button type="button" className="questionToggle" onClick={() => setEditing(true)}>
@@ -76,7 +74,7 @@ export function QuestionToggle({ now }: { now: QuestionNow }) {
 }
 
 /** The question itself, unless it is hidden. */
-export function QuestionText({ now }: { now: QuestionNow }) {
+function QuestionText({ now }: { now: QuestionNow }) {
   const [editing, setEditing] = useState(false);
   if (!now.question || !now.open) return null;
   return (
@@ -92,10 +90,14 @@ export function QuestionText({ now }: { now: QuestionNow }) {
   );
 }
 
-/** A folder's research question as one small block that opens and closes. Empty without a folder. */
+/**
+ * A folder's research question, which opens and closes: a bar of its own under the reader's header, a small block over
+ * the writing in a notebook. Nothing without a folder. Someone who turned the question off is not asked again; the
+ * folder's menu still has it.
+ */
 export function ResearchQuestion({ folderId, place }: { folderId: string | null; place: Place }) {
   const now = useResearchQuestion(folderId, place);
-  if (!now.folder) return null;
+  if (!now.folder || (!now.question && now.folder.topic === "")) return null;
   return (
     <div className="researchQuestion">
       <QuestionToggle now={now} />

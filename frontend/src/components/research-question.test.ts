@@ -46,6 +46,24 @@ it("has the question from the first moment when the folders are known, so that t
   expect(page.textContent).toContain("Do models read verses well?");
 });
 
+it("closes only the question, so that its label stays to open it again", async () => {
+  await show("in");
+  const toggle = () => page.querySelector<HTMLButtonElement>(".researchQuestion .questionToggle")!;
+  act(() => toggle().click());
+  expect(page.textContent).not.toContain("Do models read verses well?");
+  expect(toggle().textContent).toBe("Research question");
+  expect(toggle().getAttribute("aria-expanded")).toBe("false");
+  act(() => toggle().click());
+  expect(page.textContent).toContain("Do models read verses well?");
+});
+
+it("takes no room in a folder where the question was turned off", async () => {
+  kept = [...kept, folder("off", "Recipes", null, "")];
+  await show("off");
+  expect(trail()).toEqual(["Recipes"]);
+  expect(page.querySelector(".researchQuestion")).toBeNull();
+});
+
 it("finds a folder that was made after the folders were read", async () => {
   await show("in");
   kept = [...kept, folder("new", "Methods", null, "Which methods hold up?")];
