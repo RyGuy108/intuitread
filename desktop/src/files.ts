@@ -40,10 +40,20 @@ export function writePrivate(path: string, text: string): void {
   renameSync(partial, path);
 }
 
+export interface Place {
+  bounds: { x: number; y: number; width: number; height: number };
+  maximized?: boolean;
+  onTop?: boolean;
+}
+
 /** Small things the app itself remembers. */
 interface Remembered {
-  bounds?: { x: number; y: number; width: number; height: number };
+  bounds?: Place["bounds"];
   maximized?: boolean;
+  /** Where each popped-out paper or notebook was, by its name, the last used at the end. */
+  places?: Record<string, Place>;
+  /** The page of each window that was popped out when the app was quit, by the window's name. */
+  poppedOut?: Record<string, string>;
   /** The colour of the reader's theme, for the window before the page is there. */
   background?: string;
   /** The Docker version was looked for, or asked about, when the app was first opened. */

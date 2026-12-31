@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { get } from "node:http";
@@ -108,6 +108,117 @@ test("words are found in the page, and exports are saved", async () => {
   await desk.page.evaluate((paper) => (window.location.href = `/api/v1/papers/${paper}/export.md`), id);
   await expect.poll(() => existsSync(target) && readFileSync(target, "utf8")).toContain(TITLE);
   expect(desk.page.url()).toContain(id);
+});
+
+test("a paper popped out has a window of its own, which comes back where it was", async () => {
+  test.setTimeout(150_000);
+  await desk.open([desk.file("paper.pdf", PAPER)]);
+  await desk.page.waitForURL(/\/papers\/[0-9a-f]{32}$/);
+  await skipTour();
+  const paper = new URL(desk.page.url()).pathname;
+  const name = `paper-${paper.split("/").pop()}`;
+  const popOut = (path: string, of = name) => desk.page.evaluate(([url, called]) => window.open(url, called, "popup,width=1000,height=640") === null, [path, of] as const);
+  const popped = () => desk.app.windows().filter((each) => each.url().includes("window=1"));
+  const onTop = () => desk.app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow()?.webContents.getURL());
+
+  expect(await popOut(`${paper}?window=1`)).toBe(true);
+  await expect.poll(() => popped().length).toBe(1);
+  const own = popped()[0]!;
+  await expect(own.locator("canvas").first()).toBeVisible();
+  expect(await desk.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().includes("window=1"))!.getSize())).toEqual([1000, 640]);
+  await expect.poll(onTop).toContain("window=1");
+
+  // The two talk to each other.
+  await own.evaluate(() => {
+    const page = window as unknown as { kept: string; heard: string };
+    new BroadcastChannel("test").onmessage = ({ data }) => (page.heard = data as string);
+    page.kept = "as it was";
+  });
+  await desk.page.evaluate(() => new BroadcastChannel("test").postMessage("Heard"));
+  await expect.poll(() => own.evaluate(() => (window as unknown as { heard: string }).heard)).toBe("Heard");
+
+  // The library's window comes to the front without going anywhere, and so does the paper's.
+  await desk.page.evaluate(() => (window.location.href = "/"));
+  await expect(desk.page.getByText(TITLE).first()).toBeVisible();
+  await own.evaluate(() => window.open("/", "main"));
+  await expect.poll(onTop).not.toContain("window=1");
+  expect(new URL(desk.page.url()).pathname).toBe("/");
+  // Asked to show something there, it does.
+  await own.evaluate(() => window.open("/?view=unfiled", "main"));
+  await desk.page.waitForURL(/view=unfiled/);
+  await popOut(`${paper}?window=1`);
+  await expect.poll(onTop).toContain("window=1");
+  expect(await own.evaluate(() => (window as unknown as { kept: string }).kept)).toBe("as it was");
+  expect(popped()).toHaveLength(1);
+
+  // A PDF opened with the app goes to the library's window.
+  await desk.app.evaluate(({ app }, file) => void app.emit("second-instance", {}, ["", file]), desk.file("two.pdf", makePdf(["Another Paper on Memory", "It has one sentence."])));
+  await desk.page.waitForURL(/\/papers\/[0-9a-f]{32}$/);
+  expect(own.url()).toContain(paper);
+  // A link to the paper goes to its own.
+  await new Promise((resolve) => get(new URL(paper, desk.page.url()).href, (answer) => answer.resume().once("end", resolve)));
+  await expect.poll(onTop).toContain("window=1");
+  expect(popped()).toHaveLength(1);
+
+  // The library is asked for as such, so that the page doesn't go back to where it last was.
+  await desk.app.evaluate(({ Menu }) => {
+    const items = Menu.getApplicationMenu()!.items.flatMap((each) => each.submenu?.items ?? []);
+    items.find((each) => each.label === "New Window")!.click();
+  });
+  const library = () => desk.app.windows().find((each) => each.url().startsWith("http") && new URL(each.url()).pathname === "/");
+  await expect.poll(library).toBeTruthy();
+  await library()!.getByRole("button", { name: "Skip" }).click(); // the library has a tour of its own
+
+  // A second one, to come back with the first.
+  const other = new URL(desk.page.url()).pathname;
+  await desk.page.getByRole("button", { name: "Open in its own window" }).click();
+  await expect.poll(() => popped().length).toBe(2);
+
+  await (await mySummary(own)).fill("Written in its own window.");
+  const at = await desk.app.evaluate(({ BrowserWindow }, paper) => {
+    const window = BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().includes(paper))!;
+    window.setBounds({ x: 40, y: 60, width: 980, height: 600 });
+    return window.getBounds();
+  }, `${paper}?window=1`);
+  await desk.quit();
+
+  await desk.open();
+  await expect.poll(() => popped().length).toBe(2);
+  const again = popped().find((each) => each.url().includes(paper))!;
+  await expect(await mySummary(again)).toHaveValue("Written in its own window.");
+  const back = await desk.app.evaluate(({ BrowserWindow }, paper) => BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().includes(paper))!.getBounds(), `${paper}?window=1`);
+  expect([back.width, back.height]).toEqual([at.width, at.height]);
+  expect(Math.abs(back.x - at.x) + Math.abs(back.y - at.y)).toBeLessThan(60); // a frame can move it
+
+  // Closed from its page, it saves first and stays closed.
+  await again.getByRole("textbox", { name: "My summary" }).fill("Closed by its page.");
+  await again.evaluate(() => window.close()).catch(() => {});
+  await expect.poll(() => popped().length).toBe(1);
+
+  // One paper in the library's window and one in its own come back as they were left.
+  await expect.poll(library).toBeTruthy();
+  const main = library()!;
+  await main.getByText(TITLE).first().click();
+  await expect(await mySummary(main)).toHaveValue("Closed by its page.");
+  const zoom = (page: Page) => page.locator(".zoomLevel"); // hidden where there is little room
+  const changed = async (page: Page, how: string) => {
+    const before = (await zoom(page).textContent())!;
+    await page.getByRole("button", { name: how }).click();
+    await expect(zoom(page)).not.toHaveText(before);
+    return (await zoom(page).textContent())!;
+  };
+  const larger = await changed(main, "Zoom in");
+  const smaller = await changed(popped()[0]!, "Zoom out");
+  await main.bringToFront();
+  // The page takes three seconds to be sure that a window was closed, not only reloaded.
+  await expect.poll(() => main.evaluate((name) => localStorage.getItem(`intuitread.popout.${name}`), name)).toBeNull();
+  await desk.quit();
+
+  await desk.open();
+  await expect.poll(() => desk.app.windows().map((each) => new URL(each.url()).pathname).sort()).toEqual([paper, other].sort());
+  expect(popped().map((each) => new URL(each.url()).pathname)).toEqual([other]);
+  await expect(zoom(popped()[0]!)).toHaveText(smaller);
+  await expect(zoom(desk.app.windows().find((each) => !popped().includes(each))!)).toHaveText(larger);
 });
 
 test("a figure is previewed, a journal's style is fetched, and a paper is matched to its code", async () => {

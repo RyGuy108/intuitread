@@ -32,7 +32,7 @@ function paper(calls: Record<string, "keep" | "skip">, over: Partial<TeamReviewP
     theme: "",
     decision: calls.a ?? null,
     link: "https://arxiv.org/abs/1904.10509",
-    library_paper_id: null,
+    library_paper_id: null, team_notes: [],
     calls: Object.entries(calls).map(([user_id, decision]) => ({ user_id, name: NAMES.get(user_id)!, decision })),
     verdict: said.size > 1 ? "split" : said.has("keep") ? "keep" : said.has("skip") ? "skip" : null,
     assigned: [],

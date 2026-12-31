@@ -16,10 +16,8 @@ test("the installed app reads a PDF, keeps a note and lets Claude in", async () 
   test.setTimeout(300_000);
   const desk = new Desk();
   const first = await open(program, desk, [desk.file("paper.pdf", PAPER)]);
-  let paper = "";
   try {
     await first.page.waitForURL(/\/papers\/[0-9a-f]{32}$/, { timeout: 120_000 });
-    paper = first.page.url();
     await first.page.getByRole("button", { name: "Skip" }).click();
     await expect(first.page.locator("canvas").first()).toBeVisible();
     if (process.env.SCREENSHOT) await first.page.screenshot({ path: process.env.SCREENSHOT });
@@ -34,7 +32,7 @@ test("the installed app reads a PDF, keeps a note and lets Claude in", async () 
 
   const second = await open(program, desk);
   try {
-    await second.page.waitForURL(paper); // where it was left
+    await second.page.waitForURL(/\/papers\/[0-9a-f]{32}$/); // where it was left
     await expect(await mySummary(second.page)).toHaveValue("Kept by the installed app.");
     await second.quit();
   } finally {

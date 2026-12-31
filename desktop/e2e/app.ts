@@ -8,13 +8,11 @@ import { makePdf } from "./pdf";
 export const TITLE = "Sparse Attention for Long Documents";
 export const PAPER = makePdf([TITLE, "Transformers struggle with long inputs because attention cost grows.", "Our method reduces memory use by a factor of eight."]);
 
-/** "My summary" on a paper's page, unfolded. It is already where the paper was left with it open. */
+/** "My summary" on a paper's page, unfolded. It is already where the paper was left like that. */
 export async function mySummary(page: Page): Promise<Locator> {
-  const heading = page.locator("summary", { hasText: "My summary" });
-  const written = page.getByRole("textbox", { name: "My summary" });
-  await expect(heading).toBeVisible();
-  if (!(await written.isVisible())) await heading.click();
-  return written;
+  const fold = page.locator("summary", { hasText: "My summary" });
+  if (!(await fold.evaluate((summary) => (summary.parentElement as HTMLDetailsElement).open))) await fold.click();
+  return page.getByRole("textbox", { name: "My summary" });
 }
 
 export class Desk {

@@ -10,10 +10,10 @@ from fastapi.testclient import TestClient
 
 from app.core.config import AppEnvironment, Settings
 from app.core.viewer import acting_as
-from app.db.models import User
+from app.db.models import AICall, TeamMember, User
 from app.domain.paper import PaperMetadata
 from app.services.pdf_fetcher import PdfDownloadError
-from app.services.plans import change_plan, this_month
+from app.services.plans import UsageOut, change_plan, month_so_far, this_month
 from tests.conftest import FakeImporter, wait_for_details
 from tests.pdf_factory import make_pdf
 from tests.test_accounts import ADA, API, BO, sign_in, sign_up, upload
@@ -384,6 +384,92 @@ def test_leaving_takes_ones_notes_along(client: TestClient, ask: Ask, lab: Json)
     ask("PATCH", f"/teams/{lab['team']}/members/{lab['ada']}", {"role": "member"}, status=409)
 
 
+def test_notes_stay_when_their_writer_chose_that(client: TestClient, ask: Ask, lab: Json) -> None:
+    mine = ask("POST", f"/team-papers/{lab['paper']}/open")["paper_id"]
+    body = {"page_number": 1, "rects": [RECT], "quote": "attention", "note": "key idea"}
+    mark = ask("POST", f"/papers/{mine}/highlights", body)
+    ask("POST", f"/papers/{mine}/highlights", body | {"note": "secret"})
+    share = {"kind": "highlight", "note_id": mark["id"]}
+    ask("POST", f"/team-papers/{lab['paper']}/notes", share)
+    assert ask("GET", "/teams")[0]["leaves_notes"] is False
+    assert ask("PUT", f"/teams/{lab['team']}/leaves-notes", {"leaves_notes": True})["leaves_notes"]
+    ask("DELETE", f"/teams/{lab['team']}/members/{lab['bo']}")
+    # What Bo does with the original is no longer seen.
+    ask("PATCH", f"/highlights/{mark['id']}", {"note": "changed later"})
+    ask("GET", f"/team-papers/{lab['paper']}", status=404)
+
+    sign_in(client, ADA)
+    here = ask("GET", f"/team-papers/{lab['paper']}")
+    [note] = here["notes"]
+    assert (note["text"], note["name"], note["kept"]) == ("key idea", "Bo", True)
+    assert note["rects"] == [RECT] and note["can_remove"] and not note["mine"]
+    assert here["team_paper"]["notes_by"] == ["Bo"]
+    ask("POST", f"/shared-notes/{note['id']}/replies", {"text": "Still true"})
+    link = ask("POST", f"/teams/{lab['team']}/invites", {"email": BO["email"]})
+
+    # Back in the team, Bo can share the note itself again.
+    sign_in(client, BO)
+    ask("POST", "/teams/join", {"token": token_of(link)})
+    ask("POST", f"/team-papers/{lab['paper']}/open")
+    [note] = ask("POST", f"/team-papers/{lab['paper']}/notes", share)["notes"]
+    assert (note["text"], note["kept"], len(note["replies"])) == ("changed later", False, 1)
+
+    # An account that is deleted leaves the copy without its name.
+    ask("PUT", f"/teams/{lab['team']}/leaves-notes", {"leaves_notes": True})
+    ask("POST", "/account/delete", {"password": BO["password"]})
+    sign_in(client, ADA)
+    [note] = ask("GET", f"/team-papers/{lab['paper']}")["notes"]
+    assert (note["text"], note["name"]) == ("changed later", "Former member")
+    assert ask("DELETE", f"/shared-notes/{note['id']}")["notes"] == []
+
+
+def test_a_cited_work_a_teammate_has_notes_on(client: TestClient, ask: Ask, lab: Json) -> None:
+    entry = "[1] A. Child. Sparse Attention for Long Documents. 2019."
+    sign_in(client, ADA)
+    ada_other = upload(client, "A Study That Cites Another")
+
+    def marked() -> Any:
+        at = f"/papers/{ada_other}/references"
+        [one] = ask("POST", at, {"references": [entry]})
+        return one["team_notes"]
+
+    assert marked() == []
+    ada_note = {"kind": "summary", "note_id": lab["ada_paper"]}
+    ask("PATCH", f"/papers/{lab['ada_paper']}", {"summary": "Ada's own"})
+    ask("POST", f"/team-papers/{lab['paper']}/notes", ada_note)
+    assert marked() == []  # one's own notes are no news
+
+    sign_in(client, BO)
+    mine = ask("POST", f"/team-papers/{lab['paper']}/open")["paper_id"]
+    ask("PATCH", f"/papers/{mine}", {"summary": "Bo's take", "reading_status": "read"})
+    sign_in(client, ADA)
+    assert marked() == []  # that Bo read it is not told
+    sign_in(client, BO)
+    ask("POST", f"/team-papers/{lab['paper']}/notes", {"kind": "summary", "note_id": mine})
+    sign_in(client, ADA)
+    [on] = marked()
+    assert (on["names"], on["notes"], on["team_name"]) == (["Bo"], 1, "Lab")
+    assert (on["team_paper_id"], on["folder_id"]) == (lab["paper"], lab["folder"])
+
+    # Someone in no team with them sees nothing.
+    sign_up(client, CY)
+    theirs = upload(client, "Another Study Citing Things")
+    [one] = ask("POST", f"/papers/{theirs}/references", {"references": [entry]})
+    assert one["team_notes"] == []
+
+
+def test_a_paper_says_why_it_matters(client: TestClient, ask: Ask, lab: Json) -> None:
+    at = f"/team-papers/{lab['paper']}"
+    assert ask("PUT", f"{at}/why", {"why": " Our baseline "})["why"] == "Our baseline"
+    sign_in(client, ADA)
+    again = {"paper_ids": [lab["ada_paper"]], "why": "Something else"}
+    [paper] = ask("POST", f"/team-folders/{lab['folder']}/papers", again)
+    assert paper["why"] == "Our baseline"
+    ask("PATCH", f"/team-folders/{lab['folder']}", {"access": "view"})
+    sign_in(client, BO)
+    ask("PUT", f"{at}/why", {"why": "No"}, status=403)
+
+
 def test_deleting_a_team_leaves_everyone_their_papers(
     client: TestClient, ask: Ask, lab: Json
 ) -> None:
@@ -427,12 +513,72 @@ def test_a_team_on_the_team_plan_shares_its_allowance(
     client: TestClient, ask: Ask, lab: Json
 ) -> None:
     put_on_plan(client, lab["ada"], "team")
+    sign_in(client, ADA)
+    ask("PUT", f"/teams/{lab['team']}/members/{lab['bo']}/ai", {"uses_ai": True})
     client.app.state.settings.app_env = AppEnvironment.PRODUCTION  # type: ignore[attr-defined]
     token = client.cookies["intuitread_session"]
     usage = client.get(
         f"{API}/account/usage", headers={"Cookie": f"intuitread_session={token}"}
     ).json()
     assert (usage["plan"], usage["papers_included"], usage["people"]) == ("Team", 200, 2)
+
+
+def test_only_members_who_use_ai_are_on_the_teams_plan(
+    client: TestClient, ask: Ask, lab: Json
+) -> None:
+    state = client.app.state  # type: ignore[attr-defined]
+    ai = f"/teams/{lab['team']}/members/{lab['bo']}/ai"
+
+    async def usage(who: str) -> UsageOut:
+        settings = Settings(app_env=AppEnvironment.PRODUCTION)
+        async with state.session_factory() as session:
+            with acting_as(lab[who]):
+                return await month_so_far(session, settings)
+
+    async def spend(who: str, usd: float) -> None:
+        async with state.session_factory() as session:
+            with acting_as(lab[who]):
+                session.add(
+                    AICall(
+                        task="chat",
+                        model="m",
+                        input_tokens=0,
+                        output_tokens=0,
+                        cache_write_5m_tokens=0,
+                        cache_write_1h_tokens=0,
+                        cache_read_tokens=0,
+                        cost_usd=usd,
+                    )
+                )
+                await session.commit()
+
+    # A team that shares no plan has nobody to pay for.
+    assert [m["uses_ai"] for m in ask("GET", "/teams")[0]["members"]] == [None, None]
+    ask("PUT", ai, {"uses_ai": True}, status=403)
+    put_on_plan(client, lab["ada"], "team")
+    assert [m["uses_ai"] for m in ask("GET", "/teams")[0]["members"]] == [True, False]
+
+    bo, ada = asyncio.run(usage("bo")), asyncio.run(usage("ada"))
+    assert (bo.plan, bo.people, ada.plan, ada.people, ada.included) == ("Free", 1, "Team", 1, 3810)
+
+    sign_in(client, ADA)
+    ask("PUT", ai, {"uses_ai": True})
+    asyncio.run(spend("bo", 30.0))
+    ada = asyncio.run(usage("ada"))
+    assert (ada.people, ada.included, ada.used) == (2, 7620, 3000)
+
+    # The place is paid for until the month ends, with what was used of it, and gives nobody a
+    # second allowance.
+    ask("PUT", ai, {"uses_ai": False})
+    bo, ada = asyncio.run(usage("bo")), asyncio.run(usage("ada"))
+    assert (bo.plan, ada.people, ada.included, ada.used) == ("Free", 1, 7620, 3000)
+    ask("PUT", ai, {"uses_ai": True})
+    ada = asyncio.run(usage("ada"))
+    assert (ada.included, ada.used) == (7620, 3000)
+    ask("DELETE", f"/teams/{lab['team']}/members/{lab['bo']}")
+    ada = asyncio.run(usage("ada"))
+    assert (ada.people, ada.included, ada.used) == (1, 7620, 3000)
+    ask("PUT", f"/teams/{lab['team']}/members/{lab['ada']}/ai", {"uses_ai": False}, status=409)
 
 
 def test_a_team_on_the_team_plan_has_the_months_of_its_owners_plan(
@@ -445,6 +591,7 @@ def test_a_team_on_the_team_plan_has_the_months_of_its_owners_plan(
         async with state.session_factory() as session:
             change_plan(await session.get_one(User, lab["ada"]), "team", joined)
             change_plan(await session.get_one(User, lab["bo"]), "pro", joined - timedelta(days=3))
+            (await session.get_one(TeamMember, (lab["team"], lab["bo"]))).uses_ai = True
             await session.commit()
 
     async def shares() -> list[datetime]:

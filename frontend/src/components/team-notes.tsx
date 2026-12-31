@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 
-import { client, type PaperInTeam, type SharedKind, type SharedNote } from "@/lib/api";
-import { inReadingOrder, KIND_LABEL, personColor, saveMarkdown, shareOf, teamNotesMarkdown } from "@/lib/teams";
+import { client, type PaperInTeam, type SharedKind, type SharedNote, type TeamNotesOn } from "@/lib/api";
+import { inReadingOrder, KIND_LABEL, personColor, saveMarkdown, sharedOn, shareOf, teamNotesHref, teamNotesMarkdown } from "@/lib/teams";
 
 import { Download, PeopleIcon } from "./icons";
+import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
 import { Menu } from "./menu";
 
@@ -217,6 +219,7 @@ function TeamNote({
       <div className="noteCardHead">
         <PersonName userId={note.user_id} name={note.mine ? "You" : note.name} />
         <span>{KIND_LABEL[note.kind]}</span>
+        {note.kept && !note.mine && <span title="They left this copy with the team when they left">Has left the team</span>}
         {note.page_number !== null &&
           (onJump ? (
             <button className="pageLink" onClick={() => onJump(note.page_number!, note.quote ?? undefined)}>
@@ -258,6 +261,14 @@ function TeamNote({
               Stop sharing
             </button>
           )}
+          {!note.mine && note.can_remove && (
+            <ConfirmButton
+              label="Take down"
+              question={note.kept ? "Delete it for everyone? This is the team’s only copy." : `Stop showing ${note.name}’s note to the team?`}
+              confirmLabel="Take down"
+              onConfirm={() => void attempt(() => client.stopSharing(note.id))}
+            />
+          )}
         </div>
       ) : (
         <form
@@ -293,6 +304,15 @@ function TeamNote({
       )}
     </li>
   );
+}
+
+/** Says who in one's teams has shared notes on a work, with a link to them. */
+export function TeamNotesLinks({ on }: { on: TeamNotesOn[] }) {
+  return on.map((each) => (
+    <Link key={each.team_paper_id} className="textButton teamNotesLink" href={teamNotesHref(each)}>
+      <PeopleIcon /> {sharedOn(each)}
+    </Link>
+  ));
 }
 
 /** A name with the color that marks this person's notes on the pages. */
