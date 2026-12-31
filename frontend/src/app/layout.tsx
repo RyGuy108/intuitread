@@ -6,6 +6,7 @@ import "@fontsource-variable/source-serif-4/wght-italic.css";
 import "katex/dist/katex.min.css";
 import "./globals.css";
 import "./notebook.css";
+import "./desktop.css";
 import { AccountGate } from "@/components/account-gate";
 import { WindowLinks } from "@/components/window-links";
 import { api } from "@/lib/api";

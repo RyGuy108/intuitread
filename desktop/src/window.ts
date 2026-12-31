@@ -25,6 +25,7 @@ const SAVE_NOW = `(async () => {
 /** Papers and notebooks in windows of their own, by the name that the page gave each. */
 const popouts = new Map<string, BrowserWindow>();
 const PLACES_KEPT = 100;
+const mac = process.platform === "darwin";
 let leaving = false;
 app.on("before-quit", () => (leaving = true));
 app.on("activate", () => (leaving = false));
@@ -32,6 +33,20 @@ app.on("activate", () => (leaving = false));
 /** A page that closes its own window would otherwise be gone before anything is saved. */
 const CLOSE = "close-this-window";
 const CLOSE_AS_THE_BUTTON_DOES = `window.close = () => void window.open("about:blank", "${CLOSE}")`;
+
+/** The menu, which has no bar of its own on Windows and Linux: pages have a button for it, and so has Alt. */
+const MENU = "app-menu";
+function showMenu(window: BrowserWindow, at?: { x: number; y: number }): void {
+  if (!window.isDestroyed()) Menu.getApplicationMenu()?.popup({ window, ...at });
+}
+
+/** As high as the bar at the top of the pages, which takes the place of a title bar. */
+const BAR = 48;
+/** The window's buttons lie on the page's bar, and are as dark or light as its theme needs. */
+const buttons = (background: string) => {
+  const [r, g, b] = [1, 3, 5].map((at) => parseInt(background.slice(at, at + 2), 16)) as [number, number, number];
+  return { color: "#00000000", symbolColor: r * 0.3 + g * 0.59 + b * 0.11 < 128 ? "#c9c9cd" : "#55555a", height: BAR };
+};
 
 const finders = new WeakMap<BrowserWindow, Finder>();
 export const finderOf = (window: BrowserWindow) => finders.get(window);
@@ -54,7 +69,7 @@ export function raise(window: BrowserWindow): void {
   if (window.isMinimized()) window.restore();
   window.show();
   // Elsewhere this would bring the first window forward, whichever that is.
-  if (process.platform === "darwin") app.focus({ steal: true });
+  if (mac) app.focus({ steal: true });
   window.focus();
 }
 
@@ -189,6 +204,7 @@ export function showPoppedOut(front: Front, path: string): boolean {
 }
 
 function makeWindow(front: Front, path: string, place: Partial<Electron.Rectangle>): BrowserWindow {
+  const background = recall().background ?? "#f7f7f6";
   const window = new BrowserWindow({
     ...SIZE,
     ...place,
@@ -196,17 +212,33 @@ function makeWindow(front: Front, path: string, place: Partial<Electron.Rectangl
     minHeight: 420,
     show: false,
     title: "IntuitRead",
-    backgroundColor: recall().background ?? "#f7f7f6",
+    backgroundColor: background,
+    titleBarStyle: "hidden",
+    titleBarOverlay: mac ? { height: BAR } : buttons(background),
+    ...(mac ? { trafficLightPosition: { x: 16, y: 17 } } : {}),
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true },
   });
   finders.set(window, new Finder(window));
 
   const { webContents } = window;
+  if (!mac) {
+    window.setMenuBarVisibility(false); // its shortcuts still work
+    let alone = false;
+    webContents.on("before-input-event", (_, { type, key }) => {
+      if (type === "keyUp" && key === "Alt" && alone) showMenu(window, { x: 12, y: BAR });
+      alone = type === "keyDown" && key === "Alt";
+    });
+  }
   const named = (name: string) => /^[a-z]+-[\w.-]{1,100}$/i.test(name);
   webContents.on("dom-ready", () => void webContents.executeJavaScript(CLOSE_AS_THE_BUTTON_DOES).catch(() => {}));
   webContents.setWindowOpenHandler(({ url, frameName, features }) => {
     if (frameName === CLOSE) {
       setImmediate(() => !window.isDestroyed() && window.close());
+      return { action: "deny" };
+    }
+    if (frameName === MENU) {
+      const { x, y } = sizeIn(features)!;
+      setImmediate(() => showMenu(window, x !== undefined && y !== undefined ? { x, y } : undefined));
       return { action: "deny" };
     }
     if (ours(front, url)) {
@@ -240,7 +272,11 @@ function makeWindow(front: Front, path: string, place: Partial<Electron.Rectangl
     openOutside(event.url);
   });
   webContents.on("context-menu", (_, params) => contextMenu(webContents, params)?.popup({ window }));
-  webContents.on("did-change-theme-color", (_, color) => color && remember({ background: color }));
+  webContents.on("did-change-theme-color", (_, color) => {
+    if (!color) return;
+    remember({ background: color });
+    if (!mac) window.setTitleBarOverlay(buttons(color));
+  });
   webContents.on("render-process-gone", (_, { reason }) => reason !== "clean-exit" && !window.isDestroyed() && webContents.reload());
 
   let saved = false;
@@ -317,7 +353,7 @@ function contextMenu(contents: WebContents, params: Electron.ContextMenuParams):
   if (params.isEditable) add({ role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" });
   else if (params.selectionText.trim()) {
     add({ role: "copy" });
-    if (process.platform === "darwin") add({ label: "Look Up", click: () => contents.showDefinitionForSelection() });
+    if (mac) add({ label: "Look Up", click: () => contents.showDefinitionForSelection() });
   }
   return items.length ? Menu.buildFromTemplate(items) : null;
 }

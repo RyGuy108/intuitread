@@ -101,10 +101,16 @@ export function beWindow(name: string, onShow: (place: Place) => void): () => vo
   const leave = () => {
     keepSize();
     keepHere();
+    // It may take a moment to close. A window that asks meanwhile must not hear that this one is open.
+    if (me === mine) me = null;
     tell({ type: "gone", name });
   };
   // A page the browser kept while it was away is back.
-  const back = (event: PageTransitionEvent) => event.persisted && tell({ type: "here", name });
+  const back = (event: PageTransitionEvent) => {
+    if (!event.persisted) return;
+    me = mine;
+    tell({ type: "here", name });
+  };
   window.addEventListener("pagehide", leave);
   window.addEventListener("pageshow", back);
   return () => {
@@ -130,17 +136,22 @@ export function beReading(paperId: string, onShow: (place: Place) => void): () =
   tellReading();
   // Its own window was closed a moment ago, so this is where to come back to.
   if (!open.has(paperWindow(paperId))) forgetWindow(paperWindow(paperId));
-  const leave = () => tell({ type: "reading", from: ID, paperId: null, main: false });
+  const leave = () => {
+    if (readingHere === mine) readingHere = null;
+    tell({ type: "reading", from: ID, paperId: null, main: false });
+  };
+  const back = () => {
+    readingHere = mine;
+    tellReading();
+  };
   window.addEventListener("pagehide", leave);
-  window.addEventListener("pageshow", tellReading);
+  window.addEventListener("pageshow", back);
   document.addEventListener("visibilitychange", tellReading);
   return () => {
     window.removeEventListener("pagehide", leave);
-    window.removeEventListener("pageshow", tellReading);
+    window.removeEventListener("pageshow", back);
     document.removeEventListener("visibilitychange", tellReading);
-    if (readingHere !== mine) return;
-    readingHere = null;
-    leave();
+    if (readingHere === mine) leave();
   };
 }
 

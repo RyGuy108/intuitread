@@ -27,6 +27,13 @@ A page opens a paper or notebook in a window of its own with `window.open(path, 
 - The app remembers the size and place of each window, on any screen, and opens them again after it was
   quit. PDFs opened with the app go to the library's window. **View > Keep Window on Top** is for one window.
 
+## The look of the window
+
+There is no title bar and no menu bar. The bar at the top of each page is the top of the window and moves
+it; `frontend/src/app/desktop.css` leaves room there for the window's own buttons. A new page needs a bar
+that is named there too, and a test looks for anything that ends up under the buttons. On Windows and Linux
+the menu opens from the button beside "IntuitRead", which asks for the window name `app-menu`, or with Alt.
+
 ## Work on it
 
 You need Node 22 and [uv](https://docs.astral.sh/uv/).

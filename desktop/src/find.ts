@@ -1,4 +1,4 @@
-// Find in Page, which a browser has and Electron leaves to the app: a small bar at the top right.
+// Find in Page, which a browser has and Electron leaves to the app: a small bar at the top right, under the page's own.
 
 import { WebContentsView, type BrowserWindow } from "electron";
 import { join } from "node:path";
@@ -54,6 +54,6 @@ export class Finder {
 
   private place(): void {
     const { width } = this.window.getContentBounds();
-    this.bar?.setBounds({ x: Math.max(0, width - SIZE.width - 16), y: 8, ...SIZE });
+    this.bar?.setBounds({ x: Math.max(0, width - SIZE.width - 16), y: 56, ...SIZE });
   }
 }
