@@ -603,6 +603,23 @@ class TeamMember(Base):
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class TeamKey(Base):
+    """An API key that an owner of a team added for it (app.services.team_keys)."""
+
+    __tablename__ = "team_keys"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    team_id: Mapped[str] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), index=True)
+    # The company it is for: "anthropic" or "openai".
+    provider: Mapped[str] = mapped_column(String(20))
+    name: Mapped[str] = mapped_column(String(60))
+    # The key itself, encrypted.
+    locked: Mapped[str] = mapped_column(Text)
+    # Goes with them when they leave the team.
+    added_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class TeamFolder(Base):
     __tablename__ = "team_folders"
 

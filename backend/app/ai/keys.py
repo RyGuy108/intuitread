@@ -14,10 +14,15 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from app.ai.base import AIProviderError
+from app.ai.base import AILimitError, AIProviderError
 
 # How long a key that could not pay is left alone before it is tried first again.
 REST_SECONDS = 600.0
+
+TEAM_CANNOT_PAY = (
+    "Your team has used its plan's credits, and its API keys are out of credit too. An owner of "
+    "the team can add credit or another key. Your papers and notes stay open to you."
+)
 
 
 @dataclass(frozen=True)
@@ -37,6 +42,10 @@ class KeyCannotPayError(AIProviderError):
     """The account behind the key has no money for this."""
 
 
+class KeyRefusedError(AIProviderError):
+    """The key is wrong, withdrawn, or not allowed to do this."""
+
+
 class Troubles:
     """What went wrong with which key, until it works again."""
 
@@ -44,9 +53,10 @@ class Troubles:
         self._clock = clock
         self._found: dict[str, tuple[float, str]] = {}
 
-    def add(self, payer: Payer, why: str) -> None:
+    def add(self, payer: Payer, why: str, *, rest: bool = True) -> None:
+        """``rest``: leave the key alone for a while."""
         if payer.key_id is not None:
-            self._found[payer.key_id] = (self._clock(), why)
+            self._found[payer.key_id] = (self._clock() if rest else float("-inf"), why)
 
     def clear(self, key_id: str | None) -> None:
         self._found.pop(key_id or "", None)
@@ -69,11 +79,13 @@ class Keys:
         *,
         use_others: bool = False,
         troubles: Troubles | None = None,
+        of_team: bool = False,
     ) -> None:
         self._payers = list(payers)
         self._use_others = use_others and len(self._payers) > 1
         self._troubles = troubles or Troubles()
-        self._last = self._payers[0].key_id
+        # A team's keys (app.services.team_keys), which only its owners can do something about.
+        self._of_team = of_team
 
     @property
     def several(self) -> bool:
@@ -85,23 +97,25 @@ class Keys:
             return self._payers[:1]
         return [p for p in self._payers if not self._troubles.resting(p)] or self._payers
 
-    async def pay[Paid](
-        self, request: Callable[[Payer], Awaitable[Paid]], on_change: Callable[[], None]
-    ) -> Paid:
-        """Make the request with the chosen key, or with the next that can pay. ``on_change`` is
-        called before another account than last time is asked: that one has no paper cached."""
+    async def pay[Paid](self, request: Callable[[Payer], Awaitable[Paid]]) -> Paid:
+        """Make the request with the chosen key, or with the next that can pay."""
         payers = self.order()
         for payer in payers:
-            if payer.key_id != self._last:
-                self._last = payer.key_id
-                on_change()
             try:
                 paid = await request(payer)
             except KeyCannotPayError as error:
                 self._troubles.add(payer, str(error))
                 if payer is not payers[-1]:
                     continue
+                if self._of_team:
+                    raise AILimitError(TEAM_CANNOT_PAY) from error
                 raise AIProviderError(self._explain(payer, str(error))) from error
+            except KeyRefusedError as error:
+                if not self._of_team:
+                    raise
+                why = f"the team's API key {payer.name} was not accepted"
+                self._troubles.add(payer, "it was not accepted", rest=False)
+                raise AIProviderError(f"{why}; an owner of the team can replace it") from error
             self._troubles.clear(payer.key_id)
             return paid
         raise AssertionError("there is always a key to try")

@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     # the Cloudflare dashboard (docs/hosting.md).
     turnstile_site_key: str | None = None
     turnstile_secret_key: SecretStr | None = None
+    # Encrypts the API keys that teams add (app.services.team_keys). Without it they can't add any.
+    # With another one than before, those they added can no longer be read.
+    team_keys_secret: SecretStr | None = None
     turnstile_url: str = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
     # Asked for with every change while accounts are off.
     write_api_key: SecretStr | None = None
@@ -179,6 +182,7 @@ class Settings(BaseSettings):
         "google_client_secret",
         "turnstile_site_key",
         "turnstile_secret_key",
+        "team_keys_secret",
         "localhost_alias",
         "anthropic_draft_model",
         mode="before",
@@ -219,6 +223,8 @@ class Settings(BaseSettings):
             found.append("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET go together")
         if bool(self.turnstile_site_key) != bool(self.turnstile_secret_key):
             found.append("TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY go together")
+        if self.team_keys_secret and len(self.team_keys_secret.get_secret_value()) < 32:
+            found.append("TEAM_KEYS_SECRET must be at least 32 characters, made at random")
         if unpriced := [model for model in self._models_in_use if model not in PRICES]:
             found.append(
                 f"the price of {', '.join(unpriced)} is not in app/ai/pricing.py, so what it costs "

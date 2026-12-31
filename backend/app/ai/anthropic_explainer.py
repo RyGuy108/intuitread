@@ -20,11 +20,12 @@ from app.ai.hosted_explainer import (
     HostedExplainer,
     Keep,
     Models,
+    MoreKeys,
     Question,
     Reply,
     Stop,
 )
-from app.ai.keys import KeyCannotPayError, Keys, Payer
+from app.ai.keys import KeyCannotPayError, KeyRefusedError, Keys, Payer
 from app.ai.overnight import GIVE_UP_AFTER, Overnight, tonight
 from app.ai.pricing import Tokens
 from app.ai.savings import Saving
@@ -79,6 +80,7 @@ class AnthropicExplainer(HostedExplainer):
         draft_model: str | None = None,
         record: UseRecorder | None = None,
         allow: UseLimiter | None = None,
+        more_keys: MoreKeys | None = None,
         savings: Container[Saving] = (),
     ) -> None:
         reader = reader_model or model
@@ -91,6 +93,7 @@ class AnthropicExplainer(HostedExplainer):
             keys=client if isinstance(client, Keys) else Keys([Payer(None, "", client)]),
             record=record,
             allow=allow,
+            more_keys=more_keys,
             savings=savings,
         )
         self._ttl = {Keep.LONG: cache_ttl, Keep.SHORT: "5m"}
@@ -251,7 +254,7 @@ def _explained(error: anthropic.APIError) -> AIProviderError:
     if isinstance(error, anthropic.RateLimitError):
         return AIProviderError("Claude is rate limited; try again in a moment")
     if isinstance(error, anthropic.AuthenticationError | anthropic.PermissionDeniedError):
-        return AIProviderError(
+        return KeyRefusedError(
             "Claude did not accept the API key; check it under AI model in the library, or "
             f"ANTHROPIC_API_KEY in {SETTINGS_FILE}"
         )

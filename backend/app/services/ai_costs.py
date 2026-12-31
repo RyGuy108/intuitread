@@ -13,7 +13,7 @@ from app.api.schemas import LibraryCostOut, PaperCostOut, TaskCostOut
 from app.core.config import Settings
 from app.db.models import AICall
 from app.services.free_limits import add_free_use
-from app.services.plans import CREDIT_USD, in_credits, settle
+from app.services.plans import CREDIT_USD, TEAM_KEY, by_plan, in_credits, settle
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +25,10 @@ class CostLog:
         self._sessions = sessions
         # Only a hosted copy has plans, and so credits to take from.
         self._limited = settings is not None and settings.in_production
+
+    def _counts(self, use: AIUse) -> bool:
+        """Whether it is taken from a plan."""
+        return self._limited and not (use.key_id or "").startswith(TEAM_KEY)
 
     async def record(self, use: AIUse) -> None:
         """Save one call. Never fails the answer it belongs to."""
@@ -41,7 +45,7 @@ class CostLog:
 
     async def _count_only(self, use: AIUse) -> None:
         cost = 0.0 if use.on_plan else cost_usd(use.model, use.tokens, batch=use.batch)
-        if self._limited and cost:
+        if self._counts(use) and cost:
             async with self._sessions() as session:
                 await add_free_use(session, cost)
                 await session.commit()
@@ -65,7 +69,7 @@ class CostLog:
                     key_id=use.key_id,
                 )
             )
-            if self._limited and cost:
+            if self._counts(use) and cost:
                 await session.flush()
                 await settle(session, cost)
             await session.commit()
@@ -98,7 +102,7 @@ async def paper_cost(
             func.count(AICall.cost_usd),
             total,
         )
-        .where(AICall.paper_id == paper_id)
+        .where(AICall.paper_id == paper_id, by_plan())
         .group_by(AICall.task, AICall.model, AICall.on_plan)
         .order_by(total.desc(), AICall.task, AICall.model)
     )
@@ -121,6 +125,7 @@ async def paper_cost(
                 # A paper read on a plan would pull the average down.
                 AICall.paper_id.is_not(None),
                 AICall.on_plan.is_(False),
+                by_plan(),
             )
         )
     ).one()
