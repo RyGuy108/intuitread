@@ -1353,16 +1353,26 @@ textarea {
   left: 0;
   transform: translate(max(8px, min(var(--x) - 50%, 100vw - 8px - 100%)), min(var(--y), 100vh - 8px - 100%));
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   width: max-content;
-  max-width: calc(100vw - 16px);
   gap: 4px;
   padding: 4px;
+  white-space: nowrap;
   background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-float);
+}
+.selectionMenu .menuList {
+  width: 260px;
+}
+.selectionMenu .menuItem {
+  white-space: normal;
+}
+@media (max-width: 480px) {
+  .snipThumb {
+    display: none;
+  }
 }
 .explainRequest .askedQuestion {
   margin: 8px 0 0;
@@ -4122,11 +4132,14 @@ code.citeValue {
 .menuButton.on {
   background: var(--bg-active);
 }
+/* Next to the bar over selected text, and kept inside the window in the same way. */
 .selectionCiteWrap {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 50%;
-  transform: translateX(-50%);
+  --left: max(8px, min(var(--x) - 50%, 100vw - 8px - 100%));
+  position: fixed;
+  z-index: 51;
+  top: 0;
+  left: 0;
+  transform: translate(var(--left), calc(var(--y) + 42px));
   width: min(400px, calc(100vw - 24px));
   padding: 4px;
   background: var(--bg-elevated);
@@ -4135,8 +4148,7 @@ code.citeValue {
   box-shadow: var(--shadow-float);
 }
 .selectionCiteWrap.above {
-  top: auto;
-  bottom: calc(100% + 4px);
+  transform: translate(var(--left), max(8px, var(--y) - 100% - 4px));
 }
 .selectionCite .menuItem {
   white-space: normal;
