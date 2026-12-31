@@ -277,6 +277,9 @@ a team of several computers needs IntuitRead on a server ([docs/hosting.md](docs
 - Someone who leaves takes their shared notes along. Papers they added stay with the team, and
   everyone keeps their own copies.
 - A team whose owner is on the Team plan shares one allowance (see docs/hosting.md).
+- **API keys.** Owners of a team on the Team plan can add API keys in the team's settings. They pay once
+  the plan's credits are used up, one after another. Members never see them, nobody can read one back,
+  and a key is removed when whoever added it leaves.
 
 Websites can't be shared with a team yet.
 
