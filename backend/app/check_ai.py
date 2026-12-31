@@ -30,7 +30,6 @@ import pypdfium2 as pdfium
 from app.ai.base import (
     AIProviderError,
     AIUse,
-    ChangeKind,
     ChatRequest,
     CheckClaimsRequest,
     CiteRequest,
@@ -53,8 +52,6 @@ from app.ai.base import (
     ListContext,
     ListedPaper,
     MapCandidate,
-    OrganizePaper,
-    OrganizeRequest,
     PaperContext,
     PrereqRequest,
     ReadingMapRequest,
@@ -613,7 +610,6 @@ async def run_checks(
             len(check_quotes(listed, draft.quotes)) == len(draft.quotes),
         )
         result.check("suggests no outside papers unasked", not draft.papers)
-        result.check("does not take a question for a request to change things", not draft.organize)
 
     await step("Ask about a list of papers", list_chat)
 
@@ -652,39 +648,11 @@ async def run_checks(
             ListContext("map", "Topic: catching made-up facts", listed),
             ListChatRequest(request, Level.GRAD),
         )
-        result.output = f"**{request}**\n\n{draft.answer or 'Handed over, with no answer.'}"
-        result.check("sees that it is asked to do something", draft.organize)
+        result.output = f"**{request}**\n\n{draft.answer}"
+        said = re.search(r"(?i)\b(can.?t|cannot|can only|only answers?|not able)\b", draft.answer)
+        result.check("says that it can't do it", bool(said))
 
-    await step("Recognise a request to change something", told)
-
-    async def organize(result: Result) -> None:
-        request = "Sort these into folders by topic, and delete the paper on semantic entropy"
-        papers = [OrganizePaper(p.title, p.authors, p.year, p.abstract) for p in THEME_PAPERS]
-        names = [f"P{n}" for n in range(1, len(papers) + 1)]
-        state = (
-            f"Folders:\nnone\nIn no folder: {', '.join(names)}\n"
-            "Reading maps, each in reading order:\nnone\nThe reader is looking at the library."
-        )
-        draft = await explainer.organize(OrganizeRequest(request, papers, [], state))
-        result.output = f"**{request}**\n\n{draft.answer}\n\n" + "\n".join(
-            f"- {c.kind.value} {c.target} {c.name} {', '.join(c.items)} into {c.into or 'none'}"
-            for c in draft.changes
-        )
-        made = [c for c in draft.changes if c.kind is ChangeKind.CREATE_FOLDER]
-        moves = [c for c in draft.changes if c.kind is ChangeKind.MOVE]
-        filed = {i.strip("[]") for c in moves for i in c.items}
-        result.check("makes 2 to 4 folders", 2 <= len(made) <= 4)
-        result.check("files papers that exist", bool(filed) and filed <= set(names))
-        result.check(
-            "moves them into the folders it made",
-            bool(moves) and {c.into for c in moves} <= {c.target for c in made},
-        )
-        gone = [
-            i.strip("[]") for c in draft.changes if c.kind is ChangeKind.DELETE for i in c.items
-        ]
-        result.check("deletes the one paper it was told to", gone == ["P6"])
-
-    await step("Change the library", organize)
+    await step("Turn down a request to change something", told)
 
     async def folder(result: Result) -> None:
         question = "Do these papers agree on whether beam search needs a wide beam?"
@@ -697,8 +665,6 @@ async def run_checks(
             why = (
                 f"asked to look for {'; '.join(first.look_for)}"
                 if first.look_for
-                else "took it for a request to change the library"
-                if first.organize
                 else "sent an empty reply"
             )
             result.output += f"First reply: {why}.\n\n"

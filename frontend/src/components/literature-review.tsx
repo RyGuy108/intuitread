@@ -331,7 +331,6 @@ const REVIEW_STARTERS = [
   "Where do these papers disagree?",
   "How do the main approaches differ?",
   "What might this search have missed?",
-  "Put the five best papers in a new reading map",
 ];
 
 type AddState = { kind: "adding" } | { kind: "failed"; message: string };

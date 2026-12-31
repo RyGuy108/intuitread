@@ -1,21 +1,17 @@
-"""The chat beside the whole library, which does what the reader asks for (app.services.organizer),
-and taking back what was done in any chat."""
+"""What the AI changed in the library when a chat could still do that (app.services.organizer), and
+taking it back. Its chat beside the whole library can be read, but takes no more messages."""
 
 from functools import partial
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
-from fastapi.responses import StreamingResponse
-from sqlalchemy import and_, delete, select
+from fastapi import APIRouter, HTTPException, Request, status
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.base import AIProviderError, AIRefusedError, AnswerWatcher
-from app.api.answer_stream import SearchWatcher, StepWatcher
-from app.api.deps import AnswersDep, OrganizerDep, SessionDep
+from app.api.deps import SessionDep
 from app.api.discard import discard_paper
-from app.api.routes.list_chat import NDJSON, messages_out, organized_answer, save_turn
-from app.api.schemas import ChangesUndoneOut, ListChatIn, ListMessageOut
+from app.api.routes.list_chat import messages_out
+from app.api.schemas import ChangesUndoneOut, ListMessageOut
 from app.db.models import ChatMessage, ListMessage
-from app.services.organizer import Here, chat_so_far, suggested
 from app.services.undo_changes import undo_changes
 
 router = APIRouter(tags=["assistant"])
@@ -38,45 +34,6 @@ async def _messages(session: AsyncSession) -> list[ListMessage]:
 @router.get("/assistant/chat", response_model=list[ListMessageOut])
 async def assistant_chat(session: SessionDep) -> list[ListMessageOut]:
     return await messages_out(session, await _messages(session))
-
-
-@router.post("/assistant/chat/stream", response_class=StreamingResponse, responses=NDJSON)
-async def ask_assistant(
-    request: Request, payload: ListChatIn, organizer: OrganizerDep, answers: AnswersDep
-) -> StreamingResponse:
-    """Ask for something to be done in the library, or about what is in it. The changes are made
-    at once and listed in the answer's ``extra.changes``. One AI call, or two with a search of the
-    paper databases in between."""
-
-    async def work(
-        _: AnswerWatcher, on_search: SearchWatcher, on_step: StepWatcher
-    ) -> list[ListMessageOut]:
-        async with request.app.state.session_factory() as session:
-            recent = (await _messages(session))[-request.app.state.settings.chat_history_limit :]
-            try:
-                organized = await organizer.run(
-                    session,
-                    payload.question,
-                    Here(),
-                    conversation=chat_so_far(recent),
-                    outside=suggested(recent),
-                    on_step=on_step,
-                    on_search=on_search,
-                )
-            except AIRefusedError as error:
-                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
-            except AIProviderError as error:
-                raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
-            return await save_turn(session, {}, payload.question, organized_answer({}, organized))
-
-    return answers.respond(work)
-
-
-@router.delete("/assistant/chat", status_code=status.HTTP_204_NO_CONTENT)
-async def clear_assistant_chat(session: SessionDep) -> Response:
-    await session.execute(delete(ListMessage).where(_OF_THE_LIBRARY))
-    await session.commit()
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/changes/{message_id}/undo", response_model=ChangesUndoneOut)

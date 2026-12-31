@@ -301,8 +301,6 @@ class ExplainDraft(BaseModel):
 class ChatDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    # As in ListChatDraft.
-    organize: bool = False
     answer: str
     quotes: list[str] = Field(default_factory=list)
 
@@ -436,9 +434,6 @@ class ListChatRequest:
 class ListChatDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    # The reader asks for something to be done in their library, not for an answer: the rest is
-    # then empty, and ``organize`` works out the changes.
-    organize: bool = False
     # Searches to run before answering, when the list can't settle the question. The answer is
     # then empty, and the model is asked again with what they found.
     searches: list[str] = Field(default_factory=list)
@@ -500,8 +495,6 @@ class FolderRequest:
 class FolderDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    # As in ListChatDraft.
-    organize: bool = False
     # Other words to look for in the papers, when the passages shown can't settle the question.
     # The answer is then empty, and the model is asked again with what they brought up.
     look_for: list[str] = Field(default_factory=list)
@@ -850,6 +843,7 @@ class Explainer(Protocol):
 
     async def ask_folder(self, folder: FolderContext, request: FolderRequest) -> FolderDraft: ...
 
+    # Not used by any chat for now (see app.services.organizer).
     async def organize(self, request: OrganizeRequest) -> OrganizeDraft: ...
 
     async def connect(self, paper_id: str, request: ConnectRequest) -> ConnectDraft: ...
