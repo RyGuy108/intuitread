@@ -1,5 +1,6 @@
 import { forgetEarly, takeEarly } from "./early";
 import { readLines } from "./ndjson";
+import { announceSaved } from "./windows";
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 export const api = `${apiBaseUrl}/api/v1`;
@@ -243,10 +244,28 @@ export interface Usage {
   trial: boolean;
   /** How many share the papers included: more than one in a team on a plan of its own. */
   people: number;
+  /** Whether the team has API keys of its own, which pay once the plan is used up. */
+  team_keys: boolean;
 }
 
 export type TeamRole = "owner" | "member";
 export type TeamAccess = "edit" | "view";
+
+/** An API key of a team. The key itself never comes back from the server. */
+export interface TeamKey {
+  id: string;
+  name: string;
+  added_by: string;
+  /** In dollars. */
+  spent_this_month: number;
+  problem: string | null;
+}
+export interface TeamKeys {
+  /** "plan": the team isn't on the Team plan. "off": this copy of IntuitRead has none. */
+  available: "yes" | "plan" | "off";
+  provider: "anthropic" | "openai" | null;
+  keys: TeamKey[];
+}
 
 export interface TeamMember {
   user_id: string;
@@ -835,9 +854,8 @@ export interface ReadingMap {
   papers: ReadingMapPaper[];
 }
 
-/** The literature review, reading map or folder a chat is about, or the whole library
- * ("assistant"), as its place in the API. */
-export type ListPath = `reviews/${string}` | `reading-maps/${string}` | `folders/${string}` | "assistant";
+/** The literature review, reading map or folder a chat is about, as its place in the API. */
+export type ListPath = `reviews/${string}` | `reading-maps/${string}` | `folders/${string}`;
 
 /** Something of another paper that the reader is shown and can open there. */
 export interface PassageSource {
@@ -1206,6 +1224,7 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await send(path, init);
+  if (init.method) announceSaved(path);
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
@@ -1296,7 +1315,10 @@ async function streamAnswer<T>(
     if (response.body)
       for await (const event of readLines<AnswerEvent<T>>(response.body)) {
         if (event.error !== null) throw new ApiError(event.error, event.status ?? 500);
-        if (event.result !== null) return event.result;
+        if (event.result !== null) {
+          announceSaved(path);
+          return event.result;
+        }
         if (event.searching) {
           text = "";
           onText(text);
@@ -1356,6 +1378,10 @@ export const client = {
   setTeamRole: (id: string, userId: string, role: TeamRole) =>
     request<Team>(`/teams/${id}/members/${userId}`, json("PATCH", { role })),
   removeFromTeam: (id: string, userId: string) => request<void>(`/teams/${id}/members/${userId}`, { method: "DELETE" }),
+  teamKeys: (teamId: string) => request<TeamKeys>(`/teams/${teamId}/keys`),
+  addTeamKey: (teamId: string, name: string, apiKey: string) =>
+    request<TeamKeys>(`/teams/${teamId}/keys`, json("POST", { name, api_key: apiKey })),
+  removeTeamKey: (teamId: string, keyId: string) => request<void>(`/teams/${teamId}/keys/${keyId}`, { method: "DELETE" }),
   createTeamFolder: (teamId: string, name: string, access: TeamAccess) =>
     request<TeamFolder>(`/teams/${teamId}/folders`, json("POST", { name, access })),
   updateTeamFolder: (
@@ -1613,8 +1639,9 @@ export const client = {
     level: Level,
     onText: (text: string) => void,
     onSearch: (queries: string[]) => void,
-    onStep: (doing: string) => void,
-  ) => streamAnswer<ListMessage[]>(`/${path}/chat/stream`, { question, level }, onText, onSearch, onStep),
+  ) => streamAnswer<ListMessage[]>(`/${path}/chat/stream`, { question, level }, onText, onSearch),
+  /** The conversation with the assistant that changed things in the library. It takes no more. */
+  pastAssistantChat: () => request<ListMessage[]>("/assistant/chat"),
   /** Take back what the AI changed for one message. */
   undoChanges: (messageId: string) => request<{ kept: string[] }>(`/changes/${messageId}/undo`, { method: "POST" }),
   /** Passages of all the papers that share the most with a sentence of the reader's. Uses no AI. */

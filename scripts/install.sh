@@ -43,6 +43,11 @@ if [ ! -f .env ]; then
   )
 fi
 
+# Encrypts the API keys that teams add. Copies set up before there were any get theirs here.
+if ! grep -q '^TEAM_KEYS_SECRET=' .env; then
+  printf '\nTEAM_KEYS_SECRET=%s\n' "$(openssl rand -hex 32)" >>.env
+fi
+
 prod() { docker compose -f docker-compose.production.yml "$@"; }
 
 echo "Building and starting IntuitRead. The first time takes several minutes…"

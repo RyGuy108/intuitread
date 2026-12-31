@@ -596,7 +596,6 @@ const MAP_STARTERS = [
   "I only have time for two. Which ones?",
   "What should I know before the first paper?",
   "What important work is not on this map?",
-  "Find a paper this map is missing and put it in the right place",
 ];
 
 /** A saved map: the papers in order, each with its reading status. */

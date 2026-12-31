@@ -146,7 +146,6 @@ DEEP_EFFORTS = ("xhigh", "max")
 OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "organize": {"type": "boolean"},
         "answer": {"type": "string"},
         "key_terms": {
             "type": "array",
@@ -206,21 +205,19 @@ OUTPUT_SCHEMA: dict[str, Any] = {
             },
         },
     },
-    "required": ["organize", "answer", "key_terms", "quotes", "papers", "points", "comparison"],
+    "required": ["answer", "key_terms", "quotes", "papers", "points", "comparison"],
     "additionalProperties": False,
 }
 
 # The chat about a list caches the list, not a paper, so it has a format of its own. `searches`
-# comes early: whether to look further is decided before a word of the answer is written. So is
-# whether this is a question at all (``organize``).
+# comes first: whether to look further is decided before a word of the answer is written.
 LIST_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "organize": {"type": "boolean"},
         "searches": {"type": "array", "items": {"type": "string"}},
         **{name: OUTPUT_SCHEMA["properties"][name] for name in ("answer", "quotes", "papers")},
     },
-    "required": ["organize", "searches", "answer", "quotes", "papers"],
+    "required": ["searches", "answer", "quotes", "papers"],
     "additionalProperties": False,
 }
 
@@ -229,11 +226,10 @@ LIST_SCHEMA: dict[str, Any] = {
 FOLDER_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "organize": {"type": "boolean"},
         "look_for": {"type": "array", "items": {"type": "string"}},
         "answer": {"type": "string"},
     },
-    "required": ["organize", "look_for", "answer"],
+    "required": ["look_for", "answer"],
     "additionalProperties": False,
 }
 
@@ -247,7 +243,7 @@ RIGHTED_SCHEMA: dict[str, Any] = {
 
 
 # The fields with which a reply can put the answer off.
-PUTS_OFF = ("organize", "searches", "look_for")
+PUTS_OFF = ("searches", "look_for")
 
 
 def answer_only(schema: dict[str, Any]) -> dict[str, Any]:
@@ -448,7 +444,6 @@ THEME_SCHEMA: dict[str, Any] = {
 
 
 class Output(BaseModel):
-    organize: bool = False
     answer: str
     key_terms: list[KeyTerm] = []
     quotes: list[str] = []
@@ -486,6 +481,8 @@ def needs_working_out(request: ChatRequest) -> bool:
     return bool(_WORK_OUT.search(asked)) or len(_NUMBER.findall(asked)) > 1
 
 
+# Asked when the plan is used up: other keys that may pay for the person then, if there are any.
+MoreKeys = Callable[[], Awaitable[Keys | None]]
 # How often a list or folder is renewed after a question: about half an hour. Every renewal costs a
 # twenty-fifth of loading it, so all of them together cost less than loading it once more.
 LIST_RENEWALS = 6
@@ -579,6 +576,10 @@ class Models:
     draft: str | None = None
 
 
+class _CachedElsewhereError(Exception):
+    """Another account than the one that would pay now has the paper cached."""
+
+
 class HostedExplainer(ABC):
     name: str
     # What to call it in messages to the reader.
@@ -605,6 +606,7 @@ class HostedExplainer(ABC):
         keys: Keys,
         record: UseRecorder | None = None,
         allow: UseLimiter | None = None,
+        more_keys: MoreKeys | None = None,
         savings: Container[Saving] = (),
     ) -> None:
         self.models = models
@@ -622,12 +624,15 @@ class HostedExplainer(ABC):
         self.keys = keys
         self._record = record
         self._allow = allow
+        self._more_keys = more_keys
         # Those that are switched on now; may change between calls (see app.ai.savings).
         self.savings = savings
         # By model, effort and paper: when the cached paper was last used, and the call loading it
         # now.
         self._used_at: dict[tuple[str, str, str], float] = {}
         self._loading: dict[tuple[str, str, str], asyncio.Event] = {}
+        # Whose account has it cached: another one has to load it again.
+        self._cached_by: dict[tuple[str, str, str], str | None] = {}
         self._late: set[asyncio.Task[None]] = set()
         # By list or folder: its text when it was last asked about, and how often it was renewed
         # since.
@@ -688,7 +693,7 @@ class HostedExplainer(ABC):
             light=at_once,
             on_text=request.on_text,
         )
-        return ChatDraft(organize=out.organize, answer=out.answer, quotes=out.quotes)
+        return ChatDraft(answer=out.answer, quotes=out.quotes)
 
     async def digest(self, paper: PaperContext, request: DigestRequest) -> str:
         question = Question(digest_instruction(request))
@@ -742,6 +747,8 @@ class HostedExplainer(ABC):
                 saved_as=saved_as,
                 max_tokens=self._least_tokens,
             )
+        except _CachedElsewhereError:
+            return  # keeping it ready would mean loading it again
         except BaseException:
             self._used_at[key] = last
             raise
@@ -1265,7 +1272,15 @@ class HostedExplainer(ABC):
         read: Callable[[str], str] | None = None,
     ) -> Reply:
         """One request, with its tokens recorded whatever came of it."""
-        allowance = await self._allow(paper_id) if self._allow is not None else None
+        keys, allowance = self.keys, None
+        if self._allow is not None:
+            try:
+                allowance = await self._allow(paper_id)
+            except AILimitError:
+                more = await self._more_keys() if self._more_keys is not None else None
+                if more is None:
+                    raise
+                keys = more
         effort = effort or self._effort_for(model)
         # Thinking counts as output, and the highest efforts think at length.
         room = (
@@ -1283,10 +1298,27 @@ class HostedExplainer(ABC):
             read or answer_so_far,
             turn_effort,
         )
-        loaded = self._used_at.get((model, effort, saved_as or paper_id or ""), float("-inf"))
-        cached = time.monotonic() - loaded < self._short_term
+        paper = (model, effort, saved_as or paper_id or "")
+        cached = self._is_cached(paper)
         whole = call.max_tokens
         held = 0.0
+
+        async def pay_with(payer: Payer) -> Reply:
+            if saved_as or paper_id:
+                if self._cached_by.get(paper, payer.key_id) != payer.key_id:
+                    self._used_at.pop(paper, None)
+                    if task is Task.KEEP_READY:
+                        raise _CachedElsewhereError
+                self._cached_by[paper] = payer.key_id
+            return await self._ask_now(
+                replace(call, payer=payer),
+                task,
+                paper_id,
+                on_start,
+                on_text,
+                cached=self._is_cached(paper),
+            )
+
         if allowance is not None:
             within, held = _within(call, allowance, cached=cached)
             # Work left for the night is sent as it is: asked for again, it has to be the same.
@@ -1294,19 +1326,16 @@ class HostedExplainer(ABC):
                 call = within
             allowance.hold(held)
         try:
-            reply = await self.keys.pay(
-                lambda payer: self._ask_now(
-                    replace(call, payer=payer), task, paper_id, on_start, on_text, cached=cached
-                ),
-                # Another account has none of the papers cached.
-                self._used_at.clear,
-            )
+            reply = await keys.pay(pay_with)
         finally:
             if allowance is not None:
                 allowance.hold(-held)
         if allowance and reply.stop is Stop.CUT_OFF and call.max_tokens < whole:
             raise AILimitError(allowance.stopped)
         return reply
+
+    def _is_cached(self, paper: tuple[str, str, str]) -> bool:
+        return time.monotonic() - self._used_at.get(paper, float("-inf")) < self._short_term
 
     async def _count_cut_short(
         self, call: Call, task: Task, paper_id: str | None, *, cached: bool

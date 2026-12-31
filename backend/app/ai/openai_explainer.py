@@ -21,10 +21,11 @@ from app.ai.hosted_explainer import (
     HostedExplainer,
     Keep,
     Models,
+    MoreKeys,
     Reply,
     Stop,
 )
-from app.ai.keys import KeyCannotPayError, Keys, Payer
+from app.ai.keys import KeyCannotPayError, KeyRefusedError, Keys, Payer
 from app.ai.pricing import Tokens
 from app.ai.savings import Saving
 from app.core.config import SETTINGS_FILE
@@ -58,6 +59,7 @@ class OpenAIExplainer(HostedExplainer):
         max_tokens: int,
         record: UseRecorder | None = None,
         allow: UseLimiter | None = None,
+        more_keys: MoreKeys | None = None,
         savings: Container[Saving] = (),
     ) -> None:
         super().__init__(
@@ -69,6 +71,7 @@ class OpenAIExplainer(HostedExplainer):
             keys=client if isinstance(client, Keys) else Keys([Payer(None, "", client)]),
             record=record,
             allow=allow,
+            more_keys=more_keys,
             savings=savings,
         )
 
@@ -206,7 +209,7 @@ def explained(error: openai.OpenAIError) -> AIProviderError:
     if isinstance(error, openai.RateLimitError):
         return AIProviderError("ChatGPT is rate limited; try again in a moment")
     if isinstance(error, openai.AuthenticationError | openai.PermissionDeniedError):
-        return AIProviderError(
+        return KeyRefusedError(
             "OpenAI did not accept the API key; check it under AI model in the library, or "
             f"OPENAI_API_KEY in {SETTINGS_FILE}"
         )

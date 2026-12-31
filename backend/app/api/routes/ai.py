@@ -35,9 +35,7 @@ from app.api.deps import (
     DetailsDep,
     ExplainerDep,
     MemoryDep,
-    OrganizerDep,
     PrepDep,
-    PrereqDep,
     SessionDep,
     SummaryDep,
     load_paper,
@@ -64,11 +62,9 @@ from app.db.models import ChatMessage, Paper
 from app.services.ai_costs import paper_cost
 from app.services.chat_memory import ChatMemory, MemoryTurn, condensed, render
 from app.services.evidence_validator import ValidatedQuotes, is_cut_short, validate_quotes
-from app.services.organizer import Here, Organizer, Outside
 from app.services.paper_extras import SUMMARY
 from app.services.paper_prep import PaperPrep, PrepStatus, WriteStep, load_context
 from app.services.passages import question_passages
-from app.services.prerequisites import PrereqStore
 from app.services.reused_answers import KEY, request_key, reused, saved_answer
 from app.services.structured_summary import StructuredSummary, recite
 
@@ -381,12 +377,8 @@ async def chat(
     explainer: ExplainerDep,
     memory: MemoryDep,
     prep: PrepDep,
-    organizer: OrganizerDep,
-    prereqs: PrereqDep,
 ) -> list[ChatMessage]:
-    return await _chat(
-        request, paper_id, payload, session, explainer, memory, prep, organizer, prereqs
-    )
+    return await _chat(request, paper_id, payload, session, explainer, memory, prep)
 
 
 @router.post(
@@ -401,17 +393,13 @@ async def stream_chat(
     explainer: ExplainerDep,
     memory: MemoryDep,
     prep: PrepDep,
-    organizer: OrganizerDep,
-    prereqs: PrereqDep,
     answers: AnswersDep,
 ) -> StreamingResponse:
     """The same as asking with ``/chat``, sent as it is written (see ``AnswerEvent``). The quotes,
     checked against the paper, come with the saved messages at the end."""
 
     async def work(
-        on_text: AnswerWatcher,
-        on_search: SearchWatcher,
-        on_step: StepWatcher,
+        on_text: AnswerWatcher, _: SearchWatcher, __: StepWatcher
     ) -> list[ChatMessageOut]:
         async with request.app.state.session_factory() as session:
             saved = await _chat(
@@ -422,11 +410,7 @@ async def stream_chat(
                 explainer,
                 memory,
                 prep,
-                organizer,
-                prereqs,
                 on_text,
-                on_search,
-                on_step,
             )
             return [ChatMessageOut.model_validate(m) for m in saved]
 
@@ -441,11 +425,7 @@ async def _chat(
     explainer: Explainer,
     memory: ChatMemory,
     prep: PaperPrep,
-    organizer: Organizer,
-    prereqs: PrereqStore,
     on_text: AnswerWatcher | None = None,
-    on_search: SearchWatcher = lambda _: None,
-    on_step: StepWatcher = lambda _: None,
 ) -> list[ChatMessage]:
     settings: Settings = request.app.state.settings
     context = await _context(session, prep, paper_id)
@@ -482,31 +462,12 @@ async def _chat(
                 on_text=on_text,
             ),
         )
-        organized = None
-        if draft.organize:
-            guide = prereqs.read(paper_id)
-            organized = await organizer.run(
-                session,
-                payload.question,
-                Here(paper_id=paper_id),
-                conversation=remembered,
-                outside=[
-                    Outside(p, facts=["suggested in this paper's Guide"])
-                    for p in (guide.papers if guide else [])
-                ],
-                on_step=on_step,
-                on_search=on_search,
-            )
     except AIRefusedError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     except AIProviderError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
-    if organized:
-        draft = ChatDraft(answer=organized.answer)
     checked = validate_quotes(context.pages, draft.quotes)
-    extra: dict[str, Any] = dict(organized.extra) if organized else {}
-    if not organized and key is not None:
-        extra[KEY] = key
+    extra: dict[str, Any] = {} if key is None else {KEY: key}
     return await save_answer(session, memory, paper_id, payload, draft, checked, extra)
 
 

@@ -10,6 +10,7 @@ import { Dialog } from "./dialog";
 import { ConfirmButton } from "./inline-controls";
 import { paperCount } from "./paper-selection";
 import { FormFoot, useSubmit } from "./sign-in";
+import { TeamKeysSection } from "./team-keys";
 
 const DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
@@ -179,6 +180,7 @@ function TeamDialog({
           {error}
         </p>
       )}
+      {owns && <TeamKeysSection teamId={team.id} />}
       {owns && <RenameTeam team={team} onRenamed={onChanged} />}
       <details>
         <summary>{owns ? "Leave or delete this team" : "Leave this team"}</summary>

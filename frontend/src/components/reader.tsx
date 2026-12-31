@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { openPaperPdf, storedLevel, whenIdle } from "@/lib/ahead";
 import { keepWhileReading } from "@/lib/keep-while-reading";
@@ -44,8 +44,10 @@ import { readPaperLinks, type PaperObject } from "@/lib/objects";
 import type { Anchor } from "@/lib/preview-place";
 import type { LinkReader, LinkTarget, PageLink } from "@/lib/references";
 import { tourSeen } from "@/lib/tour";
-import { useOnReturn, withNew } from "@/lib/use-on-return";
+import { useOnReturn, withNew, withSaved } from "@/lib/use-on-return";
 import { useZoom } from "@/lib/use-zoom";
+import { forgetSpot, isReturn, keepSpot, leftPlace, readSince, readSpot, type PagePlace, type Spot } from "@/lib/workspace";
+import { beWindow, BLOCKED, canOpenWindows, isAlone, openPaperWindow, paperWindow, type Place } from "@/lib/windows";
 import { clampZoom, MAX_ZOOM, MIN_ZOOM } from "@/lib/zoom";
 import { outlineFromBlocks, type Block, type OutlineEntry } from "@/lib/structure";
 
@@ -63,8 +65,10 @@ import {
   More,
   Pencil,
   Plus,
+  PopOut,
   QuoteIcon,
   SidebarRight,
+  Stack,
 } from "./icons";
 import { CiteTools, SelectionCite } from "./cite-tools";
 import { MathText } from "./math-text";
@@ -81,6 +85,7 @@ import {
   MAX_PANEL,
   MIN_PANEL,
   SidePanel,
+  TABS,
   type AskMode,
   type AskOptions,
   type ChatState,
@@ -164,14 +169,18 @@ const SUMMARY_NOT_SAVED = "Your summary is not saved yet, and is kept in this br
 const TEAM_REFRESH_MS = 30_000;
 
 /** 120%, or on a narrow window the largest size at which a Letter page (612 pt) fits its width. */
-function startingScale(): number {
-  const usual = 1.2;
+function startingScale(spot: Spot | null): number {
+  const usual = spot ? clampZoom(spot.scale) : 1.2;
   if (typeof window === "undefined" || window.innerWidth > 720) return usual;
   const room = window.innerWidth - 64; // the contents rail and the padding around the page
   return Math.min(usual, clampZoom(Math.floor((room / 612) * 100) / 100));
 }
 
 export function Reader({ paperId }: { paperId: string }) {
+  // How the paper was left. Its place and zoom come back whenever it is opened; the panel, its tab
+  // and what was open in it only when the app itself was closed or reloaded with the paper in it.
+  const [spot] = useState(() => readSpot(paperId));
+  const [returned] = useState(() => (typeof window !== "undefined" && isReturn(paperId) ? spot : null));
   const [paper, setPaper] = useState<Paper | null>(null);
   const [doc, setDoc] = useState<{ pdf: PDFDocumentProxy; sizes: PageSize[] } | null>(null);
   const [highlights, setHighlights] = useState<Highlight[]>([]);
@@ -184,9 +193,9 @@ export function Reader({ paperId }: { paperId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>("select");
   const [level, setLevel] = useState<Level>(storedLevel);
-  const [tab, setTab] = useState<Tab>("overview");
-  const [askMode, setAskMode] = useState<AskMode>("ask");
-  const [figuresOpen, setFiguresOpen] = useState(false);
+  const [tab, setTab] = useState<Tab>(() => ([...TABS, "team"] as Tab[]).find((each) => each === returned?.tab) ?? "overview");
+  const [askMode, setAskMode] = useState<AskMode>(returned?.askMode === "cite" ? "cite" : "ask");
+  const [figuresOpen, setFiguresOpen] = useState(returned?.figuresOpen ?? false);
   const [chat, setChat] = useState<ChatState>({ messages: [], queue: [], failed: [], images: {} });
   const [attached, setAttached] = useState<Attached | null>(null);
   const [snipChoice, setSnipChoice] = useState<SnipChoice | null>(null);
@@ -249,11 +258,17 @@ export function Reader({ paperId }: { paperId: string }) {
   // Opened from a search result: the passage to show, and the results to go back to.
   const address = useSearchParams();
   const [arrival] = useState(() => readPassageTarget(address.toString()));
+  // The paper has this window to itself, beside the one with the library.
+  const [alone] = useState(() => isAlone(address.toString()));
+  const router = useRouter();
   // On narrow screens the panel covers the paper, so it starts closed there,
   // unless the reader came for their summary, which is in it.
-  const [panelOpen, setPanelOpen] = useState(
-    () => arrival.summary || typeof window === "undefined" || !window.matchMedia(NARROW).matches,
-  );
+  const [panelOpen, setPanelOpen] = useState(() => {
+    if (arrival.summary || typeof window === "undefined") return true;
+    const narrow = window.matchMedia(NARROW).matches;
+    // Beside the paper before, it would now lie over it, or the other way round.
+    return returned && returned.narrow === narrow ? returned.panelOpen : !narrow;
+  });
   // "auto" opens the first-time guide once the first paper is on screen; the ⋯ menu opens it again.
   const [tour, setTour] = useState<"auto" | "open" | "closed">("auto");
   const showsTour = !!doc && (tour === "open" || (tour === "auto" && !tourSeen("reader")));
@@ -270,11 +285,11 @@ export function Reader({ paperId }: { paperId: string }) {
       return next;
     });
   // Collapsed each time a paper opens; the labeled rail shows where it is.
-  const [contentsOpen, setContentsOpen] = useState(false);
+  const [contentsOpen, setContentsOpen] = useState(returned?.contentsOpen ?? false);
   const [structure, setStructure] = useState<Block[][] | null>(null);
   const [outline, setOutline] = useState<OutlineEntry[] | null>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
-  const { scale, step: zoomStep, fit: zoomToFit } = useZoom(pagesRef, !!doc, startingScale);
+  const { scale, step: zoomStep, fit: zoomToFit } = useZoom(pagesRef, !!doc, () => startingScale(spot));
   // Citing: the Cite panel under its button, the Cite list on a selection, and the details screen.
   const [citeOpen, setCiteOpen] = useState(false);
   const [selectionCite, setSelectionCite] = useState(false);
@@ -296,6 +311,9 @@ export function Reader({ paperId }: { paperId: string }) {
   // page a figure is on after the Figures view closes.
   const [pendingPage, setPendingPage] = useState<number | null>(null);
   const pendingQuote = useRef(arrival.quote);
+  // The exact place on that page, and whether the pages have been put there yet.
+  const pendingSpot = useRef<PagePlace | null>(null);
+  const placed = useRef(false);
 
   const [modelOpen, setModelOpen] = useState(false);
 
@@ -328,22 +346,33 @@ export function Reader({ paperId }: { paperId: string }) {
         setBacklinks(backlinkData);
         setChat({ messages: chatData, queue: [], failed: [], images: {} });
         // Mark it opened (In progress, for Continue reading) at the page it was left on.
-        const page = Math.min(arrival.page ?? paperData.last_page ?? 1, Math.max(1, paperData.page_count));
-        if (page > 1 || arrival.quote) setPendingPage(page);
+        const here = !arrival.page && spot && !readSince(spot, paperData) ? spot : null;
+        const page = Math.min(arrival.page ?? here?.page ?? paperData.last_page ?? 1, Math.max(1, paperData.page_count));
+        pendingSpot.current = here;
+        if (page > 1 || arrival.quote || here) setPendingPage(page);
+        else placed.current = true;
         client.opened(paperId, page).then(
           (updated) => !cancelled && setPaper((current) => (current ? { ...current, reading_status: updated.reading_status } : updated)),
           () => undefined,
         );
         const loaded = await opening;
-        if (!cancelled) drawFirstPage(loaded.doc, Math.min(page, loaded.doc.numPages), startingScale());
+        if (!cancelled) drawFirstPage(loaded.doc, Math.min(page, loaded.doc.numPages), startingScale(spot));
         if (!cancelled) setDoc({ pdf: loaded.doc, sizes: loaded.sizes });
       })
-      .catch((caught: Error) => !cancelled && setError(caught.message));
+      .catch((caught: Error) => {
+        if (cancelled) return;
+        setError(caught.message);
+        if (!(caught instanceof ApiError) || caught.status !== 404) return;
+        // Deleted since the app was closed: there is nothing to come back to.
+        forgetSpot(paperId);
+        if (alone) window.close();
+        else if (isReturn(paperId)) router.replace("/");
+      });
     return () => {
       cancelled = true;
       void opening.then((opened) => opened.destroy(), () => undefined);
     };
-  }, [paperId, arrival]);
+  }, [paperId, arrival, spot, alone, router]);
 
   const loadPlaces = useCallback(() => client.paperTeams(paperId).then(setPlaces, () => undefined), [paperId]);
   useEffect(() => void loadPlaces(), [loadPlaces]);
@@ -369,12 +398,19 @@ export function Reader({ paperId }: { paperId: string }) {
     return layout.team ? [...new Map(notes.map((note) => [note.note_id, note])).values()] : [];
   }, [places, layout.team]);
 
-  // Notes and answers added meanwhile outside this page. Only new ones: what is being written here
-  // stays as it is.
+  // Notes and answers added, changed or deleted meanwhile outside this page. What is being written
+  // here stays as it is.
   useOnReturn(() => {
+    libraryChanged();
     void loadPlaces();
-    client.highlights(paperId).then((saved) => setHighlights((now) => withNew(now, saved)), () => undefined);
-    client.marginNotes(paperId).then((saved) => setNotes((now) => withNew(now, saved)), () => undefined);
+    client.highlights(paperId).then(
+      (saved) => setHighlights((now) => withSaved(highlights, now, saved, (id) => readDraft(highlightDraft(id)) !== null)),
+      () => undefined,
+    );
+    client.marginNotes(paperId).then(
+      (saved) => setNotes((now) => withSaved(notes, now, saved, (id) => readDraft(marginDraft(id)) !== null)),
+      () => undefined,
+    );
     client.chat(paperId).then(
       // Not while an answer is on its way: it is saved before this page has it.
       (saved) => setChat((now) => (now.queue.length ? now : { ...now, messages: withNew(now.messages, saved) })),
@@ -458,21 +494,106 @@ export function Reader({ paperId }: { paperId: string }) {
     return () => clearTimeout(timer);
   }, [paperId, currentPage, doc]);
 
+  const returnTo = useCallback((place: { page: number; fraction: number }) => {
+    const container = pagesRef.current;
+    const row = container?.querySelector<HTMLElement>(`[data-page="${place.page}"]`);
+    if (container && row) {
+      const top = row.getBoundingClientRect().top - container.getBoundingClientRect().top + place.fraction * row.offsetHeight;
+      container.scrollBy({ top, behavior: "instant" });
+    }
+    setCameFrom(null);
+    setFlash(null);
+  }, []);
+
   useEffect(() => {
     if (!doc || !pendingPage || figuresOpen) return;
     const frame = requestAnimationFrame(() => {
       jumpTo(pendingPage, false);
+      if (pendingSpot.current) {
+        returnTo(pendingSpot.current);
+        if (pagesRef.current) pagesRef.current.scrollLeft = pendingSpot.current.left;
+        pendingSpot.current = null;
+      }
+      placed.current = true;
       if (pendingQuote.current) setFlash({ page: pendingPage, quote: pendingQuote.current, key: Date.now() });
       if (arrival.page) {
         // Reloading the page later should open it where the reader was by then.
-        const back = arrival.back === "/" ? "" : `?${new URLSearchParams({ back: arrival.back.slice(2) })}`;
+        const kept: Record<string, string> | null = alone ? { window: "1" } : arrival.back === "/" ? null : { back: arrival.back.slice(2) };
+        const back = kept ? `?${new URLSearchParams(kept)}` : "";
         window.history.replaceState(null, "", `${window.location.pathname}${back}`);
       }
       pendingQuote.current = null;
       setPendingPage(null);
     });
     return () => cancelAnimationFrame(frame);
-  }, [doc, pendingPage, figuresOpen, arrival]);
+  }, [doc, pendingPage, figuresOpen, arrival, alone, returnTo]);
+
+  // Everything about how the paper is open is kept as it changes, so that not even a crash loses it.
+  const lastSpot = useRef<PagePlace>(spot ?? { page: 1, fraction: 0, left: 0 });
+  const folds = useRef<Record<string, boolean>>({});
+  const unsent = useRef(spot?.question ?? "");
+  const keepTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const keepNow = useRef(() => {});
+  useEffect(() => {
+    keepNow.current = () => {
+      clearTimeout(keepTimer.current);
+      keepTimer.current = undefined;
+      if (!doc) return;
+      const container = pagesRef.current;
+      // Not while the pages are hidden behind the figures, or still on their way to the place.
+      if (container?.offsetHeight && placed.current) {
+        const top = container.getBoundingClientRect().top;
+        const rows = [...container.querySelectorAll<HTMLElement>("[data-page]")];
+        const row = rows.find((each) => each.getBoundingClientRect().bottom > top) ?? rows.at(-1);
+        if (row) {
+          const fraction = (top - row.getBoundingClientRect().top) / row.offsetHeight;
+          lastSpot.current = { page: Number(row.dataset.page), fraction, left: container.scrollLeft };
+        }
+      }
+      keepSpot(paperId, {
+        ...lastSpot.current,
+        at: Date.now(),
+        scale,
+        narrow: window.matchMedia(NARROW).matches,
+        panelOpen,
+        tab,
+        askMode,
+        contentsOpen,
+        figuresOpen,
+        folds: folds.current,
+        question: unsent.current,
+      });
+    };
+  });
+  const keepSoon = useCallback(() => {
+    keepTimer.current ??= setTimeout(() => keepNow.current(), 300);
+  }, []);
+  useEffect(keepSoon, [keepSoon, doc, scale, panelOpen, tab, askMode, contentsOpen, figuresOpen]);
+  useLayoutEffect(() => {
+    const keep = () => keepNow.current();
+    window.addEventListener("pagehide", keep);
+    return () => {
+      window.removeEventListener("pagehide", keep);
+      keep();
+      clearTimeout(keepTimer.current);
+      leftPlace();
+    };
+  }, []);
+  const keepFolds = useCallback(
+    (states: Record<string, boolean>) => {
+      folds.current = states;
+      keepSoon();
+    },
+    [keepSoon],
+  );
+  const getUnsent = useCallback(() => unsent.current, []);
+  const keepUnsent = useCallback(
+    (question: string) => {
+      unsent.current = question;
+      keepSoon();
+    },
+    [keepSoon],
+  );
 
   // Deleting shows an Undo in the Notes tab for a few seconds, which re-creates the item.
   const [undo, setUndo] = useState<{ label: string; run: () => void } | null>(null);
@@ -672,7 +793,7 @@ export function Reader({ paperId }: { paperId: string }) {
     });
   }
 
-  /** The AI has moved or marked papers, perhaps this one, or that was undone. */
+  /** Papers were moved or marked, perhaps this one: by the AI, by an undo, or in another window. */
   function libraryChanged() {
     void refreshPaperTitles();
     client.paper(paperId).then(
@@ -806,17 +927,6 @@ export function Reader({ paperId }: { paperId: string }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [openAsk]);
-
-  const returnTo = useCallback((place: { page: number; fraction: number }) => {
-    const container = pagesRef.current;
-    const row = container?.querySelector<HTMLElement>(`[data-page="${place.page}"]`);
-    if (container && row) {
-      const top = row.getBoundingClientRect().top - container.getBoundingClientRect().top + place.fraction * row.offsetHeight;
-      container.scrollBy({ top, behavior: "instant" });
-    }
-    setCameFrom(null);
-    setFlash(null);
-  }, []);
 
   // Alt+Left goes back after a citation, as it does in a PDF viewer or a browser.
   useEffect(() => {
@@ -981,6 +1091,44 @@ export function Reader({ paperId }: { paperId: string }) {
     setFlash(box ? { page: target.page, box, key: Date.now() } : null);
   }
 
+  // In its own window, the paper is brought to the passages that links in other windows name.
+  const showPlace = useRef<(place: Place) => void>(() => {});
+  useEffect(() => {
+    showPlace.current = ({ page, quote }) => {
+      if (!page) return;
+      if (!doc || figuresOpen) {
+        pendingQuote.current = quote;
+        setFiguresOpen(false);
+        setPendingPage(page);
+      } else jumpTo(Math.min(page, doc.sizes.length), true, quote ?? undefined);
+    };
+  });
+  useEffect(() => (alone ? beWindow(paperWindow(paperId), (place) => showPlace.current(place)) : undefined), [alone, paperId]);
+
+  const title = paper?.title;
+  useEffect(() => {
+    // What tells the windows apart in the system's own list of them.
+    if (!title) return;
+    const name = `${title} - IntuitRead`;
+    const put = () => void (document.title !== name && (document.title = name));
+    put();
+    // The page's own title, the same for every paper, can arrive after this one.
+    const watch = new MutationObserver(put);
+    watch.observe(document.head, { childList: true, subtree: true, characterData: true });
+    return () => {
+      watch.disconnect();
+      document.title = "IntuitRead";
+    };
+  }, [title]);
+
+  /** Move the paper to its own window, which leaves this one free for something else. */
+  function popOut() {
+    keepNow.current(); // it opens there as it is here
+    if (!openPaperWindow(paperId)) return setError(BLOCKED);
+    // An answer on its way is shown here once it is written.
+    if (!chat.queue.length && !citing.length) router.push(arrival.back);
+  }
+
   /** Leave the preview up for a moment, so the pointer can get from the words to it. */
   function closePreviewSoon() {
     if (previewTimer.current) clearTimeout(previewTimer.current);
@@ -1073,7 +1221,7 @@ export function Reader({ paperId }: { paperId: string }) {
   }
   if (!paper) return <p className="status loadingPage">Opening paper…</p>;
 
-  const { backLabel } = arrival;
+  const backLabel = alone ? "Show the library" : arrival.backLabel;
 
   const ownModel = aiStatus && ownModelNotice(aiStatus);
 
@@ -1081,7 +1229,7 @@ export function Reader({ paperId }: { paperId: string }) {
     <div className="reader">
       <div className="readerBar">
         <Link href={arrival.back} className="iconButton" aria-label={backLabel} title={backLabel} onNavigate={pauseDrawing}>
-          <ChevronLeft />
+          {alone ? <Stack /> : <ChevronLeft />}
         </Link>
         <div className="readerHeading">
           <div className="readerPlace">
@@ -1286,6 +1434,11 @@ export function Reader({ paperId }: { paperId: string }) {
             },
           ]}
         />
+        {!alone && canOpenWindows() && (
+          <button className="iconButton popOut" aria-label="Open in its own window" title="Open in its own window, to read beside something else" onClick={popOut}>
+            <PopOut />
+          </button>
+        )}
         <button
           className={`iconButton ${panelOpen ? "on" : ""}`}
           data-tour="panel"
@@ -1369,6 +1522,7 @@ export function Reader({ paperId }: { paperId: string }) {
           onScroll={(event) => {
             const container = event.currentTarget;
             moveSelectionMenu(container.scrollTop);
+            keepSoon();
             // The words it belongs to have moved from under the pointer.
             if (preview && !preview.enlarged) setPreview(null);
             const middle = container.getBoundingClientRect().top + container.clientHeight / 3;
@@ -1466,7 +1620,7 @@ export function Reader({ paperId }: { paperId: string }) {
             </div>
           )}
         </div>
-        <FoldsProvider key={paperId} open={arrival.summary ? "my-summary" : undefined}>
+        <FoldsProvider key={paperId} start={arrival.summary ? { "my-summary": true } : returned?.folds} onChange={keepFolds}>
         {panelShown && (
         <SharingProvider value={sharing}>
         <SidePanel
@@ -1551,6 +1705,8 @@ export function Reader({ paperId }: { paperId: string }) {
           highlights={highlights}
           notes={notes}
           backlinks={backlinks}
+          unsent={getUnsent}
+          onUnsent={keepUnsent}
           onDeleteHighlight={deleteHighlight}
           onDeleteNote={deleteNote}
           onUpdateHighlightNote={updateHighlightNote}
