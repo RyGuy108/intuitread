@@ -8019,3 +8019,33 @@ section > .keyList .signInWay:last-child {
   margin-left: 60px;
   font-size: 12px;
 }
+
+/* The windows that were open when the browser was closed */
+.reopen {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 60;
+  width: min(340px, calc(100vw - 32px));
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  box-shadow: var(--shadow-float);
+  font-size: 13px;
+}
+.reopen p {
+  margin: 0;
+}
+.reopen ul {
+  margin: 6px 0 12px;
+  padding-left: 16px;
+  color: var(--fg-muted);
+}
+.reopen .hint {
+  margin-bottom: 12px;
+}
+.reopenActions {
+  display: flex;
+  gap: 8px;
+}
