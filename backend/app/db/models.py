@@ -380,7 +380,7 @@ class SentNote(Owned, Base):
     __tablename__ = "sent_notes"
     __table_args__ = (
         UniqueConstraint("user_id", "app", "home", "paper_id"),
-        UniqueConstraint("user_id", "app", "home", "notebook_id"),
+        UniqueConstraint("user_id", "app", "home", "notebook_id", name="uq_sent_notes_notebook_id"),
     )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)

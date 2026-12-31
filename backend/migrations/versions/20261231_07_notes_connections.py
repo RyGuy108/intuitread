@@ -50,7 +50,9 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("user_id", "app", "home", "paper_id"),
-        sa.UniqueConstraint("user_id", "app", "home", "notebook_id"),
+        sa.UniqueConstraint(
+            "user_id", "app", "home", "notebook_id", name="uq_sent_notes_notebook_id"
+        ),
     )
     op.create_index("ix_sent_notes_paper_id", "sent_notes", ["paper_id"])
     op.create_index("ix_sent_notes_notebook_id", "sent_notes", ["notebook_id"])
