@@ -111,6 +111,83 @@ test("words are found in the page, and exports are saved", async () => {
   expect(desk.page.url()).toContain(id);
 });
 
+test("a paper popped out has a window of its own, which comes back where it was", async () => {
+  test.setTimeout(150_000);
+  await desk.open([desk.file("paper.pdf", PAPER)]);
+  await desk.page.waitForURL(/\/papers\/[0-9a-f]{32}$/);
+  await skipTour();
+  const paper = new URL(desk.page.url()).pathname;
+  const name = `paper-${paper.split("/").pop()}`;
+  const popOut = (path: string, of = name) => desk.page.evaluate(([url, called]) => window.open(url, called, "popup,width=1000,height=640") === null, [path, of] as const);
+  const popped = () => desk.app.windows().filter((each) => each.url().includes("window=1"));
+  const onTop = () => desk.app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow()?.webContents.getURL());
+
+  expect(await popOut(`${paper}?window=1`)).toBe(true);
+  await expect.poll(() => popped().length).toBe(1);
+  const own = popped()[0]!;
+  await expect(own.locator("canvas").first()).toBeVisible();
+  expect(await desk.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().includes("window=1"))!.getSize())).toEqual([1000, 640]);
+  await expect.poll(onTop).toContain("window=1");
+
+  // The two talk to each other.
+  await own.evaluate(() => {
+    const channel = new BroadcastChannel("test");
+    channel.onmessage = ({ data }) => (document.title = data as string);
+    (window as unknown as { kept: string }).kept = "as it was";
+  });
+  await desk.page.evaluate(() => new BroadcastChannel("test").postMessage("Heard"));
+  await expect.poll(() => own.title()).toBe("Heard");
+
+  // The library's window comes to the front without going anywhere, and so does the paper's.
+  await desk.page.evaluate(() => (window.location.href = "/"));
+  await expect(desk.page.getByText(TITLE).first()).toBeVisible();
+  await own.evaluate(() => window.open("/papers/none", "main"));
+  await expect.poll(onTop).not.toContain("window=1");
+  expect(new URL(desk.page.url()).pathname).toBe("/");
+  await popOut(`${paper}?window=1`);
+  await expect.poll(onTop).toContain("window=1");
+  expect(await own.evaluate(() => (window as unknown as { kept: string }).kept)).toBe("as it was");
+  expect(popped()).toHaveLength(1);
+
+  // A PDF opened with the app goes to the library's window.
+  await desk.app.evaluate(({ app }, file) => void app.emit("second-instance", {}, ["", file]), desk.file("two.pdf", makePdf(["Another Paper on Memory", "It has one sentence."])));
+  await desk.page.waitForURL(/\/papers\/[0-9a-f]{32}$/);
+  expect(own.url()).toContain(paper);
+  // A link to the paper goes to its own.
+  await new Promise((resolve) => get(new URL(paper, desk.page.url()).href, (answer) => answer.resume().once("end", resolve)));
+  await expect.poll(onTop).toContain("window=1");
+  expect(popped()).toHaveLength(1);
+
+  await (await mySummary(own)).fill("Written in its own window.");
+  const at = await desk.app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().includes("window=1"))!;
+    window.setBounds({ x: 40, y: 60, width: 980, height: 600 });
+    return window.getBounds();
+  });
+  await desk.quit();
+
+  await desk.open();
+  await expect.poll(() => popped().length).toBe(1);
+  const again = popped()[0]!;
+  await expect(await mySummary(again)).toHaveValue("Written in its own window.");
+  const back = await desk.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().includes("window=1"))!.getBounds());
+  expect([back.width, back.height]).toEqual([at.width, at.height]);
+  expect(Math.abs(back.x - at.x) + Math.abs(back.y - at.y)).toBeLessThan(60); // a frame can move it
+
+  // Closed from its page, it saves first and stays closed.
+  await again.getByRole("textbox", { name: "My summary" }).fill("Closed by its page.");
+  await again.evaluate(() => window.close()).catch(() => {});
+  await expect.poll(() => popped().length).toBe(0);
+  desk.page = desk.app.windows().find((each) => each.url().startsWith("http"))!;
+  await desk.quit();
+  await desk.open();
+  const first = desk.page;
+  await skipTour(); // the library has one of its own
+  await first.getByText(TITLE).first().click();
+  await expect(await mySummary(first)).toHaveValue("Closed by its page.");
+  expect(popped()).toHaveLength(0);
+});
+
 test("a figure is previewed, a journal's style is fetched, and a paper is matched to its code", async () => {
   test.setTimeout(180_000);
   const figure = "0.8 0.1 0.1 rg 120 430 370 240 re f\nBT /F1 10 Tf 120 400 Td (Figure 1: Memory use falls as attention gets sparser.) Tj ET";

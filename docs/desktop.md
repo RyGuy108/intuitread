@@ -15,6 +15,18 @@ The library is a folder: `~/Library/Application Support/IntuitRead/library` on a
 `%LOCALAPPDATA%\IntuitRead\library` on Windows and `~/.config/IntuitRead/library` on Linux. Beside it,
 `server.log` says what went wrong. `settings.txt` inside it takes the same names as `.env`.
 
+## Separate windows
+
+A page opens a paper or notebook in a window of its own with `window.open(path, name, "popup,width=…,height=…")`.
+
+- The name is the same each time for the same thing: `paper-<id>` or `notebook-<id>`. If that window is
+  open, it comes to the front. It stays as it is when the path is the same, and goes there when it is not.
+- The name `main` only brings the library's window forward.
+- `window.open` answers `null` in the app, although the window opened. Pages know the app by
+  `IntuitRead/` in the user agent. Windows talk to each other through a `BroadcastChannel`.
+- The app remembers the size and place of each window, on any screen, and opens them again after it was
+  quit. PDFs opened with the app go to the library's window. **View > Keep Window on Top** is for one window.
+
 ## Work on it
 
 You need Node 22 and [uv](https://docs.astral.sh/uv/).

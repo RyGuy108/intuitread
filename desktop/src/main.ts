@@ -12,7 +12,7 @@ import { openFront, TOKEN_HEADER, type Front } from "./front";
 import { buildMenu } from "./menu";
 import { Backend, LibraryError, log, Website } from "./servers";
 import { checkForUpdates, keepUpToDate } from "./updates";
-import { ask, currentWindow, openWindow, setUpSession } from "./window";
+import { ask, closePopouts, currentWindow, mainWindow, openWindow, popOutAgain, raise, setUpSession, showPoppedOut } from "./window";
 
 const token = randomBytes(32).toString("hex");
 let front: Front;
@@ -35,12 +35,12 @@ const isPdf = (path: string) => extname(path).toLowerCase() === ".pdf" && exists
 const api = (path: string, init: RequestInit = {}) => fetch(`${front.url}/api/v1${path}`, { ...init, headers: { ...init.headers, [TOKEN_HEADER]: token } });
 
 function showWindow(path?: string): void {
-  const window = currentWindow();
+  if (path && showPoppedOut(front, path)) return;
+  const window = mainWindow();
   if (!window) return void openWindow(front, path);
-  if (path) void window.loadURL(front.url + path).catch(() => {});
-  if (window.isMinimized()) window.restore();
-  window.focus();
-  app.focus({ steal: true });
+  // Loading the paper that is there would lose the place in it. The library has to show what is new.
+  if (path && (path === "/" || window.webContents.getURL() !== front.url + path)) void window.loadURL(front.url + path).catch(() => {});
+  raise(window);
 }
 
 /** Adds PDFs to the library. One is opened; several are shown in the library. */
@@ -82,7 +82,7 @@ const library = {
   },
   async whileClosed(work: () => Promise<void>): Promise<void> {
     // Leaving the pages saves what was just typed, in the library it belongs to.
-    const windows = BrowserWindow.getAllWindows();
+    const windows = BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed());
     await Promise.all(windows.map((window) => window.loadURL("about:blank").catch(() => {})));
     await front.saved(5_000);
     await backend.stop();
@@ -90,6 +90,7 @@ const library = {
       await work();
     } finally {
       await backend.start();
+      closePopouts();
       for (const window of windows) {
         if (window.isDestroyed()) continue;
         void window
@@ -158,7 +159,7 @@ async function start(): Promise<void> {
   await app.whenReady();
   if (moveToApplications()) return;
   const started = Date.now();
-  front = await openFront({ token, web: () => website.ready, backend: () => backend.ready, onLink: (path) => showWindow(currentWindow()?.webContents.getURL() === front.url + path ? undefined : path) });
+  front = await openFront({ token, web: () => website.ready, backend: () => backend.ready, onLink: showWindow });
   setUpSession(front, token);
   Menu.setApplicationMenu(
     buildMenu({
@@ -174,6 +175,7 @@ async function start(): Promise<void> {
   void backend.start().catch(() => {}); // cannotGoOn is told
   void website.start().catch(() => {});
   openWindow(front);
+  popOutAgain(front);
   writePrivate(connectionFile(), JSON.stringify({ url: front.url, token }));
   await backend.ready;
   log().write(`ready after ${Date.now() - started} ms\n`);
@@ -209,7 +211,10 @@ if (process.argv.includes(MCP_SWITCH)) {
   });
   app.on("activate", () => {
     leaving = false;
-    if (front) showWindow();
+    if (!front) return;
+    const window = currentWindow();
+    if (window) raise(window);
+    else openWindow(front);
   });
   app.on("before-quit", () => (leaving = true));
   app.on("window-all-closed", () => {
