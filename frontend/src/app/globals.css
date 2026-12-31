@@ -814,6 +814,10 @@ textarea {
 /* Reader -------------------------------------------------------------------- */
 
 .reader {
+  /* The paper's title starts here, and so does its research question on the line below. */
+  --bar-edge: 10px;
+  --bar-gap: 10px;
+  --bar-back: 30px;
   height: 100vh;
   display: flex;
   flex-direction: column;
@@ -822,9 +826,9 @@ textarea {
 .readerBar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--bar-gap);
   height: 48px;
-  padding: 0 10px;
+  padding: 0 var(--bar-edge);
   border-bottom: 1px solid var(--line);
   background: var(--bg);
 }
@@ -837,23 +841,58 @@ textarea {
 }
 .folderTrail {
   display: flex;
-  gap: 4px;
-  font-size: 11.5px;
-  line-height: 15px;
-  color: var(--fg-muted);
-  white-space: nowrap;
+  gap: 12px;
+  min-width: 0;
 }
-/* A long path gives way evenly, each folder keeping the start of its name. */
-.folderTrail > :not([aria-hidden]) {
+.pathBar {
+  display: flex;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pathBar li {
+  display: flex;
   flex: 0 1 auto;
-  min-width: 2ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  align-items: center;
+  min-width: 46px;
+}
+/* The levels in between give way first, down to their icons, then the outermost, and last the folder
+   the paper is in. The steps are this far apart because a name a tenth of a pixel short is cut. */
+.pathBar li:first-child:not(:last-child) {
+  flex-shrink: 10000;
+  min-width: 13px;
+}
+.pathBar li.middle {
+  flex-shrink: 100000000;
+  min-width: 29px;
+}
+.pathBar a {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  border-radius: 3px;
   color: inherit;
 }
-.folderTrail > a:hover {
+.pathBar a:hover {
   color: var(--fg);
-  text-decoration: underline;
+  text-decoration: none;
+}
+.pathBar a > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pathBar svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+.pathBar .pathArrow {
+  width: 10px;
+  height: 10px;
+  margin: 0 3px;
+  color: var(--fg-faint);
 }
 .readerTitle {
   margin: 0;
@@ -873,16 +912,39 @@ textarea {
   font-weight: 600;
 }
 
+/* Two halves of one width, and one highlight that slides between them. */
 .modeSwitch {
-  display: flex;
+  position: relative;
+  display: grid;
+  flex: none;
+  grid-template-columns: 1fr 1fr;
   padding: 2px;
-  gap: 2px;
   border-radius: var(--radius);
   background: var(--bg-hover);
 }
+.modeSwitch::before {
+  content: "";
+  position: absolute;
+  inset: 2px auto 2px 2px;
+  width: calc(50% - 2px);
+  border-radius: 4px;
+  background: var(--bg);
+  box-shadow: var(--shadow-raised);
+  transition: transform 180ms ease;
+}
+.modeSwitch:has(> button:last-child.active)::before {
+  transform: translateX(100%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .modeSwitch::before {
+    transition: none;
+  }
+}
 .modeSwitch button {
+  position: relative;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   height: 26px;
   padding: 0 10px;
@@ -898,9 +960,7 @@ textarea {
   color: var(--fg);
 }
 .modeSwitch button.active {
-  background: var(--bg);
   color: var(--fg);
-  box-shadow: var(--shadow-raised);
 }
 .toolbarLabel {
   font-size: 13px;
@@ -984,7 +1044,7 @@ textarea {
   min-width: 0;
 }
 /* The outline/pages panel always sits against the paper; the side panel goes either side. */
-.readerBody.dock-left > .sidePanel {
+.readerBody.dock-left > :is(.sidePanel, .panelRail) {
   order: -1;
 }
 
@@ -1019,6 +1079,31 @@ textarea {
 .railButton:hover {
   color: var(--fg);
   background: var(--bg-hover);
+}
+.panelRail {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 36px;
+  padding: 6px 0;
+  background: var(--bg-sidebar);
+  border-left: 1px solid var(--line);
+}
+.panelRail.dock-left {
+  border-right: 1px solid var(--line);
+  border-left: 0;
+}
+/* The tab the panel was on. */
+.panelRail .last {
+  color: var(--fg);
+}
+.panelRail .railDivider {
+  width: 18px;
+  height: 1px;
+  margin: 4px 0;
+  background: var(--line);
 }
 .contentsPanel {
   flex: none;
@@ -1503,8 +1588,13 @@ body.resizing {
   align-items: stretch;
   gap: 4px;
   height: 41px;
-  padding: 0 12px 0 6px;
+  padding: 0 6px;
   border-bottom: 1px solid var(--line);
+}
+.tabs .collapse {
+  align-self: center;
+  flex: none;
+  margin-left: -4px;
 }
 .tabs .grip {
   align-self: center;
@@ -2197,6 +2287,12 @@ body.resizing {
 
 /* Touch screens get 40px targets for the small icon controls. */
 @media (pointer: coarse) {
+  .reader {
+    --bar-back: 40px;
+  }
+  .panelRail {
+    width: 44px;
+  }
   .iconButton,
   .iconButton.small,
   .modeSwitch button,
@@ -2332,9 +2428,9 @@ body.resizing {
   .searchField input {
     width: 100%;
   }
-  .readerBar {
-    gap: 4px;
-    padding: 0 6px;
+  .reader {
+    --bar-edge: 6px;
+    --bar-gap: 4px;
   }
   .zoomLevel,
   .readerBar > a.iconButton[download] {
@@ -5709,8 +5805,15 @@ kbd {
     flex-wrap: wrap;
     justify-content: center;
     height: auto;
-    gap: 6px 8px;
-    padding: 6px 8px;
+    row-gap: 6px;
+    padding-block: 6px;
+  }
+  .reader {
+    --bar-edge: 8px;
+    --bar-gap: 8px;
+  }
+  .panelButton span {
+    display: none;
   }
   .readerBar .readerHeading {
     /* What Back, More and the panel button leave of the first row, however long the title is. */
@@ -5719,16 +5822,13 @@ kbd {
   .readerBar > .menuRoot,
   .readerBar > a.iconButton,
   .readerBar .readerHeading,
-  .readerBar > button.iconButton:last-child {
+  .readerBar > .panelButton {
     order: -1;
   }
   .readerBar::after {
     content: "";
     order: -1;
     flex-basis: 100%;
-  }
-  .readerBar .themePicker select {
-    width: 84px;
   }
   /* The margin column is hidden at this width, so its button would do nothing. */
   .barDivider,
@@ -7803,23 +7903,26 @@ section > .keyList .signInWay:last-child {
 /* The research question: a quiet line while reading and writing */
 .readerPlace {
   display: flex;
+  align-items: center;
   gap: 12px;
   min-width: 0;
 }
-.readerPlace .folderTrail {
-  min-width: 0;
+.readerPlace,
+.questionToggle {
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
 }
 .questionToggle {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
+  max-width: 100%;
   padding: 0;
   border: 0;
   background: none;
-  color: var(--fg-muted);
-  font-size: 11.5px;
-  line-height: 15px;
   cursor: pointer;
 }
 .questionToggle:hover {
@@ -7851,7 +7954,7 @@ section > .keyList .signInWay:last-child {
 }
 /* In line with the paper's title, past the Back button. */
 .reader > .questionText {
-  padding: 6px 16px 6px 48px;
+  padding: 6px 16px 6px calc(var(--bar-edge) + var(--app-left, 0px) + var(--bar-back) + var(--bar-gap));
   border-bottom: 1px solid var(--line);
 }
 .researchQuestion {
@@ -8077,4 +8180,37 @@ section > .keyList .signInWay:last-child {
 .reopenActions {
   display: flex;
   gap: 8px;
+}
+
+/* The list of keyboard shortcuts */
+.detailsDialog.shortcutsDialog {
+  width: min(720px, 100%);
+  outline: none;
+}
+.shortcutGroups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 20px 32px;
+}
+.shortcutGroups h3 {
+  margin: 0 0 4px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.shortcutGroups dl {
+  margin: 0;
+}
+.shortcutGroups dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 0;
+}
+.shortcutGroups dd {
+  display: flex;
+  flex: none;
+  gap: 3px;
+  margin: 0;
 }

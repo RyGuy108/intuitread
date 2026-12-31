@@ -33,9 +33,10 @@ import { showable, type LiveAnswerStore } from "@/lib/live-answer";
 import { shortVersionSoFar } from "@/lib/short-version";
 import { PLAN_USAGE_URL } from "@/lib/model-choice";
 import { pageLabel, shownQuote } from "@/lib/quotes";
+import { withKey } from "@/lib/shortcuts";
 import { useOnReturn } from "@/lib/use-on-return";
 
-import { ArrowRight, BookIcon, Check, ChevronLeft, ChevronRight, Close, Copy, Download, Grip, Paperclip, Pencil, Search, Trash } from "./icons";
+import { ArrowRight, BookIcon, Check, ChevronLeft, ChevronRight, Close, Copy, DocIcon, Download, FeedbackIcon, Grip, Paperclip, Pencil, PeopleIcon, Search, Trash } from "./icons";
 import { Answer } from "./answer";
 import { ChangesList } from "./changes-made";
 import { CiteTools } from "./cite-tools";
@@ -182,6 +183,7 @@ interface SidePanelProps {
   backlinks: Backlink[];
   dock: Dock;
   onDock: (dock: Dock) => void;
+  onCollapse: () => void;
   width: number;
   onWidth: (width: number) => void;
   /** A question typed but not sent, from before the app was closed or the panel hidden. */
@@ -207,10 +209,11 @@ const LABELS: Record<Tab, string> = {
 const TITLES: Record<Tab, string> = {
   overview: "Details, code and data, summaries, abstract and citation",
   guide: "What to know and read before this paper",
-  ask: "Ask about the paper, or find its exact sentences (F)",
+  ask: withKey("Ask about the paper, or find its exact sentences", "find"),
   notes: "Your highlights and margin notes",
   team: "What your team has shared on this paper",
 };
+const ICONS: Record<Tab, typeof DocIcon> = { overview: DocIcon, guide: BookIcon, ask: FeedbackIcon, notes: Pencil, team: PeopleIcon };
 export const MIN_PANEL = 300;
 export const MAX_PANEL = 640;
 /** Margin notes never get narrower than this (see .marginColumn in globals.css). */
@@ -312,6 +315,32 @@ function useOverflow(row: React.RefObject<HTMLElement | null>, deps: unknown[]) 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- deps are what changes the row's content
   }, deps);
   return ends;
+}
+
+/** What is left of the closed panel: a strip with an icon for each tab, like the outline's. */
+export function PanelRail({ tab, team, dock, onTab, onHide }: { tab: Tab; team: boolean; dock: Dock; onTab: (tab: Tab) => void; onHide: () => void }) {
+  return (
+    <nav className={`panelRail dock-${dock}`} aria-label="Side panel, collapsed">
+      {(team ? ([...TABS, "team"] as const) : TABS).map((id) => {
+        const TabIcon = ICONS[id];
+        return (
+          <button
+            key={id}
+            className={`iconButton small ${tab === id ? "last" : ""}`}
+            aria-label={`Open ${LABELS[id]}`}
+            title={`${LABELS[id]}: ${TITLES[id]}`}
+            onClick={() => onTab(id)}
+          >
+            <TabIcon />
+          </button>
+        );
+      })}
+      <span className="railDivider" aria-hidden />
+      <button className="iconButton small" aria-label="Hide the side panel" title={withKey("Hide the side panel. Show it again with the button at the top", "panel")} onClick={onHide}>
+        <Close />
+      </button>
+    </nav>
+  );
 }
 
 export function SidePanel(props: SidePanelProps) {
@@ -421,6 +450,9 @@ export function SidePanel(props: SidePanelProps) {
           title="Drag (or click) to move this panel to the other side"
         >
           <Grip />
+        </button>
+        <button className="iconButton small collapse" onClick={props.onCollapse} aria-label="Collapse panel" title={withKey("Collapse to a strip", "panel")}>
+          {props.dock === "right" ? <ChevronRight /> : <ChevronLeft />}
         </button>
       </div>
       {props.kept}

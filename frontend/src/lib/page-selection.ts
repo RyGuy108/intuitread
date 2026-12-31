@@ -13,8 +13,10 @@ export interface PageSegment {
 export interface PageSelection {
   segments: PageSegment[];
   text: string;
-  /** Where the selection ends on screen, to place the selection menu. */
+  /** Where the selection is on screen, to place the selection menu: its last line, and all of it. */
   end: DOMRect;
+  top: number;
+  bottom: number;
 }
 
 /** Clean up text copied out of a PDF: rejoin hyphenated line breaks and collapse whitespace. */
@@ -143,5 +145,8 @@ export function readPageSelection(selection: Selection, root: HTMLElement): Page
   if (!segments.length) return null;
   // Text nodes are walked in reading order, so the last rectangle is where the drag ended.
   const end = clientRects[clientRects.length - 1];
-  return { segments, text: segments.map((s) => s.text).join(" "), end };
+  // Not Math.min(...all): a whole paper has more rectangles than a call takes arguments.
+  const top = clientRects.reduce((least, rect) => Math.min(least, rect.top), end.top);
+  const bottom = clientRects.reduce((most, rect) => Math.max(most, rect.bottom), end.bottom);
+  return { segments, text: segments.map((s) => s.text).join(" "), end, top, bottom };
 }

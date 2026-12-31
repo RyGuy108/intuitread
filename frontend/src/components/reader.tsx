@@ -46,6 +46,8 @@ import { afterFirstPage, pauseDrawing } from "@/lib/draw-order";
 import { dropDraft, highlightDraft, marginDraft, readDraft, remember } from "@/lib/drafts";
 import { answeredBy, hardHint, ownModelNotice } from "@/lib/model-choice";
 import { readPageSelection, snapToWords, type PageSegment } from "@/lib/page-selection";
+import { barTop, scrolled, type SelectedPlace } from "@/lib/selection-place";
+import { isTyping, shortcutOf, withKey, type ShortcutId } from "@/lib/shortcuts";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 import { readOutline, readStructure, type PageSize } from "@/lib/pdf";
 import { readPaperLinks, type PaperObject } from "@/lib/objects";
@@ -70,6 +72,7 @@ import {
   GridIcon,
   FeedbackIcon,
   HelpIcon,
+  KeyboardIcon,
   MarginIcon,
   Minus,
   More,
@@ -89,7 +92,6 @@ import { KeptObject, ObjectPreview } from "./object-preview";
 import { ReaderTabs } from "./reader-tabs";
 import { Menu } from "./menu";
 import { CreditMeter } from "./credits";
-import { ThemePicker } from "./theme-picker";
 import { ContentsPanel } from "./contents-panel";
 import { FoldsProvider } from "./fold";
 import { FolderTrail } from "./folder-trail";
@@ -98,6 +100,7 @@ import { PdfPage, type Mode } from "./pdf-page";
 import {
   MAX_PANEL,
   MIN_PANEL,
+  PanelRail,
   SidePanel,
   TABS,
   type AskMode,
@@ -109,6 +112,7 @@ import {
   type Tab,
 } from "./side-panel";
 import { SharingProvider, type Sharing } from "./team-notes";
+import { commandKey } from "./tab-switcher";
 import { READER_TOUR, READER_TOUR_NARROW, Tour } from "./tour";
 
 // Not on screen when a paper opens, so the paper doesn't wait for their code.
@@ -116,6 +120,7 @@ const PaperDetailsDialog = laterComponent(() => import("./paper-details").then((
 const ModelSettingsDialog = laterComponent(() => import("./model-settings").then((code) => code.ModelSettingsDialog));
 const NotebookPane = laterComponent(() => import("./notebook-pane").then((code) => code.NotebookPane));
 const FiguresView = laterComponent(() => import("./gallery-panel").then((code) => code.FiguresView));
+const ShortcutsDialog = laterComponent(() => import("./shortcuts-dialog").then((code) => code.ShortcutsDialog));
 
 interface Layout {
   dock: Dock;
@@ -150,7 +155,7 @@ function loadLayout(): Layout {
 interface PendingSelection {
   segments: PageSegment[];
   text: string;
-  anchor: { x: number; y: number };
+  place: SelectedPlace;
 }
 
 /** A passage attached to the chat box, for Explain or a question about it. */
@@ -235,9 +240,7 @@ export function Reader({ paperId }: { paperId: string }) {
     const moved = top - scrolledTo.current;
     scrolledTo.current = top;
     if (!moved || !selection) return;
-    setSelection((current) =>
-      current ? { ...current, anchor: { ...current.anchor, y: current.anchor.y - moved } } : current,
-    );
+    setSelection((current) => (current ? { ...current, place: scrolled(current.place, moved) } : current));
   }
   const [pulsePage, setPulsePage] = useState<number | null>(null);
   // A sentence to flash on its page after a jump from a citation.
@@ -295,9 +298,13 @@ export function Reader({ paperId }: { paperId: string }) {
   // writer's place in it is kept.
   const [beside, setBeside] = useState<"companion" | "notebook">(arrival.notebook ? "notebook" : "companion");
   const [notebookUsed, setNotebookUsed] = useState(!!arrival.notebook);
+  // Closed, the companion leaves a strip with its tabs. Only the strip's cross takes that away too,
+  // until the companion is opened again.
+  const [panelHidden, setPanelHidden] = useState(returned?.panelHidden ?? false);
   /** Everything but the notebook opens in the companion. */
   const setPanelOpen = useCallback((next: boolean | ((open: boolean) => boolean)) => {
     setPanelShown(next);
+    setPanelHidden(false);
     setBeside("companion");
   }, []);
   const notebookOpen = panelOpen && beside === "notebook";
@@ -331,6 +338,7 @@ export function Reader({ paperId }: { paperId: string }) {
   const [citeOpen, setCiteOpen] = useState(false);
   const [selectionCite, setSelectionCite] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const citeRef = useRef<HTMLDivElement>(null);
   // The PDF's own page labels, when it has them: a journal's page numbers, or i, ii, iii.
   const [pageLabels, setPageLabels] = useState<string[] | null>(null);
@@ -732,6 +740,7 @@ export function Reader({ paperId }: { paperId: string }) {
         scale,
         narrow: window.matchMedia(NARROW).matches,
         panelOpen,
+        panelHidden,
         tab,
         askMode,
         contentsOpen,
@@ -744,7 +753,7 @@ export function Reader({ paperId }: { paperId: string }) {
   const keepSoon = useCallback(() => {
     keepTimer.current ??= setTimeout(() => keepNow.current(), 300);
   }, []);
-  useEffect(keepSoon, [keepSoon, doc, scale, panelOpen, tab, askMode, contentsOpen, figuresOpen]);
+  useEffect(keepSoon, [keepSoon, doc, scale, panelOpen, panelHidden, tab, askMode, contentsOpen, figuresOpen]);
   useLayoutEffect(() => {
     const keep = () => keepNow.current();
     window.addEventListener("pagehide", keep);
@@ -1080,36 +1089,75 @@ export function Reader({ paperId }: { paperId: string }) {
     );
   }
 
-  // Keyboard shortcuts for the two reading tools.
+  const selectionTop = selection && mode === "select" && !figuresOpen ? barTop(selection.place) : null;
+  /** The selected text while its bar is on screen: its keys do nothing to text that is out of sight. */
+  const selectionShown = selection && selectionTop !== null ? { ...selection, anchor: { x: selection.place.x, y: selectionTop } } : null;
+
+  function explainSelection({ text, segments }: PendingSelection) {
+    setSelection(null);
+    explainText(text, segments[0].page);
+  }
+
+  function selectionToNotebook({ segments, text }: PendingSelection) {
+    const clip = passageOf(segments, text);
+    setSelection(null);
+    window.getSelection()?.removeAllRanges();
+    void addToNotebook(clip);
+  }
+
+  /** Back to the page the reader was on when the figures close. */
+  function toggleFigures() {
+    if (figuresOpen) setPendingPage(currentPage);
+    setFiguresOpen(!figuresOpen);
+  }
+
+  const togglePanel = () => setPanelOpen((open) => !open || notebookOpen);
+
+  function turnPage(by: 1 | -1) {
+    const page = currentPage + by;
+    if (doc && !figuresOpen && page >= 1 && page <= doc.sizes.length) jumpTo(page, false);
+  }
+
+  const shortcuts: Record<ShortcutId, () => void> = {
+    explain: () => selectionShown && explainSelection(selectionShown),
+    highlight: () => selectionShown && void addHighlight("yellow", false),
+    note: () => selectionShown && void addHighlight("yellow", true),
+    citeText: () => selectionShown && setSelectionCite((open) => !open),
+    keepText: () => selectionShown && selectionToNotebook(selectionShown),
+    select: () => setMode("select"),
+    snip: () => setMode("snip"),
+    next: () => turnPage(1),
+    previous: () => turnPage(-1),
+    find: () => openAsk("cite"),
+    cite: () => setCiteOpen((open) => !open),
+    outline: () => setContentsOpen((open) => !open),
+    figures: toggleFigures,
+    margin: () => setLayout({ margin: !layout.margin }),
+    notebook: toggleNotebook,
+    panel: togglePanel,
+    shortcuts: () => setShortcutsOpen(true),
+  };
+  const pressed = useRef<(event: KeyboardEvent) => void>(() => undefined);
   useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      const target = event.target as HTMLElement;
-      if (target.closest("input, textarea, select, [contenteditable], math-field, [role=dialog]") || event.metaKey || event.ctrlKey) return;
-      if (event.key === "v" || event.key === "Escape") setMode("select");
-      if (event.key === "s") setMode("snip");
-      if (event.key === "Escape") {
+    pressed.current = (event) => {
+      if (event.key === "Escape" && !isTyping(event.target)) {
+        setMode("select");
         setSelection(null);
         setCiteOpen(false);
         // Changing the mode takes away the snip menu's own listener before it hears of the key.
         setSnipChoice(null);
       }
-      if (event.key === "]") setPanelOpen((open) => !open || notebookOpen);
-      if (event.key === "n") {
-        event.preventDefault();
-        toggleNotebook();
-      }
-      if (event.key === "c") {
-        event.preventDefault();
-        setCiteOpen((open) => !open);
-      }
-      if (event.key === "f") {
-        event.preventDefault();
-        openAsk("cite");
-      }
-    }
+      const id = shortcutOf(event);
+      if (!id) return;
+      event.preventDefault();
+      shortcuts[id]();
+    };
+  });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => pressed.current(event);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [openAsk, toggleNotebook, notebookOpen, setPanelOpen]);
+  }, []);
 
   // Alt+Left goes back after a citation, as it does in a PDF viewer or a browser.
   useEffect(() => {
@@ -1133,18 +1181,34 @@ export function Reader({ paperId }: { paperId: string }) {
       if (!current || current.isCollapsed) setSelection(null);
       return;
     }
-    const end = read.end;
+    const { top, bottom } = pagesRef.current.getBoundingClientRect();
     setSelectionCite(false);
     setSelection({
       segments: read.segments,
       text: read.text,
-      // Below the end of the selection, or above it when that would fall off the window.
-      anchor: {
-        x: end.left + end.width / 2,
-        y: end.bottom + 56 > window.innerHeight ? Math.max(8, end.top - 48) : end.bottom + 8,
+      place: {
+        x: read.end.left + read.end.width / 2,
+        top: read.top,
+        bottom: read.bottom,
+        end: { top: read.end.top, bottom: read.end.bottom },
+        view: { top, bottom },
       },
     });
   }
+  // A drag that starts on the pages can be let go anywhere, also over a panel or outside the window.
+  const dragging = useRef(false);
+  const letGo = useRef(captureSelection);
+  useEffect(() => {
+    letGo.current = captureSelection;
+  });
+  useEffect(() => {
+    const onUp = () => {
+      if (dragging.current) setTimeout(() => letGo.current(), 0);
+      dragging.current = false;
+    };
+    window.addEventListener("mouseup", onUp, true);
+    return () => window.removeEventListener("mouseup", onUp, true);
+  }, []);
 
   async function addHighlight(color: HighlightColor, withNote: boolean) {
     if (!selection) return;
@@ -1398,12 +1462,11 @@ export function Reader({ paperId }: { paperId: string }) {
   }
   if (!paper) return <p className="status loadingPage">Opening paper…</p>;
 
+  const railHidden = panelHidden && !panelShown;
   const backLabel = alone ? "Show the library" : arrival.backLabel;
 
   const ownModel = aiStatus && ownModelNotice(aiStatus);
 
-  const selectionShown =
-    selection && mode === "select" && !figuresOpen && selection.anchor.y > 40 && selection.anchor.y < window.innerHeight ? selection : null;
   // With less room, more of what can be done with a selection goes into the menu at the end of its bar.
   const roomy = !!selection && window.innerWidth >= 560;
   const notebookHint = `Put it in ${notebook?.title || "your notebook"} with a link to this sentence`;
@@ -1413,12 +1476,6 @@ export function Reader({ paperId }: { paperId: string }) {
       selection.segments.map((segment) => segment.page),
       { labels: pageLabels, pageRange: paper.page_range, pageCount: paper.page_count },
     );
-  function selectionToNotebook({ segments, text }: PendingSelection) {
-    const clip = passageOf(segments, text);
-    setSelection(null);
-    window.getSelection()?.removeAllRanges();
-    void addToNotebook(clip);
-  }
 
   return (
     <div className="reader">
@@ -1483,10 +1540,10 @@ export function Reader({ paperId }: { paperId: string }) {
           <div className="pageNav">
             <button
               className="iconButton small"
-              onClick={() => jumpTo(Math.max(1, currentPage - 1), false)}
+              onClick={() => turnPage(-1)}
               disabled={currentPage <= 1}
               aria-label="Previous page"
-              title="Previous page"
+              title={withKey("Previous page", "previous")}
             >
               <ChevronLeft />
             </button>
@@ -1508,10 +1565,10 @@ export function Reader({ paperId }: { paperId: string }) {
             </form>
             <button
               className="iconButton small"
-              onClick={() => jumpTo(Math.min(doc.sizes.length, currentPage + 1), false)}
+              onClick={() => turnPage(1)}
               disabled={currentPage >= doc.sizes.length}
               aria-label="Next page"
-              title="Next page"
+              title={withKey("Next page", "next")}
             >
               <ChevronRight />
             </button>
@@ -1541,7 +1598,6 @@ export function Reader({ paperId }: { paperId: string }) {
           </button>
         </div>
         <CreditMeter compact />
-        <ThemePicker compact />
         <span className="barDivider" aria-hidden />
         <div className="citeRoot" ref={citeRef} data-tour="cite">
           <button
@@ -1549,7 +1605,7 @@ export function Reader({ paperId }: { paperId: string }) {
             aria-haspopup="dialog"
             aria-expanded={citeOpen}
             onClick={() => setCiteOpen((open) => !open)}
-            title="Cite this paper (C)"
+            title={withKey("Cite this paper", "cite")}
           >
             <QuoteIcon />
             <span>Cite</span>
@@ -1570,13 +1626,8 @@ export function Reader({ paperId }: { paperId: string }) {
         <button
           className={`barButton ${figuresOpen ? "on" : ""}`}
           aria-pressed={figuresOpen}
-          onClick={() => {
-            if (figuresOpen) {
-              setFiguresOpen(false);
-              setPendingPage(currentPage);
-            } else setFiguresOpen(true);
-          }}
-          title="Every figure and table in the paper"
+          onClick={toggleFigures}
+          title={withKey("Every figure and table in the paper", "figures")}
         >
           <GridIcon />
           <span>Figures</span>
@@ -1588,7 +1639,7 @@ export function Reader({ paperId }: { paperId: string }) {
           onClick={toggleNotebook}
           // Text or a note can be dragged here while the notebook is closed.
           onDragEnter={() => openNotebook()}
-          title={notebookOpen ? "Close the notebook (N)" : "Write beside the paper (N)"}
+          title={withKey(notebookOpen ? "Close the notebook" : "Write beside the paper", "notebook")}
         >
           <NotebookIcon />
           <span>Notebook</span>
@@ -1597,7 +1648,7 @@ export function Reader({ paperId }: { paperId: string }) {
           className={`barButton marginToggle ${layout.margin ? "on" : ""}`}
           aria-pressed={layout.margin}
           onClick={() => setLayout({ margin: !layout.margin })}
-          title={layout.margin ? "Hide margin notes" : "Show margin notes"}
+          title={withKey(layout.margin ? "Hide margin notes" : "Show margin notes", "margin")}
         >
           <MarginIcon />
           <span>Margin notes</span>
@@ -1631,6 +1682,12 @@ export function Reader({ paperId }: { paperId: string }) {
               : []),
             "divider",
             {
+              label: "Keyboard shortcuts",
+              hint: "Or press ?",
+              icon: <KeyboardIcon />,
+              onSelect: () => setShortcutsOpen(true),
+            },
+            {
               label: "Show the tour",
               hint: "Where the reading tools are",
               icon: <HelpIcon />,
@@ -1654,18 +1711,21 @@ export function Reader({ paperId }: { paperId: string }) {
           </button>
         )}
         <button
-          className={`iconButton ${panelOpen && !notebookOpen ? "on" : ""}`}
+          className={`${railHidden ? "barButton" : "iconButton"} panelButton ${panelOpen && !notebookOpen ? "on" : ""}`}
           data-tour="panel"
           aria-pressed={panelOpen && !notebookOpen}
-          aria-label={panelOpen && !notebookOpen ? "Hide panel" : "Show panel"}
-          onClick={() => setPanelOpen((open) => !open || notebookOpen)}
-          title={panelOpen && !notebookOpen ? "Hide panel (])" : "Show panel (])"}
+          aria-label={panelOpen && !notebookOpen ? "Collapse panel" : "Show panel"}
+          onClick={togglePanel}
+          title={withKey(panelOpen && !notebookOpen ? "Collapse panel" : "Show panel", "panel")}
         >
           <SidebarRight />
+          {/* With nothing left of the panel beside the paper, its button says what it brings back. */}
+          {railHidden && <span>Show panel</span>}
         </button>
       </div>
       <QuestionText now={questionNow} />
       {modelOpen && <ModelSettingsDialog onClose={() => setModelOpen(false)} />}
+      {shortcutsOpen && <ShortcutsDialog command={commandKey()} onClose={() => setShortcutsOpen(false)} />}
       {ownModel && <p className="demoBanner">{ownModel}</p>}
       {aiStatus?.provider === "demo" && (
         <p className="demoBanner">
@@ -1740,8 +1800,9 @@ export function Reader({ paperId }: { paperId: string }) {
         <div
           className={`pages ${figuresOpen ? "hiddenPages" : ""}`}
           ref={pagesRef}
-          onMouseUp={() => setTimeout(captureSelection, 0)}
+          onMouseDown={() => (dragging.current = true)}
           onDragStart={(event) => {
+            dragging.current = false; // the selected text is carried off, and no mouse button is let go
             if (!(event.target as Node).parentElement?.closest(".textLayer") || !carrySelection(event.dataTransfer)) return;
             event.dataTransfer.effectAllowed = "copy";
             setTimeout(() => setSelection(null), 0);
@@ -1852,6 +1913,18 @@ export function Reader({ paperId }: { paperId: string }) {
           )}
         </div>
         <FoldsProvider key={paperId} start={arrival.summary ? { "my-summary": true } : returned?.folds} onChange={keepFolds}>
+        {!panelShown && !panelHidden && (
+          <PanelRail
+            tab={tab}
+            team={!!inTeam}
+            dock={layout.dock}
+            onTab={(next) => {
+              setTab(next);
+              setPanelOpen(true);
+            }}
+            onHide={() => setPanelHidden(true)}
+          />
+        )}
         {panelShown && !notebookOpen && (
         <SharingProvider value={sharing}>
         <SidePanel
@@ -1946,6 +2019,7 @@ export function Reader({ paperId }: { paperId: string }) {
           undo={undo}
           dock={layout.dock}
           onDock={(dock) => setLayout({ dock })}
+          onCollapse={() => setPanelOpen(false)}
           width={layout.width}
           onWidth={(width) => setLayout({ width })}
         />
@@ -2037,11 +2111,8 @@ export function Reader({ paperId }: { paperId: string }) {
         >
           <button
             className="button small primary"
-            onClick={() => {
-              const pending = selectionShown;
-              setSelection(null);
-              explainText(pending.text, pending.segments[0].page);
-            }}
+            title={withKey("Explain this text", "explain")}
+            onClick={() => explainSelection(selectionShown)}
           >
             Explain
           </button>
@@ -2052,13 +2123,13 @@ export function Reader({ paperId }: { paperId: string }) {
                 key={color}
                 className={`swatch hl-${color}`}
                 aria-label={`Highlight ${color}`}
-                title={`Highlight (${color})`}
+                title={color === "yellow" ? withKey("Highlight in yellow", "highlight") : `Highlight in ${color}`}
                 onClick={() => void addHighlight(color, false)}
               />
             ))}
           </span>
           <span className="menuDivider" aria-hidden="true" />
-          <button className="menuButton" onClick={() => void addHighlight("yellow", true)}>
+          <button className="menuButton" title={withKey("Highlight it and write a note", "note")} onClick={() => void addHighlight("yellow", true)}>
             Add note
           </button>
           {roomy && (
@@ -2068,11 +2139,11 @@ export function Reader({ paperId }: { paperId: string }) {
                 aria-haspopup="menu"
                 aria-expanded={selectionCite}
                 onClick={() => setSelectionCite((open) => !open)}
-                title={CITE_HINT}
+                title={withKey(CITE_HINT, "citeText")}
               >
                 Copy or cite
               </button>
-              <button className="menuButton" title={`${notebookHint}. You can also drag it there.`} onClick={() => selectionToNotebook(selectionShown)}>
+              <button className="menuButton" title={`${withKey(notebookHint, "keepText")}. You can also drag it there.`} onClick={() => selectionToNotebook(selectionShown)}>
                 Add to notebook
               </button>
             </>

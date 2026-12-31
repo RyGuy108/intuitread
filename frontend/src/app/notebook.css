@@ -1294,6 +1294,35 @@
   text-align: left;
   cursor: pointer;
 }
+.nbCitePages {
+  padding: 2px 8px 8px;
+}
+.nbCitePages > .hint {
+  margin: 0 0 6px;
+}
+.nbCitePages > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 88px;
+  overflow: auto;
+}
+.nbCitePages button {
+  min-width: 30px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: none;
+  color: var(--fg);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.nbCitePages button:hover {
+  border-color: var(--line-strong);
+  background: var(--bg-hover);
+}
 .nbCiteTitle,
 .nbCiteBy,
 .nbCiteLabel,

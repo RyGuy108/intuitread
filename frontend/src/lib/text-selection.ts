@@ -145,44 +145,67 @@ function turned(span: Element, layer: HTMLElement): boolean {
 /** Scroll the pages when a drag we follow is held this close (px) to their top or bottom edge. */
 const EDGE = 28;
 
+const clamp = (value: number, least: number, most: number) => Math.max(least, Math.min(most, value));
+
 /**
+ * Follow a drag over the text until it is let go.
+ *
  * A drag that starts just outside the text (left of a line, or between two lines) has nothing
  * under it to select from, and one that starts on the very edge of a line loses its start when
- * endOfContent moves; either way the browser selects nothing. Start such a drag from the nearest
- * text and follow the pointer ourselves until it is let go.
+ * endOfContent moves; either way the browser selects nothing. Such a drag starts from the nearest
+ * text, and all of it is followed here.
+ *
+ * Any other drag is the browser's own while it is over the pages. Over a side panel, the reader's
+ * bar or outside the window the browser would take in the rest of the paper and the words of the
+ * panel, so there the text nearest to the pointer is selected instead.
  */
-function startBesideText(event: MouseEvent, layer: HTMLElement) {
-  if (event.button !== 0 || event.shiftKey || event.detail > 1) return;
-  if (layer.closest(".mode-snip")) return;
-  // The places below are worked out for lines that run from left to right.
-  if (event.target instanceof Element && event.target !== layer && turned(event.target, layer)) return;
-  const from = nearestText(layer, event.clientX, event.clientY);
-  if (!from || from.away > 1.2) return;
-  // Inside a line the browser's own selection works, and is left to it.
-  if (event.target === from.node.parentElement && from.offset > 0 && from.offset < from.node.length) return;
-  event.preventDefault();
-  // preventDefault also keeps focus where it was; a click on the page should leave a text box.
-  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-  const selection = document.getSelection();
-  selection?.removeAllRanges();
-  const start = { x: event.clientX, y: event.clientY };
+function followDrag(event: MouseEvent, layer: HTMLElement) {
   const pages = layer.closest<HTMLElement>(".pages");
+  const selection = document.getSelection();
+  if (event.button !== 0 || !pages || !selection || layer.closest(".mode-snip")) return;
+  const nearest = nearestText(layer, event.clientX, event.clientY);
+  const beside =
+    !event.shiftKey &&
+    event.detail <= 1 &&
+    // The places are worked out for lines that run from left to right.
+    !(event.target instanceof Element && event.target !== layer && turned(event.target, layer)) &&
+    !!nearest &&
+    nearest.away <= 1.2 &&
+    !(event.target === nearest.node.parentElement && nearest.offset > 0 && nearest.offset < nearest.node.length);
+  const from = beside ? nearest : null;
+  if (from) {
+    event.preventDefault();
+    // preventDefault also keeps focus where it was; a click on the page should leave a text box.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    selection.removeAllRanges();
+  }
+  const start = { x: event.clientX, y: event.clientY };
   let current = layer;
   let at = start;
   let moved = false;
+  const ours = () => moved && (!!from || !pages.contains(document.elementFromPoint(at.x, at.y)));
   const extend = () => {
-    const under = document.elementFromPoint(at.x, at.y)?.closest(".pdfPage")?.querySelector<HTMLElement>(".textLayer");
+    const box = pages.getBoundingClientRect();
+    const x = clamp(at.x, box.left + 1, box.right - 1);
+    const y = clamp(at.y, box.top + 1, box.bottom - 1);
+    const under = document.elementFromPoint(x, y)?.closest(".pdfPage")?.querySelector<HTMLElement>(".textLayer");
     if (under && layers.has(under)) current = under;
-    const to = nearestText(current, at.x, at.y);
-    if (to && from.node.isConnected) selection?.setBaseAndExtent(from.node, from.offset, to.node, to.offset);
+    const to = nearestText(current, x, y);
+    if (!to) return;
+    if (!from) {
+      if (selection.anchorNode && pages.contains(selection.anchorNode)) selection.extend(to.node, to.offset);
+    } else if (from.node.isConnected) selection.setBaseAndExtent(from.node, from.offset, to.node, to.offset);
   };
-  const onMove = (move: PointerEvent) => {
+  const onMove = (move: MouseEvent) => {
     at = { x: move.clientX, y: move.clientY };
     moved ||= Math.hypot(at.x - start.x, at.y - start.y) >= 3;
-    if (moved) extend();
+    if (!ours()) return;
+    // Keeps the browser from selecting as well.
+    if (!from) move.preventDefault();
+    extend();
   };
   const scroller = setInterval(() => {
-    if (!pages || !moved) return;
+    if (!ours()) return;
     const box = pages.getBoundingClientRect();
     const step = at.y > box.bottom - EDGE ? 14 : at.y < box.top + EDGE ? -14 : 0;
     if (!step) return;
@@ -190,12 +213,13 @@ function startBesideText(event: MouseEvent, layer: HTMLElement) {
     extend();
   }, 16);
   const stop = () => {
+    if (!from && ours()) extend();
     clearInterval(scroller);
-    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("mousemove", onMove);
     window.removeEventListener("pointerup", stop);
     window.removeEventListener("pointercancel", stop);
   };
-  window.addEventListener("pointermove", onMove);
+  window.addEventListener("mousemove", onMove);
   window.addEventListener("pointerup", stop);
   window.addEventListener("pointercancel", stop);
 }
@@ -207,7 +231,7 @@ export function enhanceTextLayer(layer: HTMLElement): () => void {
   layer.append(end);
   const onDown = (event: MouseEvent) => {
     layer.classList.add("selecting");
-    startBesideText(event, layer);
+    followDrag(event, layer);
   };
   layer.addEventListener("mousedown", onDown);
   layers.set(layer, end);
