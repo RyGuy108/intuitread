@@ -48,6 +48,20 @@ export function insertClip(editor: Editor, clip: Clip, papers: Papers, at?: numb
     .run();
 }
 
+/** Takes over a later version of the writing: only what differs, so the caret and the view stay. */
+export function takeOver(editor: Editor, content: JSONContent): void {
+  const { doc, tr } = editor.state;
+  const next = editor.schema.nodeFromJSON(content);
+  const start = doc.content.findDiffStart(next.content);
+  const end = doc.content.findDiffEnd(next.content);
+  if (start === null || !end) return;
+  // Repeated words can make the two ends overlap.
+  const overlap = Math.max(0, start - Math.min(end.a, end.b));
+  tr.replace(start, end.a + overlap, next.slice(start, end.b + overlap));
+  // Undo here is for what was written here, and nothing here needs to be saved.
+  editor.view.dispatch(tr.setMeta("addToHistory", false).setMeta("preventUpdate", true));
+}
+
 /** Something within a line, with a space on each side where there is none. */
 export function insertInline(editor: Editor, nodes: JSONContent[], from: number, to = from): void {
   const { doc } = editor.state;

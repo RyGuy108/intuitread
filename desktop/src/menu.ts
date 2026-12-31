@@ -13,6 +13,13 @@ interface Actions {
   updates: () => void;
 }
 
+const ON_TOP = "on-top";
+// The menu is one for all windows, so its tick follows the one in front.
+app.on("browser-window-focus", (_, window) => {
+  const item = Menu.getApplicationMenu()?.getMenuItemById(ON_TOP);
+  if (item) item.checked = window.isAlwaysOnTop();
+});
+
 const mac = process.platform === "darwin";
 
 export function buildMenu(actions: Actions): Menu {
@@ -75,6 +82,12 @@ export function buildMenu(actions: Actions): Menu {
         { role: "zoomOut" },
         separator,
         { role: "togglefullscreen" },
+        {
+          id: ON_TOP,
+          label: "Keep Window on Top",
+          type: "checkbox",
+          click: (item) => current()?.setAlwaysOnTop(item.checked),
+        },
         ...(app.isPackaged ? [] : [{ role: "toggleDevTools" } as MenuItemConstructorOptions]),
       ],
     },
