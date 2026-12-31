@@ -765,7 +765,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   const items: Array<MenuItem | "divider"> = [
     ...(actions.length ? [...actions, "divider" as const] : []),
     { label: "Find and replace", hint: `${keys}F in the writing`, icon: <FindIcon />, onSelect: () => (setPart("write"), setFinding(true)) },
-    ...(layout === "pane" ? [{ label: "Outline", icon: <OutlineIcon />, checked: outlined, onSelect: () => (setOutlined(!outlined), setPart("write")) }] : []),
+    ...(layout === "pane" ? [{ label: "Show the outline", checked: outlined, onSelect: () => (setOutlined(!outlined), setPart("write")) }] : []),
     "divider",
     { label: "Record of how it was written", hint: "Sources, your notes and AI use, for an advisor", icon: <DocIcon />, onSelect: () => setRecording(editor!.getJSON()) },
     { label: "Check it against your papers", hint: "Fills in Check a draft, for you to start", icon: <Search />, onSelect: () => void checkDraft() },

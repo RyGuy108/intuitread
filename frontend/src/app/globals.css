@@ -833,7 +833,7 @@ textarea {
   display: flex;
   align-items: center;
   gap: var(--bar-gap);
-  height: 48px;
+  height: var(--bar-height);
   padding: 0 var(--bar-edge);
   border-bottom: 1px solid var(--line);
   background: var(--bg);
@@ -899,6 +899,11 @@ textarea {
   height: 10px;
   margin: 0 3px;
   color: var(--fg-faint);
+}
+/* Where names would be cut to nothing, only the folder it is in. The rest shows on hover. */
+:is(.upTo900:not(.upTo760), .upTo480) .pathBar li:not(:last-child),
+:is(.upTo900:not(.upTo760), .upTo480) .pathBar li:last-child .pathArrow {
+  display: none;
 }
 .readerTitle {
   margin: 0;
@@ -1658,12 +1663,6 @@ body.resizing {
   background: var(--accent-tint);
   border: 2px dashed var(--accent);
   pointer-events: none;
-}
-.dockPreview.left {
-  left: 0;
-}
-.dockPreview.right {
-  right: 0;
 }
 .tabs {
   display: flex;
@@ -2512,17 +2511,6 @@ body.resizing {
   .searchField,
   .searchField input {
     width: 100%;
-  }
-  .reader {
-    --bar-edge: 6px;
-    --bar-gap: 4px;
-  }
-  .zoomLevel,
-  .readerBar > a.iconButton[download] {
-    display: none;
-  }
-  .marginColumn {
-    display: none;
   }
 }
 
@@ -4190,11 +4178,11 @@ a.button {
   font-weight: 600;
   color: var(--heading);
 }
-:where(.upTo720) .citeRoot {
+:where(.upTo760) .citeRoot {
   position: static;
 }
 /* Under the whole bar, as wide as the paper has room for */
-:where(.upTo720) .citePopover {
+:where(.upTo760) .citePopover {
   top: 52px;
   right: 12px;
 }
@@ -5883,47 +5871,52 @@ kbd {
 /* Narrow windows and phones -------------------------------------------------- */
 
 /* The reader's bar takes a second row for its tools instead of running off the edge. */
-:where(.upTo720) .readerBar {
+:where(.upTo760) .readerBar {
   flex-wrap: wrap;
   justify-content: center;
   height: auto;
   row-gap: 6px;
   padding-block: 6px;
 }
-.reader:where(.upTo720) {
+.reader:where(.upTo760) {
   --bar-edge: 8px;
   --bar-gap: 8px;
 }
-:where(.upTo720) .panelButton span {
+:where(.upTo760) .panelButton span {
   display: none;
 }
-:where(.upTo720) .readerBar .readerHeading {
+:where(.upTo760) .readerBar .readerHeading {
   /* What Back, More and the panel button leave of the first row, however long the title is. */
   flex: 1 1 0;
 }
-:where(.upTo720) .readerBar > .menuRoot,
-:where(.upTo720) .readerBar > a.iconButton,
-:where(.upTo720) .readerBar .readerHeading,
-:where(.upTo720) .readerBar > .panelButton,
-:where(.upTo720) .readerBar > .closeSide {
+:where(.upTo760) .readerBar > .menuRoot,
+:where(.upTo760) .readerBar > a.iconButton,
+:where(.upTo760) .readerBar .readerHeading,
+:where(.upTo760) .readerBar > .panelButton,
+:where(.upTo760) .readerBar > .closeSide {
   order: -1;
 }
-:where(.upTo720) .readerBar::after {
+:where(.upTo760) .readerBar::after {
   content: "";
   order: -1;
   flex-basis: 100%;
 }
-/* The margin column is hidden at this width, so its button would do nothing. */
-:where(.upTo720) .barDivider,
-:where(.upTo720) .readerBar > .marginToggle {
+:where(.upTo760) .barDivider,
+:where(.upTo760) .readerBar > .marginToggle,
+:where(.upTo760) .marginColumn,
+:where(.upTo480) .zoomLevel {
   display: none;
 }
-:where(.upTo720) .citePopover {
+.reader:where(.upTo480) {
+  --bar-edge: 6px;
+  --bar-gap: 4px;
+}
+:where(.upTo760) .citePopover {
   top: 92px;
   left: 12px;
   width: auto;
 }
-:where(.upTo720) .pages {
+:where(.upTo760) .pages {
   padding: 14px 14px 80px;
 }
 
@@ -7991,6 +7984,7 @@ section > .keyList .signInWay:last-child {
   min-width: 0;
 }
 .readerPlace,
+.nbBar > .folderTrail,
 .questionToggle {
   color: var(--fg-muted);
   font-size: 12px;

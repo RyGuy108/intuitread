@@ -1,6 +1,8 @@
 /* The screen that papers and notebooks share, and notebooks: the writing, and the notes and references beside it. */
 
 .screen {
+  /* Of a paper and of a notebook, so that their lines meet side by side. */
+  --bar-height: 48px;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -123,12 +125,12 @@
   top: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  height: 44px;
+  height: var(--bar-height);
   padding-left: 8px;
   background: var(--bg-sidebar);
 }
 .nbExplorer h2 {
+  flex: 1;
   margin: 0;
   font-size: 13px;
   font-weight: 600;
@@ -374,31 +376,9 @@
   flex: none;
   align-items: center;
   gap: 8px;
-  height: 44px;
+  height: var(--bar-height);
   padding: 0 10px;
   border-bottom: 1px solid var(--line);
-}
-.nbCrumbs {
-  display: flex;
-  flex: 0 1 auto;
-  gap: 8px;
-  min-width: 0;
-  padding-left: 6px;
-  color: var(--fg-muted);
-  font-size: 13px;
-  white-space: nowrap;
-}
-.nbCrumbs a {
-  color: inherit;
-  text-decoration: none;
-}
-.nbCrumbs a:hover {
-  color: var(--fg);
-}
-.nbCrumbs > span:last-child {
-  overflow: hidden;
-  color: var(--fg);
-  text-overflow: ellipsis;
 }
 .nbStatus {
   flex: 1;
@@ -2215,7 +2195,7 @@ button.nbRefTitle:hover {
 /* On a phone the notes go under the writing, and of two sides the one in use is shown. The other keeps
    its size, and with it its place. One paper or notebook alone needs no tabs. */
 @media (max-width: 760px) {
-  .nbCrumbs,
+  .nbBar > .folderTrail,
   .nbBar .nbWords,
   .sideDivider,
   .side.inUse::before,
@@ -2279,12 +2259,12 @@ button.nbRefTitle:hover {
   flex-wrap: wrap;
   gap: 0 2px;
   height: auto;
-  min-height: 44px;
+  min-height: var(--bar-height);
   padding: 0 6px 0 0;
 }
 .notebook.pane .nbBar > .nbParts {
   flex: 1 1 0;
-  height: 43px;
+  height: calc(var(--bar-height) - 1px);
   min-width: 0;
   overflow-x: auto;
   border-bottom: 0;
@@ -2297,16 +2277,18 @@ button.nbRefTitle:hover {
   display: none;
 }
 /* In a narrow pane the tabs get a line to themselves, so that each can be read and reached. */
-@container nbBar (max-width: 430px) {
+@container nbBar (max-width: 459px) {
   .notebook.pane .nbBar > .nbParts {
     flex: 0 0 calc(100% + 6px);
-    height: 38px;
+    height: 45px;
     margin-right: -6px;
     border-bottom: 1px solid var(--line);
   }
+  /* Two rows, as high as the two of a paper beside it. */
   .notebook.pane .nbStatus {
     flex: 1 1 0;
     max-width: none;
+    line-height: 44px;
   }
 }
 

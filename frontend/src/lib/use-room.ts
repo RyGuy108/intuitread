@@ -4,7 +4,7 @@ import { useCallback, useState } from "react";
  * The widths up to which a paper is laid out differently, widest first. The stylesheets have a class
  * for each, `upTo960` and so on, and not the width of the window: a paper can have a part of it.
  */
-const STEPS = [1500, 1180, 960, 900, 760, 720] as const;
+const STEPS = [1500, 1180, 960, 900, 760, 480] as const;
 
 /** How many of the steps a width is at or under. */
 const stepsAt = (width: number) => STEPS.filter((step) => width <= step).length;

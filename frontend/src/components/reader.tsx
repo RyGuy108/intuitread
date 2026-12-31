@@ -198,7 +198,7 @@ const windowWidth = () => (typeof window === "undefined" ? 1440 : window.innerWi
 /** 120%, or with little room the largest size at which a Letter page (612 pt) fits its width. */
 function startingScale(spot: Spot | null, width: number): number {
   const usual = spot ? clampZoom(spot.scale) : 1.2;
-  if (width > 720) return usual;
+  if (width > 760) return usual;
   const room = width - 64; // the contents rail and the padding around the page
   return Math.min(usual, clampZoom(Math.floor((room / 612) * 100) / 100));
 }

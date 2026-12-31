@@ -49,7 +49,7 @@ html[data-app]
 }
 
 /* One height for every bar, with the window's buttons in the middle of it. */
-html[data-app] :is(.nbBar, .screen > .tabRow, .listChatHead) {
+html[data-app] :is(.screen > .tabRow, .listChatHead) {
   height: 48px;
 }
 @media (min-width: 721px) {
@@ -106,17 +106,11 @@ html[data-app] .screen:not(.alone, .single) > .tabRow ~ * {
   --app-left: 0px;
   --app-right: 0px;
 }
-html[data-app] .screen:not(.alone, .single) > .tabRow ~ * .nbBar {
-  height: 44px;
-}
 /* One alone has tabs over it too, but not at a phone's width. */
 @media (min-width: 761px) {
   html[data-app] .screen.single > .tabRow ~ * {
     --app-left: 0px;
     --app-right: 0px;
-  }
-  html[data-app] .screen.single > .tabRow ~ * .nbBar {
-    height: 44px;
   }
   /* Of two bars at the top, each is under the buttons at its own end. */
   html[data-app] .screen.alone .side.left {

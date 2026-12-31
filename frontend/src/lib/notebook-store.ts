@@ -59,6 +59,17 @@ export const libraryPapers = share<Paper[]>(() => client.papers() as Promise<Pap
 export const folders = share<Folder[]>(client.folders);
 export const websites = share<WebLink[]>(client.webLinks);
 
+const NO_FOLDERS: Folder[] = [];
+/** The folders, asked for again when `folderId` is not among them: it may have been made just now. */
+export function useFolders(folderId: string | null): Folder[] {
+  const all = folders.use() ?? NO_FOLDERS;
+  const known = !folderId || all.some(({ id }) => id === folderId);
+  useEffect(() => {
+    if (!known) void folders.refresh().catch(() => undefined);
+  }, [known]);
+  return all;
+}
+
 const beside = new Map<string, Sharing<ReaderNote[]>>();
 /** The notes to write a notebook with. They are others once it is moved to another `folderId`. */
 export function useNotebookNotes(notebookId: string, folderId: string | null, ownFolder: boolean): ReaderNote[] | null {
