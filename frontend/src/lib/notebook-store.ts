@@ -41,7 +41,7 @@ function useShared<T>(shared: Shared<T>): T | null {
   return value;
 }
 
-const share = <T,>(ask: () => Promise<T>) => {
+export const share = <T,>(ask: () => Promise<T>) => {
   const shared = new Shared(ask);
   return Object.assign(shared, {
     use: function useIt() {

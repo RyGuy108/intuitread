@@ -542,6 +542,17 @@ export interface Notebook extends NotebookSummary {
   content: Record<string, unknown>;
 }
 
+/** Whether a paper or an outside source was retracted, as OpenAlex records it. */
+export interface Retraction {
+  paper_id: string | null;
+  source_id: string | null;
+  /** Null when it could not be checked, which never means that it is fine. */
+  retracted: boolean | null;
+  checked_at: string | null;
+  /** False without a DOI or an arXiv ID to look it up by. */
+  can_check: boolean;
+}
+
 /** The writing of a notebook as it was at one time. */
 export interface NotebookVersion {
   id: string;
@@ -1681,6 +1692,8 @@ export const client = {
     return request<{ id: string }>("/notebook-images", { method: "POST", body });
   },
   notebookImage: async (id: string) => (await send(`/notebook-images/${id}`)).blob(),
+  /** `checking`: some are being looked up now, so ask again in a moment. */
+  retractions: () => request<{ works: Retraction[]; checking: boolean }>("/retractions"),
   /** To the trash, where it stays for 30 days. */
   deleteNotebook: (id: string) => request<void>(`/notebooks/${id}`, { method: "DELETE" }),
   notebookTrash: () => request<TrashedNotebook[]>("/notebook-trash"),

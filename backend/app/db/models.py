@@ -675,6 +675,16 @@ class OutsideSource(Owned, Reference, Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class RetractionCheck(Base):
+    """What OpenAlex last said of a work, by its DOI. It is the same for everyone who has it."""
+
+    __tablename__ = "retraction_checks"
+
+    doi: Mapped[str] = mapped_column(String(200), primary_key=True)
+    retracted: Mapped[bool] = mapped_column(Boolean)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class ReadingMap(Owned, Base):
     """Papers on a topic in the order to read them, saved from a reading-map preview."""
 

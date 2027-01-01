@@ -457,6 +457,24 @@ class OutsideSourceOut(ORM):
     created_at: datetime
 
 
+class RetractionOut(BaseModel):
+    """Whether a paper or an outside source was retracted."""
+
+    paper_id: str | None = None
+    source_id: str | None = None
+    # Null, as is the date, when it could not be checked. That never means that it is fine.
+    retracted: bool | None
+    checked_at: datetime | None
+    # False without a DOI or an arXiv ID to look it up by.
+    can_check: bool
+
+
+class RetractionsOut(BaseModel):
+    works: list[RetractionOut]
+    # Some are being checked now: ask again in a moment.
+    checking: bool
+
+
 class SourceLookupIn(BaseModel):
     """A web address, a DOI, an arXiv ID or a title."""
 

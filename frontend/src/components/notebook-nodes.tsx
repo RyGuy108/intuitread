@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 
 import type { Crop } from "@/lib/crops";
 import { authorsAndYear } from "@/lib/format";
-import { NO_CITATIONS, signature, workFor, type CitedWork, type FormattedCitations, type Works } from "@/lib/notebook-citations";
+import { NO_CITATIONS, signature, workFor, workKey, type CitedWork, type FormattedCitations, type Works } from "@/lib/notebook-citations";
 import { drawFigure } from "@/lib/notebook-figures";
 import { citationNode } from "@/lib/notebook-clips";
 import { LEAST_SIZE, notebookImage, sizeWithin } from "@/lib/notebook-images";
@@ -28,8 +28,10 @@ import { readerNotes } from "@/lib/notebook-store";
 
 import { CaptionedTableView } from "@/lib/notebook-table";
 
+import { NO_CHECK, retractionText, type Retractions } from "@/lib/retractions";
+
 import { withoutLabel } from "./gallery-panel";
-import { ArrowRight, Grip, Trash } from "./icons";
+import { ArrowRight, Grip, Trash, Warning } from "./icons";
 import { Markdown } from "./markdown";
 import { MathText } from "./math-text";
 
@@ -46,6 +48,8 @@ export interface NotebookView {
   onOpen: (place: Place) => void;
   /** Show what stands behind the citation or passage at this place in the document. */
   onTrail?: (at: number) => void;
+  /** Which works were retracted, and which could not be checked. */
+  retractions?: Retractions;
   /** It is only shown, as an earlier version is: nothing in it can be changed. */
   readOnly?: boolean;
 }
@@ -70,6 +74,7 @@ function useCitation(cited: AnyCited): { html: string | null; text: string; work
 /** The words of a citation, which lead to the passage. */
 function CitationLink({ cited, className = "" }: { cited: AnyCited; className?: string }) {
   const { html, text, open } = useCitation(cited);
+  const retraction = useContext(NotebookContext).retractions?.get(workKey(cited));
   const shared = {
     className: `nbCite ${className}`,
     role: "link",
@@ -83,7 +88,16 @@ function CitationLink({ cited, className = "" }: { cited: AnyCited; className?: 
     },
   };
   // The HTML is from safeReferenceHtml, which keeps only italics, bold and raised text.
-  return html ? <span {...shared} dangerouslySetInnerHTML={{ __html: html.replace(/\b(pp?\.) (?=\d)/g, "$1&nbsp;") }} /> : <span {...shared}>{text}</span>;
+  return (
+    <>
+      {html ? <span {...shared} dangerouslySetInnerHTML={{ __html: html.replace(/\b(pp?\.) (?=\d)/g, "$1&nbsp;") }} /> : <span {...shared}>{text}</span>}
+      {retraction?.retracted && (
+        <span className="nbRetracted" role="img" aria-label="Retracted" title={retractionText(retraction)}>
+          <Warning />
+        </span>
+      )}
+    </>
+  );
 }
 
 const CARD = 360;
@@ -213,6 +227,8 @@ function Card({
   children: React.ReactNode;
 }) {
   const { work } = useCitation(cited);
+  const { retractions } = useContext(NotebookContext);
+  const retraction = retractions && (retractions.get(workKey(cited)) ?? NO_CHECK);
   const picture = usePeek(cited);
   const notes = readerNotes.use();
   const note = cited.noteId ? notes?.find((each) => each.id === cited.noteId && each.text.trim()) : undefined;
@@ -234,6 +250,16 @@ function Card({
     <div ref={card} className="nbCard" style={{ width, ...place }} onMouseEnter={onEnter} onMouseLeave={onLeave} onMouseDown={(event) => event.preventDefault()}>
       <p className="nbCardTitle">{work ? <MathText text={work.title} /> : "This source is no longer in your library"}</p>
       {work && <p className="nbCardBy">{authorsAndYear(work.authors, work.year)}</p>}
+      {retraction && (
+        <p className={retraction.retracted ? "nbCardRetracted" : "nbCardBy"}>
+          {retractionText(retraction)}{" "}
+          {retraction.retracted && work?.doi && (
+            <a href={`https://doi.org/${work.doi}`} target="_blank" rel="noopener noreferrer">
+              Look for the notice
+            </a>
+          )}
+        </p>
+      )}
       {where && <p className="nbCardPlace">{where[0].toUpperCase() + where.slice(1)}</p>}
       {picture ? (
         <div className="nbPeek" style={{ width: shown! }}>
