@@ -1,12 +1,14 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { folderPath } from "@/lib/folder-path";
+import { folderPath, researchOf } from "@/lib/folder-path";
 import { authorsAndYear } from "@/lib/format";
-import { folders as folderStore, libraryPapers, notebooks } from "@/lib/notebook-store";
-import { inOrderOfUse, paperIn, paperTab, tabGroups, type OpenTabs, type Side } from "@/lib/notebook-tabs";
+import { folders as folderStore, libraryPapers, notebooks, startNotebook } from "@/lib/notebook-store";
+import { inOrderOfUse, keepTabs, moveTab, openTabs, pairOf, paperIn, paperTab, tabGroups, tabsOf, withoutTab, type OpenTabs, type Side } from "@/lib/notebook-tabs";
 import type { Entry } from "@/lib/open-list";
+import { screenHref } from "@/lib/passage-link";
 
 import { Close, DocIcon, NotebookIcon, OneSide, Plus, Separate } from "./icons";
 import { MathText } from "./math-text";
@@ -79,8 +81,8 @@ function TabList({ groups, shown, active, onOpen, onClose, onMove, onArrange, dr
       { label: "Show on the right", icon: <OneSide right />, disabled: inPlace === 1, onSelect: () => onArrange(id, "right") },
     ];
     return [
-      ...(count > 1 ? sides : []),
-      ...(shown.length > 1 || !shown.includes(id) ? [{ label: "Show alone", icon: paperIn(id) ? <DocIcon /> : <NotebookIcon />, onSelect: () => onArrange(id, "alone") }] : []),
+      ...(count > 1 && shown.length ? sides : []),
+      ...(shown.length > 1 || !shown.includes(id) ? [{ label: shown.length ? "Show alone" : "Open alone", icon: paperIn(id) ? <DocIcon /> : <NotebookIcon />, onSelect: () => onArrange(id, "alone") }] : []),
       ...(other ? [{ label: "Separate", hint: `From “${other.title}”`, icon: <Separate />, onSelect: () => onArrange(id, "apart") }] : []),
       ...(count > 1 ? (["divider"] as const) : []),
       { label: "Close", icon: <Close />, onSelect: () => onClose(id) },
@@ -263,6 +265,52 @@ export function OpenTabsRow({
     </>
   );
 }
+
+/** The tabs of a folder's research over its list in the library, as they were left. */
+export function FolderTabs({ folderId, onError }: { folderId: string | null; onError: (message: string) => void }) {
+  const router = useRouter();
+  const entries = useEntries();
+  const folders = folderStore.use();
+  const [open, setOpen] = useState(openTabs);
+  const [dragged, setDragged] = useState<string | null>(null);
+  const [switching, setSwitching] = useState<Switching>(null);
+  const here = useMemo(() => {
+    const own = researchOf(folders ?? [], folderId);
+    const near = new Set(entries.filter((each) => researchOf(folders ?? [], each.folderId) === own).map(({ id }) => id));
+    return tabsOf(open, (id) => near.has(id));
+  }, [open, entries, folders, folderId]);
+  if (!folders || !here.tabs.length) return null;
+
+  const change = (next: OpenTabs) => {
+    keepTabs(next);
+    setOpen(next);
+  };
+  const go = (id: string, [first, second]: string[] = [id]) => {
+    keepTabs({ ...open, recent: [...open.recent.filter((each) => each !== id), id] });
+    router.push(screenHref(first, second, new URLSearchParams({ back: folderId ? `folder=${folderId}` : "view=unfiled" })));
+  };
+  return (
+    <nav className="folderTabs" aria-label="Open in this folder">
+      <OpenTabsRow
+        open={here}
+        shown={NONE}
+        active=""
+        folderId={folderId}
+        named={null}
+        onOpen={(id) => go(id, pairOf(open, id))}
+        onNew={(title) => void startNotebook(title, folderId).then((made) => go(made.id), (caught: Error) => onError(caught.message))}
+        onClose={(id) => change(withoutTab(open, id))}
+        onMove={(id, to) => change({ ...open, tabs: moveTab(open, id, to) })}
+        onArrange={(id, how) => (how === "apart" ? change({ ...open, pairs: open.pairs.filter((pair) => !pair.includes(id)) }) : go(id))}
+        dragged={dragged}
+        onDrag={setDragged}
+        switching={switching}
+        onSwitching={setSwitching}
+      />
+    </nav>
+  );
+}
+const NONE: string[] = [];
 
 /** Lies over both sides while a tab is dragged, and lights up the one it would land on. */
 export function DropSides({ says, onDrop }: { says: (side: Side) => string; onDrop: (side: Side) => void }) {

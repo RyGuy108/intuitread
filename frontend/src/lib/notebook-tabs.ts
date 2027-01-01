@@ -3,6 +3,7 @@ import { keep } from "./durable";
 /**
  * The notebooks and papers that are open, in one row of tabs over both. They are kept in this
  * browser, to be there again next time. A notebook goes by its id and a paper by `paperTab(id)`.
+ * Each research has its own row: all are kept together here, and `tabsOf` are those of one.
  */
 export interface OpenTabs {
   tabs: string[];
@@ -31,12 +32,19 @@ export const CHOOSE = "choose";
 
 export type Side = "left" | "right";
 
-/** With more tabs than this, the one not used for longest gives way. */
-export const MOST_TABS = 40;
+/** With more tabs than this, in all rows together, the one not used for longest gives way. */
+export const MOST_TABS = 150;
 /** Notebooks out of view that stay ready, with what can be undone in them. */
 const MOST_READY = 4;
 
 export const inView = ({ first, second }: Pick<OnScreen, "first" | "second">) => (second ? [first, second] : [first]);
+
+/** Only those of one research. */
+export const tabsOf = ({ tabs, recent, pairs }: OpenTabs, near: (id: string) => boolean): OpenTabs => ({
+  tabs: tabs.filter(near),
+  recent: recent.filter(near),
+  pairs: pairs.filter((pair) => pair.every(near)),
+});
 
 const without = (list: string[], id: string) => list.filter((each) => each !== id);
 
@@ -139,15 +147,15 @@ export function closeSide(open: OnScreen, id: string): OnScreen {
   return rest ? using({ ...open, first: rest, second: null }, rest) : open;
 }
 
-/** Closes a tab, and says which one to go to if it was the one in view: the last one used before. */
-export function withoutTab({ tabs, recent, pairs }: OpenTabs, id: string): OpenTabs & { next: string | null } {
+/** Closes a tab, and says which one to go to if it was the one in view: the last one used before, of those `near`. */
+export function withoutTab({ tabs, recent, pairs }: OpenTabs, id: string, near: (id: string) => boolean = () => true): OpenTabs & { next: string | null } {
   const rest = { tabs: without(tabs, id), recent: without(recent, id), pairs: pairs.filter((pair) => !pair.includes(id)) };
-  return { ...rest, next: rest.recent.at(-1) ?? rest.tabs[tabs.indexOf(id)] ?? rest.tabs.at(-1) ?? null };
+  return { ...rest, next: rest.recent.findLast(near) ?? rest.tabs.slice(tabs.indexOf(id)).find(near) ?? rest.tabs.findLast(near) ?? null };
 }
 
 /** Closes a tab. Null when nothing is left to take its place. */
-export function closeTab(open: OnScreen, id: string): OnScreen | null {
-  const { next, ...rest } = withoutTab(open, id);
+export function closeTab(open: OnScreen, id: string, near?: (id: string) => boolean): OnScreen | null {
+  const { next, ...rest } = withoutTab(open, id, near);
   if (!inView(open).includes(id)) return { ...open, ...rest };
   if (open.second && otherSide(open, id) !== CHOOSE) return closeSide({ ...open, ...rest }, id);
   return next ? goToTab({ ...open, ...rest, first: next, second: null, active: next }, next) : null;

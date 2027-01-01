@@ -6522,58 +6522,20 @@ kbd {
 
 /* Websites ------------------------------------------------------------------ */
 
-.webLinksSection {
-  padding-top: 20px;
-  scroll-margin-top: 8px;
-}
-.webLinksSection h2 {
-  margin: 0 0 4px;
-  padding: 0 24px;
-  color: var(--fg-muted);
-  font-size: 13px;
-  font-weight: 600;
-}
-.webLinks,
 .linkedPapers {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.webLinks > li {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 12px 24px;
-  border-bottom: 1px solid var(--line);
-}
-.webLinkMain {
-  flex: 1;
-  min-width: 0;
-}
-.webLinkMain > * {
-  max-width: 820px;
-}
-.webLinkTitle {
-  color: var(--heading);
-  font-size: 14px;
-  font-weight: 550;
-  overflow-wrap: anywhere;
-}
-.webLinkTitle:hover {
+.websiteBadge svg {
+  width: 12px;
   color: var(--accent-text);
 }
-.webLinkNote,
-.webLinkAbout {
-  margin: 4px 0;
-  font-size: 13px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.webLinkNote {
-  white-space: pre-wrap;
-}
-.webLinkAbout {
+.websiteUnread {
+  display: block;
+  margin-top: 3px;
   color: var(--fg-muted);
+  font-size: 13px;
 }
 .linkedPapers {
   margin: 6px 0;
@@ -6601,12 +6563,6 @@ kbd {
 .linkedPaperText .error {
   display: block;
 }
-@media (max-width: 760px) {
-  .webLinks > li {
-    padding-inline: 16px;
-  }
-}
-
 /* Code and data that go with a paper ----------------------------------------- */
 
 .resources {
@@ -8504,6 +8460,9 @@ section > .keyList .signInWay:last-child {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   white-space: normal;
+}
+.paperCard > .textButton {
+  align-self: flex-start;
 }
 .paperCard .authors {
   overflow: hidden;

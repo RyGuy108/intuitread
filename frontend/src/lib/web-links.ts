@@ -1,7 +1,5 @@
 import type { LinkedPaper, PaperSummary, WebLink } from "./api";
 
-export const websiteCount = (n: number) => `${n} ${n === 1 ? "website" : "websites"}`;
-
 /** "distill.pub/2016/augmented-rnns": an address as people read it. */
 export function shortAddress(url: string): string {
   try {
@@ -20,6 +18,9 @@ export function shortAddress(url: string): string {
 
 /** The site's own name, or else its address without the page. */
 export const siteName = (link: Pick<WebLink, "site" | "url">) => link.site ?? shortAddress(link.url).split("/")[0];
+
+/** Its title, or its address until the page has been read. */
+export const linkTitle = (link: Pick<WebLink, "title" | "url">) => link.title ?? shortAddress(link.url);
 
 /** Whether a website has every word: in its title, address, notes or the papers it links to. */
 export function matchesWebLink(link: WebLink, query: string): boolean {

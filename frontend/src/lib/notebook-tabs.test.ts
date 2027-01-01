@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { arriveAt, CHOOSE, closeSide, closeTab, goToTab, inOrderOfUse, keepReady, keepTabs, MOST_TABS, moveTab, NOTHING, openBeside, openHere, openOn, paperIn, paperTab, separate, showAlone, tabGroups, type Pair } from "./notebook-tabs";
+import { arriveAt, CHOOSE, closeSide, closeTab, goToTab, inOrderOfUse, keepReady, keepTabs, MOST_TABS, moveTab, NOTHING, openBeside, openHere, openOn, paperIn, paperTab, separate, showAlone, tabGroups, tabsOf, type Pair } from "./notebook-tabs";
 
 const one = arriveAt({ tabs: ["a", "b", "c"], recent: ["c", "b", "a"], pairs: [] }, "a", null);
 const two = openBeside(one, "b");
@@ -177,5 +177,21 @@ describe("pairs", () => {
     expect(await again()).toEqual({ tabs: ["a", "b", "c"], recent: [], pairs: [["a", "b"]] });
     kept.set("intuitread.notebooks.open", JSON.stringify({ tabs: ["a"], recent: ["a"] }));
     expect(await again()).toEqual({ tabs: ["a"], recent: ["a"], pairs: [] });
+  });
+});
+
+describe("tabs of one research", () => {
+  const near = (id: string) => id.startsWith("x");
+  const both = { tabs: ["x1", "y1", "x2", "y2"], recent: ["x2", "x1", "y2", "y1"], pairs: [["y1", "y2"], ["x1", "x2"]] as Pair[] };
+
+  it("leaves out those of another", () => {
+    expect(tabsOf(both, near)).toEqual({ tabs: ["x1", "x2"], recent: ["x2", "x1"], pairs: [["x1", "x2"]] });
+  });
+
+  it("closes to another of the same research, and keeps the others for later", () => {
+    const open = arriveAt({ ...both, pairs: [] }, "x1", null);
+    const next = closeTab(open, "x1", near)!;
+    expect(next).toMatchObject({ first: "x2", tabs: ["y1", "x2", "y2"] });
+    expect(closeTab(next, "x2", near)).toBeNull();
   });
 });

@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Paper
 from app.providers.base import PaperNotFoundError, ProviderResponseError
 from app.services.details_lookup import DetailsLookup
-from app.services.duplicates import find_by_link, find_copy
+from app.services.duplicates import find_by_link, find_copy, research_of
 from app.services.importer import LinkImporter
 from app.services.link_parser import UnsupportedLinkError
 from app.services.paper_service import create_paper
@@ -46,15 +46,16 @@ async def add_from_link(
     *,
     allow_duplicate: bool = False,
 ) -> Added:
+    near = await research_of(session, folder_id)
     if not allow_duplicate:
-        owned = await find_by_link(session, link)
+        owned = await find_by_link(session, link, near)
         if owned is not None:
             return Added(owned, already=True)
     imported = await importer.fetch(link)
     extracted = await read_pdf(imported.data)
     if not allow_duplicate:
         known = imported.metadata or printed_details(extracted)
-        owned = await find_copy(session, storage, imported.data, known)
+        owned = await find_copy(session, storage, imported.data, known, near)
         if owned is not None:
             return Added(owned, already=True)
     paper = await create_paper(

@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import (
     AICall,
     ChatMessage,
+    Folder,
     Highlight,
     MarginNote,
     Notebook,
@@ -29,6 +30,7 @@ from app.db.models import (
 from app.services.chat_memory import ChatMemory
 from app.services.duplicates import MAX_YEARS_APART, MIN_TITLE_WORDS
 from app.services.evidence_validator import comparable_text, validate_quotes
+from app.services.folders import outermost
 from app.services.notebooks import cited_papers, with_attrs
 from app.services.paper_check import normalize_title
 from app.services.pdf_text import clean_pages
@@ -74,8 +76,16 @@ def same_paper(a: Paper, b: Paper) -> bool:
 
 
 async def find_copies(session: AsyncSession) -> list[list[Copy]]:
-    """Papers the library has more than once, the copy with the most work in it first."""
+    """Papers a research has more than once, the copy with the most work in it first."""
     papers = list((await session.scalars(select(Paper).order_by(Paper.created_at))).all())
+    folders = list((await session.scalars(select(Folder))).all())
+    research = {folder.id: outermost(folders, folder.id) for folder in folders}
+
+    def copies(a: Paper, b: Paper) -> bool:
+        # One in each of two researches is meant to be there, with its own notes.
+        apart = a.folder_id and b.folder_id and research[a.folder_id] != research[b.folder_id]
+        return not apart and same_paper(a, b)
+
     # Only papers that share an ID or a title are compared, so a large library stays quick.
     buckets: dict[str, list[Paper]] = defaultdict(list)
     for paper in papers:
@@ -90,7 +100,7 @@ async def find_copies(session: AsyncSession) -> list[list[Copy]]:
                 left, right = group_of[a.id], group_of[b.id]
                 # Every copy must match every other: a record with few details would otherwise
                 # tie two different papers together.
-                if left is right or not all(same_paper(x, y) for x in left for y in right):
+                if left is right or not all(copies(x, y) for x in left for y in right):
                     continue
                 left.extend(right)
                 for paper in right:
