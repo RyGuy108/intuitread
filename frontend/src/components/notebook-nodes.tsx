@@ -61,6 +61,8 @@ export interface NotebookView {
   numbered?: boolean;
   /** It is only shown, as an earlier version is: nothing in it can be changed. */
   readOnly?: boolean;
+  /** Gets a picture of the writer's own, where that is not from the library. */
+  pictureOf?: (imageId: string) => Promise<Blob>;
 }
 const NotebookContext = createContext<NotebookView>({ cites: NO_CITATIONS, works: new Map(), onOpen: () => undefined });
 export const NotebookProvider = NotebookContext.Provider;
@@ -81,7 +83,7 @@ export function useCitation(cited: AnyCited): { html: string | null; text: strin
 }
 
 /** The words of a citation, which lead to the passage. */
-function CitationLink({ cited, className = "", pageOnly = false }: { cited: AnyCited; className?: string; /** What is beside it names the work. */ pageOnly?: boolean }) {
+export function CitationLink({ cited, className = "", pageOnly = false }: { cited: AnyCited; className?: string; /** What is beside it names the work. */ pageOnly?: boolean }) {
   const { html, text, open } = useCitation(cited);
   const retraction = useContext(NotebookContext).retractions?.get(workKey(cited));
   const shared = {
@@ -500,12 +502,13 @@ function ImageView({ node, selected, deleteNode, updateAttributes }: NodeViewPro
   const [editing, setEditing] = useState(false);
   const [near, setNear] = useState(false);
   const [src, setSrc] = useState<string | null | undefined>(undefined);
+  const { pictureOf = notebookImage } = useContext(NotebookContext);
   useNearView(box, useCallback(() => setNear(true), []));
   useEffect(() => {
     if (!near) return;
     let stopped = false;
     let url: string | null = null;
-    notebookImage(imageId).then(
+    pictureOf(imageId).then(
       (file) => {
         if (!stopped) setSrc((url = URL.createObjectURL(file)));
       },
@@ -515,7 +518,7 @@ function ImageView({ node, selected, deleteNode, updateAttributes }: NodeViewPro
       stopped = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [near, imageId]);
+  }, [near, imageId, pictureOf]);
   return (
     <NodeViewWrapper as="figure" className={`nbFigure nbOwn ${selected ? "selected" : ""}`}>
       <Sized size={size} own={width} onSize={(next) => updateAttributes({ size: next })}>

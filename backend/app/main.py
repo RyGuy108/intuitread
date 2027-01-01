@@ -41,6 +41,7 @@ from app.services.literature_review import ReviewRunner
 from app.services.literature_search import LiteratureSearch
 from app.services.mailer import Mailer
 from app.services.manuscript_check import ManuscriptChecker
+from app.services.notebook_sharing import VisitorLimits
 from app.services.notebook_trash import empty_daily
 from app.services.notes_sync import NotesSync
 from app.services.paper_check import PaperChecker, TitleSearch
@@ -168,6 +169,7 @@ def create_app(
         resolved, application.state.session_factory, notion_client
     )
     application.state.accounts = Accounts(resolved, application.state.session_factory)
+    application.state.visitor_limits = VisitorLimits()
     application.state.mailer = Mailer(resolved)
     application.state.google = GoogleSignIn(resolved, google_client)
     application.state.bot_check = BotCheck(resolved, turnstile_client)

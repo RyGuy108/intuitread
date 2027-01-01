@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
-from sqlalchemy import ColumnElement, Select, String, cast, func, or_, select, update
+from sqlalchemy import ColumnElement, Select, String, cast, delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.ai.base import Task
@@ -52,6 +52,7 @@ from app.db.models import (
     MarginNote,
     Notebook,
     NotebookPin,
+    NotebookShare,
     OutsideSource,
     Paper,
 )
@@ -515,8 +516,9 @@ async def unpin_note(notebook_id: str, note_id: str, session: SessionDep) -> Pin
 
 @router.delete("/notebooks/{notebook_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_notebook(notebook_id: str, session: SessionDep) -> Response:
-    """To the trash (app.api.routes.notebook_trash)."""
+    """To the trash (app.api.routes.notebook_trash). A link to it ends, also if it is recovered."""
     (await load_notebook(session, notebook_id)).deleted_at = datetime.now(UTC)
+    await session.execute(delete(NotebookShare).where(NotebookShare.notebook_id == notebook_id))
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

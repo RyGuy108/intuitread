@@ -42,7 +42,7 @@ import { fileName, pictureBytes, saveBlob, saveFile, zipOf } from "@/lib/save-fi
 import { inDesktopApp, isAlone, leaveTo } from "@/lib/windows";
 import { useFormatter, StyleSelect } from "./cite-tools";
 import { Dialog } from "./dialog";
-import { Check, ClockIcon, CommentIcon, Copy, DocIcon, Download, FeedbackIcon, FindIcon, FolderIcon, More, NotebookIcon, OutlineIcon, QuoteIcon, Search, SidebarRight, Trash, Warning } from "./icons";
+import { Check, ClockIcon, CommentIcon, Copy, DocIcon, Download, FeedbackIcon, FindIcon, FolderIcon, LinkIcon, More, NotebookIcon, OutlineIcon, QuoteIcon, Search, SidebarRight, Trash, Warning } from "./icons";
 import { laterComponent } from "@/lib/later";
 import { Menu, type MenuItem } from "./menu";
 import { MoveDialog } from "./move-dialog";
@@ -64,6 +64,7 @@ import { commandKey } from "./tab-switcher";
 import { AnswerCard, EvidenceDialog, FindAnswersDialog } from "./notebook-evidence";
 import { FootnoteEditor, FootnoteList } from "./notebook-footnote";
 import { LinkMenu } from "./notebook-link-menu";
+import { ShareDialog } from "./notebook-share";
 import { TrailPanel } from "./notebook-trail";
 import { RecordDialog } from "./notebook-record";
 import { OutsideSourceDialog } from "./outside-source";
@@ -274,6 +275,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   const [answering, setAnswering] = useState<number | null>(null);
   /** The list of comments is open, for the words that were selected then. */
   const [listingComments, setListingComments] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
   const [math, setMath] = useState<{ latex: string; at: number | null; block: boolean } | null>(null);
   const [linking, setLinking] = useState(false);
   /** The sentence a source is looked for, and where it ends, moved along with what is written meanwhile. */
@@ -943,6 +945,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
     ...(commented.comments.length || writing.selection
       ? [{ label: "Comments", hint: "All of them, the resolved ones too", icon: <CommentIcon />, onSelect: () => setListingComments(selectedWords(editor!)) }]
       : []),
+    { label: "Share for comments", hint: "A link to read this notebook and comment on it", icon: <LinkIcon />, onSelect: () => setSharing(true) },
     { label: "Version history", hint: "What was written before, to read or restore", icon: <ClockIcon />, onSelect: () => void openHistory() },
     { label: "Send feedback", hint: "Report a bug or tell us what is missing", icon: <FeedbackIcon />, onSelect: () => openFeedback() },
     "divider",
@@ -1349,6 +1352,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
           onClose={thread.close}
         />
       )}
+      {sharing && <ShareDialog notebookId={id} title={title} onClose={() => setSharing(false)} />}
       {editor && listingComments !== null && (
         <CommentsDialog
           editor={editor}

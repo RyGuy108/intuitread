@@ -23,6 +23,7 @@ from app.api.routes import (
     notebook_comments,
     notebook_history,
     notebook_images,
+    notebook_shares,
     notebooks,
     own_assistant,
     paper_code,
@@ -30,6 +31,7 @@ from app.api.routes import (
     reading_maps,
     retractions,
     reviews,
+    shared_notebook,
     take,
     team_keys,
     team_lists,
@@ -43,6 +45,8 @@ api_router = APIRouter(dependencies=[Depends(check_host)])
 api_router.include_router(health.router)
 api_router.include_router(accounts.router)
 api_router.include_router(google.router)
+# For those who have a link to one notebook. They are nobody to the rest.
+api_router.include_router(shared_notebook.router)
 
 # Everything else is someone's library.
 for part in (
@@ -66,6 +70,7 @@ for part in (
     notebook_images,
     notebook_chat,
     notebook_comments,
+    notebook_shares,
     evidence,
     cross_paper,
     citations,

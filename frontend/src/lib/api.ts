@@ -575,6 +575,14 @@ export interface NotebookVersion {
   written_at: string;
 }
 
+export interface NotebookShare {
+  available: boolean;
+  /** Null while there is no link that works. */
+  expires_at: string | null;
+  /** Only when it was just made. */
+  link: string | null;
+}
+
 /** A deleted notebook, which can be recovered until `ends_at`. */
 export interface TrashedNotebook extends NotebookSummary {
   deleted_at: string;
@@ -1756,6 +1764,12 @@ export const client = {
     request<NotebookComment>(`/notebooks/${id}/comments`, json("POST", comment)),
   updateNotebookComment: (id: string, comment: string, change: { resolved?: boolean; place?: CommentPlace }) =>
     request<NotebookComment>(`/notebooks/${id}/comments/${comment}`, json("PATCH", change)),
+  /** The link to a notebook for others. `available` is whether anyone could reach this copy by one. */
+  notebookShare: (id: string) => request<NotebookShare>(`/notebooks/${id}/share`),
+  /** The link is told this once. One that was there stops working. */
+  shareNotebook: (id: string, expiresAt: string) => request<NotebookShare>(`/notebooks/${id}/share`, json("POST", { expires_at: expiresAt })),
+  changeNotebookShare: (id: string, expiresAt: string) => request<NotebookShare>(`/notebooks/${id}/share`, json("PATCH", { expires_at: expiresAt })),
+  unshareNotebook: (id: string) => request<void>(`/notebooks/${id}/share`, { method: "DELETE" }),
   /** With its replies, when it is the first of a thread. */
   deleteNotebookComment: (id: string, comment: string) => request<void>(`/notebooks/${id}/comments/${comment}`, { method: "DELETE" }),
   outsideSources: () => request<OutsideSource[]>("/outside-sources"),

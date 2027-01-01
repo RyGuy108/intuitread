@@ -3,6 +3,7 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     AfterValidator,
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
@@ -605,8 +606,54 @@ class NotebookCommentOut(ORM):
     before: str
     after: str
     body: str
+    # Empty when the notebook's owner wrote it.
+    author: str
     created_at: datetime
     resolved_at: datetime | None
+
+
+class NotebookShareIn(BaseModel):
+    expires_at: AwareDatetime
+
+
+class NotebookShareOut(BaseModel):
+    # Whether others can reach this copy of the app at all.
+    available: bool
+    # Null while there is no link that works.
+    expires_at: datetime | None
+    # Only when it was just made.
+    link: str | None = None
+
+
+class SharedCommentIn(NotebookCommentIn):
+    """From someone who came by a link."""
+
+    name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80, pattern=r"^.+$")
+    ]
+
+
+class SharedCommentOut(ORM):
+    id: str
+    thread_id: str | None
+    quote: str
+    before: str
+    after: str
+    body: str
+    author: str
+    created_at: datetime
+
+
+class SharedNotebookOut(BaseModel):
+    """All that someone with the link is told (app.services.notebook_sharing)."""
+
+    title: str
+    numbered: bool
+    content: dict[str, Any]
+    # What is cited, by the names that the content has for it.
+    works: dict[str, dict[str, Any]]
+    comments: list[SharedCommentOut]
+    expires_at: datetime
 
 
 class NotebookImageOut(ORM):

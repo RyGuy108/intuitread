@@ -665,8 +665,26 @@ class NotebookComment(Owned, Base):
     before: Mapped[str] = mapped_column(String(80), default="")
     after: Mapped[str] = mapped_column(String(80), default="")
     body: Mapped[str] = mapped_column(Text)
+    # What someone who came by a shared link called themselves. Empty when the notebook's owner
+    # wrote it, to whom the row belongs in either case.
+    author: Mapped[str] = mapped_column(String(80), default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class NotebookShare(Owned, Base):
+    """A link with which anyone can read one notebook and comment on it, until it ends or is turned
+    off, which deletes it (app.services.notebook_sharing)."""
+
+    __tablename__ = "notebook_shares"
+
+    notebook_id: Mapped[str] = mapped_column(
+        ForeignKey("notebooks.id", ondelete="CASCADE"), primary_key=True
+    )
+    # The link itself is kept nowhere.
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class NotebookPin(Owned, Base):
