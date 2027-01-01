@@ -1276,6 +1276,7 @@ class ZoteroImportRequest(ZoteroCredentials):
         Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Z0-9]{8}$")] | None
     ) = None
     collection_name: Name | None = None
+    parent_id: str | None = None
     limit: int = Field(default=25, ge=1, le=100)
 
 

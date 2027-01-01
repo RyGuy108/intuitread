@@ -129,7 +129,7 @@ async def _out(
     request: Request, session: SessionDep, runner: ReviewRunnerDep, review: LiteratureReview
 ) -> ReviewOut:
     papers = await _papers(session, review.id)
-    library = await _library(session)
+    library = await _library(session, review.folder_id)
     team_notes = TeamNotes(await noted_papers(session))
     scores = [p.score for p in papers]
     counts = (
@@ -253,11 +253,14 @@ async def decide(
 ) -> ReviewPaperOut:
     """Record the reader's own call on a paper: keep it, skip it, or undecided (null)."""
     paper = await session.get(ReviewPaper, paper_id)
-    if paper is None or paper.review_id != review_id:
+    review = await session.get(LiteratureReview, review_id)
+    if paper is None or review is None or paper.review_id != review_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "paper not found in this review")
     paper.decision = payload.decision
     await session.commit()
-    return _paper_out(paper, await _library(session), TeamNotes(await noted_papers(session)))
+    return _paper_out(
+        paper, await _library(session, review.folder_id), TeamNotes(await noted_papers(session))
+    )
 
 
 @router.post("/reviews/{review_id}/check", response_model=list[ReviewPaperOut])
@@ -279,7 +282,7 @@ async def check_papers(
         except AIProviderError as error:
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
         await session.commit()
-    library = await _library(session)
+    library = await _library(session, review.folder_id)
     team_notes = TeamNotes(await noted_papers(session))
     return [_paper_out(p, library, team_notes) for p in papers]
 

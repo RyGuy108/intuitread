@@ -27,6 +27,12 @@ async def research_of(session: AsyncSession, folder_id: str | None) -> set[str]:
     return family(list((await session.scalars(select(Folder))).all()), folder_id)
 
 
+def is_elsewhere(paper: Paper, near: Collection[str]) -> bool:
+    """Whether a copy that was found is another workspace's. Each workspace has papers of its
+    own, so one that is added here is no duplicate. What is in no folder can still be moved here."""
+    return bool(near) and paper.folder_id is not None and paper.folder_id not in near
+
+
 async def find_by_link(
     session: AsyncSession, link: str, near: Collection[str] = ()
 ) -> Paper | None:

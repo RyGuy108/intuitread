@@ -248,6 +248,19 @@ def test_a_paper_is_not_added_twice(client: TestClient, importer: FakeImporter) 
     assert second.status_code == 201 and second.json()["id"] != first.json()["id"]
 
 
+def test_a_link_to_a_paper_of_another_workspace_adds_it_here(
+    client: TestClient, importer: FakeImporter
+) -> None:
+    one, two = (
+        client.post("/api/v1/folders", json={"name": name}).json()["id"] for name in ("One", "Two")
+    )
+    for link in ("https://arxiv.org/abs/2608.00001", "https://a.org/x.pdf"):
+        for folder in (one, two):
+            client.post("/api/v1/papers/import", json={"link": link, "folder_id": folder})
+    papers = client.get("/api/v1/papers").json()
+    assert sorted(p["folder_id"] for p in papers) == sorted([one, two])
+
+
 def test_uploading_the_same_file_or_paper_again(
     client: TestClient, importer: FakeImporter, paper_id: str, paper_pdf: bytes
 ) -> None:

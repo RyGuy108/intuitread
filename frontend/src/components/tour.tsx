@@ -17,6 +17,11 @@ export const LIBRARY_TOUR: TourStep[] = [
     body: "Find the papers on a question, know what to read first, and understand each paper with answers that quote it. Here is where the main tools are.",
   },
   {
+    target: "workspaces",
+    title: "One workspace for each project",
+    body: "Its folders, papers, notebooks, searches and open tabs are kept apart from those of your other projects. Change to another one here.",
+  },
+  {
     target: "literature-review",
     title: "Literature review",
     body: "Ask a research question. IntuitRead searches OpenAlex, Semantic Scholar and arXiv, rates each paper against your question, and lets you keep or skip the results.",

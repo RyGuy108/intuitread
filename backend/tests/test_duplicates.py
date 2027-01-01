@@ -184,6 +184,31 @@ def test_adding_finds_the_copy_of_the_same_research(client: TestClient, paper_id
         assert (added.status_code, added.json()["id"]) == (200, expected)
 
 
+def test_a_paper_of_another_workspace_is_added_to_this_one_too(
+    client: TestClient, paper_id: str
+) -> None:
+    one, two = _folder(client, "One"), _folder(client, "Two")
+    inner = _folder(client, "Inside two", two)
+    url = f"{API}/papers/{paper_id}"
+
+    def add(folder: str) -> tuple[int, dict[str, Any]]:
+        added = client.post(
+            f"{API}/papers/upload",
+            files={"file": ("paper.pdf", make_pdf(PAPER_PAGES), "application/pdf")},
+            data={"folder_id": folder},
+        )
+        return added.status_code, added.json()
+
+    # What is in no folder is not anyone's yet: it can be moved here.
+    assert add(inner)[1]["id"] == paper_id
+    client.patch(url, json={"folder_id": one, "summary": "Mine"})
+    status, copy = add(inner)
+    assert (status, copy["already_in_library"], copy["folder_id"]) == (201, False, inner)
+    assert copy["id"] != paper_id and copy["summary"] == ""
+    assert client.get(url).json()["folder_id"] == one
+    assert add(two) == (200, {**copy, "already_in_library": True})
+
+
 def test_a_title_in_a_note_means_the_copy_of_its_own_research(
     client: TestClient, paper_id: str
 ) -> None:

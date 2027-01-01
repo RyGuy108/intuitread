@@ -1650,6 +1650,7 @@ export const client = {
     api_key: string;
     collection_key?: string;
     collection_name?: string;
+    parent_id?: string;
     limit: number;
   }) => request<ZoteroImportResult>("/import/zotero", json("POST", body)),
   connections: () => request<Connection[]>("/connections"),

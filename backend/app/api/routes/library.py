@@ -62,7 +62,7 @@ from app.providers.base import (
     ProviderResponseError,
 )
 from app.services.add_paper import add_from_link
-from app.services.duplicates import find_copy, research_of
+from app.services.duplicates import find_copy, is_elsewhere, research_of
 from app.services.folder_export import NotesApp, folder_zip
 from app.services.folders import descendants, outermost
 from app.services.link_parser import UnsupportedLinkError
@@ -249,7 +249,8 @@ async def upload_paper(
     allow_duplicate: Annotated[bool, Form()] = False,
 ) -> AddedPaperOut:
     """Add a PDF. When the library has the paper already, that copy is returned with status 200
-    and ``already_in_library``, and nothing is added unless ``allow_duplicate`` is set.
+    and ``already_in_library``, and nothing is added unless ``allow_duplicate`` is set. A
+    paper that only another workspace has is added: each workspace has its own copy and notes.
 
     Answers as soon as the paper is saved. Its details are looked up in the background. No AI is
     used until the reader asks for something."""
@@ -263,6 +264,10 @@ async def upload_paper(
         if not allow_duplicate:
             near = await research_of(session, folder_id)
             owned = await find_copy(session, storage, data, printed_details(extracted), near)
+            if owned is not None and folder_id and is_elsewhere(owned, near):
+                return AddedPaperOut.model_validate(
+                    await copy_paper(session, storage, owned, folder_id)
+                )
             if owned is not None:
                 return _already_in_library(owned, response)
         paper = await create_paper(

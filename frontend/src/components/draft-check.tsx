@@ -45,20 +45,26 @@ const plural = (count: number, word: string) => `${NUMBER.format(count)} ${word}
 export function DraftChecksHome({
   prefill,
   folders,
+  workspace,
   paperCount,
   onOpen,
 }: {
   /** A draft that was checked before, to change and check again. */
   prefill?: DraftCheckRequest | null;
+  /** Those of the open workspace. */
   folders: Array<{ folder: Folder; depth: number }>;
+  /** Where sources are looked for unless another place is chosen. */
+  workspace: string | null;
   /** Null until the library has loaded. */
   paperCount: number | null;
   onOpen: (id: string) => void;
 }) {
-  const [checks, setChecks] = useState<DraftCheckSummary[] | null>(null);
+  const [allChecks, setAllChecks] = useState<DraftCheckSummary[] | null>(null);
+  // Those of this workspace, and those that looked in all of them.
+  const checks = allChecks && allChecks.filter((check) => !check.folder_id || folders.some(({ folder }) => folder.id === check.folder_id));
   const [title, setTitle] = useTyped("draft.title", prefill?.title);
   const [text, setText] = useTyped("draft.text", prefill?.text);
-  const [folderId, setFolderId] = useState(prefill?.folder_id ?? "");
+  const [folderId, setFolderId] = useState(prefill ? (prefill.folder_id ?? "") : (workspace ?? ""));
   const [busy, setBusy] = useState<"reading" | "starting" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ai, setAi] = useState<AIStatus | null>(null);
@@ -67,10 +73,10 @@ export function DraftChecksHome({
 
   useEffect(() => {
     client.aiStatus().then(setAi, () => undefined);
-    client.draftChecks().then(setChecks, (caught: Error) => setError(caught.message));
+    client.draftChecks().then(setAllChecks, (caught: Error) => setError(caught.message));
   }, []);
 
-  useOnReturn(() => void client.draftChecks().then(setChecks, () => undefined));
+  useOnReturn(() => void client.draftChecks().then(setAllChecks, () => undefined));
 
   const length = text.trim().length;
   const ready = length >= MIN_CHARS && length <= MAX_CHARS && paperCount !== 0;
@@ -188,13 +194,13 @@ export function DraftChecksHome({
               <label className="reviewField">
                 <span>Look for uncited sources in</span>
                 <select value={folderId} onChange={(event) => setFolderId(event.target.value)}>
-                  <option value="">The whole library</option>
                   {folders.map(({ folder, depth }) => (
                     <option key={folder.id} value={folder.id}>
                       {"\u00a0\u00a0".repeat(depth)}
                       {folder.name}
                     </option>
                   ))}
+                  <option value="">All workspaces</option>
                 </select>
               </label>
             )}

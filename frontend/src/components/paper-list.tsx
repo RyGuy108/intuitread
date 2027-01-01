@@ -9,6 +9,7 @@ import { researchOf } from "@/lib/folder-path";
 import { authorLine } from "@/lib/format";
 import { canOpenWindows } from "@/lib/windows";
 
+import { FolderChoices } from "./folder-choices";
 import { ChevronDown, DocIcon, FolderIcon, More, Pencil } from "./icons";
 import { Markdown } from "./markdown";
 import { MathText } from "./math-text";
@@ -120,14 +121,8 @@ function MoveChoice({ paper, options, actions, onDone }: Pick<PaperProps, "paper
           else actions.current?.move(paper.id, event.target.value || null);
         }}
       >
-        <option value="">Unfiled</option>
-        {options.map(({ folder, depth }) => (
-          <option key={folder.id} value={folder.id}>
-            {"\u2003".repeat(depth)}
-            {folder.name}
-          </option>
-        ))}
-        <option value={NEW_FOLDER}>New folder…</option>
+        <FolderChoices options={options} from={paper.folder_id} />
+        <option value={NEW_FOLDER}>{paper.folder_id ? "New folder…" : "New workspace…"}</option>
       </select>
     </label>
   );
@@ -207,7 +202,7 @@ function PaperMenu({ paper, options, canShare, actions, mode, onMode }: Pick<Pap
           : []),
         { label: "Move to folder…", onSelect: () => onMode("move") },
         ...(paper.folder_id && options.some(({ folder, depth }) => !depth && folder.id !== research)
-          ? [{ label: "Also add to another folder…", hint: "A copy with its own notes", onSelect: () => onMode("copy") }]
+          ? [{ label: "Also add to another workspace…", hint: "A copy with its own notes", onSelect: () => onMode("copy") }]
           : []),
         { label: paper.saved_note ? "Edit why I saved it…" : "Add why I saved it…", onSelect: () => onMode("why") },
         ...(canShare ? [{ label: "Share with team…", onSelect: () => actions.current?.share(paper.id) }] : []),

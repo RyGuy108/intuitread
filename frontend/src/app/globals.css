@@ -547,16 +547,65 @@ textarea {
   z-index: 12;
   min-width: 0;
 }
-/* The workspaces, over what is in the open one. A long list scrolls by itself. */
-.workspaces {
-  margin-bottom: 16px;
+/* The open workspace, over everything that is in it */
+.workspaceSwitcher {
+  margin: 0 0 12px;
 }
-.workspaces > .sectionHead {
-  margin-top: 0;
+.workspaceSwitcher .menuRoot {
+  display: block;
 }
-.workspaces > .navList {
-  max-height: 256px;
-  overflow-y: auto;
+.workspaceButton {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+.workspaceButton:hover,
+.workspaceButton[aria-expanded="true"] {
+  background: var(--bg-hover);
+}
+.workspaceButton > svg {
+  flex: none;
+  color: var(--fg-muted);
+}
+.workspaceButton > svg:first-child {
+  color: var(--accent);
+}
+.workspaceButton > span {
+  flex: 1;
+  min-width: 0;
+  line-height: 18px;
+}
+.workspaceButton small,
+.workspaceButton strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspaceButton small {
+  color: var(--fg-muted);
+  font-size: 11px;
+  line-height: 14px;
+}
+.workspaceButton strong {
+  font-size: 13px;
+  font-weight: 550;
+}
+.workspaceSwitcher .menuList {
+  width: max-content;
+  min-width: 100%;
+  max-width: 320px;
+}
+.sidebarHint.unfiledHint {
+  margin-top: 18px;
 }
 
 /* What the open workspace is to answer: a line under its name, like the one over a paper */
@@ -8557,7 +8606,7 @@ section > .keyList .signInWay:last-child {
 }
 .searchReach button > svg {
   width: 13px;
-  color: var(--folder);
+  color: inherit;
 }
 .searchReach button:hover {
   background: var(--bg-hover);

@@ -605,6 +605,17 @@ def test_a_paper_added_to_the_library_is_marked(api: TestClient, importer: FakeI
     marked = next(p for p in again["papers"] if p["id"] == target["id"])
     assert marked["library_paper_id"] == added["id"]
 
+    # Another workspace's paper is none of this one's: it can be added here too.
+    one, two = (
+        api.post("/api/v1/folders", json={"name": name}).json()["id"] for name in ("One", "Two")
+    )
+    api.patch(f"/api/v1/papers/{added['id']}", json={"folder_id": one})
+    url = f"/api/v1/reviews/{review['id']}"
+    for folder, owner in ((one, added["id"]), (two, None)):
+        api.patch(url, json={"folder_id": folder})
+        papers = api.get(url).json()["papers"]
+        assert next(p for p in papers if p["id"] == target["id"])["library_paper_id"] == owner
+
 
 def test_review_rejects_bad_input(api: TestClient) -> None:
     assert api.post("/api/v1/reviews", json={"question": "short"}).status_code == 422

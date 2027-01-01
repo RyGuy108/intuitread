@@ -175,6 +175,16 @@ async def test_add_paper_creates_folder_and_skips_duplicates(
 
 
 @pytest.mark.anyio
+async def test_a_paper_of_another_workspace_stays_there(
+    client: Client, fake: FakeIntuitRead
+) -> None:
+    await call(client, "add_paper", link="2608.00001", folder="One")
+    added = await call(client, "add_paper", link="2608.00001", folder="Two")
+    assert added["status"] == "added"
+    assert fake.imports == ["2608.00001"]
+
+
+@pytest.mark.anyio
 async def test_import_errors_reach_the_assistant(client: Client) -> None:
     result = await client.call_tool("add_paper", {"link": "10.1000/missing"})
     assert result.is_error

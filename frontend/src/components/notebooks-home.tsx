@@ -40,7 +40,6 @@ export function byFolder(all: NotebookSummary[], folders: Folder[], open: string
 
 /** The notebooks of a workspace or folder, or all of them: to go on with one, find one, or start one where it belongs. */
 export function NotebooksHome({
-  search,
   folders,
   place,
   query,
@@ -50,8 +49,6 @@ export function NotebooksHome({
   onFolder,
   takesIn,
 }: {
-  /** The search field, where it isn't over the page already. */
-  search: React.ReactNode;
   folders: Folder[];
   place: Place;
   query: string;
@@ -153,7 +150,6 @@ export function NotebooksHome({
             </Link>
           )}
           <div className="listToolbar">
-            {search}
             <button type="button" className="button" onClick={() => onNew(open)}>
               <Plus /> New notebook
             </button>

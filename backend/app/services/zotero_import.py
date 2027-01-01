@@ -14,7 +14,7 @@ from app.providers.base import (
     ProviderResponseError,
 )
 from app.providers.zotero import ZoteroAuthError, ZoteroChildren, ZoteroClient, ZoteroItem
-from app.services.duplicates import find_record
+from app.services.duplicates import find_record, is_elsewhere, research_of
 from app.services.importer import LinkImporter
 from app.services.link_parser import UnsupportedLinkError
 from app.services.paper_service import create_paper
@@ -48,15 +48,18 @@ async def import_zotero(
     collection_key: str | None,
     collection_name: str | None,
     limit: int,
+    parent_id: str | None = None,
 ) -> ZoteroImportResult:
     items = await zotero.items(user_id, api_key, collection_key=collection_key, limit=limit)
-    folder = await _folder(session, collection_name or "Zotero")
+    """``parent_id`` is the folder that the collection's own folder goes in."""
+    folder = await _folder(session, collection_name or "Zotero", parent_id)
+    near = await research_of(session, folder.id) if parent_id else set()
     result = ZoteroImportResult(folder_id=folder.id)
     full = ""
     for item in items:
         title = item.metadata.title
-        there = await find_record(session, item.metadata)
-        if there is not None:
+        there = await find_record(session, item.metadata, near)
+        if there is not None and not is_elsewhere(there, near):
             result.skipped.append((title, "already in your library"))
             notes = result.notes
             await _bring(session, storage, zotero, result, there, item, user_id, api_key)
@@ -161,14 +164,14 @@ def _reason(error: Exception) -> str:
     return str(error) or "the PDF could not be downloaded"
 
 
-async def _folder(session: AsyncSession, name: str) -> Folder:
+async def _folder(session: AsyncSession, name: str, parent_id: str | None) -> Folder:
     name = name.strip()[:120] or "Zotero"
     existing = await session.scalar(
-        select(Folder).where(Folder.name == name, Folder.parent_id.is_(None)).limit(1)
+        select(Folder).where(Folder.name == name, Folder.parent_id == parent_id).limit(1)
     )
     if existing:
         return existing
-    folder = Folder(name=name)
+    folder = Folder(name=name, parent_id=parent_id)
     session.add(folder)
     await session.commit()
     return folder
