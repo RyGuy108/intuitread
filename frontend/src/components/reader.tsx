@@ -781,7 +781,14 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
     keepNow.current = () => {
       clearTimeout(keepTimer.current);
       keepTimer.current = undefined;
-      if (!doc) return;
+      const open = { narrow: tight, panelOpen, panelHidden, tab, contentsOpen, figuresOpen };
+      if (!doc) {
+        // Until the PDF is there, only what was typed is new. A place that was never read has no time.
+        const kept = readSpot(paperId);
+        const question = unsent.current;
+        if (question !== (kept?.question ?? "")) keepSpot(paperId, { ...(kept ?? { page: 1, fraction: 0, left: 0, at: 0, scale: usualScale(null), folds: {}, ...open }), question });
+        return;
+      }
       const container = pagesRef.current;
       // Not while the pages are hidden behind the figures, or still on their way to the place.
       if (container?.offsetHeight && placed.current) {
@@ -797,12 +804,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
         ...lastSpot.current,
         at: Date.now(),
         scale: chosenScale(),
-        narrow: tight,
-        panelOpen,
-        panelHidden,
-        tab,
-        contentsOpen,
-        figuresOpen,
+        ...open,
         folds: folds.current,
         question: unsent.current,
       });
