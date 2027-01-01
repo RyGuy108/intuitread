@@ -580,6 +580,26 @@ export interface NotebookPassage {
   content: Array<Record<string, unknown>>;
 }
 
+/** What can be linked to. */
+export interface NotebookPlace {
+  notebook_id: string;
+  title: string;
+  /** It is in the trash. What links to it says so. */
+  deleted: boolean;
+  /** In the order they are read, the empty ones too. The anchor is what links know a heading by. */
+  headings: Array<{ text: string; level: number; anchor: string | null }>;
+}
+
+/** A sentence in another notebook that links to this one. */
+export interface LinkedFrom {
+  notebook_id: string;
+  notebook_title: string;
+  at: number;
+  /** The block of that notebook it is in, counted from 0. */
+  block: number;
+  sentence: string;
+}
+
 export interface NotebookUse {
   notebook_id: string;
   notebook_title: string;
@@ -1673,8 +1693,12 @@ export const client = {
   updateNotebook: (id: string, patch: { title?: string; folder_id?: string | null; pin_question?: boolean }) =>
     request<NotebookSummary>(`/notebooks/${id}`, json("PATCH", patch)),
   /** Saves what was written over `revision`; 409 when it was changed elsewhere since. */
-  saveNotebook: (id: string, content: Record<string, unknown>, revision: number) =>
-    request<NotebookSummary>(`/notebooks/${id}/content`, json("PUT", { content, revision })),
+  /** `unwritten`: nothing that is read has changed, so it doesn't count as written in. */
+  saveNotebook: (id: string, content: Record<string, unknown>, revision: number, unwritten = false) =>
+    request<NotebookSummary>(`/notebooks/${id}/content`, json("PUT", { content, revision, ...(unwritten && { unwritten }) })),
+  /** Every notebook with its headings, those in the trash marked. */
+  notebookPlaces: () => request<NotebookPlace[]>("/notebook-places"),
+  linkedFrom: (id: string) => request<LinkedFrom[]>(`/notebooks/${id}/linked-from`),
   notebookAIUse: (id: string) => request<NotebookAIUse>(`/notebooks/${id}/ai-use`),
   duplicateNotebook: (id: string) => request<NotebookSummary>(`/notebooks/${id}/duplicate`, { method: "POST" }),
   /** The notes set aside for a notebook, the last one first. */

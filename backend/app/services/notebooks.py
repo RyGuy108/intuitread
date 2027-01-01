@@ -5,6 +5,8 @@ nodes come from a paper: "passage" (a quotation), "figure" and "citation". They 
 ``attrs.paperId`` and keep the page and the quoted words, so that a click leads back to them. A
 citation of something outside the library has ``attrs.sourceId`` instead. The reader's own pictures
 are "image" nodes, which name their file in ``attrs.imageId`` (app.api.routes.notebook_images).
+A "notebookLink" leads to another notebook (``attrs.notebookId``), or to a heading in it that has
+the same ``attrs.anchor`` as the link's ``attrs.headingId``. It keeps the names it was made with.
 """
 
 import re
@@ -14,7 +16,7 @@ from typing import Any
 
 EXCERPT = 240
 # Nodes that stand on lines of their own.
-_INLINE = {"text", "citation", "inlineMath", "hardBreak"}
+_INLINE = {"text", "citation", "inlineMath", "hardBreak", "notebookLink"}
 
 Node = dict[str, Any]
 
@@ -40,6 +42,15 @@ def _nodes(document: Node) -> Iterator[Node]:
         waiting.extend(reversed(_children(node)))
 
 
+def link_words(title: str, heading: str) -> str:
+    return " › ".join(part for part in (title or "Untitled notebook", heading) if part)
+
+
+def _link_words(node: Node) -> str:
+    attrs = _attrs(node)
+    return link_words(str(attrs.get("title") or ""), str(attrs.get("heading") or ""))
+
+
 def plain_text(document: Node) -> str:
     """The words of a notebook, the quoted ones too."""
     parts: list[str] = []
@@ -51,6 +62,8 @@ def plain_text(document: Node) -> str:
             parts.append(str(node.get("text", "")))
         elif kind == "passage":
             parts.append(str(_attrs(node).get("quote", "")))
+        elif kind == "notebookLink":
+            parts.append(_link_words(node))
         elif kind == "hardBreak":
             parts.append(" ")
     return " ".join("".join(parts).split())
@@ -111,14 +124,65 @@ def own_pictures(document: Node) -> set[str]:
     return {str(image) for node in _nodes(document) if (image := _attrs(node).get("imageId"))}
 
 
+@dataclass(frozen=True)
+class Heading:
+    text: str
+    level: int
+    # What links know it by, once there is one.
+    anchor: str | None
+
+
+def headings_of(document: Node) -> list[Heading]:
+    """In the order they are read, the empty ones too."""
+    found = []
+    for node in _nodes(document):
+        if node.get("type") == "heading":
+            attrs = _attrs(node)
+            level, anchor = attrs.get("level"), attrs.get("anchor")
+            found.append(
+                Heading(
+                    plain_text(node),
+                    level if isinstance(level, int) else 1,
+                    str(anchor) if anchor else None,
+                )
+            )
+    return found
+
+
+@dataclass(frozen=True)
+class LinkedFrom:
+    """A place in a notebook that leads to another one."""
+
+    # Which of the links of its document it is, and the block it is in, counted from 0.
+    at: int
+    block: int
+    sentence: str
+
+
+def links_to(document: Node, notebook_id: str) -> list[LinkedFrom]:
+    """Where a document links to a notebook, in the order it is read."""
+    found: list[LinkedFrom] = []
+    at = 0
+    for block, top in enumerate(_children(document)):
+        for node in _nodes(top):
+            inside = _children(node)
+            links = [child for child in inside if child.get("type") == "notebookLink"]
+            sentences = _sentences_with(inside, "notebookLink") if links else {}
+            for link in links:
+                if _attrs(link).get("notebookId") == notebook_id:
+                    found.append(LinkedFrom(at, block, sentences.get(id(link), "")))
+                at += 1
+    return found
+
+
 SOURCES = {"passage", "figure", "citation"}
 _SENTENCE_ENDS = re.compile(r"(?<=[.!?…])[\"”’)\]]*\s+(?=\S)")
 # "Vaswani et al. show", "e.g. attention", "Fig. 2", "J. Ba": the full stop ends no sentence.
 _SHORTENED = re.compile(
     r"(?:\b(?:et al|e\.g|i\.e|cf|vs|resp|approx|[Ff]igs?|[Ee]qs?|[Ss]ecs?|no|pp?|[A-Z]))\.$"
 )
-# Stands where a citation is, so that its sentence can be told.
-_CITED = "\ufffc"
+# Stands where a citation or a link is, so that its sentence can be told.
+_MARKED = "\ufffc"
 
 
 @dataclass(frozen=True)
@@ -143,7 +207,7 @@ def uses_of(document: Node, paper_id: str) -> list[Use]:
     for node in _nodes(document):
         inside = _children(node)
         if any(child.get("type") == "citation" for child in inside):
-            sentences |= _cited_sentences(inside)
+            sentences |= _sentences_with(inside, "citation")
     uses: list[Use] = []
     sources = (node for node in _nodes(document) if node.get("type") in SOURCES)
     for at, node in enumerate(sources):
@@ -164,16 +228,16 @@ def uses_of(document: Node, paper_id: str) -> list[Use]:
     return uses
 
 
-def _cited_sentences(line: list[Node]) -> dict[int, str]:
-    """The sentence of each citation in a line of writing, by the ``id`` of the citation's node."""
-    text = "".join(
-        str(node.get("text", ""))
-        if node.get("type") == "text"
-        else _CITED
-        if node.get("type") == "citation"
-        else " "
-        for node in line
-    )
+def _sentences_with(line: list[Node], kind: str) -> dict[int, str]:
+    """The sentence around each node of this kind in a line of writing, by the node's ``id``."""
+
+    def read(node: Node) -> str:
+        mark = _MARKED if node.get("type") == kind else ""
+        if node.get("type") == "text":
+            return str(node.get("text", ""))
+        return mark + _link_words(node) if node.get("type") == "notebookLink" else mark or " "
+
+    text = "".join(read(node) for node in line)
     ends = [
         match.end()
         for match in _SENTENCE_ENDS.finditer(text)
@@ -182,17 +246,17 @@ def _cited_sentences(line: list[Node]) -> dict[int, str]:
     starts = [0, *ends, len(text)]
     parts = [text[a:b] for a, b in zip(starts, starts[1:], strict=False)]
     # "It works. (Vaswani, 2017)": a citation after the full stop belongs to what it follows.
-    for index in range(1, len(parts)):
-        leading = re.match(rf"(?:{_CITED}\s*)+", parts[index])
+    for index in range(1, len(parts) if kind == "citation" else 0):
+        leading = re.match(rf"(?:{_MARKED}\s*)+", parts[index])
         if leading:
             parts[index - 1] += leading[0]
             parts[index] = parts[index][leading.end() :]
-    owners = [index for index, part in enumerate(parts) for _ in range(part.count(_CITED))]
+    owners = [index for index, part in enumerate(parts) for _ in range(part.count(_MARKED))]
     said = [
-        re.sub(r"\s+([.,;:!?])", r"\1", " ".join(p.replace(_CITED, " ").split())) for p in parts
+        re.sub(r"\s+([.,;:!?])", r"\1", " ".join(p.replace(_MARKED, " ").split())) for p in parts
     ]
-    cites = [node for node in line if node.get("type") == "citation"]
-    return {id(node): said[owner] for node, owner in zip(cites, owners, strict=False)}
+    marked = [node for node in line if node.get("type") == kind]
+    return {id(node): said[owner] for node, owner in zip(marked, owners, strict=False)}
 
 
 def with_attrs(document: Node, change: Callable[[dict[str, Any]], dict[str, Any]]) -> Node:
@@ -209,6 +273,14 @@ def with_attrs(document: Node, change: Callable[[dict[str, Any]], dict[str, Any]
             ]
             waiting.extend(_children(node))
     return root
+
+
+def own_links_to(document: Node, old: str, new: str) -> Node:
+    """A copy of a notebook, whose links to its own headings lead to those of the copy."""
+    return with_attrs(
+        document,
+        lambda attrs: {**attrs, "notebookId": new} if attrs.get("notebookId") == old else attrs,
+    )
 
 
 def written(document: Node, numbers: Mapping[str, int]) -> list[str]:
@@ -241,6 +313,8 @@ def written(document: Node, numbers: Mapping[str, int]) -> list[str]:
             add(str(node.get("text", "")))
         elif kind == "citation":
             add(cited(attrs))
+        elif kind == "notebookLink":
+            add(_link_words(node))
         elif kind == "inlineMath":
             add(f"${attrs.get('latex', '')}$")
         elif kind == "hardBreak":

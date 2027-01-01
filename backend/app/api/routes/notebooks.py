@@ -20,15 +20,18 @@ from app.api.details import correct_details, find_details
 from app.api.routes.library_search import parts_out
 from app.api.schemas import (
     AIUseOut,
+    LinkedFromOut,
     NotebookAIUseOut,
     NotebookContent,
     NotebookCreate,
     NotebookFindIn,
+    NotebookHeadingOut,
     NotebookMatchesOut,
     NotebookMatchOut,
     NotebookOut,
     NotebookPassageOut,
     NotebookPinOut,
+    NotebookPlaceOut,
     NotebookSummaryOut,
     NotebookUpdate,
     NotebookUseOut,
@@ -40,6 +43,7 @@ from app.api.schemas import (
     SourceDetailsOut,
     SourceLookupIn,
 )
+from app.db.access import WITH_TRASH
 from app.db.models import (
     AICall,
     Folder,
@@ -60,6 +64,9 @@ from app.services.notebooks import (
     blocks_of,
     cited_papers,
     excerpt_of,
+    headings_of,
+    links_to,
+    own_links_to,
     plain_text,
     uses_of,
     word_count,
@@ -271,6 +278,49 @@ async def list_uses(paper_id: str, session: SessionDep) -> list[NotebookUseOut]:
     ]
 
 
+@router.get("/notebook-places", response_model=list[NotebookPlaceOut])
+async def list_places(session: SessionDep) -> list[NotebookPlaceOut]:
+    """Every notebook with its headings, to link to, the last one written in first. Those in the
+    trash are marked, so that a link to one can say so."""
+    rows = await session.execute(
+        select(Notebook.id, Notebook.title, Notebook.deleted_at, Notebook.content).order_by(
+            Notebook.updated_at.desc(), Notebook.id
+        ),
+        execution_options=WITH_TRASH,
+    )
+    notebooks = rows.all()
+
+    def read() -> list[NotebookPlaceOut]:
+        return [
+            NotebookPlaceOut(
+                notebook_id=each.id,
+                title=each.title,
+                deleted=each.deleted_at is not None,
+                headings=[NotebookHeadingOut.model_validate(h) for h in headings_of(each.content)],
+            )
+            for each in notebooks
+        ]
+
+    # Reading many notebooks takes a moment: other requests go on meanwhile.
+    return await asyncio.to_thread(read)
+
+
+@router.get("/notebooks/{notebook_id}/linked-from", response_model=list[LinkedFromOut])
+async def list_linked_from(notebook_id: str, session: SessionDep) -> list[LinkedFromOut]:
+    """Every sentence in the other notebooks that links to this one."""
+    await load_notebook(session, notebook_id)
+    query = (
+        select(Notebook)
+        .where(cast(Notebook.content, String).contains(notebook_id), Notebook.id != notebook_id)
+        .order_by(Notebook.updated_at.desc(), Notebook.id)
+    )
+    return [
+        LinkedFromOut(notebook_id=notebook.id, notebook_title=notebook.title, **asdict(link))
+        for notebook in await session.scalars(query)
+        for link in links_to(notebook.content, notebook_id)
+    ]
+
+
 @router.post("/notebooks", response_model=NotebookOut, status_code=status.HTTP_201_CREATED)
 async def create_notebook(payload: NotebookCreate, session: SessionDep) -> Notebook:
     await check_notebook_room(session)
@@ -368,8 +418,12 @@ async def save_content(notebook_id: str, payload: NotebookContent, session: Sess
             status.HTTP_413_CONTENT_TOO_LARGE,
             "This notebook is too long to save. Continue in a new one.",
         )
-    await keep_before_saving(session, await load_notebook(session, notebook_id), payload.content)
+    before = await load_notebook(session, notebook_id)
     text = plain_text(payload.content)
+    unwritten = payload.unwritten and plain_text(before.content) == text
+    written_at = before.updated_at if unwritten else datetime.now(UTC)
+    if not unwritten:
+        await keep_before_saving(session, before, payload.content)
     # In one statement, so that of two windows saving at once only one can win.
     saved = await session.scalar(
         update(Notebook)
@@ -379,7 +433,7 @@ async def save_content(notebook_id: str, payload: NotebookContent, session: Sess
             excerpt=excerpt_of(text),
             words=word_count(text),
             revision=payload.revision + 1,
-            updated_at=datetime.now(UTC),
+            updated_at=written_at,
         )
         .returning(Notebook.id)
         .execution_options(synchronize_session=False)
@@ -410,6 +464,7 @@ async def duplicate_notebook(notebook_id: str, session: SessionDep) -> Notebook:
     )
     session.add(copy)
     await session.flush()
+    copy.content = own_links_to(original.content, original.id, copy.id)
     for note_id in (await _pins(session, original.id)).note_ids:
         session.add(NotebookPin(notebook_id=copy.id, note_id=note_id))
     await session.commit()

@@ -1446,6 +1446,42 @@
   text-align: right;
 }
 
+/* Links between notebooks */
+.nbLinkMenu button {
+  padding: 7px 8px;
+}
+.nbLinkMenu button > span:not(.hint) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nbLinkMenu .hint {
+  flex: 0 1 auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nbLink a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.nbLink.selected {
+  border-radius: 3px;
+  background: var(--selection);
+}
+.nbLink.gone,
+.nbLink small {
+  color: var(--fg-muted);
+}
+.nbLinkedFrom {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
 /* Citing while writing */
 .nbCiteMenu {
   position: fixed;

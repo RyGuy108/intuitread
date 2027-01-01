@@ -15,7 +15,7 @@ from uuid import uuid4
 
 from app.db.models import Notebook
 from app.services.markdown_export import FORMATTING, STARTS_BLOCK, NoteItem, as_written, paper_url
-from app.services.notebooks import Node, plain_text
+from app.services.notebooks import Node, link_words, plain_text
 from app.services.notebooks import _attrs as attrs_of
 from app.services.notebooks import _children as children_of
 
@@ -70,6 +70,8 @@ class NotebookLinks:
     papers: frozenset[str]
     # A link to the note on a paper, with these words.
     note: Callable[[str, str], str]
+    # The names of the notebooks, by id, as they are now.
+    notebooks: Mapping[str, str]
     # The app shows tables that are written in Markdown, and <sup> and <sub>.
     rich: bool = True
 
@@ -207,6 +209,8 @@ def _line(node: Node, links: NotebookLinks) -> str:
                 parts.append(_marked(child, links))
             case "citation":
                 parts.append(_citation(attrs, links))
+            case "notebookLink":
+                parts.append(_notebook_link(attrs, links))
             case "inlineMath":
                 latex = " ".join(str(attrs.get("latex") or "").split())
                 parts.append(f"${latex}$" if latex else "")
@@ -270,6 +274,13 @@ def _citation(attrs: Mapping[str, Any], links: NotebookLinks) -> str:
         return _to_work(names, paper_id, work, links) + (f" ({inside})" if inside else "")
     called = _to_work(", ".join(filter(None, (names, year))), paper_id, work, links)
     return f"({', '.join(filter(None, (called, place)))})"
+
+
+def _notebook_link(attrs: Mapping[str, Any], links: NotebookLinks) -> str:
+    linked = str(attrs.get("notebookId") or "")
+    title = links.notebooks.get(linked, str(attrs.get("title") or ""))
+    words = _escaped(link_words(title, str(attrs.get("heading") or "")))
+    return f"[{words}]({links.app_url}/notebooks/{linked})" if linked in links.notebooks else words
 
 
 def _to_work(words: str, paper_id: str, work: Work, links: NotebookLinks) -> str:

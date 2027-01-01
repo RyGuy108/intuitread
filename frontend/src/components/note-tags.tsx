@@ -275,7 +275,7 @@ function Tools({ id, kind, tags, tools }: { id: string; kind: ReaderNote["kind"]
 const FEW = 3;
 
 /** The sentences of the notebooks that a note stands behind. */
-export function NoteUses({ uses, onUse, title = "Used in" }: { uses: NotebookUse[]; onUse: (use: NotebookUse) => void; title?: string }) {
+export function NoteUses<T extends { notebook_id: string; notebook_title: string; at: number; sentence: string }>({ uses, onUse, title = "Used in" }: { uses: T[]; onUse: (use: T) => void; title?: string }) {
   const [all, setAll] = useState(false);
   if (!uses.length) return null;
   return (

@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from "react";
 
-import { client, type NotebookUse, type WantedWork } from "@/lib/api";
+import { client, type LinkedFrom, type NotebookUse, type WantedWork } from "@/lib/api";
 import type { CitedPlace } from "@/lib/cited-passage";
 import { authorsAndYear } from "@/lib/format";
 import { workFor, type Works } from "@/lib/notebook-citations";
-import { libraryPapers, readerNotes, useNotebookUses } from "@/lib/notebook-store";
+import { libraryPapers, readerNotes, useLinkedFrom, useNotebookUses } from "@/lib/notebook-store";
 import { sourceKey, usesOfNote, type Trail, type TrailSource } from "@/lib/notebook-trail";
 import { shownQuote } from "@/lib/quotes";
 
@@ -23,13 +23,15 @@ interface TrailProps {
   works: Works;
   onOpen: (place: Place) => void;
   onUse: (use: NotebookUse, paperId: string) => void;
+  onLinked: (link: LinkedFrom) => void;
 }
 
 /**
  * What stands behind the sentence the caret is in: the passage it cites, the reader's note on it,
  * and the works that passage takes its own claim from. All of it is looked up, none of it by AI.
  */
-export function TrailPanel({ notebookId, trail, works, onOpen, onUse }: TrailProps) {
+export function TrailPanel({ notebookId, trail, works, onOpen, onUse, onLinked }: TrailProps) {
+  const linkedFrom = <LinkedFromList notebookId={notebookId} onLinked={onLinked} />;
   const [cited, setCited] = useState<{ of: Trail; place: CitedPlace } | null>(null);
   // Once the caret is in another sentence, that sentence is shown.
   if (cited && cited.of !== trail) setCited(null);
@@ -46,6 +48,7 @@ export function TrailPanel({ notebookId, trail, works, onOpen, onUse }: TrailPro
         <p className="nbEmpty">
           Click a sentence in your notebook to see what stands behind it: the passage it cites, your note on that passage, and the works the passage itself cites.
         </p>
+        {linkedFrom}
       </div>
     );
   }
@@ -65,7 +68,19 @@ export function TrailPanel({ notebookId, trail, works, onOpen, onUse }: TrailPro
           onCited={(place) => setCited({ of: trail, place })}
         />
       ))}
+      {linkedFrom}
     </div>
+  );
+}
+
+/** The sentences in other notebooks that link to this one. Nothing is shown when there are none. */
+function LinkedFromList({ notebookId, onLinked }: Pick<TrailProps, "notebookId" | "onLinked">) {
+  const links = useLinkedFrom(notebookId);
+  if (!links.length) return null;
+  return (
+    <section className="nbLinkedFrom">
+      <NoteUses title="Linked from" uses={links} onUse={onLinked} />
+    </section>
   );
 }
 
@@ -79,7 +94,7 @@ function Source({
   onOpen,
   onUse,
   onCited,
-}: Omit<TrailProps, "trail"> & { source: TrailSource; sentence: string; onCited: (place: CitedPlace) => void }) {
+}: Omit<TrailProps, "trail" | "onLinked"> & { source: TrailSource; sentence: string; onCited: (place: CitedPlace) => void }) {
   const { paperId, page, quote, object, noteId } = source;
   const work = workFor(source, works);
   const inLibrary = !!paperId && works.has(`paper:${paperId}`);

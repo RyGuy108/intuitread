@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 
 import { client, type NotebookSummary } from "./api";
 import { forgetPlace } from "./notebook-place";
-import { notebooks } from "./notebook-store";
+import { notebooks, refreshLinks } from "./notebook-store";
 
 /** The notebook that was deleted last, for as long as the note about it is shown. */
 interface Trashed {
@@ -33,6 +33,7 @@ export const dismissTrashed = () => show(null);
 export async function trashNotebook({ id, title }: Pick<NotebookSummary, "id" | "title">, wasOpen = false): Promise<void> {
   await client.deleteNotebook(id);
   notebooks.set((all) => all?.filter((each) => each.id !== id) ?? null);
+  refreshLinks();
   show({ id, title: title.trim(), wasOpen });
 }
 
@@ -53,6 +54,7 @@ export function openAgain(id: string): boolean {
 export async function recoverNotebook(id: string): Promise<void> {
   const back = await client.recoverNotebook(id);
   notebooks.set((all) => [back, ...(all ?? []).filter((each) => each.id !== id)]);
+  refreshLinks();
   void notebooks.refresh().catch(() => undefined); // in its own place in the list
   if (trashed?.id === id) show(null);
 }
@@ -60,5 +62,6 @@ export async function recoverNotebook(id: string): Promise<void> {
 export async function deleteForGood(id: string): Promise<void> {
   await client.deleteNotebookForGood(id);
   forgetPlace(id);
+  refreshLinks();
   if (trashed?.id === id) show(null);
 }

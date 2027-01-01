@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
-import { client, type Folder, type HighlightColor, type NotebookPin, type NotebookSummary, type NotebookUse, type OutsideSource, type Paper, type ReaderNote, type WebLink } from "./api";
+import { client, type Folder, type HighlightColor, type LinkedFrom, type NotebookPin, type NotebookSummary, type NotebookUse, type OutsideSource, type Paper, type ReaderNote, type WebLink } from "./api";
 import { workKey, type CitedWork, type Works } from "./notebook-citations";
 import { useOnReturn } from "./use-on-return";
 
@@ -53,6 +53,8 @@ type Sharing<T> = ReturnType<typeof share<T>>;
 
 export const readerNotes = share<ReaderNote[]>(client.notes);
 export const notebooks = share<NotebookSummary[]>(client.notebooks);
+/** The notebooks and headings that can be linked to, and those in the trash. */
+export const notebookPlaces = share(client.notebookPlaces);
 export const outsideSources = share<OutsideSource[]>(client.outsideSources);
 // The list has all that a citation needs; its type says less.
 export const libraryPapers = share<Paper[]>(() => client.papers() as Promise<Paper[]>);
@@ -137,6 +139,20 @@ export async function changeNoteTags(change: (tags: string[]) => string[]): Prom
   }
 }
 
+const linked = new Map<string, Sharing<LinkedFrom[]>>();
+/** Where the other notebooks link to this one. */
+export function useLinkedFrom(notebookId: string): LinkedFrom[] {
+  let shared = linked.get(notebookId);
+  if (!shared) linked.set(notebookId, (shared = share(() => client.linkedFrom(notebookId))));
+  return shared.use() ?? NO_LINKS;
+}
+const NO_LINKS: LinkedFrom[] = [];
+
+/** After a notebook was renamed, deleted or recovered, or its headings changed. */
+export function refreshLinks(): void {
+  for (const shared of [notebookPlaces, ...linked.values()]) if (shared.watched) void shared.refresh().catch(() => undefined);
+}
+
 const uses = new Map<string, Sharing<NotebookUse[]>>();
 /** Where a paper is used in the notebooks. */
 export function useNotebookUses(paperId: string | null): NotebookUse[] {
@@ -149,6 +165,7 @@ const NO_USES: NotebookUse[] = [];
 
 /** After a notebook is saved. */
 export function refreshUses(): void {
+  for (const shared of linked.values()) if (shared.watched) void shared.refresh().catch(() => undefined);
   for (const [paperId, shared] of uses) if (paperId && shared.now()) void shared.refresh().catch(() => undefined);
 }
 
