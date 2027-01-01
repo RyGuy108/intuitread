@@ -19,6 +19,7 @@ import { handDraft } from "@/lib/notebook-draft";
 import { citeSentence, insertBlocks, insertClip, sentenceAt, takeOver, writingAt } from "@/lib/notebook-edit";
 import { drawFigure } from "@/lib/notebook-figures";
 import { citedHtml, figureFiles, figureKey, imageKey, toHtml, toMarkdown, type NotebookExport } from "@/lib/notebook-export";
+import { enterTable, fillEvidence, type EvidenceRow } from "@/lib/notebook-evidence";
 import { Find } from "@/lib/notebook-find";
 import { addPicture, pastedPictures, PICTURE_TYPES, pictureToExport } from "@/lib/notebook-images";
 import { NOTHING_WRITTEN, type Writing } from "@/lib/notebook-notes";
@@ -56,6 +57,7 @@ import { BlockHandle } from "./notebook-block-handle";
 import { SlashMenu } from "./notebook-insert";
 import { Toolbar } from "./notebook-toolbar";
 import { commandKey } from "./tab-switcher";
+import { AnswerCard, EvidenceDialog, FindAnswersDialog } from "./notebook-evidence";
 import { FootnoteEditor, FootnoteList } from "./notebook-footnote";
 import { LinkMenu } from "./notebook-link-menu";
 import { TrailPanel } from "./notebook-trail";
@@ -261,6 +263,11 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   /** Where the footnote is that is being written. */
   const [footnote, setFootnote] = useState<number | null>(null);
   const closeFootnote = useCallback(() => setFootnote(null), []);
+  /** An evidence table that is being set up, the cell of one that was clicked, and one to find answers for. */
+  const [tabling, setTabling] = useState(false);
+  const [answer, setAnswer] = useState<{ pos: number; byKey: boolean } | null>(null);
+  const closeAnswer = useCallback(() => setAnswer(null), []);
+  const [answering, setAnswering] = useState<number | null>(null);
   const [math, setMath] = useState<{ latex: string; at: number | null; block: boolean } | null>(null);
   const [linking, setLinking] = useState(false);
   /** The sentence a source is looked for, and where it ends, moved along with what is written meanwhile. */
@@ -364,6 +371,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
         link: NotebookLinkWithView,
         onMath: (latex, at, block) => setMath({ latex, at, block }),
         onFootnote: setFootnote,
+        onAnswer: (pos, byKey) => setAnswer({ pos, byKey }),
         onOwnRef: (item) => goToUse({ notebookId: id, item }),
         numbered: loaded.notebook.numbered,
       }),
@@ -864,11 +872,27 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
     citeSentence(editor, citationNode({ paperId: paper.id, page, pageEnd, quote: passage.quote, work: workOf(paper) }), sought.end.at);
     placed.current = true;
   }
-  const inserting = { onPicture: () => picker.current?.click(), onMath: () => setMath({ latex: "", at: null, block: false }), onSource: findSource, onFootnote: addFootnote };
+  const inserting = { onPicture: () => picker.current?.click(), onMath: () => setMath({ latex: "", at: null, block: false }), onSource: findSource, onFootnote: addFootnote, onEvidence: () => setTabling(true) };
   function addFootnote() {
     const at = editor!.state.selection.from;
     editor!.chain().insertContentAt(at, { type: "footnote", attrs: { text: "" } }).run();
     if (editor!.state.doc.nodeAt(at)?.type.name === "footnote") setFootnote(at);
+  }
+  async function findAnswers(table: number, rows: EvidenceRow[]) {
+    if (!editor) return;
+    const progress = (done: number) => setBusy(`Finding answers: ${done} of ${rows.length} ${rows.length === 1 ? "paper" : "papers"}`);
+    progress(0);
+    setSaid(null);
+    setError(null);
+    const { filled, error } = await fillEvidence(editor, table, rows, {
+      ask: (row) => client.findEvidence(row.paper_id, row.questions),
+      workOf: (paperId) => workOf(libraryPapers.now()?.find(({ id }) => id === paperId) as Parameters<typeof workOf>[0]),
+      onProgress: progress,
+    });
+    setBusy(null);
+    if (error) setError(`Some cells could not be filled: ${error}`);
+    const asked = rows.reduce((sum, { questions }) => sum + questions.length, 0);
+    say(`Found ${filled} of ${asked} ${asked === 1 ? "answer" : "answers"}.`, 8000);
   }
   const keys = `${commandKey()}${commandKey() === "⌘" ? "" : "+"}`;
   const { bar, icons, inRow, fitting } = useBarRoom(layout);
@@ -1179,7 +1203,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
         >
           {editor && outlined && <Outline editor={editor} scroller={scroller} hasReferences={!!cites.references.length} referencesId={`references-${id}`} onClose={() => setOutlined(false)} />}
           <div className="nbMain">
-            {editor && <Toolbar editor={editor} tools={inserting} onLink={() => setLinking(true)} onRelated={related} />}
+            {editor && <Toolbar editor={editor} tools={inserting} onLink={() => setLinking(true)} onRelated={related} onAnswers={setAnswering} />}
             {editor && finding && <FindBar key={finding.words} editor={editor} words={finding.words} onElsewhere={findElsewhere} onClose={() => setFinding(null)} />}
             {sought && (
               <div className="nbSources" onKeyDown={(event) => event.key === "Escape" && stopSourcing()}>
@@ -1312,6 +1336,30 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
         />
       )}
       {footnote !== null && editor && <FootnoteEditor key={footnote} editor={editor} at={footnote} onClose={closeFootnote} />}
+      {answer && editor && <AnswerCard key={`${answer.pos} ${answer.byKey}`} {...answer} editor={editor} onFind={setAnswering} onClose={closeAnswer} />}
+      {tabling && editor && (
+        <EvidenceDialog
+          folderId={notebook.folder_id}
+          onClose={() => setTabling(false)}
+          onInsert={(table) => {
+            setTabling(false);
+            insertBlocks(editor, [table], editor.state.selection.to);
+            enterTable(editor, editor.state.selection.to);
+          }}
+        />
+      )}
+      {answering !== null && editor && (
+        <FindAnswersDialog
+          editor={editor}
+          table={answering}
+          busy={!!busy}
+          onClose={() => setAnswering(null)}
+          onStart={(rows) => {
+            setAnswering(null);
+            void findAnswers(answering, rows);
+          }}
+        />
+      )}
       {math && (
         <EquationBuilder
           key={`${math.at}`}

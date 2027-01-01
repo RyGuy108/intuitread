@@ -19,6 +19,7 @@ const TASKS: Record<string, string> = {
   map: "Reading maps",
   review: "Literature reviews",
   draft_check: "Checking drafts",
+  evidence: "Evidence tables",
 };
 export const taskName = (task: string): string => TASKS[task] ?? task;
 

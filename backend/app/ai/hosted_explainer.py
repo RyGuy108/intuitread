@@ -44,6 +44,8 @@ from app.ai.base import (
     ConnectDraft,
     ConnectRequest,
     DigestRequest,
+    EvidenceDraft,
+    EvidenceRequest,
     ExplainDraft,
     ExplainRequest,
     FindClaimsRequest,
@@ -113,6 +115,7 @@ from app.ai.prompts import (
     digest_instruction,
     draft_prerequisites_instruction,
     draft_summary_instruction,
+    evidence_instruction,
     explain_instruction,
     folder_block,
     folder_instruction,
@@ -785,6 +788,24 @@ class HostedExplainer(ABC):
             read=str,  # the whole reply: the quotes are picked out of it
         )
         return CiteDraft(quotes=out.quotes, stand_in=out.stand_in)
+
+    async def find_evidence(self, paper: PaperContext, request: EvidenceRequest) -> EvidenceDraft:
+        out = await self._call(paper, Question(evidence_instruction(request)), Task.EVIDENCE)
+        return EvidenceDraft.read(out.comparison)
+
+    def evidence_cost(self, paper: PaperContext, request: EvidenceRequest) -> float | None:
+        if self.on_plan:
+            return 0.0
+        keep = self._everyday_keep
+        saved = round(sum(len(b.text) for b in self._paper_system(paper, keep)) / CHARS_A_TOKEN)
+        tokens = Tokens(
+            input=round(len(evidence_instruction(request)) / CHARS_A_TOKEN),
+            # As if nothing was asked about the paper lately: it is less when something was.
+            cache_write_1h=saved if keep is Keep.LONG else 0,
+            cache_write_5m=saved if keep is Keep.SHORT else 0,
+            output=USUAL_ANSWER,
+        )
+        return cost_usd(self._reader_model, tokens)
 
     async def structured_summary(
         self, paper: PaperContext, request: SummaryRequest

@@ -3,6 +3,8 @@
 import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
 
+import { evidenceAt, MOST_QUESTIONS } from "@/lib/notebook-evidence";
+
 import { ChevronDown, LinkIcon, ListIcon, NumbersIcon, QuoteIcon, RedoIcon, Search, UndoIcon } from "./icons";
 import { Menu } from "./menu";
 import { INSERTS, startCiting, STYLES, type InsertTools } from "./notebook-insert";
@@ -12,6 +14,8 @@ interface ToolbarProps {
   tools: InsertTools;
   onLink: () => void;
   onRelated: (text: string) => void;
+  /** Looks up the open cells of the evidence table at this place. */
+  onAnswers: (table: number) => void;
 }
 
 /** The table the caret is in, and where it stands. */
@@ -24,6 +28,11 @@ function tableAt(editor: Editor): { pos: number; caption: string | null } | null
   return null;
 }
 
+const questionsAt = (editor: Editor): number | null => {
+  const found = evidenceAt(editor.state.doc, editor.state.selection.from);
+  return found && (found.table.firstChild?.childCount ?? 1) - 1;
+};
+
 /** The key of what the line at the caret is. */
 function styleAt(editor: Editor): string {
   const level = [1, 2, 3].find((each) => editor.isActive("heading", { level: each }));
@@ -33,7 +42,7 @@ function styleAt(editor: Editor): string {
 }
 
 /** One light row. The rest is under "/" and beside each line. */
-export function Toolbar({ editor, tools, onLink, onRelated }: ToolbarProps) {
+export function Toolbar({ editor, tools, onLink, onRelated, onAnswers }: ToolbarProps) {
   const now = useEditorState({
     editor,
     selector: ({ editor }) => ({
@@ -51,6 +60,8 @@ export function Toolbar({ editor, tools, onLink, onRelated }: ToolbarProps) {
       numbers: editor.isActive("orderedList"),
       link: editor.isActive("link"),
       table: editor.isActive("table"),
+      // How many questions an evidence table has; null for any other table.
+      questions: questionsAt(editor),
       caption: tableAt(editor)?.caption ?? null,
       selected: !editor.state.selection.empty && /\p{L}{2}/u.test(editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to, " ")),
     }),
@@ -143,8 +154,11 @@ export function Toolbar({ editor, tools, onLink, onRelated }: ToolbarProps) {
             </>
           }
           items={[
+            ...(now.questions === null
+              ? []
+              : [{ label: "Find answers…", hint: "In the papers, for the empty cells", icon: <Search />, onSelect: () => onAnswers(evidenceAt(editor.state.doc, editor.state.selection.from)!.at) }, "divider" as const]),
             { label: "Add a row below", onSelect: () => chain().addRowAfter().run() },
-            { label: "Add a column to the right", onSelect: () => chain().addColumnAfter().run() },
+            { label: "Add a column to the right", disabled: (now.questions ?? 0) >= MOST_QUESTIONS, onSelect: () => chain().addColumnAfter().run() },
             { label: "Delete this row", onSelect: () => chain().deleteRow().run() },
             { label: "Delete this column", onSelect: () => chain().deleteColumn().run() },
             "divider",

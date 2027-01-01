@@ -109,7 +109,7 @@ export function recordOf(parts: RecordParts): NotebookExport {
     bullets(
       [
         "It lists the sources behind the writing, the notes made on them, and the AI use that IntuitRead has on record.",
-        "No AI feature in IntuitRead writes in a notebook. The author can still copy words from an answer and paste them in, and this record can’t tell.",
+        "One AI feature in IntuitRead writes in a notebook, when the author asks: Find answers fills empty cells of an evidence table, each with a sentence quoted from the paper. It is counted above as “Evidence tables”. The author can still copy words from an answer and paste them in, and this record can’t tell.",
         "It can’t tell whether text was written elsewhere, by a person or an AI tool, and pasted in. AI used outside IntuitRead, including an AI app connected to it, isn’t listed.",
         "Notes, papers and conversations that were deleted are missing. The author can edit this document after downloading it.",
       ].map((text) => [line(text)]),

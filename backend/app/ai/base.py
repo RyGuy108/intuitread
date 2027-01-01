@@ -1,3 +1,4 @@
+import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -44,6 +45,7 @@ class Task(StrEnum):
     MAP = "map"
     REVIEW = "review"
     DRAFT_CHECK = "draft_check"
+    EVIDENCE = "evidence"
 
 
 @dataclass(frozen=True)
@@ -203,6 +205,44 @@ class CiteRequest:
 class CiteDraft(Answered):
     # Sentences copied from the paper, most relevant first. Empty when nothing answers it.
     quotes: list[str] = Field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class EvidenceRequest:
+    """One paper's row of an evidence table: a short answer to each question."""
+
+    questions: Sequence[str]
+
+
+class EvidenceAnswer(BaseModel):
+    # Which of the questions it answers, counted from 1.
+    question: int
+    # Whether the paper says anything that answers it.
+    reported: bool
+    answer: str = ""
+    # The paper's own sentences that show it, best first. Only one that is found in the paper is
+    # shown, and without one the answer is not either.
+    quotes: list[str] = Field(default_factory=list)
+
+
+class EvidenceDraft(BaseModel):
+    answers: list[EvidenceAnswer] = Field(default_factory=list)
+
+    @classmethod
+    def read(cls, points: Sequence["TakePoint"]) -> "EvidenceDraft":
+        """From the fields that the models answer in (see ``evidence_instruction``)."""
+        return cls(
+            answers=[
+                EvidenceAnswer(
+                    question=int(number[0]),
+                    reported=point.verdict is not TakeVerdict.NOT_IN_PAPER,
+                    answer=point.text,
+                    quotes=point.quotes,
+                )
+                for point in points
+                if (number := re.search(r"\d+", point.claim))
+            ]
+        )
 
 
 class ResearchTopic(BaseModel):
@@ -891,6 +931,15 @@ class Explainer(Protocol):
         ...
 
     async def cite(self, paper: PaperContext, request: CiteRequest) -> CiteDraft: ...
+
+    async def find_evidence(
+        self, paper: PaperContext, request: EvidenceRequest
+    ) -> EvidenceDraft: ...
+
+    def evidence_cost(self, paper: PaperContext, request: EvidenceRequest) -> float | None:
+        """About what ``find_evidence`` would cost in dollars: 0 where nobody is billed for it, and
+        None where the price is not known."""
+        ...
 
     async def structured_summary(
         self, paper: PaperContext, request: SummaryRequest

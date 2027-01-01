@@ -4,6 +4,7 @@ import { NodeSelection, Selection } from "@tiptap/pm/state";
 import { dropPoint } from "@tiptap/pm/transform";
 
 import { clipNodes, type Clip } from "./notebook-clips";
+import { answerAt, fillWith } from "./notebook-evidence";
 import { claimAt } from "./note-sources";
 import type { Writing } from "./notebook-notes";
 
@@ -11,6 +12,14 @@ type Papers = ReadonlyArray<{ id: string; title: string }>;
 
 /** Puts a clip where it was dropped, or else where the writer is. */
 export function insertClip(editor: Editor, clip: Clip, papers: Papers, at?: number): void {
+  const answer = clip.type === "passage" || clip.type === "margin" ? answerAt(editor.state.doc, at ?? editor.state.selection.from) : null;
+  if (answer && (clip.type === "passage" || clip.type === "margin")) {
+    const { paperId, page, noteId, work } = clip;
+    const source = { paperId, page, noteId, work };
+    if (clip.type === "margin") fillWith(editor, answer, { ...source, noteKind: "margin" }, clip.text.replace(/\s+/g, " "));
+    else fillWith(editor, answer, { ...source, pageEnd: clip.pageEnd, quote: clip.quote, noteKind: clip.noteKind });
+    return;
+  }
   const nodes = clipNodes(clip, papers);
   if (clip.type === "citation") insertInline(editor, nodes, at ?? editor.state.selection.to);
   else insertBlocks(editor, nodes, at ?? editor.state.selection.to, { dropped: at !== undefined });

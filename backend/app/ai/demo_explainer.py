@@ -27,6 +27,9 @@ from app.ai.base import (
     ConnectRequest,
     DigestRequest,
     DigestStage,
+    EvidenceAnswer,
+    EvidenceDraft,
+    EvidenceRequest,
     ExplainDraft,
     ExplainRequest,
     FindClaimsRequest,
@@ -144,6 +147,20 @@ class DemoExplainer:
                     scored.append((score, len(scored), sentence))
         scored.sort(key=lambda item: (-item[0], item[1]))
         return CiteDraft(quotes=[sentence for _, _, sentence in scored[:5]])
+
+    async def find_evidence(self, paper: PaperContext, request: EvidenceRequest) -> EvidenceDraft:
+        """The sentence that shares the most words with each question, if one shares two."""
+        answers = []
+        for number, question in enumerate(request.questions, 1):
+            found = (await self.cite(paper, CiteRequest(question))).quotes[:1]
+            answer = f"(demo) {' '.join(found[0].split()[:8])}…" if found else ""
+            answers.append(
+                EvidenceAnswer(question=number, reported=bool(found), answer=answer, quotes=found)
+            )
+        return EvidenceDraft(answers=answers)
+
+    def evidence_cost(self, paper: PaperContext, request: EvidenceRequest) -> float | None:
+        return 0.0
 
     async def structured_summary(
         self, paper: PaperContext, request: SummaryRequest
