@@ -331,7 +331,9 @@ async def _best(
             taken[passage.paper_id] = taken.get(passage.paper_id, 0) + 1
             best.append(sources.add(passage).first + passage.best)
     await sources.check(session, best)
-    return [_passage(cited, papers) for number in best if (cited := sources.sentence(number))]
+    cited = [_passage(one, papers) for number in best if (one := sources.sentence(number))]
+    # A sentence that a paper repeats, as in its abstract and its end, is found at the same place.
+    return list({(p.paper_id, p.page_number, p.quote): p for p in cited}.values())
 
 
 @router.post("/papers/{paper_id}/connect", response_model=list[ConnectionOut])

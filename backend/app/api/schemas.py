@@ -539,6 +539,25 @@ class NotebookUseOut(ORM):
     sentence: str
 
 
+class NotebookFindIn(BaseModel):
+    """Words to look for, or what is being written."""
+
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5_000)]
+    # Look in the notebooks of all research, not only of this notebook's own.
+    everywhere: bool = False
+
+
+class NotebookPassageOut(BaseModel):
+    """A part of another notebook, as it stands there with its citations."""
+
+    notebook_id: str
+    notebook_title: str
+    # Which of that notebook's blocks it is in, counted from 0.
+    at: int
+    text: str
+    content: list[dict[str, Any]]
+
+
 class AIUseOut(BaseModel):
     """What AI was asked to do of one kind, how often and when."""
 

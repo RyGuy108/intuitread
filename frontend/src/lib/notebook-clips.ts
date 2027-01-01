@@ -12,7 +12,9 @@ export type Clip =
   | ({ type: "passage"; /** What the reader wrote about it, as Markdown. */ note?: string } & PassageAttrs)
   | { type: "margin"; paperId: string; page: number; text: string; noteId: string; work: Work | null }
   | ({ type: "figure" } & FigureAttrs)
-  | ({ type: "citation" } & Partial<CitationAttrs>);
+  | ({ type: "citation" } & Partial<CitationAttrs>)
+  /** Part of another notebook, as the editor has it, with its citations. */
+  | { type: "writing"; text: string; content: JSONContent[] };
 
 /** How a clip travels in a drag or on the clipboard. Text beside it is for other apps. */
 export const CLIP_TYPE = "application/x-intuitread-clip";
@@ -22,6 +24,7 @@ export function readClip(data: DataTransfer | null): Clip | null {
   if (!raw) return null;
   try {
     const clip = JSON.parse(raw) as Clip;
+    if (clip.type === "writing") return Array.isArray(clip.content) ? clip : null;
     return ["passage", "margin", "figure", "citation"].includes(clip.type) ? clip : null;
   } catch {
     return null;
@@ -144,6 +147,8 @@ export function clipNodes(clip: Clip, papers: Papers = []): JSONContent[] {
       else nodes.push({ type: "paragraph", content: [citation] });
       return nodes;
     }
+    case "writing":
+      return clip.content;
     case "citation": {
       const { type, ...attrs } = clip;
       return [{ ...citationNode(attrs), type }];
@@ -167,7 +172,7 @@ function withCitation(content: JSONContent[], citation: JSONContent): JSONConten
 /** A clip as text, for a drop or a paste into another app. */
 export function clipText(clip: Clip, citation: string): string {
   if (clip.type === "passage") return `“${clip.quote}” ${citation}${clip.note ? `\n\n${clip.note}` : ""}`;
-  if (clip.type === "margin") return `${clip.text} ${citation}`;
+  if (clip.type === "margin" || clip.type === "writing") return `${clip.text} ${citation}`.trimEnd();
   if (clip.type === "figure") return [clip.label, citation].filter(Boolean).join(" ");
   return citation;
 }

@@ -27,6 +27,11 @@ describe("clipNodes", () => {
     ]);
   });
 
+  it("puts in a part of another notebook as it stands there", () => {
+    const content = [{ type: "paragraph", content: [{ type: "text", text: "Two agree " }, { type: "citation", attrs: { paperId: "p1", page: 4 } }] }];
+    expect(clipNodes({ type: "writing", text: "Two agree", content })).toEqual(content);
+  });
+
   it("keeps a highlight's exact words and place, with the note on it below", () => {
     const nodes = clipNodes(noteClip({ ...saved, kind: "highlight", quote: "the exact words", color: "pink", text: "My **own** view" }, null));
     expect(nodes[0]).toMatchObject({ type: "passage", attrs: { paperId: "p1", page: 4, quote: "the exact words", color: "pink", noteId: "n1" } });

@@ -624,10 +624,7 @@
   margin-left: 52px;
 }
 /* Hidden, not taken down, so that the caret and the place on the page are kept. */
-.notebook.pane.part-notes .nbMain,
-.notebook.pane.part-references .nbMain,
-.notebook.pane.part-trail .nbMain,
-.notebook.pane.part-ask .nbMain,
+.notebook.pane:not(.part-write) .nbMain,
 .nbSide[hidden],
 .nbAsk[hidden] {
   display: none;
@@ -1954,6 +1951,48 @@ button.nbRefTitle:hover {
 }
 .nbObject:hover {
   color: var(--fg);
+}
+
+/* Passages of the papers and of the other notebooks */
+.nbFindAll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.nbFindList {
+  flex: 1;
+  min-height: 0;
+  padding: 2px 14px 40px;
+  overflow: auto;
+}
+.nbFindList .findHead {
+  margin: 14px 0 6px;
+}
+.nbFindList mark {
+  border-radius: 2px;
+  background: var(--hl-yellow);
+  color: inherit;
+}
+.nbFindText {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.nbFindTitle {
+  margin: 2px 0 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.nbNote .nbFindActions {
+  justify-content: flex-end;
+  gap: 6px;
+}
+.nbFindElsewhere {
+  margin-left: 10px;
+  white-space: nowrap;
 }
 
 /* What stands behind a sentence */

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ReaderNote } from "./api";
-import { byFolder, countTags, filterNotes, keepFilter, NO_FILTER, NOTHING_WRITTEN, readFilter, relevantNotes, searchNotes, type NoteContext, within, type NoteFilter } from "./notebook-notes";
+import { byFolder, countTags, filterNotes, keepFilter, keyWords, markShared, NO_FILTER, NOTHING_WRITTEN, readFilter, relevantNotes, searchNotes, type NoteContext, within, type NoteFilter } from "./notebook-notes";
 import type { WordMeanings } from "./word-meanings";
 
 const note = (id: string, more: Partial<ReaderNote> = {}): ReaderNote => ({
@@ -120,6 +120,14 @@ describe("the filter a notebook was left with", () => {
     expect(readFilter("other")).toEqual(NO_FILTER);
     saved.set("intuitread.notebook.filter.n", '{"tags":"cost"}');
     expect(readFilter("n")).toEqual(NO_FILTER);
+  });
+});
+
+describe("the words a passage shares with what is looked for", () => {
+  it("are marked in whatever form they stand", () => {
+    const parts = markShared("Models verify; the modeling is slow.", keyWords("modeled to verify"));
+    expect(parts.map(({ text }) => text).join("")).toBe("Models verify; the modeling is slow.");
+    expect(parts.filter(({ hit }) => hit).map(({ text }) => text)).toEqual(["Models", "verify", "modeling"]);
   });
 });
 

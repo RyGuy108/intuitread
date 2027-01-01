@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { NotebookUse } from "./api";
 import { notebookSchema } from "./notebook-schema";
-import { claimsIn, goToUse, placeOfUse, receiveUses, sentenceAt, trailAt, usesOfNote } from "./notebook-trail";
+import { claimsIn, goToUse, placeOfBlock, placeOfUse, receiveUses, sentenceAt, trailAt, usesOfNote } from "./notebook-trail";
 
 const cite = (paperId: string, more: object = {}): JSONContent => ({ type: "citation", attrs: { paperId, page: 2, ...more } });
 const text = (words: string): JSONContent => ({ type: "text", text: words });
@@ -41,6 +41,12 @@ describe("the trail behind a sentence", () => {
     expect(caret("goes").sources).toHaveLength(1);
     expect(caret("Three")).toMatchObject({ sentence: "Three.", sources: [{ paperId: "c" }] });
     expect(caret("Four")).toEqual({ sentence: "Four has none.", sources: [] });
+  });
+
+  it("knows where a block starts, if it is still there", () => {
+    expect(placeOfBlock(doc, 0)).toBe(0);
+    expect(doc.nodeAt(placeOfBlock(doc, 1)!)?.type.name).toBe("passage");
+    expect(placeOfBlock(doc, 2)).toBeNull();
   });
 
   it("goes through a whole notebook", () => {

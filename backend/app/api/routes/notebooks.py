@@ -1,8 +1,10 @@
 """Notebooks the reader writes in, the notes from all their papers to write with, and the sources
 from outside the library that they cite. No AI is used here."""
 
+import asyncio
 import json
 import logging
+from collections import Counter
 from dataclasses import asdict
 from datetime import UTC, datetime
 
@@ -19,7 +21,9 @@ from app.api.schemas import (
     NotebookAIUseOut,
     NotebookContent,
     NotebookCreate,
+    NotebookFindIn,
     NotebookOut,
+    NotebookPassageOut,
     NotebookSummaryOut,
     NotebookUpdate,
     NotebookUseOut,
@@ -44,7 +48,15 @@ from app.db.models import (
 )
 from app.services.folders import family
 from app.services.link_parser import LinkKind, UnsupportedLinkError, parse_link
-from app.services.notebooks import cited_papers, excerpt_of, own_pictures, plain_text, uses_of
+from app.services.notebooks import (
+    blocks_of,
+    cited_papers,
+    excerpt_of,
+    own_pictures,
+    plain_text,
+    uses_of,
+)
+from app.services.passages import rank_texts
 from app.services.pdf_fetcher import PdfDownloadError
 from app.services.web_page import InvalidWebAddressError, WebPageReader, web_address
 
@@ -56,6 +68,9 @@ router = APIRouter(tags=["notebooks"])
 MAX_CONTENT = 3_000_000
 MAX_NOTEBOOKS = 500
 MAX_SOURCES = 5_000
+# Passages of other notebooks that a search lists, and how many of them may be of one.
+MAX_FOUND = 12
+FOUND_PER_NOTEBOOK = 4
 EMPTY = {"type": "doc", "content": [{"type": "paragraph"}]}
 
 
@@ -134,6 +149,38 @@ async def _notes(
         for note in margins
     ]
     return sorted(notes, key=lambda note: (note.created_at, note.id), reverse=True)
+
+
+@router.post("/notebooks/{notebook_id}/find", response_model=list[NotebookPassageOut])
+async def find_in_notebooks(
+    notebook_id: str, payload: NotebookFindIn, session: SessionDep
+) -> list[NotebookPassageOut]:
+    """What the reader's other notebooks say that shares the most words with the text, the closest
+    first. They are those of the same research, as for the notes. Uses no AI."""
+    folder_id = (await _load(session, notebook_id)).folder_id
+    others = select(Notebook).where(Notebook.id != notebook_id)
+    if not payload.everywhere:
+        if folder_id is None:
+            others = others.where(Notebook.folder_id.is_(None))
+        else:
+            folders = list(await session.scalars(select(Folder)))
+            others = others.where(Notebook.folder_id.in_(family(folders, folder_id)))
+    notebooks = await session.scalars(others.order_by(Notebook.updated_at.desc(), Notebook.id))
+    parts = [
+        NotebookPassageOut(notebook_id=each.id, notebook_title=each.title, **asdict(block))
+        for each in notebooks
+        for block in blocks_of(each.content)
+    ]
+    # Counting the words of many notebooks takes a moment: other requests go on meanwhile.
+    texts = [part.text for part in parts]
+    ranked = await asyncio.to_thread(rank_texts, payload.text, texts, only_close=True)
+    taken: Counter[str] = Counter()
+    found: list[NotebookPassageOut] = []
+    for part in (parts[n] for n in ranked):
+        if taken[part.notebook_id] < FOUND_PER_NOTEBOOK and len(found) < MAX_FOUND:
+            taken[part.notebook_id] += 1
+            found.append(part)
+    return found
 
 
 @router.get("/notebooks", response_model=list[NotebookSummaryOut])

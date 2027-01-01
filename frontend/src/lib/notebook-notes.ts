@@ -172,6 +172,18 @@ export function keyWords(text: string): Map<string, string> {
   return words;
 }
 
+/** A text in pieces, with those of its words marked that say what is looked for. */
+export function markShared(text: string, wanted: ReadonlyMap<string, string>): Array<{ text: string; hit: boolean }> {
+  const parts: Array<{ text: string; hit: boolean }> = [];
+  for (const piece of text.split(/([\p{L}\p{M}\p{N}]+)/u)) {
+    const hit = [...keyWords(piece).keys()].some((root) => wanted.has(root));
+    const last = parts.at(-1);
+    if (last && last.hit === hit) last.text += piece;
+    else if (piece) parts.push({ text: piece, hit });
+  }
+  return parts;
+}
+
 /** What the writer is busy with, for finding the notes that go with it. */
 export interface Writing {
   selection: string;
