@@ -311,7 +311,6 @@ test("a notebook is saved in every format, and kept up to date in Obsidian", asy
   const vault = join(desk.folder, "My vault");
   mkdirSync(join(vault, ".obsidian"), { recursive: true });
   await desk.page.evaluate(() => (window.location.href = "/?fresh=1"));
-  await desk.page.getByRole("button", { name: "Skip" }).click();
   await desk.page.getByRole("button", { name: "Settings" }).click();
   await desk.page.getByRole("button", { name: /^Obsidian and Notion/ }).click();
   await desk.page.getByRole("textbox", { name: "Folder of the vault" }).fill(vault);
@@ -365,7 +364,7 @@ test("the page's own bar is the top of the window, and nothing lies under the wi
     // With a notebook open too, a paper has a row of tabs over it.
     await go(paper);
     await expect(desk.page.locator("canvas").first()).toBeVisible();
-    if (width > 760) await expect(desk.page.locator(".reader > .tabRow")).toBeVisible();
+    if (width > 760) await expect(desk.page.locator(".screen > .tabRow")).toBeVisible();
     await expect.poll(under).toEqual([]);
     if (width === 1360) photograph("tabs");
   }

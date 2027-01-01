@@ -20,11 +20,9 @@ export async function question(page: Page): Promise<Locator> {
 
 /** From the list of notebooks, which may show its tour first. */
 export async function newNotebook(page: Page): Promise<void> {
-  const start = page.getByRole("button", { name: /^(New|Start a) notebook$/ });
-  const skip = page.getByRole("button", { name: "Skip" });
-  await start.or(skip).first().waitFor();
-  if (await skip.isVisible()) await skip.click();
-  await start.click();
+  // The tour can come up a moment after the list, over what is being clicked.
+  await page.addLocatorHandler(page.getByRole("button", { name: "Skip" }), (skip) => skip.click(), { times: 1 });
+  await page.getByRole("button", { name: /^(New|Start a) notebook$/ }).click();
 }
 
 export class Desk {

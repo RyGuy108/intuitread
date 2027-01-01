@@ -18,7 +18,7 @@ import { readPassageTarget, screenHref, screenIn, type PassageTarget } from "@/l
 import { NotedIn } from "@/lib/paper-titles";
 import { useWindowTitle } from "@/lib/use-window-title";
 import { returnToTabs } from "@/lib/workspace";
-import { beWindow, BLOCKED, canOpenWindows, forgetWindow, hasWindow, isAlone, linkTarget, notebookWindow, openNotebookWindow, showPaper } from "@/lib/windows";
+import { beWindow, BLOCKED, canOpenWindows, forgetWindow, hasWindow, isAlone, linkTarget, notebookWindow, openNotebookWindow, paperWindow, showPaper } from "@/lib/windows";
 
 import { FolderTrail } from "./folder-trail";
 import { ChevronLeft, Close, Columns, ListIcon, PopOut, Stack } from "./icons";
@@ -214,7 +214,8 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
   const home = useMemo(() => (known ? back : libraryAddress(here)), [known, back, here]);
   const homeLabel = alone ? "Show the library" : known ? backLabel : "Back to library";
   const close = (id: string) => {
-    const next = closeTab(open, id, near);
+    // What is open in a window of its own isn't shown here too: the two would keep their places over each other.
+    const next = closeTab(open, id, (each) => near(each) && !hasWindow(paperIn(each) ? paperWindow(paperIn(each)!) : notebookWindow(each)));
     if (next) return view.includes(id) ? go(next, { instead: true }) : setOpen(next);
     keepTabs(withoutTab(open, id));
     if (alone) window.close();
