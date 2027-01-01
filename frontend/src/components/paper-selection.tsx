@@ -4,8 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { READING_STATUS, type ReadingStatus } from "@/lib/api";
 import { combine, edgeScroll, rangeOf, rowsBetween, type CombineMode } from "@/lib/multi-select";
-import { choicesFrom, type FolderOption } from "./folder-choices";
-import { ChevronDown, Close, Download, FolderIcon, Plus, QuoteIcon, Stack, Tray } from "./icons";
+import { ChevronDown, Close, Download, QuoteIcon } from "./icons";
 import { Menu } from "./menu";
 
 /** Mouse travel, in pixels, before a press counts as a drag rather than a click. */
@@ -257,11 +256,8 @@ export const paperCount = (count: number) => `${count} ${count === 1 ? "paper" :
 /** What can be done to every selected paper, floating over the bottom of the list. */
 export function SelectionBar({
   selection,
-  options,
-  from,
   disabled,
   onMove,
-  onMoveToNew,
   onShare,
   onCite,
   onExportNotes,
@@ -269,13 +265,9 @@ export function SelectionBar({
   onDelete,
 }: {
   selection: PaperSelection;
-  options: FolderOption[];
-  /** The open folder. */
-  from: string | null;
   disabled: boolean;
-  onMove: (folderId: string | null) => void;
-  /** Make a folder, then move the selection into it. */
-  onMoveToNew: () => void;
+  /** Ask where the selection goes. */
+  onMove: () => void;
   /** Put the selection in a team folder. Left out where there can be no teams. */
   onShare?: () => void;
   /** Show the selection as a reference list. */
@@ -285,7 +277,6 @@ export function SelectionBar({
   onStatus: (status: ReadingStatus) => void;
   onDelete: () => void;
 }) {
-  const { own, others } = choicesFrom(options, from);
   const count = selection.ids.size;
   if (!count) return null;
   return (
@@ -307,29 +298,9 @@ export function SelectionBar({
           <span className="selectionCount" role="status">
             {count} selected
           </span>
-          <Menu
-            label="Move selected papers to a folder"
-            buttonClassName="button small"
-            disabled={disabled}
-            button={
-              <>
-                Move to <ChevronDown />
-              </>
-            }
-            items={[
-              { key: "new", label: from ? "New folder…" : "New workspace…", icon: <Plus />, onSelect: onMoveToNew },
-              "divider",
-              ...own.map(({ folder, depth }) => ({
-                key: folder.id,
-                label: `${"\u2003".repeat(depth)}${folder.name}`,
-                icon: depth ? <FolderIcon /> : <Stack />,
-                onSelect: () => onMove(folder.id),
-              })),
-              ...(own.length ? ["divider" as const] : []),
-              ...others.map((folder) => ({ key: folder.id, label: folder.name, icon: <Stack />, onSelect: () => onMove(folder.id) })),
-              ...(from ? [{ key: "unfiled", label: "Unfiled", icon: <Tray />, onSelect: () => onMove(null) }] : []),
-            ]}
-          />
+          <button className="button small" disabled={disabled} title="To a folder, or to another workspace" onClick={onMove}>
+            Move…
+          </button>
           <Menu
             label="Set status of selected papers"
             buttonClassName="button small"
@@ -355,7 +326,7 @@ export function SelectionBar({
             }
             items={[
               { label: "Reference list", hint: "In any style, or as BibTeX, RIS or CSV", icon: <QuoteIcon />, onSelect: onCite },
-              { label: "Notes as Markdown", hint: count === 1 ? "Highlights, margin notes and your summary" : "A .zip with a file for each paper", icon: <Download />, onSelect: onExportNotes },
+              { label: "Notes as Markdown", hint: count === 1 ? "Highlights and margin notes" : "A .zip with a file for each paper", icon: <Download />, onSelect: onExportNotes },
             ]}
           />
           {onShare && (

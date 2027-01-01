@@ -5,15 +5,15 @@ import { useState } from "react";
 
 import { client, type NotebookSummary } from "@/lib/api";
 import { laterComponent } from "@/lib/later";
-import { changeNotebook, notebooks } from "@/lib/notebook-store";
+import { changeNotebook, folders as folderStore, notebooks } from "@/lib/notebook-store";
 import { useOnReturn } from "@/lib/use-on-return";
 import { BLOCKED, canOpenWindows, openNotebookWindow } from "@/lib/windows";
 
 import { Copy, FolderIcon, More, NotebookIcon, Pencil, Plus, PopOut, Trash } from "./icons";
 import { Menu } from "./menu";
+import { MoveDialog } from "./move-dialog";
 
-// They come with the whole editor, which the library does without.
-const MoveDialog = laterComponent(() => import("./notebook-editor").then((code) => code.MoveDialog));
+// It comes with the whole editor, which the library does without.
 const DeleteNotebookDialog = laterComponent(() => import("./notebook-editor").then((code) => code.DeleteNotebookDialog));
 
 const DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -36,7 +36,8 @@ export function notebooksIn(all: NotebookSummary[], folderIds: Array<string | nu
 }
 
 /** What can be done with a notebook from a list: its menu, its name while that is changed, and the questions that some of it asks. */
-export function useNotebookMenu(onError: (message: string) => void) {
+export function useNotebookMenu(onError: (message: string) => void, onMove: (id: string, folderId: string | null) => void) {
+  const folders = folderStore.use() ?? [];
   const [renaming, setRenaming] = useState<string | null>(null);
   const [moving, setMoving] = useState<NotebookSummary | null>(null);
   const [removing, setRemoving] = useState<NotebookSummary | null>(null);
@@ -53,7 +54,7 @@ export function useNotebookMenu(onError: (message: string) => void) {
           ? [{ label: "Open in its own window", hint: "To write beside a paper", icon: <PopOut />, onSelect: () => void (openNotebookWindow(each.id) || onError(BLOCKED)) }, "divider" as const]
           : []),
         { label: "Rename", icon: <Pencil />, onSelect: () => setRenaming(each.id) },
-        { label: "Move to a folder", icon: <FolderIcon />, onSelect: () => setMoving(each) },
+        { label: "Move…", hint: "To a folder, or to another workspace", icon: <FolderIcon />, onSelect: () => setMoving(each) },
         {
           label: "Duplicate",
           icon: <Copy />,
@@ -93,12 +94,11 @@ export function useNotebookMenu(onError: (message: string) => void) {
     <>
       {moving && (
         <MoveDialog
-          folderId={moving.folder_id}
+          what={`“${moving.title || "Untitled notebook"}”`}
+          from={moving.folder_id}
+          folders={folders}
           onClose={() => setMoving(null)}
-          onMove={(folder_id) => {
-            client.updateNotebook(moving.id, { folder_id }).then(changeNotebook, report);
-            setMoving(null);
-          }}
+          onMove={(folderId) => onMove(moving.id, folderId)}
         />
       )}
       {removing && <DeleteNotebookDialog notebook={removing} onClose={() => setRemoving(null)} onDeleted={() => setRemoving(null)} />}
@@ -114,6 +114,7 @@ export function FolderNotebooks({
   folderName,
   searching,
   onNew,
+  onMove,
   onError,
 }: {
   list: NotebookSummary[];
@@ -123,10 +124,11 @@ export function FolderNotebooks({
   /** They are what a search found: all of them are shown. */
   searching: boolean;
   onNew: () => void;
+  onMove: (id: string, folderId: string | null) => void;
   onError: (message: string) => void;
 }) {
   const [all, setAll] = useState(false);
-  const { menu, name, dialogs } = useNotebookMenu(onError);
+  const { menu, name, dialogs } = useNotebookMenu(onError, onMove);
   useOnReturn(() => void notebooks.refresh().catch(() => undefined));
 
   return (

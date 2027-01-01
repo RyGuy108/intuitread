@@ -37,7 +37,7 @@ describe("the section over the papers", () => {
   const onNew = vi.fn();
   const show = (list: NotebookSummary[], searching = false) =>
     act(async () =>
-      root.render(createElement(FolderNotebooks, { list, folderId: "main", folderName: (id) => (id === "inner" ? "Islam" : "Unfiled"), searching, onNew, onError: () => {} })),
+      root.render(createElement(FolderNotebooks, { list, folderId: "main", folderName: (id) => (id === "inner" ? "Islam" : "Unfiled"), searching, onNew, onMove: () => undefined, onError: () => {} })),
     );
   const button = (name: string) => [...page.querySelectorAll("button")].find((each) => each.textContent?.trim() === name);
   const click = (element?: Element) => act(async () => void element!.dispatchEvent(new MouseEvent("click", { bubbles: true })));

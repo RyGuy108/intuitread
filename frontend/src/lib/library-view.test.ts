@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import type { Folder } from "./api";
+import type { Folder, Team } from "./api";
 import { holds, homeOf, lastWorkspace, leftLibraryAt, libraryAddress, viewFromParams, viewToQuery, workspaceOf, type View } from "./library-view";
 
 const folder = (id: string, parent_id: string | null = null) => ({ id, name: id, parent_id }) as Folder;
@@ -26,6 +26,14 @@ it("still opens the addresses from before there were workspaces", () => {
   expect(viewFromParams(new URLSearchParams("view=notebooks"))).toEqual({ kind: "home", tab: "notebooks" });
   expect(viewFromParams(new URLSearchParams("view=reviews"))).toEqual({ kind: "home", tab: "reviews" });
   expect(viewFromParams(new URLSearchParams("folder=llm"))).toEqual({ kind: "folder", id: "llm" });
+});
+
+it("shows what a team shares in one's own workspace for that team", () => {
+  const folders = [...FOLDERS, { ...folder("lab"), team_id: "t" }];
+  const teams = [{ id: "t", folders: [{ id: "attention" }] }] as Team[];
+  expect(workspaceOf(folders, { kind: "teamFolder", id: "attention" }, teams)).toBe("lab");
+  expect(workspaceOf(folders, { kind: "teamFolder", id: "attention" })).toBeUndefined();
+  expect(workspaceOf(folders, { kind: "teamFolder", id: "deleted" }, teams)).toBeUndefined();
 });
 
 it("knows the workspace of a folder, and what belongs to it", () => {

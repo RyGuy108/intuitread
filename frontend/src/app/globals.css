@@ -549,6 +549,7 @@ textarea {
 }
 /* The open workspace, over everything that is in it */
 .workspaceSwitcher {
+  position: relative;
   margin: 0 0 12px;
 }
 .workspaceSwitcher .menuRoot {
@@ -599,10 +600,64 @@ textarea {
   font-size: 13px;
   font-weight: 550;
 }
+/* As wide as the button: the sidebar cuts off what is wider. Long names take two lines. */
 .workspaceSwitcher .menuList {
-  width: max-content;
-  min-width: 100%;
-  max-width: 320px;
+  width: 100%;
+  min-width: 0;
+}
+.workspaceSwitcher .menuItem {
+  white-space: normal;
+}
+.workspaceSwitcher .menuText > span:first-child {
+  display: -webkit-box;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+/* The other workspaces, while something is carried over the open one */
+.workspaceDrops {
+  position: absolute;
+  inset: 100% 0 auto;
+  z-index: 40;
+  max-height: 60vh;
+  margin: 0;
+  padding: 6px;
+  overflow: auto;
+  list-style: none;
+  background: var(--bg-elevated);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-float);
+}
+.workspaceDrops li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: var(--radius);
+  font-size: 13px;
+}
+.workspaceDrops li > * {
+  pointer-events: none;
+}
+.workspaceDrops svg {
+  flex: none;
+  color: var(--fg-muted);
+}
+.workspaceDrops span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspaceDrops li.menuHeading {
+  min-height: 0;
+  padding: 2px 8px 4px;
+  font-size: 11px;
+}
+.workspaceDrops li.dropTarget {
+  background: var(--accent-tint);
+  outline: 1px solid var(--accent);
 }
 .sidebarHint.unfiledHint {
   margin-top: 18px;
@@ -722,27 +777,6 @@ textarea {
 .recentName.ofNotebook a {
   color: var(--heading);
   font-weight: 550;
-}
-.mySummary {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 2px;
-  font-size: 12px;
-}
-.mySummary svg {
-  width: 12px;
-  height: 12px;
-}
-.mySummary[aria-expanded="true"] svg:last-child {
-  transform: rotate(180deg);
-}
-.summaryStart {
-  max-width: 64ch;
-  margin-top: 6px;
-  padding-left: 12px;
-  border-left: 2px solid var(--line-strong);
-  font-size: 13px;
 }
 .paperTable .typeCol,
 .paperTable .usedCol {
@@ -956,6 +990,9 @@ textarea {
   width: 320px;
   max-width: 100%;
   padding-left: 31px;
+}
+.detailsDialog .searchField input {
+  width: 100%;
 }
 
 .paperTable {
@@ -3137,6 +3174,7 @@ a.button {
   top: calc(100% + 4px);
   z-index: 40;
   min-width: 200px;
+  max-width: min(360px, calc(100vw - 16px));
   padding: 4px;
   background: var(--bg-elevated);
   border: 1px solid var(--line);
@@ -3173,9 +3211,29 @@ a.button {
   white-space: nowrap;
   cursor: pointer;
 }
-.menuItem svg {
+.menuItem > svg {
+  flex: none;
   margin-top: 2px;
   color: var(--fg-muted);
+}
+/* As high as the first line of the label, which it is in the middle of */
+.menuIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 1lh;
+  color: var(--fg-muted);
+}
+.menuItem.danger .menuIcon {
+  color: inherit;
+}
+.menuHeading {
+  padding: 6px 8px 2px;
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-weight: 600;
 }
 .menuItem:hover:not(:disabled),
 .menuItem:focus-visible {
@@ -3191,13 +3249,20 @@ a.button {
 }
 .menuText {
   display: flex;
+  flex: 1;
   flex-direction: column;
+  min-width: 0;
+}
+.menuText > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .menuHint {
   color: var(--fg-muted);
   font-size: 12px;
 }
 .menuCheck {
+  flex: none;
   width: 12px;
   color: var(--accent-text);
   font-weight: 600;
@@ -7602,14 +7667,233 @@ section > .keyList .signInWay:last-child {
 
 /* Teams --------------------------------------------------------------------- */
 
-.teamList {
-  margin-bottom: 6px;
-}
-.teamFolderRow {
-  padding-left: 14px;
-}
 .folderRow.teamFolderRow > button {
   padding-right: 8px;
+}
+/* What the team shares, over what one has in its workspace alone */
+.teamShared {
+  padding: 18px 0 4px;
+}
+.teamShared header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 0 24px 4px;
+}
+.teamShared h2 {
+  flex: 1;
+  margin: 0;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+.teamShared > p {
+  margin: 0;
+  padding: 0 24px 12px;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+.teamShared .folderTiles {
+  padding-bottom: 8px;
+}
+@media (max-width: 820px) {
+  .teamShared header,
+  .teamShared > p {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+}
+
+/* Picking papers of one's own to share */
+.pickPapers {
+  max-height: min(380px, 50vh);
+  margin: 10px -8px 14px;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.pickPapers label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.pickPapers label:hover {
+  background: var(--bg-hover);
+}
+.pickPapers input {
+  flex: none;
+  margin: 2px 0 0;
+}
+.pickPapers small {
+  display: block;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.pickDialog .searchField {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+
+/* Where something moves to */
+.detailsDialog.moveDialog {
+  display: flex;
+  flex-direction: column;
+  width: min(480px, 100%);
+  overflow: hidden;
+}
+.moveDialog .equationHead h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.moveDialog .searchField {
+  flex: none;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+.moveChoices {
+  min-height: 0;
+  margin: 0 -10px;
+  overflow: auto;
+}
+.moveChoices section {
+  padding: 14px 10px 4px;
+}
+.moveChoices section + section {
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.moveChoices h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.moveChoices section > p {
+  margin: 0 0 6px;
+  color: var(--fg-muted);
+}
+.moveChoices > .hint {
+  padding: 14px 10px 0;
+}
+.moveTo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+.moveTo > svg {
+  flex: none;
+  color: var(--fg-muted);
+}
+.moveTo > span {
+  flex: 1;
+  min-width: 0;
+}
+.moveTo > span > span,
+.moveTo small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.moveTo small,
+.moveTo em {
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-style: normal;
+}
+.moveTo:hover:not(:disabled),
+.moveTo:focus-visible {
+  background: var(--bg-hover);
+}
+.moveTo:disabled {
+  cursor: default;
+}
+.moveWorkspace > div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.moveNew {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 8px;
+}
+.moveNew input {
+  flex: 1;
+  min-width: 0;
+}
+.moveNew .error {
+  flex-basis: 100%;
+  margin: 0;
+}
+/* Says where something went, over the list it may have left */
+.duplicateNote.moveNote {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 35;
+  flex-wrap: nowrap;
+  max-width: min(520px, calc(100vw - 48px));
+  margin: 0;
+  background: var(--bg-elevated);
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-float);
+}
+.duplicateNote.moveNote > span {
+  flex: 0 1 auto;
+  overflow-wrap: anywhere;
+}
+.moveNote .button {
+  flex: none;
+}
+/* The folder of something in a list, which moves it */
+.folderButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin: -3px -7px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.folderButton:hover,
+.folderButton:focus-visible {
+  border-color: var(--line-strong);
+  background: var(--bg);
+}
+.folderButton > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.paperTable .folderButton {
+  max-width: none;
+}
+.paperTable .folderButton > span {
+  overflow-wrap: break-word;
+  white-space: normal;
 }
 .teamDialog {
   width: min(560px, 100%);

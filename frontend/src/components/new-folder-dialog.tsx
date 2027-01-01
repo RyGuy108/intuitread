@@ -5,14 +5,12 @@ import { useState } from "react";
 import type { Folder } from "@/lib/api";
 
 import { Dialog } from "./dialog";
-import { paperCount } from "./paper-selection";
 
 /** Name a new folder and pick where it goes. Stays open, with the reason, if it can't be made. */
 export function NewFolderDialog({
   options,
   initialParent,
   workspace = false,
-  moving,
   loose = false,
   onCreate,
   onClose,
@@ -23,8 +21,6 @@ export function NewFolderDialog({
   initialParent: string | null;
   /** A workspace is asked for: it is in no other folder. */
   workspace?: boolean;
-  /** How many papers go into the folder once it is made. */
-  moving: number;
   /** Everything that is in no workspace goes into it. */
   loose?: boolean;
   onCreate: (name: string, parentId: string | null) => Promise<void>;
@@ -53,11 +49,9 @@ export function NewFolderDialog({
       <p className="folderAbout">
         {loose
           ? "Everything in Unfiled moves into it: papers, notebooks, websites and literature reviews."
-          : moving > 0
-          ? `The ${moving === 1 ? "selected paper moves" : `${paperCount(moving)} you selected move`} into it as soon as it is made.`
           : workspace
             ? "A workspace is for one project. Its folders, papers, notebooks, literature reviews and open tabs stay together, apart from those of the others."
-            : "Folders sort what is in a workspace. To file a paper, select it and choose Move to, or drag its title onto a folder. Papers you add while a folder is open go into it."}
+            : "Folders sort what is in a workspace. To file a paper, select it and choose Move, or drag its title onto a folder. Papers you add while a folder is open go into it."}
       </p>
       <form
         className="detailsForm"
@@ -92,7 +86,7 @@ export function NewFolderDialog({
             Cancel
           </button>
           <button type="submit" className="button primary" disabled={saving || !name.trim()}>
-            {moving > 0 || loose ? "Create and move" : workspace ? "Create workspace" : "Create folder"}
+            {loose ? "Create and move" : workspace ? "Create workspace" : "Create folder"}
           </button>
         </div>
       </form>

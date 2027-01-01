@@ -32,6 +32,8 @@ export const LINK_DRAG = "text/x-weblink";
 /** What can be done to a saved website. */
 export interface LinkActions {
   edit: (link: WebLink) => void;
+  /** Ask where it goes, and move it there. */
+  move: (link: WebLink) => void;
   read: (link: WebLink) => void;
   remove: (link: WebLink) => void;
   /** Adds the paper to the website's folder and resolves to its ID. */
@@ -115,7 +117,8 @@ function WebsiteMenu({ link, actions }: Pick<WebsiteProps, "link" | "actions">) 
       button={<More />}
       align="end"
       items={[
-        { label: "Edit or move…", hint: "Title, note and folder", onSelect: () => actions.edit(link) },
+        { label: "Edit…", hint: "Title and note", onSelect: () => actions.edit(link) },
+        { label: "Move…", hint: "To a folder, or to another workspace", onSelect: () => actions.move(link) },
         { label: "Read the page again", hint: "Updates the papers it links to", onSelect: () => actions.read(link) },
         "divider",
         { label: "Delete website", danger: true, onSelect: () => setDeleting(true) },

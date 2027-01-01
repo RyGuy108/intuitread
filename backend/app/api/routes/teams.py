@@ -367,6 +367,7 @@ async def create_team(payload: TeamIn, session: SessionDep, accounts: AccountsDe
     await session.flush()
     me = TeamMember(team_id=team.id, user_id=viewer_id(), role=teams.OWNER, uses_ai=True)
     session.add(me)
+    await teams.add_workspace(session, team, me.user_id)
     await session.commit()
     return await _team_out(session, team, me)
 
@@ -376,6 +377,7 @@ async def rename_team(team_id: str, payload: TeamIn, session: SessionDep) -> Tea
     me = await member_of(session, team_id, owner=True)
     team = await session.get_one(Team, team_id)
     team.name = payload.name
+    await teams.rename_workspaces(session, team)
     await session.commit()
     return await _team_out(session, team, me)
 
@@ -386,6 +388,7 @@ async def delete_team(team_id: str, session: SessionDep, storage: StorageDep) ->
     await member_of(session, team_id, owner=True)
     papers = await teams.team_papers_of(session, team_id)
     await teams.delete_team_papers(session, storage, papers)
+    await teams.end_workspaces(session, team_id)
     await session.flush()
     await session.delete(await session.get_one(Team, team_id))
     await session.commit()

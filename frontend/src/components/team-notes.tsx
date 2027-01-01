@@ -185,7 +185,7 @@ export function TeamNotes({
           <h2>Nothing shared yet</h2>
           <p>
             {onJump
-              ? "Your notes are private. To show one to the team, press the people button on a highlight or margin note in Notes, on My summary, or under an answer in Ask."
+              ? "Your notes are private. To show one to the team, press the people button on a highlight or margin note in Notes, or under an answer in Ask."
               : "Notes appear here when someone in the team shares one."}
           </p>
         </div>

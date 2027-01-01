@@ -40,7 +40,7 @@ import { tourSeen } from "@/lib/tour";
 import { useOnReturn } from "@/lib/use-on-return";
 import { leftPlace, scrollWhenReady, takeLibraryScroll } from "@/lib/workspace";
 import { BLOCKED, openPaperWindow } from "@/lib/windows";
-import { matchesWebLink } from "@/lib/web-links";
+import { linkTitle, matchesWebLink } from "@/lib/web-links";
 import {
   ArrowRight,
   BookIcon,
@@ -64,8 +64,8 @@ import {
   QuoteIcon,
   Search,
   SettingsIcon,
-  Stack,
   SyncIcon,
+  Trash,
   Tray,
   Upload,
   NotebookIcon,
@@ -88,17 +88,17 @@ import type { ReferencesOf } from "./references-dialog";
 import { FolderTopicDialog } from "./research-topic";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
+import { MoveDialog, PlaceIcon } from "./move-dialog";
 import { NewFolderDialog } from "./new-folder-dialog";
 import type { TeamPopup } from "./team-dialogs";
-import { TeamFolderView, TeamList } from "./team-folder";
-import { PAPER_DRAG, PaperCard, PaperRow, startPaperDrag, useDrop, type Drops, type RowActions } from "./paper-list";
+import { TeamFolders, TeamFolderView, TeamShared } from "./team-folder";
+import { FOLDER_DRAG, PAPER_DRAG, PaperCard, PaperRow, startPaperDrag, useDrop, type Drops, type RowActions } from "./paper-list";
 import { paperCount, SelectAll, SelectionBar, usePaperSelection } from "./paper-selection";
 import { exportNotes } from "@/lib/export-notes";
 import { AskButton, ListChat, WithListChat } from "./list-chat";
 import { PastChanges } from "./past-changes";
 import { RecentList } from "./recent-list";
-import { LIBRARY_TOUR, Tour } from "./tour";
-import { WhySavedForm } from "./why-saved";
+import { libraryTour, Tour } from "./tour";
 import { DeleteFolderDialog, PlaceTabs, QuestionBar, SearchField, WorkspaceSwitcher } from "./workspaces";
 import { LINK_DRAG, WebLinkDialog, WebsiteCard, WebsiteRow, type LinkActions, type WebLinkDraft } from "./web-links";
 
@@ -218,8 +218,11 @@ export function Library() {
   const [statusFilter, setStatusFilter] = useState<ReadingStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
-  // The new-folder popup: where the folder starts out, and the papers to move into it.
-  const [creatingFolder, setCreatingFolder] = useState<{ parent: string | null; paperIds: string[]; loose?: boolean } | null>(null);
+  // The new-folder popup: where the folder starts out.
+  const [creatingFolder, setCreatingFolder] = useState<{ parent: string | null; loose?: boolean } | null>(null);
+  // What is to be moved, while it is asked where to, and then where it went.
+  const [moving, setMoving] = useState<Moving | null>(null);
+  const [moved, setMoved] = useState<Moved | null>(null);
   /** The folder whose name is being changed. */
   const [renamed, setRenaming] = useState<string | null>(null);
   const renaming = view.kind === "folder" && renamed === view.id;
@@ -231,8 +234,6 @@ export function Library() {
   const [duplicates, setDuplicates] = useState<Array<{ paper: PaperSummary; addAnyway: () => Promise<unknown> }>>([]);
   // A paper that was just put in another folder too, or was there already.
   const [copied, setCopied] = useState<{ paper: PaperSummary; there: boolean } | null>(null);
-  // Papers just added, to ask why while the reader still knows.
-  const [justAdded, setJustAdded] = useState<PaperSummary[]>([]);
   // An earlier literature search, opened to change and run again.
   const [reviewDraft, setReviewDraft] = useState<ReviewRequest | null>(null);
   // An earlier draft, opened to change and check again.
@@ -282,7 +283,6 @@ export function Library() {
       setQuery("");
       setReach(null);
       setDrawer(null);
-      setJustAdded([]);
       const address = viewToQuery(next);
       router.push(address ? `/?${address}` : "/", { scroll: false });
     },
@@ -298,13 +298,13 @@ export function Library() {
     const id = researchOf(folders, folderId ?? null);
     go(id ? { kind: "folder", id, tab: "reviews" } : { kind: "unfiled", tab: "reviews" });
   };
-  const shareWithTeam = (paperIds: string[], name?: string) => openTeamPopup({ kind: "share", paperIds, name });
   /** The same workspace or folder, at another tab. */
   const goTab = (tab: LibraryTab) => {
     setReviewDraft(null);
     if (place) go({ ...place, tab });
   };
   const canShare = !!(account?.user || account?.available);
+  const tourSteps = useMemo(() => libraryTour(canShare), [canShare]);
   const openTeam = view.kind === "teamFolder" ? teams.find((t) => t.folders.some((f) => f.id === view.id)) : undefined;
   const openTeamFolder = view.kind === "teamFolder" ? openTeam?.folders.find((f) => f.id === view.id) : undefined;
 
@@ -338,7 +338,15 @@ export function Library() {
   );
 
   // Teams are apart from the library: it opens all the same when they can't be read.
-  const loadTeams = useCallback(() => client.teams().then(setTeams, () => undefined), []);
+  const [teamsRead, setTeamsRead] = useState(false);
+  const loadTeams = useCallback(
+    () =>
+      client
+        .teams()
+        .then(setTeams, () => undefined)
+        .finally(() => setTeamsRead(true)),
+    [],
+  );
 
   const load = useCallback(async () => {
     void loadTeams();
@@ -428,7 +436,7 @@ export function Library() {
 
   // The tour points at a tool in the sidebar, which may be closed.
   const showForTour = useCallback(
-    (target: string | undefined) => setDrawer(target && target !== "add-paper" ? "tour" : null),
+    (target: string | undefined) => setDrawer(target && !["add-paper", "list", "tabs"].includes(target) ? "tour" : null),
     [],
   );
 
@@ -475,10 +483,14 @@ export function Library() {
   const inside = useInsideSearch(query, scope);
   const insideCount = inside.results?.total_papers ?? 0;
   // What is no part of a workspace, such as a team's folder, leaves the one open that was.
-  const viewed = useMemo(() => workspaceOf(folders, view), [folders, view]);
+  const viewed = useMemo(() => workspaceOf(folders, view, teams), [folders, view, teams]);
   const workspace = viewed === undefined ? (workspaceOf(folders, home) ?? null) : viewed;
   /** The open workspace, or what is in none. */
   const hub = useMemo((): Place => (workspace ? { kind: "folder", id: workspace } : { kind: "unfiled" }), [workspace]);
+  /** The team that the open workspace is for. */
+  const teamId = folders.find(({ id }) => id === workspace)?.team_id ?? undefined;
+  const workspaceTeam = teams.find(({ id }) => id === teamId);
+  const shareWithTeam = (paperIds: string[], name?: string, folderId?: string) => openTeamPopup({ kind: "share", paperIds, name, folderId, teamId });
   const isHub = (view.kind === "folder" && view.id === workspace) || view.kind === "unfiled";
   const address = useMemo(() => {
     const params = new URLSearchParams(viewToQuery(view));
@@ -602,34 +614,88 @@ export function Library() {
     }
   }
 
-  const movePapers = (ids: string[], folderId: string | null) =>
-    runForEach(ids, `Moving ${paperCount(ids.length)}…`, "moved", (id) =>
-      client.updatePaper(id, folderId ? { folder_id: folderId } : { move_to_root: true }),
-    );
+  /** Put some things elsewhere, say where that is, and offer to put them back. */
+  async function moveThings({ what, things }: Pick<Moving, "what" | "things">, to: string | null) {
+    const going = things.filter(({ from }) => from !== to);
+    if (!going.length) return;
+    setBusy(`Moving ${what}…`);
+    setError(null);
+    setMoved(null);
+    const failed: string[] = [];
+    const went: Thing[] = [];
+    for (const thing of going) {
+      try {
+        await thing.put(to);
+        went.push(thing);
+      } catch (caught) {
+        failed.push((caught as Error).message);
+      }
+    }
+    await load();
+    void refreshPaperTitles();
+    setBusy(null);
+    if (failed.length) setError(going.length === 1 ? failed[0] : `${failed.length} of ${going.length} couldn’t be moved: ${failed[0]}`);
+    if (went.length) setMoved({ what: failed.length ? `${went.length} of ${what}` : what, to, folder: went.some((thing) => thing.folder), things: went });
+  }
+  const putBack = async ({ things }: Moved) => {
+    setMoved(null);
+    await run("Moving back…", async () => {
+      for (const { from, put } of things) await put(from);
+    });
+  };
+
+  const papersToMove = (ids: string[]): Moving => {
+    const list = papers.filter(({ id }) => ids.includes(id));
+    return {
+      what: list.length === 1 ? `“${list[0].title}”` : paperCount(list.length),
+      things: list.map(({ id, folder_id }) => ({ from: folder_id, put: (to) => client.updatePaper(id, to ? { folder_id: to } : { move_to_root: true }) })),
+    };
+  };
+  const linkToMove = (link: WebLink): Moving => ({
+    what: `“${linkTitle(link)}”`,
+    things: [{ from: link.folder_id, put: (to) => client.updateWebLink(link.id, to ? { folder_id: to } : { move_to_root: true }) }],
+  });
+  const notebookToMove = ({ id, title, folder_id }: NotebookSummary): Moving => ({
+    what: `“${title || "Untitled notebook"}”`,
+    things: [{ from: folder_id, put: async (to) => changeNotebook(await client.updateNotebook(id, { folder_id: to })) }],
+  });
+  const folderToMove = ({ id, name, parent_id }: Folder): Moving => ({
+    what: `“${name}”`,
+    kind: { folder: id },
+    things: [{ from: parent_id, folder: true, put: (to) => client.moveFolder(id, to) }],
+  });
+  /** Moves the one that an ID names, if it is still there. */
+  const moveOne = <T,>(one: T | undefined, toMove: (one: T) => Moving, to: string | null) => {
+    if (one) void moveThings(toMove(one), to);
+  };
 
   const newNotebook = (folderId: string | null, back = "") =>
     void run("Starting a notebook…", async () => router.push(`/notebooks/${(await startNotebook("", folderId)).id}${back}`));
-  const moveNotebook = (id: string, folderId: string | null) =>
-    void run("Moving…", async () => changeNotebook(await client.updateNotebook(id, { folder_id: folderId })));
+  const moveNotebook = (id: string, folderId: string | null) => moveOne(writing?.find((each) => each.id === id), notebookToMove, folderId);
 
   /** What can be dropped on a folder, or on Unfiled. */
   const filedIn = (folderId: string | null): Drops => ({
-    [PAPER_DRAG]: (ids) => void movePapers(ids, folderId),
+    [PAPER_DRAG]: (ids) => void moveThings(papersToMove(ids), folderId),
     [NOTEBOOK_DRAG]: ([id]) => moveNotebook(id, folderId),
-    [LINK_DRAG]: ([id]) => void run("Moving…", () => client.updateWebLink(id, folderId ? { folder_id: folderId } : { move_to_root: true })),
+    [LINK_DRAG]: ([id]) => moveOne(links.find((each) => each.id === id), linkToMove, folderId),
+    // A folder in no workspace would be one itself, which is only done from its menu.
+    ...(folderId && {
+      [FOLDER_DRAG]: ([id]: string[]) => {
+        if (!folderPath(folders, folderId).some((folder) => folder.id === id)) moveOne(folders.find((each) => each.id === id), folderToMove, folderId);
+      },
+    }),
   });
 
   /** Without a folder that it goes in, it is a workspace. */
-  const newFolder = (parent: string | null, paperIds: string[] = []) => setCreatingFolder({ parent, paperIds });
+  const newFolder = (parent: string | null) => setCreatingFolder({ parent });
   const newWorkspace = (loose = false) => {
     setDrawer(null);
-    setCreatingFolder({ parent: null, paperIds: [], loose });
+    setCreatingFolder({ parent: null, loose });
   };
 
   /** Throws if the folder can't be made, so the popup can say why. */
   async function createFolder(name: string, parent: string | null) {
     const folder = await client.createFolder(name, parent);
-    const ids = creatingFolder?.paperIds ?? [];
     if (creatingFolder?.loose) {
       const reviews = await client.reviews();
       const loose = (each: { folder_id: string | null }) => !each.folder_id;
@@ -638,10 +704,9 @@ export function Library() {
         ...links.filter(loose).map(({ id }) => client.updateWebLink(id, { folder_id: folder.id })),
         ...reviews.filter(loose).map(({ id }) => client.moveReview(id, folder.id)),
       ]);
-      await movePapers(papers.filter(loose).map(({ id }) => id), folder.id);
-    } else if (ids.length) await movePapers(ids, folder.id);
-    else await load();
-    if (!parent && !ids.length) go({ kind: "folder", id: folder.id, tab: "recent" });
+      await runForEach(papers.filter(loose).map(({ id }) => id), "Moving…", "moved", (id) => client.updatePaper(id, { folder_id: folder.id }));
+    } else await load();
+    if (!parent) go({ kind: "folder", id: folder.id, tab: "recent" });
   }
 
   /** Throws if it can't be saved, so the popup can say why. */
@@ -668,6 +733,7 @@ export function Library() {
 
   const linkActions: LinkActions = {
     edit: (l) => setLinkDraft({ id: l.id, url: l.url, title: l.title ?? "", note: l.note, folderId: l.folder_id }),
+    move: (l) => setMoving(linkToMove(l)),
     read: (l) => void readLink(l.id),
     remove: (l) => void run("Deleting…", () => client.deleteWebLink(l.id)),
     addPaper: async (l, paper) => {
@@ -687,7 +753,6 @@ export function Library() {
       setError("Only PDF files can be added.");
       return;
     }
-    setJustAdded([]);
     await run(`Adding ${pdfs.length === 1 ? pdfs[0].name : `${pdfs.length} PDFs`}…`, async () => {
       const known: typeof duplicates = [];
       const failed: string[] = [];
@@ -697,7 +762,6 @@ export function Library() {
           fetchPdfAhead(added.id);
           if (added.details_pending) awaitDetails(added.id);
           if (added.already_in_library) known.push({ paper: added, addAnyway: () => client.upload(file, targetFolder, { allow_duplicate: true }) });
-          else setJustAdded((all) => [...all, added]);
         } catch (caught) {
           // One file that can't be read must not keep the others out.
           failed.push(`${file.name}: ${(caught as Error).message}`);
@@ -716,14 +780,15 @@ export function Library() {
     rowActions.current = {
       toggle: selection.toggle,
       drag: (event, id) => startPaperDrag(event, selection.ids.has(id) ? [...selection.ids] : [id], papers),
-      move: (id, folderId) =>
-        void run("Moving…", () => client.updatePaper(id, folderId ? { folder_id: folderId } : { move_to_root: true })),
-      moveToNew: (id) => newFolder(workspace, [id]),
-      copy: (id, folderId) =>
-        void run("Adding…", async () => {
-          const { already_in_library: there, ...paper } = await client.copyPaper(id, folderId);
+      move: (id) => setMoving(papersToMove([id])),
+      copy: (id) => {
+        const copy = async (to: string | null) => {
+          if (!to) return;
+          const { already_in_library: there, ...paper } = await client.copyPaper(id, to);
           setCopied({ paper, there });
-        }),
+        };
+        setMoving({ ...papersToMove([id]), kind: "copy", things: papersToMove([id]).things.map(({ from }) => ({ from, put: copy })) });
+      },
       window: (id) => void (openPaperWindow(id) || setError(BLOCKED)),
       why: (id, note) => saveWhy([id], note),
       share: (id) => shareWithTeam([id]),
@@ -841,8 +906,12 @@ export function Library() {
             current={workspace}
             name={workspaces.find(({ id }) => id === workspace)?.name ?? unfiledName}
             hasUnfiled={hasUnfiled}
+            canTeam={canShare}
+            takesIn={filedIn}
             onOpen={(id) => go(id ? { kind: "folder", id, tab: "recent" } : { kind: "unfiled", tab: "recent" })}
             onNew={() => newWorkspace()}
+            onNewTeam={() => openTeamPopup({ kind: "new" })}
+            onPeople={(id) => openTeamPopup({ kind: "team", teamId: id })}
             onRename={() => {
               go(hub);
               setRenaming(workspace);
@@ -878,7 +947,7 @@ export function Library() {
         <div className="sectionHead">
           <h2 id="write-heading">Write</h2>
         </div>
-        <ul className="navList" aria-labelledby="write-heading">
+        <ul className="navList" aria-labelledby="write-heading" data-tour="write">
           <NavButton
             active={isHub && tab === "notebooks"}
             onClick={() => go({ ...hub, tab: "notebooks" })}
@@ -899,10 +968,19 @@ export function Library() {
           />
         </ul>
 
+        {workspaceTeam && (
+          <TeamFolders
+            team={workspaceTeam}
+            selected={view.kind === "teamFolder" ? view.id : null}
+            paperDrag={PAPER_DRAG}
+            onSelect={(id) => go({ kind: "teamFolder", id })}
+            onPopup={openTeamPopup}
+          />
+        )}
         {workspace ? (
-          <>
+          <div data-tour="folders">
             <div className="sectionHead">
-              <h2>Folders</h2>
+              <h2>{teamId ? "Your folders" : "Folders"}</h2>
               <button className="iconButton" onClick={() => newFolder(workspace)} aria-label="New folder" title="New folder">
                 <Plus />
               </button>
@@ -916,8 +994,8 @@ export function Library() {
               onNewSubfolder={newFolder}
               takesIn={filedIn}
             />
-            {!folders.some((folder) => folder.parent_id === workspace) && <p className="sidebarHint">No folders in this workspace yet. Make one to keep the papers on a topic together.</p>}
-          </>
+            {!folders.some((folder) => folder.parent_id === workspace) && <p className="sidebarHint">{teamId ? "Folders here are only yours, for what you don’t share." : "No folders in this workspace yet. Make one to keep the papers on a topic together."}</p>}
+          </div>
         ) : (
           known && (
             <p className="sidebarHint unfiledHint">
@@ -927,15 +1005,6 @@ export function Library() {
               </button>
             </p>
           )
-        )}
-        {(account?.user || account?.available) && (
-          <TeamList
-            teams={teams}
-            selected={view.kind === "teamFolder" ? view.id : null}
-            paperDrag={PAPER_DRAG}
-            onSelect={(id) => go({ kind: "teamFolder", id })}
-            onPopup={openTeamPopup}
-          />
         )}
 
         <div className="sidebarFoot">
@@ -997,7 +1066,7 @@ export function Library() {
         ) : (
           <section className="libraryMain">
             <p className="emptyState small" role="status">
-              {loaded ? "This team folder is not there, or you are no longer in its team." : "Loading the folder…"}
+              {loaded && teamsRead ? "This team folder is not there, or you are no longer in its team." : "Loading the folder…"}
             </p>
           </section>
         ))}
@@ -1027,7 +1096,7 @@ export function Library() {
             }}
             onDeleted={toReviews}
             onLibraryChanged={reload}
-            onShare={canShare ? () => openTeamPopup({ kind: "shareReview", id: view.id }) : undefined}
+            onShare={canShare ? () => openTeamPopup({ kind: "shareReview", id: view.id, teamId }) : undefined}
           />
         </section>
       )}
@@ -1144,7 +1213,9 @@ export function Library() {
                 buttonClassName="iconButton"
                 button={<More />}
                 items={[
-                  { label: "Rename", icon: <Pencil />, onSelect: () => setRenaming(view.id) },
+                  ...(folderView?.team_id
+                    ? [{ label: "People and settings…", hint: "Its name, and who is in the team", icon: <PeopleIcon />, onSelect: () => openTeamPopup({ kind: "team", teamId: folderView.team_id! }) }]
+                    : [{ label: "Rename", icon: <Pencil />, onSelect: () => setRenaming(view.id) }]),
                   {
                     label: "Research question…",
                     hint: "What you want to find out with its papers",
@@ -1152,6 +1223,9 @@ export function Library() {
                     onSelect: () => setTopicOpen(true),
                   },
                   { label: "New folder inside", icon: <Plus />, onSelect: () => newFolder(view.id) },
+                  ...(folderView && !isWorkspace
+                    ? [{ label: "Move…", hint: "Into another folder, or to another workspace", icon: <FolderIcon />, onSelect: () => setMoving(folderToMove(folderView)) }]
+                    : []),
                   ...(canShare
                     ? [
                         {
@@ -1163,13 +1237,18 @@ export function Library() {
                         },
                       ]
                     : []),
-                  "divider",
-                  {
-                    label: isWorkspace ? "Delete workspace…" : "Delete folder…",
-                    hint: isWorkspace ? "What is in it moves to Unfiled" : "What is in it moves up a level",
-                    danger: true,
-                    onSelect: () => setDeletingFolder(folderView ?? null),
-                  },
+                  ...(folderView?.team_id
+                    ? []
+                    : [
+                        "divider" as const,
+                        {
+                          label: isWorkspace ? "Delete workspace…" : "Delete folder…",
+                          hint: isWorkspace ? "What is in it moves to Unfiled" : "What is in it moves up a level",
+                          icon: <Trash />,
+                          danger: true,
+                          onSelect: () => setDeletingFolder(folderView ?? null),
+                        },
+                      ]),
                 ]}
               />
             )}
@@ -1299,7 +1378,6 @@ export function Library() {
                       ? [{ paper: added, addAnyway: () => client.importLink(wanted, targetFolder, { allow_duplicate: true }) }]
                       : [],
                   );
-                  setJustAdded(added.already_in_library ? [] : [added]);
                   setLink("");
                   setAdding(null);
                 });
@@ -1355,29 +1433,6 @@ export function Library() {
                 go({ kind: "folder", id: folderId });
               }}
             />
-          )}
-
-          {justAdded.length > 0 && !busy && !adding && (
-            <section className="duplicateNote" aria-label="Why you saved it">
-              <span role="status">
-                Added{" "}
-                <strong>
-                  {justAdded.length === 1 ? (
-                    <MathText text={papers.find((p) => p.id === justAdded[0].id)?.title ?? justAdded[0].title} />
-                  ) : (
-                    paperCount(justAdded.length)
-                  )}
-                </strong>
-                . Why did you save {justAdded.length === 1 ? "it" : "them"}?
-              </span>
-              <WhySavedForm
-                key={justAdded[0].id}
-                label={`Why you saved ${justAdded.length === 1 ? "it" : "them"}`}
-                cancelLabel="Skip"
-                onSave={(note) => saveWhy(justAdded.map((p) => p.id), note)}
-                onClose={() => setJustAdded([])}
-              />
-            </section>
           )}
 
           {copied && (
@@ -1449,6 +1504,10 @@ export function Library() {
             </p>
           )}
 
+          {tab === "recent" && isHub && workspaceTeam && (
+            <TeamShared team={workspaceTeam} paperDrag={PAPER_DRAG} onSelect={(id) => go({ kind: "teamFolder", id })} onPopup={openTeamPopup} />
+          )}
+
           {tab === "recent" &&
             (!loaded ? (
               <p className="emptyState small" role="status">
@@ -1458,7 +1517,7 @@ export function Library() {
               <>
                 {resumeCard}
                 {recent.length > 0 ? (
-                  <RecentList items={recent} back={`?${new URLSearchParams({ back: address })}`} folderName={folderName} options={options} canShare={canShare} actions={rowActions} onError={setError} />
+                  <RecentList items={recent} back={`?${new URLSearchParams({ back: address })}`} folderName={folderName} canShare={canShare} actions={rowActions} onMove={moveNotebook} onError={setError} />
                 ) : (
                   <div className="emptyState">
                     <h2>{folderGone ? "This workspace is no longer there" : "Nothing here yet"}</h2>
@@ -1470,7 +1529,7 @@ export function Library() {
             ))}
 
           {tab === "notebooks" && (
-            <NotebooksHome folders={folders} place={place} query={query} loaded={loaded} onError={setError} onNew={(folderId) => newNotebook(folderId, `?${new URLSearchParams({ back: address })}`)} onFolder={(id) => go({ kind: "folder", id, tab: "notebooks" })} takesIn={filedIn} />
+            <NotebooksHome folders={folders} place={place} query={query} loaded={loaded} onError={setError} onNew={(folderId) => newNotebook(folderId, `?${new URLSearchParams({ back: address })}`)} onFolder={(id) => go({ kind: "folder", id, tab: "notebooks" })} onMove={moveNotebook} takesIn={filedIn} />
           )}
 
           {tab === "reviews" && (
@@ -1584,7 +1643,7 @@ export function Library() {
               <span>Search in</span>
               {[...around].reverse().map((folder) => (
                 <button key={folder.id} type="button" aria-pressed={folder.id === (wider ?? targetFolder)} onClick={() => searchIn(folder.id)}>
-                  {folder.parent_id ? <FolderIcon /> : <Stack />} {folder.name}
+                  <PlaceIcon folder={folder} /> {folder.name}
                 </button>
               ))}
               {view.kind === "unfiled" && (
@@ -1625,6 +1684,7 @@ export function Library() {
               folderName={folderName}
               searching={!!query.trim()}
               onNew={() => newNotebook(targetFolder)}
+              onMove={moveNotebook}
               onError={setError}
             />
           )}
@@ -1651,7 +1711,6 @@ export function Library() {
               onFolder={(id) => go(id ? { kind: "folder", id } : { kind: "unfiled" })}
               takesIn={filedIn}
               folderName={folderName}
-              options={options}
               canShare={canShare}
               actions={rowActions}
               linkActions={linkActions}
@@ -1696,7 +1755,6 @@ export function Library() {
                     paper={item.paper}
                     selected={selection.ids.has(item.id)}
                     folderName={folderName(item.paper.folder_id)}
-                    options={options}
                     canShare={canShare}
                     actions={rowActions}
                   />
@@ -1704,7 +1762,7 @@ export function Library() {
               )}
             </ul>
           ) : (
-            <table className="paperTable">
+            <table className="paperTable" data-tour="list">
               <thead>
                 <tr>
                   <th scope="col" className="selectCol">
@@ -1738,7 +1796,6 @@ export function Library() {
                       paper={item.paper}
                       selected={selection.ids.has(item.id)}
                       folderName={folderName(item.paper.folder_id)}
-                      options={options}
                       canShare={canShare}
                       actions={rowActions}
                     />
@@ -1753,11 +1810,8 @@ export function Library() {
           {selection.box && <div className="selectionBox" style={selection.box} aria-hidden />}
           <SelectionBar
             selection={selection}
-            options={options}
-            from={targetFolder}
             disabled={busy !== null}
-            onMove={(folderId) => void movePapers([...selection.ids], folderId)}
-            onMoveToNew={() => newFolder(workspace, [...selection.ids])}
+            onMove={() => setMoving(papersToMove([...selection.ids]))}
             onShare={canShare ? () => shareWithTeam([...selection.ids]) : undefined}
             onCite={() => setReferences({ name: paperCount(selection.ids.size), ids: [...selection.ids] })}
             onExportNotes={() => void run("Exporting notes…", () => exportNotes(papers.filter((paper) => selection.ids.has(paper.id))))}
@@ -1777,7 +1831,15 @@ export function Library() {
         </WithListChat>
       )}
       {teamPopup && (
-        <TeamPopups popup={teamPopup} teams={teams} onPopup={openTeamPopup} onChanged={loadTeams} onOpenFolder={(id, lists) => go({ kind: "teamFolder", id, lists })} />
+        <TeamPopups popup={teamPopup} teams={teams} onPopup={openTeamPopup}
+          // Each team comes with a workspace, which has its name.
+          onChanged={async () => void (await Promise.all([loadTeams(), fetchAll()]))}
+          onMade={async (team) => {
+            const made = (await client.folders()).find((folder) => folder.team_id === team.id);
+            if (made) go({ kind: "folder", id: made.id, tab: "recent" });
+          }}
+          onOpenFolder={(id, lists) => go({ kind: "teamFolder", id, lists })}
+        />
       )}
       {topicOpen && folderView && (
         <FolderTopicDialog
@@ -1810,10 +1872,33 @@ export function Library() {
           options={choicesFrom(options, creatingFolder.parent).own}
           initialParent={creatingFolder.parent}
           workspace={!creatingFolder.parent}
-          moving={creatingFolder.paperIds.length}
           loose={creatingFolder.loose}
           onCreate={createFolder}
           onClose={() => setCreatingFolder(null)}
+        />
+      )}
+      {moving && (
+        <MoveDialog
+          what={moving.what}
+          from={moving.things.every(({ from }) => from === moving.things[0].from) ? moving.things[0].from : workspace}
+          mixed={moving.things.some(({ from }) => from !== moving.things[0].from)}
+          folders={folders}
+          kind={moving.kind}
+          onMove={(to) => (moving.kind === "copy" ? void run("Adding…", () => moving.things[0].put(to)) : void moveThings(moving, to))}
+          onClose={() => setMoving(null)}
+        />
+      )}
+      {moved && (
+        <MovedNote
+          key={`${moved.what} ${moved.to}`}
+          moved={moved}
+          folders={folders}
+          onOpen={() => {
+            setMoved(null);
+            go(moved.to ? { kind: "folder", id: moved.to } : moved.folder ? hub : { kind: "unfiled" });
+          }}
+          onUndo={moved.folder && !moved.to ? undefined : () => void putBack(moved)}
+          onClose={() => setMoved(null)}
         />
       )}
       {linkDraft && (
@@ -1853,7 +1938,7 @@ export function Library() {
       {showsTour && (
         <Tour
           id="library"
-          steps={LIBRARY_TOUR}
+          steps={tourSteps}
           onStep={showForTour}
           onClose={() => {
             setDrawer(null);
@@ -1862,6 +1947,74 @@ export function Library() {
         />
       )}
     </div>
+  );
+}
+
+/** One thing that is moved: where it was, and how it is put somewhere. */
+interface Thing {
+  from: string | null;
+  folder?: boolean;
+  put: (folderId: string | null) => Promise<unknown>;
+}
+interface Moving {
+  what: string;
+  kind?: React.ComponentProps<typeof MoveDialog>["kind"];
+  things: Thing[];
+}
+interface Moved {
+  what: string;
+  to: string | null;
+  /** It is a folder, which is a workspace once it is in none. */
+  folder: boolean;
+  things: Thing[];
+}
+
+const NOTE_MS = 12_000;
+
+/** Says whether something went to a folder or to another workspace, for a while. */
+function MovedNote({ moved, folders, onOpen, onUndo, onClose }: { moved: Moved; folders: Folder[]; onOpen: () => void; onUndo?: () => void; onClose: () => void }) {
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
+  useEffect(() => {
+    const timer = setTimeout(() => close.current(), NOTE_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const path = folderPath(folders, moved.to);
+  const to = path.at(-1);
+  const left = !!to && moved.things.some(({ from }) => researchOf(folders, from) !== path[0].id);
+  return (
+    <p className="duplicateNote moveNote" role="status">
+      <span>
+        <strong>
+          <MathText text={moved.what} />
+        </strong>{" "}
+        moved to{" "}
+        {!to ? (
+          moved.folder ? "a workspace of its own" : "Unfiled"
+        ) : (
+          <>
+            the {to.parent_id ? "folder" : "workspace"} <strong>{to.name}</strong>
+            {to.parent_id && left && ` in the workspace ${path[0].name}`}
+          </>
+        )}
+        .
+      </span>
+      {(to || !moved.folder) && (
+        <button type="button" className="button small" onClick={onOpen}>
+          Open
+        </button>
+      )}
+      {onUndo && (
+        <button type="button" className="button small" onClick={onUndo}>
+          Undo
+        </button>
+      )}
+      <button type="button" className="iconButton small" aria-label="Dismiss" onClick={onClose}>
+        <Close />
+      </button>
+    </p>
   );
 }
 
@@ -1946,6 +2099,8 @@ function FolderBranch({ folder, ...tree }: FolderTreeProps & { folder: Folder })
         className={`${open ? "active" : ""} ${drop.over ? "dropTarget" : ""}`}
         aria-current={open ? "page" : undefined}
         title={open ? "Click again to leave this folder" : undefined}
+        draggable
+        onDragStart={(event) => event.dataTransfer.setData(FOLDER_DRAG, folder.id)}
         onClick={() => tree.onSelect(folder.id)}
         {...drop.handlers}
       >

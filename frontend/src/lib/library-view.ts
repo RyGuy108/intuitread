@@ -1,7 +1,7 @@
 // What the library shows, and its address. A workspace is an outermost folder and everything in it: its
 // folders, papers, websites, notebooks, literature reviews and open tabs.
 
-import type { Folder, PaperSummary } from "./api";
+import type { Folder, PaperSummary, Team } from "./api";
 import { remember } from "./drafts";
 import { folderPath, researchOf } from "./folder-path";
 
@@ -31,8 +31,15 @@ export const isPlace = (view: View): view is Place => view.kind === "unfiled" ||
 /** An outermost folder, null for what is in no folder, or undefined where there is neither. */
 export type Workspace = string | null | undefined;
 
-export const workspaceOf = (folders: Folder[], view: View): Workspace =>
-  view.kind === "unfiled" ? null : view.kind === "folder" ? (researchOf(folders, view.id) ?? undefined) : view.kind === "review" ? (researchOf(folders, view.folder ?? null) ?? undefined) : undefined;
+export function workspaceOf(folders: Folder[], view: View, teams: Team[] = []): Workspace {
+  if (view.kind === "unfiled") return null;
+  if (view.kind === "folder") return researchOf(folders, view.id) ?? undefined;
+  if (view.kind === "review") return researchOf(folders, view.folder ?? null) ?? undefined;
+  // What a team shares is shown in one's workspace for that team.
+  if (view.kind !== "teamFolder") return undefined;
+  const team = teams.find((each) => each.folders.some(({ id }) => id === view.id));
+  return team && folders.find((folder) => folder.team_id === team.id)?.id;
+}
 
 export function viewFromParams(params: URLSearchParams): View {
   const teamFolder = params.get("team-folder");

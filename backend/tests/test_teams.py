@@ -126,6 +126,37 @@ def test_each_member_reads_a_copy_of_their_own(client: TestClient, ask: Ask, lab
     assert client.get(f"{API}/papers/{lab['ada_paper']}/pdf").content == pdf.content
 
 
+def test_each_member_has_a_workspace_for_the_team(client: TestClient, ask: Ask, lab: Json) -> None:
+    [workspace] = ask("GET", "/folders")
+    assert (workspace["name"], workspace["team_id"]) == ("Lab", lab["team"])
+    here = f"/folders/{workspace['id']}"
+    ask("PATCH", here, {"name": "Mine"}, status=409)
+    ask("DELETE", here, status=409)
+    ask("PATCH", here, {"topic": "How do models reason?"})
+    # A copy opened from the team goes there, out of the way of one's own papers.
+    copy = ask("POST", f"/team-papers/{lab['paper']}/open")["paper_id"]
+    assert ask("GET", f"/papers/{copy}")["folder_id"] == workspace["id"]
+
+    sign_in(client, ADA)
+    [hers] = ask("GET", "/folders")
+    assert hers["id"] != workspace["id"] and hers["team_id"] == lab["team"]
+    ask("PATCH", f"/teams/{lab['team']}", {"name": "Group"})
+    assert ask("GET", "/folders")[0]["name"] == "Group"
+
+    # After leaving, it is a workspace like any other, with what was in it.
+    sign_in(client, BO)
+    assert ask("GET", "/folders")[0]["name"] == "Group"
+    ask("DELETE", f"/teams/{lab['team']}/members/{lab['bo']}")
+    [kept] = ask("GET", "/folders")
+    assert (kept["id"], kept["team_id"]) == (workspace["id"], None)
+    assert ask("GET", f"/papers/{copy}")["folder_id"] == workspace["id"]
+    ask("PATCH", here, {"name": "Mine"})
+    sign_in(client, ADA)
+    assert ask("GET", "/folders")[0]["team_id"] == lab["team"]
+    ask("DELETE", f"/teams/{lab['team']}")
+    assert [f["team_id"] for f in ask("GET", "/folders")] == [None]
+
+
 def test_a_pdf_is_only_passed_on_when_its_owner_says_so(
     client: TestClient, ask: Ask, lab: Json
 ) -> None:

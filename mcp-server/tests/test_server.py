@@ -218,11 +218,7 @@ async def test_highlight_must_quote_the_paper(client: Client, fake: FakeIntuitRe
 
 
 @pytest.mark.anyio
-async def test_margin_notes_stack_and_summary_appends(client: Client, fake: FakeIntuitRead) -> None:
+async def test_margin_notes_stack(client: Client, fake: FakeIntuitRead) -> None:
     await call(client, "add_margin_note", paper_id="p1", page_number=1, text="First")
     await call(client, "add_margin_note", paper_id="p1", page_number=1, text="Second")
     assert [n["y"] for n in fake.margin_notes] == [0.05, 0.17]
-
-    fake.papers[0]["summary"] = "Mine."
-    out = await call(client, "update_summary", paper_id="p1", summary="Claude's.")
-    assert out["summary"] == "Mine.\n\nClaude's."

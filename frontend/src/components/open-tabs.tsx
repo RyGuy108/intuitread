@@ -310,7 +310,7 @@ export function WorkspaceTabs({
     router.push(screenHref(first, second, address ? new URLSearchParams({ back: address }) : ""));
   };
   return (
-    <nav className="workspaceTabs" aria-label="Open in this workspace">
+    <nav className="workspaceTabs" aria-label="Open in this workspace" data-tour="tabs">
       <OpenTabsRow
         open={here}
         shown={NONE}

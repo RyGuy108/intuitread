@@ -26,7 +26,6 @@ describe("links to a passage", () => {
     expect(open(passageHref("p1", passage, "folder=f&q=self attention"))).toEqual({
       page: 4,
       quote: "We use attention & more.",
-      summary: false,
       back: "/?folder=f&q=self+attention",
       backLabel: "Back to search results",
     });
@@ -37,7 +36,7 @@ describe("links to a passage", () => {
   });
 
   it("goes to a margin note's page only", () => {
-    expect(open(passageHref("p1", { ...passage, kind: "note" }, ""))).toEqual({ page: 4, quote: null, summary: false, back: "/", backLabel: "Back to library" });
+    expect(open(passageHref("p1", { ...passage, kind: "note" }, ""))).toEqual({ page: 4, quote: null, back: "/", backLabel: "Back to library" });
   });
 
   it("goes from an answer to the sentence it cites, and back to the answer", () => {
@@ -45,7 +44,6 @@ describe("links to a passage", () => {
     expect(open(sourceHref(source, "folder=f&ask=1"))).toEqual({
       page: 2,
       quote: "A claim.",
-      summary: false,
       back: "/?folder=f&ask=1",
       backLabel: "Back to your question",
     });
@@ -97,9 +95,5 @@ describe("links to a passage", () => {
   it("never leads back outside the library", () => {
     expect(readPassageTarget("?back=//evil.example&page=x").back).toBe("/?%2F%2Fevil.example=");
     expect(readPassageTarget("?page=-1").page).toBeNull();
-  });
-
-  it("opens at the reader's own summary when asked", () => {
-    expect(readPassageTarget("?summary=1").summary).toBe(true);
   });
 });

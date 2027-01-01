@@ -7,8 +7,6 @@ export interface PassageTarget {
   page: number | null;
   /** The sentence to scroll to and flash. */
   quote: string | null;
-  /** Open at the reader's own summary, to edit it. */
-  summary: boolean;
   /** The library's address, with the search or folder the reader came from. */
   back: string;
   /** What the back button says. */
@@ -88,7 +86,6 @@ export function readPassageTarget(search: string): PassageTarget {
   return {
     page: Number.isInteger(page) && page > 0 ? page : null,
     quote: params.get("quote"),
-    summary: params.has("summary"),
     // Always a query on the library's own page, whatever the address says.
     back: back ? `/?${from}` : "/",
     backLabel: from.has("q") ? "Back to search results" : from.has("draft") ? "Back to your draft" : from.has("ask") ? "Back to your question" : (from.get("tab") ?? from.get("view")) === "notebooks" ? "Back to your notebooks" : "Back to library",

@@ -52,7 +52,10 @@ def test_folders_organize_papers_and_deleting_keeps_papers(
     listed = client.get("/api/v1/papers", params={"folder_id": chapter["id"]}).json()
     assert [p["id"] for p in listed] == [paper_id]
 
-    cycle = client.patch(f"/api/v1/folders/{thesis['id']}", json={"parent_id": chapter["id"]})
+    section = client.post(
+        "/api/v1/folders", json={"name": "Section 1", "parent_id": chapter["id"]}
+    ).json()
+    cycle = client.patch(f"/api/v1/folders/{chapter['id']}", json={"parent_id": section["id"]})
     assert cycle.status_code == 400
 
     assert client.delete(f"/api/v1/folders/{thesis['id']}").status_code == 204
@@ -60,24 +63,28 @@ def test_folders_organize_papers_and_deleting_keeps_papers(
     assert client.get(f"/api/v1/papers/{paper_id}").json()["folder_id"] is None
 
 
+def test_no_workspace_goes_inside_another(client: TestClient) -> None:
+    def folder(name: str, parent: str | None = None) -> str:
+        made = client.post("/api/v1/folders", json={"name": name, "parent_id": parent})
+        return str(made.json()["id"])
+
+    def move(what: str, into: str) -> int:
+        return client.patch(f"/api/v1/folders/{what}", json={"parent_id": into}).status_code
+
+    thesis, teaching = folder("Thesis"), folder("Teaching")
+    chapter = folder("Chapter 2", thesis)
+    assert move(teaching, thesis) == 409
+    assert move(teaching, chapter) == 409
+    # A folder can go to another workspace, and one that stands by itself is a workspace.
+    assert move(chapter, teaching) == 200
+    client.patch(f"/api/v1/folders/{chapter}", json={"move_to_root": True})
+    assert move(chapter, thesis) == 409
+
+
 def test_search_and_summary_update(client: TestClient, paper_id: str) -> None:
     client.patch(f"/api/v1/papers/{paper_id}", json={"summary": "Local windows plus globals."})
     assert len(client.get("/api/v1/papers", params={"q": "windows"}).json()) == 1
     assert client.get("/api/v1/papers", params={"q": "diffusion"}).json() == []
-
-
-def test_the_list_shows_how_each_summary_begins(client: TestClient, paper_id: str) -> None:
-    url = f"/api/v1/papers/{paper_id}"
-    assert client.get("/api/v1/papers").json()[0]["summary_start"] == ""
-
-    client.patch(url, json={"summary": "\n Local windows. " + "More. " * 100})
-    listed = client.get("/api/v1/papers").json()[0]
-    assert listed["summary_start"].startswith("Local windows. More.")
-    assert len(listed["summary_start"]) == 300
-    assert "summary" not in listed  # only the start: a library can have hundreds
-
-    client.patch(url, json={"summary": "  \n"})
-    assert client.get("/api/v1/papers").json()[0]["summary_start"] == ""
 
 
 def test_page_text_range(client: TestClient, paper_id: str) -> None:

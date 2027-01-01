@@ -8,6 +8,7 @@ import sys
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +55,24 @@ def test_an_older_library_is_updated_and_a_copy_kept(
     assert "before update" in copy.name
     assert "users" not in tables(copy)
     assert '{"event": "updating"}' in capfd.readouterr().out
+
+
+def test_members_of_a_team_get_a_workspace_for_it(library: Path) -> None:
+    command.upgrade(alembic_config(), "20270101_01")
+    with closing(sqlite3.connect(DATABASE)) as database, database:
+        database.execute(
+            "INSERT INTO teams (id, name, created_at) VALUES ('t', 'Lab', '2027-01-01')"
+        )
+        (person,) = database.execute("SELECT id FROM users").fetchone()
+        database.execute(
+            "INSERT INTO team_members (team_id, user_id, role, joined_at)"
+            " VALUES ('t', ?, 'owner', '2027-01-01')",
+            (person,),
+        )
+    prepare_library()
+    with closing(sqlite3.connect(DATABASE)) as database:
+        rows = database.execute("SELECT user_id, name, team_id FROM folders").fetchall()
+    assert rows == [(person, "Lab", "t")]
 
 
 def test_a_failed_update_leaves_the_library_as_it_was(

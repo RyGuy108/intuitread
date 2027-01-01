@@ -173,6 +173,11 @@ class Folder(Owned, Base):
     # What the reader is researching with its papers, in their words. Null: go by its name. Empty:
     # they want its papers read for no topic (app.services.research_topic).
     topic: Mapped[str | None] = mapped_column(Text)
+    # The team that a workspace is for. Each member has one of their own, where their copies of its
+    # papers go (app.services.teams).
+    team_id: Mapped[str | None] = mapped_column(
+        ForeignKey("teams.id", ondelete="SET NULL"), index=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -248,11 +253,6 @@ class Paper(Owned, Reference, Base):
     pages: Mapped[list["PaperPage"]] = relationship(
         cascade="all, delete-orphan", order_by="PaperPage.page_number", lazy="raise"
     )
-
-    @property
-    def summary_start(self) -> str:
-        """Enough of the reader's summary for one line in the library's list."""
-        return self.summary.strip()[:300]
 
 
 class PaperPage(Base):

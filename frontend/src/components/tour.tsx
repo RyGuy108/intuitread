@@ -11,15 +11,44 @@ export interface TourStep {
   body: React.ReactNode;
 }
 
-export const LIBRARY_TOUR: TourStep[] = [
-  {
-    title: "Welcome to IntuitRead",
-    body: "Find the papers on a question, know what to read first, and understand each paper with answers that quote it. Here is where the main tools are.",
-  },
+const WELCOME: TourStep = {
+  title: "Welcome to IntuitRead",
+  body: "Find the papers on a question, know what to read first, and understand each paper with answers that quote it. Here is where the main tools are.",
+};
+const TEAM_WORKSPACES: TourStep = {
+  target: "workspaces",
+  title: "Personal and team workspaces",
+  body: "A personal workspace is only yours. A team workspace also has folders that everyone in the team sees. What you read and write in it stays yours until you share it.",
+};
+
+/** `teams`: whether there can be team workspaces. */
+export const libraryTour = (teams: boolean): TourStep[] => [
+  WELCOME,
   {
     target: "workspaces",
     title: "One workspace for each project",
-    body: "Its folders, papers, notebooks, searches and open tabs are kept apart from those of your other projects. Change to another one here.",
+    body: "Its folders, papers, notebooks, searches and open tabs are kept apart from those of your other projects. Click here to change to another one, or to make one.",
+  },
+  ...(teams ? [TEAM_WORKSPACES] : []),
+  {
+    target: "folders",
+    title: "Folders sort a workspace",
+    body: "Make one for each topic, with folders inside it if you like. Drag papers, notebooks, websites and folders onto a folder to file them.",
+  },
+  {
+    target: "list",
+    title: "Move to a folder, or to another workspace",
+    body: (
+      <>
+        Click the folder beside a paper, or choose Move&hellip; in its &#8943; menu. A folder here keeps it in this workspace; another workspace takes it out of this one. You can also drag it onto
+        the workspace&rsquo;s name to see the others.
+      </>
+    ),
+  },
+  {
+    target: "tabs",
+    title: "Your tabs wait for you",
+    body: "Papers and notebooks you open stay here as tabs. Each workspace has its own row, and it is as you left it when you come back.",
   },
   {
     target: "literature-review",
@@ -27,9 +56,14 @@ export const LIBRARY_TOUR: TourStep[] = [
     body: "Ask a research question. IntuitRead searches OpenAlex, Semantic Scholar and arXiv, rates each paper against your question, and lets you keep or skip the results.",
   },
   {
+    target: "write",
+    title: "Write, and check what you wrote",
+    body: "Notebooks keep your writing beside your highlights and notes, and you can pin notes to the notebook they are for. Check a draft compares each of its claims with your papers.",
+  },
+  {
     target: "add-paper",
     title: "Add a paper",
-    body: "Already have one? Upload a PDF, paste an arXiv ID, DOI or link, or import from Zotero. Open a paper to see the reading tools.",
+    body: "Already have one? Upload a PDF, paste an arXiv ID, DOI or link, or import from Zotero. Websites and notebooks are added here too. Open a paper to see the reading tools.",
   },
   {
     target: "settings",
@@ -68,6 +102,11 @@ export const READER_TOUR: TourStep[] = [
     target: "ask-tab",
     title: "Ask about the paper",
     body: "Ask questions and get answers that quote the sentences they rely on.",
+  },
+  {
+    target: "notebook",
+    title: "Write beside the paper",
+    body: "Opens a notebook next to the page. Choose which one: another in this workspace, or a new one. Your highlights and notes can go into it with a link to their place.",
   },
   {
     target: "cite",
