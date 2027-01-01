@@ -9,6 +9,9 @@ import { Dialog } from "./dialog";
 
 const CHANGED = "intuitread:research-question";
 
+/** To be called when one was changed. */
+export const questionChanged = () => void window.dispatchEvent(new Event(CHANGED));
+
 /** Runs when a research question was changed anywhere on the page, so every place shows the same one. */
 export function useQuestionChanged(onChanged: () => void) {
   useEffect(() => {
@@ -41,7 +44,7 @@ export function FolderTopicDialog({
     setError(null);
     try {
       await client.setFolderTopic(folder.id, chosenTopic(text, fallBack));
-      window.dispatchEvent(new Event(CHANGED));
+      questionChanged();
       onSaved?.();
       onClose();
     } catch (caught) {

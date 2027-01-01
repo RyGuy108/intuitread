@@ -35,7 +35,7 @@ import { fileName, pictureBytes, saveBlob, saveFile, zipOf } from "@/lib/save-fi
 import { inDesktopApp, isAlone, leaveTo } from "@/lib/windows";
 import { useFormatter, StyleSelect } from "./cite-tools";
 import { Dialog } from "./dialog";
-import { Check, ChevronDown, Copy, DocIcon, Download, FeedbackIcon, FindIcon, FolderIcon, More, NotebookIcon, OutlineIcon, QuoteIcon, Search, SidebarRight, Trash } from "./icons";
+import { Check, Copy, DocIcon, Download, FeedbackIcon, FindIcon, FolderIcon, More, NotebookIcon, OutlineIcon, QuoteIcon, Search, SidebarRight, Trash } from "./icons";
 import { laterComponent } from "@/lib/later";
 import { Menu, type MenuItem } from "./menu";
 import { MoveDialog } from "./move-dialog";
@@ -85,6 +85,10 @@ export type NotebookPart = "write" | Beside;
 type Beside = "notes" | "find" | "references" | "trail" | "ask";
 
 const BESIDE: Record<Beside, string> = { notes: "Notes", find: "Find", references: "References", trail: "Trail", ask: "Ask" };
+/** The tabs that an icon is enough for. */
+const TAB_ICONS: Partial<Record<string, React.ReactNode>> = { Find: <Search />, Ask: <FeedbackIcon /> };
+const iconTab = (label: string) => (TAB_ICONS[label] ? { "aria-label": label, title: TAB_HINTS[label], className: "iconTab" } : {});
+const TAB_HINTS: Partial<Record<string, string>> = { Find: "Find in your papers, notes and notebooks", Ask: "Ask about your papers, notes and notebooks" };
 
 interface Loaded {
   notebook: Notebook;
@@ -166,9 +170,11 @@ export function NotebookEditor({ id, ...rest }: EditorProps) {
 export type BarAction = MenuItem & {
   /** The word on the button. */
   short: string;
+  /** Known by its icon, so the button has no word. */
+  plain?: boolean;
 };
 
-/** How many of those fit, always by name: beside a paper in the row of tabs, and else in the bar. */
+/** What of those fits: beside a paper in the row of tabs, and else in the bar. */
 function useBarRoom(layout: "page" | "pane") {
   const [width, setWidth] = useState(0);
   const bar = useCallback((element: HTMLElement | null) => {
@@ -179,8 +185,14 @@ function useBarRoom(layout: "page" | "pane") {
   }, []);
   const icons = layout === "page" && width >= 1320;
   // What else is there: the tabs and Export, or the name of the notebook, its state and Export.
-  const room = width - (layout === "page" ? 640 : 375);
-  return { bar, icons, exportNamed: layout === "page" || width >= 380, fits: icons ? Infinity : Math.max(0, Math.floor(room / 66)) };
+  const room = width - (layout === "page" ? 590 : 320);
+  const fitting = (actions: BarAction[]): number => {
+    if (icons) return actions.length;
+    let left = room;
+    const over = actions.findIndex(({ plain }) => (left -= plain ? 34 : 66) < 0);
+    return over < 0 ? actions.length : over;
+  };
+  return { bar, icons, inRow: layout === "pane" && width >= 380, fitting };
 }
 
 export interface EditorProps {
@@ -238,6 +250,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   const [asked, setAsked] = useState<string | null>(null);
   const [writing, setWriting] = useState<Omit<Writing, "question">>(NOTHING_WRITTEN);
   const [used, setUsed] = useState(() => usedNotes(loaded.content));
+  const [switching, setSwitching] = useState(false);
   const [math, setMath] = useState<{ latex: string; at: number | null; block: boolean } | null>(null);
   const [linking, setLinking] = useState(false);
   /** The sentence a source is looked for, and where it ends, moved along with what is written meanwhile. */
@@ -249,7 +262,9 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   const [recording, setRecording] = useState<JSONContent | null>(null);
   const [moving, setMoving] = useState(false);
   const [listing, setListing] = useState(false);
-  const [finding, setFinding] = useState(false);
+  const [finding, setFinding] = useState<{ words: string } | null>(null);
+  // A question from Find, for the chat to answer.
+  const [sent, setSent] = useState<string | null>(null);
   /** What is looked for in the papers and other notebooks. */
   const [sifted, setSifted] = useState("");
   const [outlined, setOutlined] = useState(layout === "page" && !!left.outline);
@@ -336,7 +351,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
         table: TableWithCaption,
         onMath: (latex, at, block) => setMath({ latex, at, block }),
       }),
-      Find.configure({ onOpen: () => setFinding(true) }),
+      Find.configure({ onOpen: () => setFinding((now) => now ?? { words: "" }) }),
       Placeholder.configure({ placeholder: "Write, press / to add something, or @ to cite" }),
     ],
     content: loaded.content,
@@ -800,17 +815,18 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   }
   const inserting = { onPicture: () => picker.current?.click(), onMath: () => setMath({ latex: "", at: null, block: false }), onSource: findSource };
   const keys = `${commandKey()}${commandKey() === "⌘" ? "" : "+"}`;
-  const { bar, icons, exportNamed, fits } = useBarRoom(layout);
+  const { bar, icons, inRow, fitting } = useBarRoom(layout);
   // Those used most first: they are the last to go into the menu.
   const inBar: BarAction[] = [
-    { short: "Find", label: "Find and replace", hint: `${keys}F in the writing`, icon: <FindIcon />, onSelect: () => (setPart("write"), setFinding(true)) },
     { short: "Outline", label: outlined ? "Hide the outline" : "Show the outline", icon: <OutlineIcon />, checked: outlined, onSelect: () => (setOutlined(!outlined), setPart("write")) },
     ...actions,
     { short: "Move", label: "Move to a folder", icon: <FolderIcon />, onSelect: () => setMoving(true) },
-    { short: "Check", label: "Check it against your papers", hint: "Fills in Check a draft, for you to start", icon: <Check />, onSelect: () => void checkDraft() },
+    { short: "Check", plain: true, label: "Check it against your papers", hint: "Fills in Check a draft, for you to start", icon: <Check />, onSelect: () => void checkDraft() },
     { short: "Record", label: "Record of how it was written", hint: "Sources, your notes and AI use, for an advisor", icon: <DocIcon />, onSelect: () => setRecording(editor!.getJSON()) },
   ];
+  const fits = fitting(inBar);
   const items: Array<MenuItem | "divider"> = [
+    { label: "Find and replace", hint: `${keys}F in the writing`, icon: <FindIcon />, onSelect: () => (setPart("write"), setFinding({ words: "" })) },
     ...(inBar.length > fits ? [...inBar.slice(fits), "divider" as const] : []),
     ...(notebook.folder_id
       ? [{ label: "Show the research question", checked: notebook.pin_question, onSelect: () => void change({ pin_question: !notebook.pin_question }) }]
@@ -839,29 +855,21 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
         <button
           key={action.short}
           type="button"
-          className={`barButton nbTool ${action.checked ? "on" : ""}`}
+          className={`barButton nbTool ${action.plain ? "plain" : ""} ${action.checked ? "on" : ""}`}
           aria-label={action.label}
           aria-pressed={action.checked}
           title={action.hint ? `${action.label}. ${action.hint}` : action.label}
           onClick={action.onSelect}
         >
-          {icons && action.icon}
-          <span>{action.short}</span>
+          {(icons || action.plain) && action.icon}
+          {!action.plain && <span>{action.short}</span>}
         </button>
       ))}
       <Menu
         label="Export this notebook"
-        buttonClassName={layout === "page" ? "button small" : exportNamed ? "barButton nbTool" : "iconButton"}
+        buttonClassName="barButton nbTool plain"
         title="Export"
-        button={
-          exportNamed ? (
-            <>
-              {layout === "page" && <Download />} Export <ChevronDown />
-            </>
-          ) : (
-            <Download />
-          )
-        }
+        button={<Download />}
         align="end"
         disabled={!!busy}
         items={exports}
@@ -884,8 +892,9 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
           onClick={() => setPart(value)}
           // A note is carried to the writing over this tab.
           onDragEnter={() => value === "write" && setPart("write")}
+          {...iconTab(label)}
         >
-          {label}
+          {TAB_ICONS[label] ?? label}
         </button>
       ))}
     </div>
@@ -916,6 +925,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
       text={sifted}
       onText={setSifted}
       writing={about}
+      revision={saver.at}
       onInsert={insert}
       onCite={(cited) => {
         const sentence = placed.current && editor && sentenceAt(editor);
@@ -926,7 +936,17 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
       onOpen={onOpen}
       onNotebook={(notebookId, block) => {
         goToUse({ notebookId, block });
-        showNotebookHere(notebookId);
+        if (notebookId !== id) showNotebookHere(notebookId);
+      }}
+      onReplace={(words) => {
+        setPart("write");
+        setFinding({ words });
+      }}
+      onAsk={(question) => {
+        setSent(question);
+        setSide("ask");
+        setFolded(false);
+        if (layout === "pane") setPart("ask");
       }}
     />
   );
@@ -958,6 +978,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
         open={showsAsk}
         papers={papers ?? NO_PAPERS}
         notebook={asking}
+        sent={sent}
+        onSent={() => setSent(null)}
         intro="Ask about the papers, notes and notebooks of this research. It finds what bears on your question, links every claim to its passage and asks what you may have missed. The writing stays yours: it doesn’t write or change your notebook."
         sees={selected ? `About “${selected.length > 40 ? `${selected.slice(0, 40).trimEnd()}…` : selected}”` : "Sees this notebook and where you are in it."}
         starters={words ? WRITING_STARTERS : question ? QUESTION_STARTERS : BLANK_STARTERS}
@@ -979,7 +1001,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
       <div className={`notebook ${layout} part-${part}`}>
         <header className="nbBar" ref={bar}>
           {lead}
-          <NotebookPicker folderId={notebook.folder_id} current={id} label="Go to another notebook" className="nbSwitch" onChoose={showNotebookHere} onError={report}>
+          <NotebookPicker folderId={notebook.folder_id} current={id} open={switching} onOpen={setSwitching} label="Go to another notebook" className="nbSwitch" onChoose={showNotebookHere} onError={report}>
             <NotebookIcon />
             <span>{title.trim() || "Untitled notebook"}</span>
           </NotebookPicker>
@@ -992,7 +1014,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
             </button>
           )}
           <span className="nbWords">{words.toLocaleString("en-US")} words</span>
-          {(layout === "page" || !exportNamed) && tools}
+          {!inRow && tools}
           {layout === "page" && (
             <button
               type="button"
@@ -1011,7 +1033,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
         {layout === "pane" && (
           <div className="nbPartsRow">
             {parts}
-            {exportNamed && <div className="nbTools">{tools}</div>}
+            {inRow && <div className="nbTools">{tools}</div>}
           </div>
         )}
         {error && (
@@ -1069,7 +1091,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
           {editor && outlined && <Outline editor={editor} scroller={scroller} hasReferences={!!cites.references.length} referencesId={`references-${id}`} onClose={() => setOutlined(false)} />}
           <div className="nbMain">
             {editor && <Toolbar editor={editor} tools={inserting} onLink={() => setLinking(true)} onRelated={related} />}
-            {editor && finding && <FindBar editor={editor} onElsewhere={findElsewhere} onClose={() => setFinding(false)} />}
+            {editor && finding && <FindBar key={finding.words} editor={editor} words={finding.words} onElsewhere={findElsewhere} onClose={() => setFinding(null)} />}
             {sought && (
               <div className="nbSources" onKeyDown={(event) => event.key === "Escape" && stopSourcing()}>
                 {sought === "nothing" ? (
@@ -1132,8 +1154,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
             <aside className="nbSide" aria-label="Notes, references and questions" hidden={folded}>
               <div className="nbParts" role="tablist" aria-label="Beside your writing">
                 {(Object.keys(BESIDE) as Beside[]).map((value) => (
-                  <button key={value} type="button" role="tab" aria-selected={side === value} onClick={() => setSide(value)}>
-                    {BESIDE[value]}
+                  <button key={value} type="button" role="tab" aria-selected={side === value} onClick={() => setSide(value)} {...iconTab(BESIDE[value])}>
+                    {TAB_ICONS[BESIDE[value]] ?? BESIDE[value]}
                   </button>
                 ))}
               </div>

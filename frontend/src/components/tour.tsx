@@ -27,13 +27,13 @@ export const libraryTour = (teams: boolean): TourStep[] => [
   {
     target: "workspaces",
     title: "One workspace for each project",
-    body: "Its folders, papers, notebooks, searches and open tabs are kept apart from those of your other projects. Click here to change to another one, or to make one.",
+    body: "Its folders, papers, notebooks, searches and open tabs are kept apart from those of your other projects. Click here to change to another one, to make one, or to edit this one.",
   },
   ...(teams ? [TEAM_WORKSPACES] : []),
   {
     target: "folders",
     title: "Folders sort a workspace",
-    body: "Make one for each topic, with folders inside it if you like. Drag papers, notebooks, websites and folders onto a folder to file them.",
+    body: "Make one for each topic, with folders inside it if you like. The arrow beside a folder shows what is in it. Drag papers, notebooks, websites and folders onto a folder to file them.",
   },
   {
     target: "list",
@@ -58,7 +58,7 @@ export const libraryTour = (teams: boolean): TourStep[] => [
   {
     target: "write",
     title: "Write, and check what you wrote",
-    body: "Notebooks keep your writing beside your highlights and notes, and you can pin notes to the notebook they are for. Check a draft compares each of its claims with your papers.",
+    body: "Notebooks keep your writing beside your highlights and notes, and you can pin notes to the notebook they are for. Check a draft, in the menu beside Add, compares each of its claims with your papers.",
   },
   {
     target: "add-paper",

@@ -32,3 +32,15 @@ export function relativeDay(iso: string): string {
   if (days < 7) return `${days} days ago`;
   return DAY.format(new Date(iso));
 }
+
+const MONTH_DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+
+/** The day by the calendar: "Today", "Yesterday", "Dec 28", or with its year when that is long ago. */
+export function calendarDay(iso: string, now = new Date()): string {
+  const then = new Date(iso);
+  const midnight = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const days = Math.round((midnight(now) - midnight(then)) / 86_400_000);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return (days < 300 ? MONTH_DAY : DAY).format(then);
+}

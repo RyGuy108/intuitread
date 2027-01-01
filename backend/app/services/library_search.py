@@ -9,7 +9,7 @@ import asyncio
 import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from functools import lru_cache
 
@@ -74,6 +74,8 @@ class Passage:
     meaning: Meaning | None = None
     # The highlighted sentence, when it was the note on it that matched.
     quote: str | None = None
+    # The highlight or margin note it is from.
+    note_id: str | None = None
     # How many of the searched terms are in it, and whether they stand together.
     terms: int = 1
     phrase: bool = False
@@ -114,6 +116,8 @@ class Scope:
     unfiled: bool = False
     status: str | None = None
     paper_id: str | None = None
+    # Only what the reader wrote or marked, or only what the papers say. None for both together.
+    own: bool | None = None
 
     def conditions(self) -> list[ColumnElement[bool]]:
         found: list[ColumnElement[bool]] = []
@@ -146,23 +150,27 @@ async def search_library(session: AsyncSession, search: ParsedSearch, scope: Sco
     together = _has(search.phrase) if search.phrase else on_page[0]
     pages = func.count()
     ranked = (
-        await session.execute(
-            select(PaperPage.paper_id, func.count().over())
-            .join(Paper, Paper.id == PaperPage.paper_id)
-            .where(*on_page, *scope.conditions())
-            .group_by(PaperPage.paper_id)
-            .order_by(
-                func.sum(case((together, 1), else_=0)).desc(), pages.desc(), PaperPage.paper_id
+        []
+        if scope.own
+        else (
+            await session.execute(
+                select(PaperPage.paper_id, func.count().over())
+                .join(Paper, Paper.id == PaperPage.paper_id)
+                .where(*on_page, *scope.conditions())
+                .group_by(PaperPage.paper_id)
+                .order_by(
+                    func.sum(case((together, 1), else_=0)).desc(), pages.desc(), PaperPage.paper_id
+                )
+                .limit(MAX_PAPERS)
             )
-            .limit(MAX_PAPERS)
-        )
-    ).all()
-    own = await _own_passages(session, finder, scope)
+        ).all()
+    )
+    own = {} if scope.own is False else await _own_passages(session, finder, scope)
     ids = list(dict.fromkeys([*(row[0] for row in ranked), *own]))
     # Papers found by their notes alone come on top of those found by their pages.
     matched = ranked[0][1] if ranked else 0
     paged = {row[0] for row in ranked}
-    if own and matched:
+    if own and ranked:
         noted = select(PaperPage.paper_id).distinct().where(PaperPage.paper_id.in_(own), *on_page)
         found = set(await session.scalars(noted))
         matched -= len(found)
@@ -224,24 +232,30 @@ async def _own_passages(
     for paper in await session.execute(summaries):
         found[paper.id] += finder.in_own(PassageKind.SUMMARY, None, paper.summary)
     highlights = (
-        select(Highlight.paper_id, Highlight.page_number, Highlight.quote, Highlight.note)
+        select(
+            Highlight.id,
+            Highlight.paper_id,
+            Highlight.page_number,
+            Highlight.quote,
+            Highlight.note,
+        )
         .join(Paper, Paper.id == Highlight.paper_id)
         .where(*where)
         .order_by(Highlight.page_number, Highlight.created_at)
     )
     for mark in await session.execute(highlights):
         note = finder.in_own(PassageKind.HIGHLIGHT, mark.page_number, mark.note, mark.quote)
-        found[mark.paper_id] += note or finder.in_own(
-            PassageKind.HIGHLIGHT, mark.page_number, mark.quote
-        )
+        marked = note or finder.in_own(PassageKind.HIGHLIGHT, mark.page_number, mark.quote)
+        found[mark.paper_id] += [replace(passage, note_id=mark.id) for passage in marked]
     notes = (
-        select(MarginNote.paper_id, MarginNote.page_number, MarginNote.text)
+        select(MarginNote.id, MarginNote.paper_id, MarginNote.page_number, MarginNote.text)
         .join(Paper, Paper.id == MarginNote.paper_id)
         .where(*where)
         .order_by(MarginNote.page_number, MarginNote.y)
     )
     for margin in await session.execute(notes):
-        found[margin.paper_id] += finder.in_own(PassageKind.NOTE, margin.page_number, margin.text)
+        written = finder.in_own(PassageKind.NOTE, margin.page_number, margin.text)
+        found[margin.paper_id] += [replace(passage, note_id=margin.id) for passage in written]
     return {paper_id: passages for paper_id, passages in found.items() if passages}
 
 

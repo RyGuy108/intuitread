@@ -196,3 +196,20 @@ def test_scope(client: TestClient, paper_id: str) -> None:
 def test_counts_papers_without_text(client: TestClient) -> None:
     add(client, [[]], "Scanned paper")
     assert search(client, "anything")["without_text"] == 1
+
+
+def test_notes_and_text_can_be_searched_apart(client: TestClient) -> None:
+    paper = add(client, SURVEY, "Survey")
+    other = add(client, [["Nothing on the subject is said in this one."]], "Other")
+    note = client.post(
+        f"/api/v1/papers/{other}/margin-notes",
+        json={"page_number": 1, "x": 0.1, "y": 0.1, "text": "Compare layer normalization"},
+    ).json()
+    text = search(client, "layer normalization", own=False)
+    assert [each["paper_id"] for each in text["papers"]] == [paper]
+    assert {p["kind"] for p in text["papers"][0]["passages"]} <= {"text", "reference"}
+    notes = search(client, "layer normalization", own=True)
+    assert [each["paper_id"] for each in notes["papers"]] == [other]
+    assert notes["total_papers"] == 1
+    assert notes["papers"][0]["passages"][0]["note_id"] == note["id"]
+    assert search(client, "layer normalization")["total_papers"] == 2

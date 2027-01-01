@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import { folders as folderStore, notebooks, startNotebook } from "@/lib/notebook-store";
 
@@ -11,6 +11,9 @@ import { OpenList } from "./open-list";
 export function NotebookPicker({
   folderId,
   current,
+  last,
+  open,
+  onOpen,
   label,
   className,
   children,
@@ -21,6 +24,10 @@ export function NotebookPicker({
   folderId: string | null;
   /** The one in use, which is named and not offered. */
   current?: string;
+  /** The one that was last used here. It comes first, so that Enter goes on with it. */
+  last?: string;
+  open: boolean;
+  onOpen: (open: boolean) => void;
   label: string;
   className: string;
   /** What the button shows before its arrow. */
@@ -31,7 +38,6 @@ export function NotebookPicker({
 }) {
   const all = notebooks.use();
   const folders = folderStore.use();
-  const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const entries = useMemo(
     () => (all ?? []).filter(({ id }) => id !== current).map((each) => ({ id: each.id, title: each.title || "Untitled notebook", by: "", folderId: each.folder_id })),
@@ -42,14 +48,16 @@ export function NotebookPicker({
   useEffect(() => {
     if (!open) return;
     const onDown = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
+      // The button it shares a split button with closes it itself.
+      const own = root.current?.closest(".splitButton") ?? root.current;
+      if (!own?.contains(event.target as Node)) onOpen(false);
     };
     window.addEventListener("pointerdown", onDown);
     return () => window.removeEventListener("pointerdown", onDown);
-  }, [open]);
+  }, [open, onOpen]);
 
   function choose(id: string) {
-    setOpen(false);
+    onOpen(false);
     onChoose(id);
   }
   return (
@@ -59,11 +67,11 @@ export function NotebookPicker({
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !open) return;
         event.stopPropagation();
-        setOpen(false);
+        onOpen(false);
         root.current?.querySelector<HTMLButtonElement>(":scope > button")?.focus();
       }}
     >
-      <button type="button" className={className} aria-haspopup="dialog" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen(!open)}>
+      <button type="button" className={className} aria-haspopup="dialog" aria-expanded={open} aria-label={label} title={label} onClick={() => onOpen(!open)}>
         {children}
         <ChevronDown />
       </button>
@@ -79,6 +87,8 @@ export function NotebookPicker({
             folders={folders ?? []}
             folderId={folderId}
             loading={!all || !folders}
+            before={last}
+            beforeIs="Last used here"
             label="Notebooks"
             placeholder="Find a notebook, or name a new one"
             autoFocus

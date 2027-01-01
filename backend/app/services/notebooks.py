@@ -70,10 +70,11 @@ class Block:
 _LISTS = {"bulletList", "orderedList", "taskList"}
 
 
-def blocks_of(document: Node) -> Iterator[Block]:
-    """The notebook in pieces that can be read by themselves. Headings say nothing alone."""
+def blocks_of(document: Node, *, headings: bool = False) -> Iterator[Block]:
+    """The notebook in pieces that can be read by themselves. Headings say nothing alone, so they
+    are left out unless asked for."""
     for at, node in enumerate(_children(document)):
-        if node.get("type") == "heading":
+        if node.get("type") == "heading" and not headings:
             continue
         items = _children(node) if node.get("type") in _LISTS else []
         for content in [_children(item) for item in items] or [[node]]:

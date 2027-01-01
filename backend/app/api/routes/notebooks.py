@@ -5,16 +5,19 @@ import asyncio
 import json
 import logging
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 from sqlalchemy import ColumnElement, Select, String, cast, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.ai.base import Task
 from app.api.deps import ImporterDep, SessionDep, StorageDep, WebPagesDep, load_paper
 from app.api.details import correct_details, find_details
+from app.api.routes.library_search import parts_out
 from app.api.routes.notebook_images import discard_unused
 from app.api.schemas import (
     AIUseOut,
@@ -22,6 +25,8 @@ from app.api.schemas import (
     NotebookContent,
     NotebookCreate,
     NotebookFindIn,
+    NotebookMatchesOut,
+    NotebookMatchOut,
     NotebookOut,
     NotebookPassageOut,
     NotebookPinOut,
@@ -47,7 +52,9 @@ from app.db.models import (
     OutsideSource,
     Paper,
 )
+from app.domain.search_text import parse_search
 from app.services.folders import family
+from app.services.library_search import PassageFinder, PassageKind
 from app.services.link_parser import LinkKind, UnsupportedLinkError, parse_link
 from app.services.notebooks import (
     blocks_of,
@@ -72,6 +79,8 @@ MAX_SOURCES = 5_000
 # Passages of other notebooks that a search lists, and how many of them may be of one.
 MAX_FOUND = 12
 FOUND_PER_NOTEBOOK = 4
+# Places with the words that were typed, in each notebook.
+MAX_MATCHES = 50
 EMPTY = {"type": "doc", "content": [{"type": "paragraph"}]}
 
 
@@ -158,18 +167,11 @@ async def find_in_notebooks(
 ) -> list[NotebookPassageOut]:
     """What the reader's other notebooks say that shares the most words with the text, the closest
     first. They are those of the same research, as for the notes. Uses no AI."""
-    folder_id = (await _load(session, notebook_id)).folder_id
-    others = select(Notebook).where(Notebook.id != notebook_id)
-    if not payload.everywhere:
-        if folder_id is None:
-            others = others.where(Notebook.folder_id.is_(None))
-        else:
-            folders = list(await session.scalars(select(Folder)))
-            others = others.where(Notebook.folder_id.in_(family(folders, folder_id)))
-    notebooks = await session.scalars(others.order_by(Notebook.updated_at.desc(), Notebook.id))
+    notebooks = await _of_research(session, notebook_id, payload.everywhere)
     parts = [
         NotebookPassageOut(notebook_id=each.id, notebook_title=each.title, **asdict(block))
         for each in notebooks
+        if each.id != notebook_id
         for block in blocks_of(each.content)
     ]
     # Counting the words of many notebooks takes a moment: other requests go on meanwhile.
@@ -182,6 +184,66 @@ async def find_in_notebooks(
             taken[part.notebook_id] += 1
             found.append(part)
     return found
+
+
+async def _of_research(
+    session: SessionDep, notebook_id: str, everywhere: bool
+) -> Sequence[Notebook]:
+    """The notebooks of the same research as this one, itself among them, or all there are. The
+    last one written in comes first."""
+    folder_id = (await _load(session, notebook_id)).folder_id
+    wanted = select(Notebook)
+    if not everywhere:
+        if folder_id is None:
+            wanted = wanted.where(Notebook.folder_id.is_(None))
+        else:
+            folders = list(await session.scalars(select(Folder)))
+            wanted = wanted.where(Notebook.folder_id.in_(family(folders, folder_id)))
+    return (await session.scalars(wanted.order_by(Notebook.updated_at.desc(), Notebook.id))).all()
+
+
+@router.get("/notebooks/{notebook_id}/search", response_model=list[NotebookMatchesOut])
+async def search_notebooks(
+    notebook_id: str,
+    session: SessionDep,
+    q: Annotated[str, Query(max_length=200)],
+    everywhere: bool = False,
+) -> list[NotebookMatchesOut]:
+    """Each place in this notebook and the others that has every word of ``q``, as the search of
+    the papers finds words. This notebook comes first. Uses no AI."""
+    notebooks = await _of_research(session, notebook_id, everywhere)
+    search = parse_search(q)
+    if not search.terms:
+        return []
+    finder = PassageFinder(search)
+    written = [(each.id, each.title, each.content) for each in notebooks]
+
+    def look() -> list[NotebookMatchesOut]:
+        found: list[NotebookMatchesOut] = []
+        for id, title, content in written:
+            matches = [
+                NotebookMatchOut(
+                    parts=parts_out(passage),
+                    cut_start=passage.cut_start,
+                    cut_end=passage.cut_end,
+                    **asdict(block),
+                )
+                for block in blocks_of(content, headings=True)
+                for passage in finder.in_own(PassageKind.NOTE, None, block.text)
+            ]
+            if matches:
+                found.append(
+                    NotebookMatchesOut(
+                        notebook_id=id,
+                        notebook_title=title,
+                        matches=matches[:MAX_MATCHES],
+                        total=len(matches),
+                    )
+                )
+        return sorted(found, key=lambda each: each.notebook_id != notebook_id)
+
+    # Reading many notebooks takes a moment: other requests go on meanwhile.
+    return await asyncio.to_thread(look)
 
 
 @router.get("/notebooks", response_model=list[NotebookSummaryOut])

@@ -7,13 +7,13 @@ import { LIBRARY_TABS, type LibraryTab } from "@/lib/library-view";
 import { folderQuestion } from "@/lib/research-topic";
 
 import { Dialog } from "./dialog";
-import { ChevronDown, Pencil, PeopleIcon, Plus, Search, Trash, Tray } from "./icons";
+import { ChevronUp, Pencil, PeoplePlus, Plus, Search, Trash, Tray } from "./icons";
 import { Menu } from "./menu";
 import { PlaceIcon } from "./move-dialog";
 import { useDrop, type Drops } from "./paper-list";
 import { commandKey } from "./tab-switcher";
 
-/** The open workspace, over everything that is in it, and the way to another one: one's own, or one for a team. */
+/** The open workspace, at the foot of the sidebar, and the way to another one: one's own, or one for a team. */
 export function WorkspaceSwitcher({
   workspaces,
   current,
@@ -25,7 +25,7 @@ export function WorkspaceSwitcher({
   onNew,
   onNewTeam,
   onPeople,
-  onRename,
+  onEdit,
   onDelete,
 }: {
   workspaces: Folder[];
@@ -43,7 +43,7 @@ export function WorkspaceSwitcher({
   onNewTeam: () => void;
   /** Who is in the team of the open one. */
   onPeople: (teamId: string) => void;
-  onRename: () => void;
+  onEdit: () => void;
   onDelete: () => void;
 }) {
   const [carrying, setCarrying] = useState(false);
@@ -68,29 +68,28 @@ export function WorkspaceSwitcher({
         buttonClassName="workspaceButton"
         button={
           <>
-            {open ? <PlaceIcon folder={open} /> : <Tray />}
             <span>
               <small>{open?.team_id ? "Team workspace" : "Workspace"}</small>
               <strong>{name}</strong>
             </span>
-            <ChevronDown />
+            <ChevronUp />
           </>
         }
         items={[
-          ...(own.length || loose ? [{ heading: "Personal" }] : []),
+          // With only workspaces of one's own there is nothing to tell apart.
+          ...(teams.length ? [{ heading: "Personal" }] : []),
           ...own.map(item),
           ...(loose ? [{ key: "unfiled", label: current ? "Unfiled" : name, hint: "What is in no workspace", icon: <Tray />, checked: !current, onSelect: () => onOpen(null) }] : []),
           ...(teams.length ? ["divider" as const, { heading: "Team" }, ...teams.map(item)] : []),
           "divider",
-          { key: "new", label: "New workspace…", icon: <Plus />, onSelect: onNew },
-          ...(canTeam ? [{ key: "newTeam", label: "New team workspace…", icon: <Plus />, onSelect: onNewTeam }] : []),
+          { key: "new", label: "New workspace", icon: <Plus />, onSelect: onNew },
+          ...(canTeam ? [{ key: "newTeam", label: "New team workspace", icon: <PeoplePlus />, onSelect: onNewTeam }] : []),
           ...(open?.team_id
-            ? ["divider" as const, { key: "people", label: "People and settings…", icon: <PeopleIcon />, onSelect: () => onPeople(open.team_id!) }]
+            ? [{ key: "people", label: "People and settings", icon: <Pencil />, onSelect: () => onPeople(open.team_id!) }]
             : open
               ? [
-                  "divider" as const,
-                  { key: "rename", label: "Rename this workspace", icon: <Pencil />, onSelect: onRename },
-                  { key: "delete", label: "Delete this workspace…", icon: <Trash />, danger: true, onSelect: onDelete },
+                  { key: "edit", label: "Edit workspace", icon: <Pencil />, onSelect: onEdit },
+                  { key: "delete", label: "Delete workspace", icon: <Trash />, danger: true, onSelect: onDelete },
                 ]
               : []),
         ]}
@@ -124,24 +123,35 @@ export function QuestionBar({ folder, folders, onEdit }: { folder: Folder; folde
   // Someone who turned the question off is not asked again; the folder's menu still has it.
   if (!question && folder.topic === "") return null;
   const own = question?.folder ?? folder;
+  if (!question)
+    return (
+      <button type="button" className="questionCard empty" onClick={onEdit}>
+        <Plus /> Add a research question
+      </button>
+    );
   return (
-    <div className="questionBar" role="note" aria-label="Research question">
-      <span>{own.parent_id || own.id === folder.id ? "Research question" : "Workspace research question"}</span>
-      {question && <p>{question.text}</p>}
-      <button type="button" className="textButton quiet" onClick={onEdit}>
-        {question ? "Change" : "Add"}
+    <div className="questionCard" role="note" aria-label="Research question">
+      <div>
+        <span>{own.parent_id || own.id === folder.id ? "Research question" : "Workspace research question"}</span>
+        <p>{question.text}</p>
+      </div>
+      <button type="button" className="iconButton" aria-label="Change the research question" title="Change" onClick={onEdit}>
+        <Pencil />
       </button>
     </div>
   );
 }
 
+/** The tour points at these by name. */
+const TAB_TOUR: Partial<Record<LibraryTab, string>> = { notebooks: "write", reviews: "literature-review" };
+
 /** The tabs of a workspace or folder, and the search in it. */
-export function PlaceTabs({ tab, onTab, search }: { tab: LibraryTab; onTab: (tab: LibraryTab) => void; search: React.ReactNode }) {
+export function PlaceTabs({ tab, onTab, search }: { tab: LibraryTab | null; onTab: (tab: LibraryTab) => void; search?: React.ReactNode }) {
   return (
     <div className="placeBar">
       <nav className="placeTabs" aria-label="In this workspace">
         {(Object.keys(LIBRARY_TABS) as LibraryTab[]).map((key) => (
-          <button key={key} type="button" aria-current={tab === key ? "page" : undefined} onClick={() => onTab(key)}>
+          <button key={key} type="button" data-tour={TAB_TOUR[key]} aria-current={tab === key ? "page" : undefined} onClick={() => onTab(key)}>
             {LIBRARY_TABS[key]}
           </button>
         ))}
@@ -175,6 +185,56 @@ export function SearchField({ value, onChange, label }: { value: string; onChang
       <input ref={field} type="search" placeholder={label} value={value} onChange={(event) => onChange(event.target.value)} />
       {!value && <kbd aria-hidden>{keys}</kbd>}
     </label>
+  );
+}
+
+/** The name of a workspace and what it is to answer, in one place. */
+export function EditWorkspaceDialog({ folder, onSave, onClose }: { folder: Folder; onSave: (name: string, question: string) => Promise<void>; onClose: () => void }) {
+  const [name, setName] = useState(folder.name);
+  const [question, setQuestion] = useState(folder.topic ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Dialog title="Edit workspace" className="folderDialog" onClose={onClose}>
+      <form
+        className="detailsForm"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (!name.trim() || saving) return;
+          setSaving(true);
+          setError(null);
+          try {
+            await onSave(name.trim(), question.trim());
+            onClose();
+          } catch (caught) {
+            setError((caught as Error).message);
+            setSaving(false);
+          }
+        }}
+      >
+        <label className="wide">
+          Name
+          <input autoFocus value={name} maxLength={120} onChange={(event) => setName(event.target.value)} />
+        </label>
+        <label className="wide">
+          Research question
+          <textarea rows={3} value={question} maxLength={300} placeholder="What you want to find out with its papers" onChange={(event) => setQuestion(event.target.value)} />
+        </label>
+        {error && (
+          <p className="error wide" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="detailsActions wide">
+          <button type="button" className="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="button primary" disabled={saving || !name.trim()}>
+            Save
+          </button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 
