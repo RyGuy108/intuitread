@@ -17,6 +17,7 @@ from app.ai.base import (
     Excerpt,
     Explainer,
     FolderContext,
+    FolderDraft,
     FolderRequest,
     Kept,
     SourcePaper,
@@ -137,7 +138,7 @@ async def answered(
     ask: FolderRequest,
     look: Callable[[Sequence[str]], Awaitable[list[Excerpt]]],
     on_search: SearchWatcher,
-) -> tuple[str, list[str]]:
+) -> tuple[FolderDraft, list[str]]:
     """The answer, and what was looked for again before it: one AI call, or two when the first
     asks for other words. A reply without an answer is asked for once more."""
     await session.commit()  # hold no database connection while the answer is written
@@ -159,7 +160,7 @@ async def answered(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     except AIProviderError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
-    return draft.answer, looked_for
+    return draft, looked_for
 
 
 async def _ask(
@@ -189,11 +190,11 @@ async def _ask(
         conversation=conversation(latest(earlier, history_limit)),
         on_text=linking_watcher(on_text, sources),
     )
-    answer_text, looked_for = await answered(session, explainer, context, ask, look, on_search)
-    await sources.check(session, sources.cited_in(answer_text))
-    content, cited = sources.link(answer_text)
+    draft, looked_for = await answered(session, explainer, context, ask, look, on_search)
+    await sources.check(session, sources.cited_in(draft.answer))
+    content, cited = sources.link(draft.answer)
     await _folder(session, folder_id)  # it may have been deleted meanwhile
-    extra: dict[str, Any] = {"searched": looked_for} if looked_for else {}
+    extra: dict[str, Any] = draft.credit() | ({"searched": looked_for} if looked_for else {})
     # A scan has no text to look in. The answer can't take it into account, so the reader is told.
     if unread := [paper.title for paper in context.papers if paper.opening is None]:
         extra["unread"] = unread

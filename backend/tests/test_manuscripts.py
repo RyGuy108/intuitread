@@ -22,6 +22,8 @@ from app.ai.base import (
     Excerpt,
     FindClaimsRequest,
     FoundClaim,
+    LeftOutSentence,
+    NoSourceNeeded,
     SourcePaper,
     Stance,
 )
@@ -278,6 +280,9 @@ class ScriptedExplainer(DemoExplainer):
             WRONG: [(WORSE, Stance.DIFFERS)],
             BARE: [(LINEAR, Stance.SUPPORTS)],
         }
+        # Sentences it says nothing about the first time, and those it never does.
+        self.passes_over: list[str] = []
+        self.never_sorts: list[str] = []
         self.find_error: Exception | None = None
         self.check_error: Exception | None = None
         # How many times it judges claims before the reader's credits run out.
@@ -287,8 +292,14 @@ class ScriptedExplainer(DemoExplainer):
         self.found.append(request)
         if self.find_error:
             raise self.find_error
-        numbers = [n for n, text in request.sentences if text != OURS]
-        return ClaimsDraft(claims=[FoundClaim(sentence=n) for n in [*numbers, 999]])
+        shown = [(n, text) for n, text in request.sentences if text not in self.passes_over]
+        self.passes_over = self.never_sorts
+        return ClaimsDraft(
+            claims=[FoundClaim(sentence=n) for n in [*(n for n, t in shown if t != OURS), 999]],
+            left_out=[
+                LeftOutSentence(sentence=n, why=NoSourceNeeded.OWN) for n, t in shown if t == OURS
+            ],
+        )
 
     async def check_claims(self, request: CheckClaimsRequest) -> ClaimChecksDraft:
         self.checked.append(request)
@@ -380,6 +391,27 @@ def test_each_claim_against_the_papers(
     assert again["claims"][0]["evidence"][0]["quote"] == FULL
     assert client.delete(f"{API}/{done['id']}").status_code == 204
     assert client.get(API).json() == []
+
+
+def test_a_sentence_that_was_passed_over_is_asked_about_again(
+    client: TestClient, papers: dict[str, str], explainer: ScriptedExplainer
+) -> None:
+    done = check(client)
+    assert len(explainer.found) == 1
+    assert [(s["text"], s["why"]) for s in done["stats"]["skipped"]] == [(OURS, "own")]
+
+    explainer.found.clear()
+    explainer.passes_over = [WRONG, BARE]
+    done = check(client)
+    assert [text for _, text in explainer.found[1].sentences] == [WRONG, BARE]
+    assert len(done["claims"]) == 5 and len(done["stats"]["skipped"]) == 1
+
+    # Once is enough. What is still missing is not passed off as checked.
+    explainer.found.clear()
+    explainer.passes_over = explainer.never_sorts = [WRONG]
+    done = check(client)
+    assert len(explainer.found) == 2 and len(done["claims"]) == 4
+    assert {s["text"]: s["why"] for s in done["stats"]["skipped"]} == {OURS: "own", WRONG: None}
 
 
 def test_a_sentence_that_was_not_shown_is_no_evidence(

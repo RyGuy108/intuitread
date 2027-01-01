@@ -2,7 +2,7 @@ import asyncio
 import base64
 import binascii
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
@@ -42,6 +42,7 @@ from app.api.deps import (
 )
 from app.api.schemas import (
     AIStatusOut,
+    AnswerEvent,
     ChatIn,
     ChatMessageOut,
     CitationOut,
@@ -322,6 +323,7 @@ async def save_explanation(
         content=_with_key_terms(draft.explanation, draft.key_terms),
         citations=[c.as_dict() for c in checked.citations],
         extra={"unverified_quotes": len(checked.rejected), "level": payload.level.value}
+        | draft.credit()
         | (mark or {}),
     )
     return await _save_turn(session, memory, paper_id, question, answer)
@@ -486,7 +488,7 @@ async def save_answer(
         role="assistant",
         content=draft.answer,
         citations=[c.as_dict() for c in checked.citations],
-        extra=mark or {},
+        extra=draft.credit() | (mark or {}),
     )
     return await _save_turn(session, memory, paper_id, _question(paper_id, payload), answer)
 
@@ -573,6 +575,49 @@ async def cite(
     paper; when none survive, the answer says nothing in the paper answers it. The search and
     its sentences go into the paper's memory file, so the chat can follow up on them.
     """
+    return await _cite(request, paper_id, payload, session, explainer, memory, prep)
+
+
+@router.post(
+    "/papers/{paper_id}/cite/stream",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"application/x-ndjson": {}}}},
+)
+async def stream_cite(
+    request: Request,
+    paper_id: str,
+    payload: CiteIn,
+    explainer: ExplainerDep,
+    memory: MemoryDep,
+    prep: PrepDep,
+    answers: AnswersDep,
+) -> StreamingResponse:
+    """The same as ``/cite``, with each sentence sent as soon as it is written and found in the
+    paper (see ``AnswerEvent``)."""
+
+    async def work(send: Callable[[AnswerEvent], None]) -> list[ChatMessageOut]:
+        def on_found(found: ValidatedQuotes) -> None:
+            send(AnswerEvent(quotes=[CitationOut(**c.as_dict()) for c in found.citations]))
+
+        async with request.app.state.session_factory() as session:
+            saved = await _cite(
+                request, paper_id, payload, session, explainer, memory, prep, on_found
+            )
+            return [ChatMessageOut.model_validate(m) for m in saved]
+
+    return answers.stream(work)
+
+
+async def _cite(
+    request: Request,
+    paper_id: str,
+    payload: CiteIn,
+    session: AsyncSession,
+    explainer: Explainer,
+    memory: ChatMemory,
+    prep: PaperPrep,
+    on_found: Callable[[ValidatedQuotes], None] | None = None,
+) -> list[ChatMessage]:
     context = await _context(session, prep, paper_id)
     if not any(text.strip() for _, text in context.pages):
         raise HTTPException(
@@ -587,14 +632,21 @@ async def cite(
         )
         return await _save_turn(session, memory, paper_id, asked, _again(earlier))
     await session.commit()  # hold no database connection while the AI answers
+
+    def on_quotes(quotes: list[str]) -> None:
+        if on_found is not None:
+            on_found(validate_quotes(context.pages, quotes))
+
     try:
-        draft = await explainer.cite(context, CiteRequest(question=payload.question))
+        draft = await explainer.cite(
+            context, CiteRequest(payload.question, on_quotes if on_found is not None else None)
+        )
     except AIRefusedError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     except AIProviderError as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
     checked = validate_quotes(context.pages, draft.quotes)
-    mark = {KEY: key} if key is not None else None
+    mark = draft.credit() | ({KEY: key} if key is not None else {})
     return await save_find(session, memory, paper_id, payload.question, checked, mark)
 
 

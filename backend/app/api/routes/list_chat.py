@@ -314,7 +314,8 @@ async def _ask(
         quotes=check_quotes(listed, draft.quotes),
         papers=[p.model_dump() for p in fresh],
         extra={"not_found": checked.not_found, "unchecked": checked.unchecked}
-        | ({"searched": found.queries, "search_failed": found.failed} if found else {}),
+        | ({"searched": found.queries, "search_failed": found.failed} if found else {})
+        | draft.credit(),
     )
     return await save_turn(session, where, payload.question, answer)
 

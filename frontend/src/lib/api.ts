@@ -862,6 +862,8 @@ export interface ChatMessage {
     changes?: ChangesMade;
     /** When this answer was first given, if it is a saved one shown again. */
     reused_from?: string;
+    /** The model that wrote it, when the one that was chosen declined. */
+    stand_in?: string;
   };
   created_at: string;
 }
@@ -1041,6 +1043,7 @@ export interface ListMessage {
   /** Papers suggested from outside the list, each found in a paper database. */
   papers: CheckedPaper[];
   extra: {
+    stand_in?: string;
     not_found?: string[];
     unchecked?: string[];
     /** The searches run to answer it, and the services that did not answer them. */
@@ -1234,6 +1237,13 @@ export interface DraftCheckSummary {
   created_at: string;
 }
 
+export interface SkippedSentence {
+  number: number;
+  text: string;
+  /** Null when the AI gave no reason. */
+  why: "own" | "opinion" | "known" | "names" | null;
+}
+
 export interface DraftCheck extends DraftCheckSummary {
   text: string;
   /** Those checked so far, while it runs. */
@@ -1250,6 +1260,8 @@ export interface DraftCheck extends DraftCheckSummary {
     /** The draft cites numbers, but has no reference list to look them up in. */
     list_missing?: boolean;
     left_out?: number;
+    /** The sentences that were not checked, and why. Missing from checks made before this was kept. */
+    skipped?: SkippedSentence[];
     failed?: number;
     /** Why the AI stopped early, once the reader's credits ran out. */
     stopped?: string;
@@ -1375,6 +1387,8 @@ interface AnswerEvent<T> {
   /** What it is doing in the library, such as "Making the changes". */
   doing?: string | null;
   text: string | null;
+  /** The paper's sentences found so far. */
+  quotes?: Citation[] | null;
   restart: boolean;
   result: T | null;
   error: string | null;
@@ -1391,6 +1405,7 @@ async function streamAnswer<T>(
   onText: (text: string) => void,
   onSearch?: (queries: string[]) => void,
   onStep?: (doing: string) => void,
+  onQuotes?: (quotes: Citation[]) => void,
 ): Promise<T> {
   const response = await send(path, json("POST", body));
   let text = "";
@@ -1401,6 +1416,10 @@ async function streamAnswer<T>(
         if (event.result !== null) {
           announceSaved(path);
           return event.result;
+        }
+        if (event.quotes) {
+          onQuotes?.(event.quotes);
+          continue;
         }
         if (event.searching) {
           text = "";
@@ -1743,8 +1762,9 @@ export const client = {
   clearChat: (paperId: string, scope: "chat" | "cite" = "chat") =>
     request<void>(`/papers/${paperId}/chat?scope=${scope}`, { method: "DELETE" }),
   /** `fresh` asks the AI even if this very question was answered before. */
-  cite: (paperId: string, question: string, fresh = false) =>
-    request<ChatMessage[]>(`/papers/${paperId}/cite`, json("POST", { question, fresh })),
+  /** Find the paper's own sentences that answer a question, hearing of each as it is found. */
+  cite: (paperId: string, question: string, fresh: boolean, onQuotes: (quotes: Citation[]) => void) =>
+    streamAnswer<ChatMessage[]>(`/papers/${paperId}/cite/stream`, { question, fresh }, () => undefined, undefined, undefined, onQuotes),
   /** The paper's passages that share the most with a question. Uses no AI. */
   passages: (paperId: string, question: string) =>
     request<PaperPassage[]>(`/papers/${paperId}/passages?q=${encodeURIComponent(question)}`),

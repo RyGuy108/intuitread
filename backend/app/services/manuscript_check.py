@@ -1,10 +1,11 @@
 """Checks the claims in a researcher's own draft against the papers in their library.
 
-One AI call reads the draft and picks out the claims that need a source. The papers are then
-searched for each claim, without AI, and the claims are judged a few at a time from the passages
-that turned up. The model only says which sentences back a claim or differ from it. What is shown
-for a claim follows from that and from what the draft cites (``verdict_of``), and nothing is said to
-be supported or different without a sentence that was found word for word in a paper.
+The AI first sorts the sentences into claims that need a source and the rest. A sentence it passes
+over is asked about once more, and what is not checked is listed with the reason. The papers are
+then searched for each claim, without AI, and the claims are judged a few at a time from the
+passages that turned up. The model only says which sentences back a claim or differ from it. What is
+shown for a claim follows from that and from what the draft cites (``verdict_of``), and nothing is
+said to be supported or different without a sentence that was found word for word in a paper.
 """
 
 import asyncio
@@ -23,11 +24,13 @@ from app.ai.base import (
     AIProviderError,
     CheckClaimsRequest,
     ClaimCheck,
+    ClaimsDraft,
     DraftClaim,
     Excerpt,
     Explainer,
     FindClaimsRequest,
     FoundClaim,
+    NoSourceNeeded,
     SourcePaper,
     Stance,
 )
@@ -39,7 +42,7 @@ from app.services.passages import Found, PassageSearch
 logger = logging.getLogger(__name__)
 
 # A model that reads more at once starts to pass over claims, and parts are read side by side.
-SENTENCES_AT_ONCE = 120
+SENTENCES_AT_ONCE = 60
 CLAIMS_AT_ONCE = 6
 AI_CALLS_AT_ONCE = 5
 # What one check may cost is bounded by this. What is left out is said.
@@ -113,6 +116,16 @@ class CheckedClaim(BaseModel):
     note: str = ""
     cites: list[CitedWork] = []
     evidence: list[Evidence] = []
+
+
+class SkippedSentence(BaseModel):
+    """A sentence of the draft that was not checked."""
+
+    # Its place in the draft.
+    number: int
+    text: str
+    # None when the AI did not say.
+    why: NoSourceNeeded | None = None
 
 
 @dataclass
@@ -243,8 +256,9 @@ class ManuscriptChecker:
         }
 
         live["stage"] = "claims"
-        chosen = await self._find_claims(draft.sentences)
+        chosen, skipped = await self._find_claims(draft.sentences)
         stats["left_out"] = max(0, len(chosen) - MAX_CLAIMS)
+        stats["skipped"] = [s.model_dump(mode="json") for s in skipped]
         claims = [
             _claim(found, draft.sentences, library, search.readable)
             for found in chosen[:MAX_CLAIMS]
@@ -274,23 +288,40 @@ class ManuscriptChecker:
             claims=[done[n].model_dump(mode="json") for n in sorted(done)],
         )
 
-    async def _find_claims(self, sentences: Sequence[DraftSentence]) -> list[FoundClaim]:
-        """The claims, in the order of the draft."""
+    async def _find_claims(
+        self, sentences: Sequence[DraftSentence]
+    ) -> tuple[list[FoundClaim], list[SkippedSentence]]:
+        """The claims, and the sentences that are not checked, both in the order of the draft."""
         numbered = [(n, sentence.text) for n, sentence in enumerate(sentences, 1)]
-        parts = [
-            numbered[at : at + SENTENCES_AT_ONCE]
-            for at in range(0, len(numbered), SENTENCES_AT_ONCE)
-        ]
 
-        async def read(part: list[tuple[int, str]]) -> list[FoundClaim]:
+        async def read(part: list[tuple[int, str]]) -> ClaimsDraft:
             async with self._slots:
-                draft = await self._explainer.find_claims(FindClaimsRequest(part))
-            shown = {number for number, _ in part}
-            return [claim for claim in draft.claims if claim.sentence in shown]
+                return await self._explainer.find_claims(FindClaimsRequest(part))
 
-        read_parts = await asyncio.gather(*map(read, parts))
-        found = {claim.sentence: claim for part in read_parts for claim in part}
-        return [found[number] for number in sorted(found)]
+        async def sort(wanted: list[tuple[int, str]]) -> None:
+            parts = [
+                wanted[at : at + SENTENCES_AT_ONCE]
+                for at in range(0, len(wanted), SENTENCES_AT_ONCE)
+            ]
+            shown = {number for number, _ in wanted}
+            for draft in await asyncio.gather(*map(read, parts)):
+                found.update((c.sentence, c) for c in draft.claims if c.sentence in shown)
+                reasons.update((s.sentence, s.why) for s in draft.left_out if s.sentence in shown)
+
+        found: dict[int, FoundClaim] = {}
+        reasons: dict[int, NoSourceNeeded] = {}
+        await sort(numbered)
+        if passed_over := [(n, text) for n, text in numbered if n not in found | reasons]:
+            try:
+                await sort(passed_over)
+            except AIProviderError:
+                logger.warning("draft_check.second_look_failed", exc_info=True)
+        skipped = [
+            SkippedSentence(number=n, text=text, why=reasons.get(n))
+            for n, text in numbered
+            if n not in found
+        ]
+        return [found[number] for number in sorted(found)], skipped
 
     async def _judge_all(
         self,

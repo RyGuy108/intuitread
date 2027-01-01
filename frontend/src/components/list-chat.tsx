@@ -17,6 +17,7 @@ import { papersInAnswer } from "@/lib/reference-list";
 import { shownQuote } from "@/lib/quotes";
 import { useOnReturn, withNew } from "@/lib/use-on-return";
 import { useTyped } from "@/lib/typed";
+import { StandIn } from "./answer-parts";
 import { ChangesList } from "./changes-made";
 import { ArrowRight, Close, QuoteIcon, Sparkle } from "./icons";
 import { ConfirmButton } from "./inline-controls";
@@ -381,6 +382,7 @@ export function ListChat({
                       ` No answer from ${message.extra.search_failed.map((name) => SOURCE[name] ?? name).join(", ")}, so papers may be missing.`}
                   </p>
                 )}
+                <StandIn model={message.extra.stand_in} />
                 {!!message.extra.unread?.length && (
                   <p className="hint listSearched">
                     Left out, as the PDF has no text (a scan, for example): {message.extra.unread.join("; ")}.

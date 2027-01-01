@@ -43,7 +43,6 @@ from app.ai.base import (
     FolderContext,
     FolderDraft,
     FolderRequest,
-    FoundClaim,
     Kept,
     KeyTerm,
     LibraryContext,
@@ -375,13 +374,14 @@ class CustomExplainer:
         return await self._send(ConnectDraft, CONNECT_SCHEMA, build)
 
     async def find_claims(self, request: FindClaimsRequest) -> ClaimsDraft:
-        claims: list[FoundClaim] = []
+        sorted_ = ClaimsDraft()
         for start in range(0, len(request.sentences), CLAIM_SENTENCES):
             part = replace(request, sentences=request.sentences[start : start + CLAIM_SENTENCES])
             prompt = (CLAIMS_SYSTEM_PROMPT, claims_instruction(part))
             draft = await self._send(ClaimsDraft, CLAIMS_SCHEMA, partial(_as_is, prompt))
-            claims += draft.claims
-        return ClaimsDraft(claims=claims)
+            sorted_.claims += draft.claims
+            sorted_.left_out += draft.left_out
+        return sorted_
 
     async def check_claims(self, request: CheckClaimsRequest) -> ClaimChecksDraft:
         """One claim at a time: a small model mixes up the passages of several."""

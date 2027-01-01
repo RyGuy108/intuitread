@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -27,7 +29,10 @@ class ScriptedExplainer:
         self.summary_calls = 0
 
     async def cite(self, paper: PaperContext, request: CiteRequest) -> CiteDraft:
-        return CiteDraft(quotes=self.cite_quotes)
+        for count in range(1, len(self.cite_quotes) + 1):
+            if request.on_quotes is not None:
+                request.on_quotes(self.cite_quotes[:count])
+        return CiteDraft(quotes=self.cite_quotes, stand_in="another-model")
 
     async def chat(self, paper: PaperContext, request: ChatRequest) -> ChatDraft:
         self.chats.append(request)
@@ -83,7 +88,11 @@ def test_cite_returns_only_checked_sentences_with_pages(
             "page_number": 2,
         }
     ]
-    assert answer["extra"] == {"found": True, "unverified_quotes": 1}
+    assert answer["extra"] == {
+        "found": True,
+        "unverified_quotes": 1,
+        "stand_in": "another-model",
+    }
 
     # The search is in the memory file, so the chat can follow up on it...
     memory = client.get(f"/api/v1/papers/{paper_id}/memory").json()["markdown"]
@@ -101,6 +110,19 @@ def test_cite_returns_only_checked_sentences_with_pages(
     assert kinds == ["cite", "cite"]
     client.delete(f"/api/v1/papers/{paper_id}/chat?scope=cite")
     assert client.get(f"/api/v1/papers/{paper_id}/chat").json() == []
+
+
+def test_sentences_are_sent_as_they_are_found_and_only_checked_ones(
+    client: TestClient, paper_id: str, explainer: ScriptedExplainer
+) -> None:
+    real = "We find that global tokens are essential for question answering accuracy."
+    explainer.cite_quotes = ["Global tokens make it 40 points better.", real]
+    reply = client.post(f"/api/v1/papers/{paper_id}/cite/stream", json={"question": "Why?"})
+    first, second, last = [json.loads(line) for line in reply.text.splitlines()]
+    assert first["quotes"] == []
+    assert [(q["quote"], q["page_number"]) for q in second["quotes"]] == [(real, 2)]
+    _, answer = last["result"]
+    assert [c["quote"] for c in answer["citations"]] == [real]
 
 
 def test_cite_says_so_when_nothing_answers(

@@ -52,7 +52,7 @@ SPENT = {
 }
 SIGN_IN_SECONDS = 900.0
 RENEW_BEFORE_SECONDS = 300.0
-SIGN_IN_AGAIN = "sign in with ChatGPT again, under AI model in the library"
+SIGN_IN_AGAIN = "sign in with ChatGPT again, under AI model in Settings"
 
 
 class SignInError(Exception):

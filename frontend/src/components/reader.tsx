@@ -89,6 +89,7 @@ import {
 } from "./icons";
 import { CiteTools, SelectionCite } from "./cite-tools";
 import { MathText } from "./math-text";
+import type { Finding } from "./find-panel";
 import { NoteToolsProvider, type NoteTools } from "./note-tags";
 import { KeptObject, ObjectPreview } from "./object-preview";
 import { Dialog } from "./dialog";
@@ -307,7 +308,8 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
   const [known, setKnown] = useState<Map<PageLink, KnownReference>>(new Map());
   // The citation whose cited paper is being looked into, in the side panel.
   const [citation, setCitation] = useState<CitedPlace | null>(null);
-  const [citing, setCiting] = useState<string[]>([]);
+  const [citing, setCiting] = useState<Finding[]>([]);
+  const lastFind = useRef(0);
   const [citeFailed, setCiteFailed] = useState<Array<{ question: string; reason: string }>>([]);
   const [aiStatus, setAiStatus] = useState<AIStatus | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
@@ -1094,9 +1096,10 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
 
   // Cite searches run side by side with the chat: they are quick and read nothing but the paper.
   function cite(question: string, fresh = false) {
-    setCiting((current) => [...current, question]);
+    const id = (lastFind.current += 1);
+    setCiting((current) => [...current, { id, question, quotes: [] }]);
     client
-      .cite(paperId, question, fresh)
+      .cite(paperId, question, fresh, (quotes) => setCiting((current) => current.map((each) => (each.id === id ? { ...each, quotes } : each))))
       .then(
         (added) => setChat((current) => ({ ...current, messages: [...current.messages, ...added] })),
         (caught: Error) => {
@@ -1104,12 +1107,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
           setCiteFailed((all) => [...all, { question, reason: caught.message }]);
         },
       )
-      .finally(() =>
-        setCiting((current) => {
-          const index = current.indexOf(question);
-          return index === -1 ? current : [...current.slice(0, index), ...current.slice(index + 1)];
-        }),
-      );
+      .finally(() => setCiting((current) => current.filter((each) => each.id !== id)));
   }
 
   // Open a Cite answer in the chat: its sentences become the passage the next question (or

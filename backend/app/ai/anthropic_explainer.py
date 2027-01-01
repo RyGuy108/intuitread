@@ -138,7 +138,7 @@ class AnthropicExplainer(HostedExplainer):
             response = await self._stream(again, on_start, on_text, first=False)
             reply = _read(response)
             uses = [*uses, *reply.uses]
-        return replace(reply, uses=uses)
+        return replace(reply, uses=uses, stand_in=_stand_in(call.model, response))
 
     async def _stream(
         self,
@@ -255,7 +255,7 @@ def _explained(error: anthropic.APIError) -> AIProviderError:
         return AIProviderError("Claude is rate limited; try again in a moment")
     if isinstance(error, anthropic.AuthenticationError | anthropic.PermissionDeniedError):
         return KeyRefusedError(
-            "Claude did not accept the API key; check it under AI model in the library, or "
+            "Claude did not accept the API key; check it under AI model in Settings, or "
             f"ANTHROPIC_API_KEY in {SETTINGS_FILE}"
         )
     if isinstance(error, anthropic.APIStatusError):
@@ -287,6 +287,14 @@ def _attempts(response: BetaMessage) -> list[tuple[str, Any]]:
     """The models the API itself asked for this reply, when it was more than one."""
     tried = [(getattr(a, "model", None), a) for a in response.usage.iterations or []]
     return [(model, attempt) for model, attempt in tried if model is not None]
+
+
+def _stand_in(asked: str, response: BetaMessage) -> str | None:
+    """The model that wrote the reply, when it is not the one asked. A model may answer under its
+    name with a date after it."""
+    uses = _uses(response)
+    model = uses[-1][0] if uses else response.model
+    return None if model == asked or model.startswith(f"{asked}-20") else model
 
 
 def _read(response: BetaMessage, *, batch: bool = False) -> Reply:

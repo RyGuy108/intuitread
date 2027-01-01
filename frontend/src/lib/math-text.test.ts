@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { bareToLatex, markBareMath, splitMath } from "./math-text";
+import { bareToLatex, displayMath, markBareMath, splitMath } from "./math-text";
 
 const math = (text: string) => splitMath(text).filter((p) => p.kind === "math").map((p) => p.value);
 
@@ -53,5 +53,17 @@ describe("math written without dollar signs", () => {
     for (const text of ["`O(n^2)`", "$O(n^2)$", "$$O(n)$$", "```\nO(n)\n```", "[[A O(n) sort]]", "https://x.org/O(n)"]) {
       expect(markBareMath(text)).toBe(text);
     }
+  });
+});
+
+describe("displayMath", () => {
+  it("gives a formula on a line to itself lines of its own", () => {
+    expect(displayMath("So:\n\n$$\\frac{1}{2}$$\n\nDone.")).toBe("So:\n\n$$\n\\frac{1}{2}\n$$\n\nDone.");
+    expect(displayMath("- one\n  $$x$$")).toBe("- one\n  $$\n  x\n  $$");
+    expect(displayMath("> $$x$$")).toBe("> $$\n> x\n> $$");
+  });
+
+  it("leaves the others as they are", () => {
+    for (const text of ["Here $$x$$ is in a sentence.", "$$\nx\n$$", "$$a$$ and $$b$$", "```\n$$x$$\n```", "$5 and $6"]) expect(displayMath(text)).toBe(text);
   });
 });

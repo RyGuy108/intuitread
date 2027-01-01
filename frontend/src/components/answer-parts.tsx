@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { ChatMessage } from "@/lib/api";
+import { modelName } from "@/lib/paper-cost";
 
 const ANSWERED_AT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
@@ -31,6 +32,16 @@ export function SavedAnswer({ message, onAgain }: { message: ChatMessage; onAgai
       <button type="button" className="textButton" onClick={onAgain}>
         Ask again
       </button>
+    </p>
+  );
+}
+
+/** Says that the chosen model left an answer to another one. */
+export function StandIn({ model }: { model?: string }) {
+  if (!model) return null;
+  return (
+    <p className="hint">
+      Written by {modelName(model)}: the safety check of the model you chose stopped it, which happens now and then with harmless papers.
     </p>
   );
 }

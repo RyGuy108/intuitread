@@ -105,3 +105,19 @@ export function splitMath(text: string): TextPiece[] {
   push(text.slice(from));
   return pieces;
 }
+
+/**
+ * Puts a formula between double dollar signs that has a line to itself on lines of its own. Written
+ * as "$$x$$" on one line, Markdown takes it for a formula within a sentence and draws it small.
+ */
+export function displayMath(markdown: string): string {
+  let fenced = false;
+  return markdown
+    .split("\n")
+    .map((line) => {
+      if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+      const [, before, formula] = (!fenced && /^((?:\s|>)*)\$\$(.+?)\$\$\s*$/.exec(line)) || [];
+      return formula && !formula.includes("$$") ? `${before}$$\n${before}${formula.trim()}\n${before}$$` : line;
+    })
+    .join("\n");
+}
