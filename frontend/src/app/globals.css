@@ -158,7 +158,7 @@
   color-scheme: light;
 }
 
-/* Dark. Near-black grays with a slightly lighter panel for things that float; the PDF page itself
+/* Dark, the one people start with. Near-black grays with a slightly lighter panel for things that float; the PDF page itself
    stays white so figures keep their original colors. */
 :root[data-theme="dark"] {
   --person-1: #4fb8ae;
@@ -167,14 +167,14 @@
   --person-4: #e07fae;
   --person-5: #9dc25f;
   --person-6: #7fabe6;
-  --bg: #1c1c1f;
-  --bg-sidebar: #161618;
-  --bg-hover: #2a2a2e;
-  --bg-active: #34343a;
-  --bg-row-hover: #222225;
-  --bg-elevated: #26262a;
-  --quote-bg: #28282d;
-  --canvas: #111113;
+  --bg: #0f0f11;
+  --bg-sidebar: #0a0a0b;
+  --bg-hover: #1e1e21;
+  --bg-active: #2a2a2e;
+  --bg-row-hover: #161619;
+  --bg-elevated: #1a1a1d;
+  --quote-bg: #1b1b1f;
+  --canvas: #060607;
   --page: #ffffff;
 
   --fg: #e9e9ec;
@@ -182,11 +182,11 @@
   --fg-faint: #a9a9b2;
   --heading: #f3f3f5;
 
-  --line: #2e2e33;
-  --line-strong: #43434a;
+  --line: #26262a;
+  --line-strong: #3d3d44;
 
-  --accent: #2f6fe0;
-  --accent-hover: #2560c8;
+  --accent: #1f5fd1;
+  --accent-hover: #2f6fe0;
   --accent-text: #79a8ff;
   --accent-tint: rgb(121 168 255 / 0.14);
   --folder: #e0a458;
@@ -204,14 +204,14 @@
   --warn-tint: #2e2712;
   --warn-line: #4a3f1c;
 
-  --code-bg: #2c2c31;
+  --code-bg: #1f1f23;
   --selection: rgb(121 168 255 / 0.32);
-  --overlay: rgb(28 28 31 / 0.88);
-  --scrim: rgb(0 0 0 / 0.55);
-  --margin-bg: #1a1a1d;
+  --overlay: rgb(15 15 17 / 0.88);
+  --scrim: rgb(0 0 0 / 0.65);
+  --margin-bg: #0c0c0e;
   --hl-mark: rgb(0 0 0 / 0.5);
   --toast-bg: #ececef;
-  --toast-fg: #1c1c1f;
+  --toast-fg: #0f0f11;
 
   --shadow-float: 0 0 0 1px rgb(255 255 255 / 0.06), 0 8px 24px rgb(0 0 0 / 0.5);
   --shadow-page: 0 0 0 1px rgb(0 0 0 / 0.4), 0 1px 3px rgb(0 0 0 / 0.4);
@@ -8860,7 +8860,7 @@ section > .keyList .signInWay:last-child {
 .matchingPassages button span {
   margin-right: 4px;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* Credits: the meter in the sidebar and the reader's bar, and where they went. */

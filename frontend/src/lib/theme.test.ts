@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { isThemeChoice, resolveTheme, THEME_BOOT_SCRIPT } from "./theme";
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_THEME, isThemeChoice, readThemeChoice, resolveTheme, THEME_BOOT_SCRIPT, THEME_KEY } from "./theme";
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("themes", () => {
   it("follows the system setting only for Match system", () => {
@@ -13,6 +16,20 @@ describe("themes", () => {
     expect(isThemeChoice("parchment")).toBe(true);
     expect(isThemeChoice("sepia")).toBe(false);
     expect(isThemeChoice(null)).toBe(false);
+  });
+
+  it("starts dark, and keeps what a reader chose", () => {
+    const root = document.documentElement;
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    // What is saved, and the attribute that the page then has.
+    for (const [saved, theme] of [[null, "dark"], ["sepia", "dark"], ["light", null], ["parchment", "parchment"], ["dark", "dark"], ["system", null]] as const) {
+      localStorage.clear();
+      if (saved) localStorage.setItem(THEME_KEY, saved);
+      root.setAttribute("data-theme", DEFAULT_THEME); // as the page is sent
+      new Function(THEME_BOOT_SCRIPT)();
+      expect(root.getAttribute("data-theme"), String(saved)).toBe(theme);
+      expect(readThemeChoice()).toBe(isThemeChoice(saved) ? saved : "dark");
+    }
   });
 
   it("ships a boot script that parses", () => {

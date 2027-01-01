@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { applyTheme, readThemeChoice, resolveTheme, THEME_KEY, THEMES, type ThemeChoice } from "@/lib/theme";
+import { applyTheme, DEFAULT_THEME, readThemeChoice, resolveTheme, THEME_KEY, THEMES, type ThemeChoice } from "@/lib/theme";
 
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
 /** A theme select. `compact` hides the text label (the reader toolbar), keeping an aria-label. */
 export function ThemePicker({ compact = false }: { compact?: boolean }) {
-  // Starts as "light" on the server and in the first client render, then picks up the saved choice.
-  const [choice, setChoice] = useState<ThemeChoice>("light");
+  // Starts as the default on the server and in the first client render, then picks up the saved choice.
+  const [choice, setChoice] = useState<ThemeChoice>(DEFAULT_THEME);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage is only readable after mount
