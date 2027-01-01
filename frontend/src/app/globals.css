@@ -530,9 +530,176 @@ textarea {
 /* Library ------------------------------------------------------------------ */
 
 .library {
+  /* The row of tabs stays at the top; what else stays is under it. */
+  --lib-top: 40px;
   display: grid;
-  grid-template-columns: 232px 1fr;
+  grid-template-columns: 232px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
   min-height: 100vh;
+  scroll-padding-top: calc(var(--lib-top) + 16px);
+}
+.library > .libSidebar {
+  grid-row: 1 / -1;
+}
+.workspaceTabs {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  min-width: 0;
+}
+/* The workspaces, over what is in the open one. A long list scrolls by itself. */
+.workspaces {
+  margin-bottom: 16px;
+}
+.workspaces > .sectionHead {
+  margin-top: 0;
+}
+.workspaces > .navList {
+  max-height: 256px;
+  overflow-y: auto;
+}
+
+/* What the open workspace is to answer: a line under its name, like the one over a paper */
+.questionBar {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 24px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 20px;
+}
+.questionBar > span {
+  flex: none;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.questionBar > p {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.questionBar > button {
+  flex: none;
+}
+
+/* Only a narrow window has the menu as a drawer, and so something behind it. */
+.drawerBackdrop {
+  display: none;
+}
+
+/* The tabs of a workspace, and the search in it */
+.placeBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--line);
+}
+.placeTabs {
+  display: flex;
+  gap: 20px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.placeTabs button {
+  flex: none;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--fg-muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+.placeTabs button:hover {
+  color: var(--fg);
+}
+.placeTabs button[aria-current] {
+  border-color: var(--accent);
+  color: var(--fg);
+  font-weight: 550;
+}
+.placeTabs button:focus-visible {
+  outline-offset: -2px;
+}
+.placeBar .searchField {
+  flex: 0 1 300px;
+}
+.placeBar .searchField input {
+  width: 100%;
+}
+.searchField:has(kbd) input {
+  padding-right: 40px;
+}
+.searchField kbd {
+  position: absolute;
+  right: 10px;
+  border: 0;
+  background: none;
+  color: var(--fg-faint);
+  font-family: inherit;
+  font-size: 12px;
+  pointer-events: none;
+}
+.placeStatus {
+  margin: 12px 24px 0;
+}
+
+/* What was used last */
+.recentItems > h2 {
+  margin: 20px 24px 4px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 550;
+}
+.recentName {
+  display: flex;
+  gap: 10px;
+}
+.recentName > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--fg-faint);
+}
+.recentName.ofNotebook > svg {
+  color: var(--book);
+}
+.recentName > div {
+  min-width: 0;
+}
+.recentName.ofNotebook a {
+  color: var(--heading);
+  font-weight: 550;
+}
+.mySummary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 12px;
+}
+.mySummary svg {
+  width: 12px;
+  height: 12px;
+}
+.mySummary[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.summaryStart {
+  max-width: 64ch;
+  margin-top: 6px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line-strong);
+  font-size: 13px;
+}
+.paperTable .typeCol,
+.paperTable .usedCol {
+  width: 1%;
+  color: var(--fg-muted);
+  white-space: nowrap;
 }
 
 /* Only on narrow windows, where the sidebar is a drawer. */
@@ -749,7 +916,7 @@ textarea {
 }
 .paperTable th {
   position: sticky;
-  top: 0;
+  top: var(--lib-top, 0px);
   z-index: 1;
   background: var(--bg);
   padding: 6px 12px;
@@ -2464,6 +2631,25 @@ body.resizing {
   display: none;
 }
 @media (max-width: 960px) {
+  .questionBar,
+  .placeBar {
+    flex-wrap: wrap;
+    padding-inline: 16px;
+  }
+  .questionBar {
+    row-gap: 2px;
+  }
+  .placeBar {
+    padding-bottom: 8px;
+  }
+  .placeTabs {
+    flex: 1 0 100%;
+    gap: 20px;
+    border-bottom: 1px solid var(--line);
+  }
+  .placeBar .searchField {
+    flex: 1 0 100%;
+  }
   .pageHeader {
     flex-wrap: wrap;
     height: auto;
@@ -2477,8 +2663,19 @@ body.resizing {
 @media (max-width: 720px) {
   /* The sidebar is a drawer over the page, opened from the bar at the top. */
   .library {
+    --lib-top: 0px;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 1fr;
+    grid-template-rows: auto auto 1fr;
+  }
+  .workspaceTabs {
+    position: static;
+  }
+  .placeStatus,
+  .recentItems > h2 {
+    margin-inline: 16px;
+  }
+  .searchField kbd {
+    display: none;
   }
   .topBar {
     display: flex;
@@ -2531,6 +2728,7 @@ body.resizing {
     height: 36px;
   }
   .drawerBackdrop {
+    display: block;
     position: fixed;
     inset: 0;
     z-index: 59;
@@ -2964,6 +3162,16 @@ a.button {
 }
 .folderRow > button:first-child {
   padding-right: 30px;
+}
+.folderTree .folderRow > button:first-child {
+  padding-left: 24px;
+}
+.folderRow > .rowFold {
+  position: absolute;
+  top: 5px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
 }
 
 .addPanel {
@@ -5289,7 +5497,7 @@ code.citeValue {
 }
 .reviewRail {
   position: sticky;
-  top: 24px;
+  top: calc(var(--lib-top, 0px) + 24px);
 }
 .themeList,
 .criteriaList {
@@ -5723,6 +5931,9 @@ kbd {
   .savedTable td {
     padding-left: 12px;
   }
+  .savedTable .workspaceCol select {
+    max-width: 96px;
+  }
   .reviewAdvanced,
   .searchRecordBody {
     grid-template-columns: minmax(0, 1fr);
@@ -6153,11 +6364,11 @@ kbd {
 }
 .listChat {
   position: sticky;
-  top: 0;
+  top: var(--lib-top, 0px);
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  height: 100dvh;
+  height: calc(100vh - var(--lib-top, 0px));
+  height: calc(100dvh - var(--lib-top, 0px));
   border-left: 1px solid var(--line);
   background: var(--bg);
 }
@@ -6353,6 +6564,7 @@ kbd {
   }
   .listChat {
     position: fixed;
+    height: auto;
     inset: 0 0 0 auto;
     z-index: 60;
     width: min(420px, 100vw);

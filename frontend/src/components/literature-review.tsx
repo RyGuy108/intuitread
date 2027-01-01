@@ -11,6 +11,7 @@ import {
   type ReviewDepth,
   type ReviewPaper,
   type AIStatus,
+  type Folder,
   type ReviewRequest,
   type ReviewSummary,
 } from "@/lib/api";
@@ -28,7 +29,9 @@ import {
   type Band,
   type Grouping,
 } from "@/lib/review";
-import { writtenQuestions, type FolderQuestion } from "@/lib/research-topic";
+import { researchOf } from "@/lib/folder-path";
+import { holds, type Place } from "@/lib/library-view";
+import { writtenQuestions } from "@/lib/research-topic";
 import { SOURCE_NAMES, listNames } from "@/lib/search-gaps";
 import { useOnReturn } from "@/lib/use-on-return";
 import { keepTyped, useTyped } from "@/lib/typed";
@@ -70,13 +73,20 @@ const plural = (count: number, word: string) => `${NUMBER.format(count)} ${word}
 /** Literature review: start a search of the literature, or open a saved one. */
 export function ReviewsHome({
   prefill,
+  folders,
+  place,
   onOpen,
 }: {
+  folders: Folder[];
+  /** The workspace or folder whose reviews are listed, and that a new one is for. */
+  place: Place;
   /** An earlier review's search, to change and run again. */
   prefill?: ReviewRequest | null;
   onOpen: (id: string) => void;
 }) {
-  const [reviews, setReviews] = useState<ReviewSummary[] | null>(null);
+  const [every, setReviews] = useState<ReviewSummary[] | null>(null);
+  const here = holds(folders, place);
+  const reviews = every && every.filter((review) => here(review.folder_id));
   const [question, setQuestion] = useTyped("review", prefill?.question);
   const [from, setFrom] = useState(prefill?.year_from ? String(prefill.year_from) : "");
   const [to, setTo] = useState(prefill?.year_to ? String(prefill.year_to) : "");
@@ -88,14 +98,13 @@ export function ReviewsHome({
   const [error, setError] = useState<string | null>(null);
   const [overnight, setOvernight] = useState(false);
   const [ai, setAi] = useState<AIStatus | null>(null);
-  const [written, setWritten] = useState<FolderQuestion[]>([]);
+  const written = writtenQuestions(folders.filter((folder) => place.kind === "all" || here(folder.id)));
   const questionField = useRef<HTMLTextAreaElement>(null);
   // Offered while the field is empty or holds one of them, so a pick never replaces typed words.
   const offered = !question.trim() || written.some((own) => own.text === question) ? written : [];
 
   useEffect(() => {
     client.aiStatus().then(setAi, () => undefined);
-    client.folders().then((folders) => setWritten(writtenQuestions(folders)), () => undefined);
     client.reviews().then(setReviews, (caught: Error) => setError(caught.message));
   }, []);
 
@@ -119,6 +128,7 @@ export function ReviewsHome({
         queries: own ? lines(queries).slice(0, 8) : [],
         criteria: own ? lines(criteria).slice(0, 6) : [],
         overnight: canWait && overnight,
+        folder_id: place.kind === "folder" ? place.id : null,
       });
       keepTyped("review", "");
       onOpen(review.id);
@@ -128,11 +138,20 @@ export function ReviewsHome({
     }
   }
 
+  async function move(review: ReviewSummary, folder_id: string | null) {
+    setReviews((now) => now?.map((each) => (each.id === review.id ? { ...each, folder_id } : each)) ?? null);
+    try {
+      await client.moveReview(review.id, folder_id);
+      setError(null);
+    } catch (caught) {
+      setReviews((now) => now?.map((each) => (each.id === review.id ? review : each)) ?? null);
+      setError((caught as Error).message);
+    }
+  }
+  const workspaces = folders.filter((folder) => !folder.parent_id).sort((a, b) => a.name.localeCompare(b.name));
+
   return (
     <div className="mapsPage">
-      <header className="pageHeader">
-        <h1 id="library-heading">Literature review</h1>
-      </header>
       <div className="mapsBody withRail">
         <form
           className="mapCreate reviewForm"
@@ -294,6 +313,7 @@ export function ReviewsHome({
                   <th scope="col" className="num">Related</th>
                   <th scope="col" className="num">Kept</th>
                   <th scope="col" className="date">Searched</th>
+                  <th scope="col" className="workspaceCol">Workspace</th>
                 </tr>
               </thead>
               <tbody>
@@ -322,6 +342,16 @@ export function ReviewsHome({
                       </td>
                     )}
                     <td className="date">{DATE_FORMAT.format(new Date(review.created_at))}</td>
+                    <td className="workspaceCol" onClick={(event) => event.stopPropagation()}>
+                      <select aria-label={`Workspace of “${review.question}”`} value={researchOf(folders, review.folder_id) ?? ""} onChange={(event) => void move(review, event.target.value || null)}>
+                        <option value="">None</option>
+                        {workspaces.map((folder) => (
+                          <option key={folder.id} value={folder.id}>
+                            {folder.name}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -352,9 +382,10 @@ export function ReviewDetail({
   onShare,
 }: {
   reviewId: string;
-  onBack: () => void;
+  /** All are told the folder that the review is for. */
+  onBack: (folderId?: string | null) => void;
   onRunAgain: (request: ReviewRequest) => void;
-  onDeleted: () => void;
+  onDeleted: (folderId?: string | null) => void;
   onLibraryChanged: () => void;
   /** Give a team a copy to screen together. Left out where there can be no teams. */
   onShare?: () => void;
@@ -485,9 +516,10 @@ export function ReviewDetail({
   async function reviewFolder(question: string): Promise<string> {
     if (folder.current) return folder.current;
     const name = question.slice(0, 120).trim();
-    const existing = (await client.folders()).find((f) => f.parent_id === null && f.name === name);
+    const inside = review?.folder_id ?? null;
+    const existing = (await client.folders()).find((f) => f.parent_id === inside && f.name === name);
     madeFolder.current = !existing;
-    folder.current = (existing ?? (await client.createFolder(name, null))).id;
+    folder.current = (existing ?? (await client.createFolder(name, inside))).id;
     // The question stays with its papers. One too long for a folder is left to the folder's name.
     if (!existing && question.trim().length <= 300) await client.setFolderTopic(folder.current, question.trim()).catch(() => undefined);
     return folder.current;
@@ -550,7 +582,7 @@ export function ReviewDetail({
     return (
       <div className="mapsPage">
         <header className="pageHeader">
-          <button className="iconButton" onClick={onBack} aria-label="Back to literature review" title="Back">
+          <button className="iconButton" onClick={() => onBack()} aria-label="Back to literature review" title="Back">
             <ArrowLeft />
           </button>
           <h1 id="library-heading">Literature review</h1>
@@ -569,6 +601,7 @@ export function ReviewDetail({
     depth: review.depth,
     queries: review.queries,
     criteria: review.criteria,
+    folder_id: review.folder_id,
   };
   const canAsk = review.status === "done" && papers.length > 0;
   const stats = review.stats;
@@ -607,7 +640,7 @@ export function ReviewDetail({
         </Dialog>
       )}
       <header className="pageHeader reviewHeader">
-        <button className="iconButton" onClick={onBack} aria-label="Back to literature review" title="Back to all searches">
+        <button className="iconButton" onClick={() => onBack(review.folder_id)} aria-label="Back to literature review" title="Back to the searches">
           <ArrowLeft />
         </button>
         <span className="crumb">Literature review</span>
@@ -615,7 +648,7 @@ export function ReviewDetail({
         <ConfirmButton
           label="Delete"
           question="Delete this search and its screening? Papers you added stay in your library."
-          onConfirm={() => void client.deleteReview(review.id).then(onDeleted, (caught: Error) => setError(caught.message))}
+          onConfirm={() => void client.deleteReview(review.id).then(() => onDeleted(review.folder_id), (caught: Error) => setError(caught.message))}
         />
         <button className="button" onClick={() => onRunAgain(request)}>
           Edit search

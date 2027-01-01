@@ -534,6 +534,31 @@ def test_decisions_exports_and_delete(api: TestClient) -> None:
     assert api.get("/api/v1/reviews").json() == []
 
 
+def test_a_review_is_listed_in_its_folder_and_moves_up_when_that_goes(api: TestClient) -> None:
+    workspace = api.post("/api/v1/folders", json={"name": "Attention"}).json()["id"]
+    inner = api.post("/api/v1/folders", json={"name": "Sparse", "parent_id": workspace}).json()[
+        "id"
+    ]
+    review = run_review(api, folder_id=inner)
+    address = f"/api/v1/reviews/{review['id']}"
+
+    def folder() -> str | None:
+        listed = api.get("/api/v1/reviews").json()[0]["folder_id"]
+        assert listed == api.get(address).json()["folder_id"]
+        return listed
+
+    assert folder() == inner
+    api.delete(f"/api/v1/folders/{inner}")
+    assert folder() == workspace
+    assert api.patch(address, json={"folder_id": None}).status_code == 204
+    assert folder() is None
+    assert api.patch(address, json={"folder_id": "gone"}).status_code == 404
+    started = api.post(
+        "/api/v1/reviews", json={"question": "sparse attention", "folder_id": "gone"}
+    )
+    assert started.status_code == 404
+
+
 def test_relevant_papers_get_the_publishers_details(api: TestClient) -> None:
     """OpenAlex lists a group's members as the authors and leaves out the volume and pages."""
     review = run_review(api)

@@ -273,7 +273,7 @@ export function ListChat({
   return (
     <>
       <header className="listChatHead">
-        <h2>{notebook ? "Ask about your work" : inside ? "Ask this folder" : "Ask AI"}</h2>
+        <h2>{notebook ? "Ask about your work" : inside ? "Ask these papers" : "Ask AI"}</h2>
         <span className="headerSpacer" />
         {!!messages?.length && !asking && (
           <ConfirmButton

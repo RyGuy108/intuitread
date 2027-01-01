@@ -556,6 +556,10 @@ class LiteratureReview(SearchRecord, Owned, Base):
     error: Mapped[str | None] = mapped_column(Text)
     # Left to run when Claude has room, at half the price (app.ai.overnight).
     overnight: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # What it is for: it is listed in this folder's workspace, and the papers it finds go there.
+    folder_id: Mapped[str | None] = mapped_column(
+        ForeignKey("folders.id", ondelete="SET NULL"), index=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

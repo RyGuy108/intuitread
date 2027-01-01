@@ -32,16 +32,26 @@
   overflow-x: auto;
   scrollbar-width: none;
 }
-/* Over the list of a folder, the tabs are on the page itself */
-.folderTabs > .tabRow {
-  height: 44px;
-  padding: 0 20px;
-  background: none;
+/* The first tab, which leads to the library. It is not closed or moved. */
+.libraryTab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  color: var(--fg);
+  font-size: 13px;
 }
-@media (max-width: 760px) {
-  .folderTabs > .tabRow {
-    padding: 0 12px;
-  }
+.libraryTab:hover {
+  background: var(--bg-hover);
+  text-decoration: none;
+}
+.libraryTab[aria-current] {
+  border-color: var(--line-strong);
+  background: var(--bg);
+  font-weight: 550;
 }
 /* A tab, or the two of a pair */
 .tabTile {
@@ -488,9 +498,6 @@
 /* The way back is over the tabs, or in the bar where there are none. */
 .screen:not(.alone) .sideLead {
   display: none;
-}
-.screen > .tabRow > .sideLead {
-  display: inline-grid;
 }
 .notebook {
   position: relative;
