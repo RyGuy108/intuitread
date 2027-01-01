@@ -52,6 +52,7 @@ export const shortcutGroups = (command: string): ShortcutGroup[] => [
       { keys: [command, "−"], label: "Zoom out" },
       { keys: [command, "0"], label: "Fit the page to the window" },
       { keys: [command, "P"], label: "Switch to another paper or notebook" },
+      { keys: [command, "Alt", "M"], label: "In a notebook: comment on the selected words, or open the comment you are at" },
       { keys: ["Shift", "F10"], label: "On a tab: show it on a side or alone, or separate a pair" },
       { keys: ["Alt", "←"], label: "Go back after following a citation" },
       { keys: ["Esc"], label: "Close what is open" },

@@ -1,5 +1,6 @@
 import { forgetEarly, takeEarly } from "./early";
 import { readLines } from "./ndjson";
+import type { CommentPlace, NotebookComment } from "./notebook-comments";
 import { announceSaved } from "./windows";
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -1749,6 +1750,14 @@ export const client = {
   /** `revision` is of the writing on screen, which becomes a version itself. */
   restoreNotebookVersion: (id: string, version: string, revision: number) =>
     request<Notebook>(`/notebooks/${id}/versions/${version}/restore?revision=${revision}`, { method: "POST" }),
+  /** Those on the words of a notebook, with the replies and the resolved ones. */
+  notebookComments: (id: string) => request<NotebookComment[]>(`/notebooks/${id}/comments`),
+  addNotebookComment: (id: string, comment: { body: string; place?: CommentPlace; thread_id?: string }) =>
+    request<NotebookComment>(`/notebooks/${id}/comments`, json("POST", comment)),
+  updateNotebookComment: (id: string, comment: string, change: { resolved?: boolean; place?: CommentPlace }) =>
+    request<NotebookComment>(`/notebooks/${id}/comments/${comment}`, json("PATCH", change)),
+  /** With its replies, when it is the first of a thread. */
+  deleteNotebookComment: (id: string, comment: string) => request<void>(`/notebooks/${id}/comments/${comment}`, { method: "DELETE" }),
   outsideSources: () => request<OutsideSource[]>("/outside-sources"),
   addOutsideSource: (details: OutsideSourcePatch & { title: string }) =>
     request<OutsideSource>("/outside-sources", json("POST", details)),

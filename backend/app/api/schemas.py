@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     AfterValidator,
@@ -564,6 +564,49 @@ class NotebookVersionContentOut(NotebookVersionOut):
 
 class NotebookVersionName(BaseModel):
     name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)]
+
+
+class CommentPlace(BaseModel):
+    """The words of a notebook that a comment is about, and some of what is around them."""
+
+    quote: str = Field(min_length=1, max_length=2_000)
+    before: str = Field(default="", max_length=80)
+    after: str = Field(default="", max_length=80)
+
+
+CommentBody = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4_000)
+]
+
+
+class NotebookCommentIn(BaseModel):
+    """On some words, or a reply in a thread."""
+
+    body: CommentBody
+    place: CommentPlace | None = None
+    thread_id: str | None = None
+
+    @model_validator(mode="after")
+    def one_of_both(self) -> Self:
+        if (self.place is None) == (self.thread_id is None):
+            raise ValueError("A comment is either on some words or a reply.")
+        return self
+
+
+class NotebookCommentUpdate(BaseModel):
+    resolved: bool | None = None
+    place: CommentPlace | None = None
+
+
+class NotebookCommentOut(ORM):
+    id: str
+    thread_id: str | None
+    quote: str
+    before: str
+    after: str
+    body: str
+    created_at: datetime
+    resolved_at: datetime | None
 
 
 class NotebookImageOut(ORM):

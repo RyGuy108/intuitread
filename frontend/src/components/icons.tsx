@@ -334,6 +334,12 @@ export const FeedbackIcon = (p: IconProps) => (
   </Icon>
 );
 
+export const CommentIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3.75 3h8.5c.7 0 1.25.55 1.25 1.25v5.5c0 .7-.55 1.25-1.25 1.25H8l-3 2.5V11H3.75c-.7 0-1.25-.55-1.25-1.25v-5.5C2.5 3.55 3.05 3 3.75 3ZM5.5 5.9h5M5.5 8.1h3" />
+  </Icon>
+);
+
 /** An open book: what to read and know before a paper. */
 export const BookIcon = (p: IconProps) => (
   <Icon {...p}>

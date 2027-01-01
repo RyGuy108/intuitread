@@ -645,6 +645,30 @@ class NotebookVersion(Owned, Base):
     written_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class NotebookComment(Owned, Base):
+    """A comment on some words of a notebook, or a reply to one. It is never part of the document:
+    nothing that copies or exports one knows of it."""
+
+    __tablename__ = "notebook_comments"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    notebook_id: Mapped[str] = mapped_column(
+        ForeignKey("notebooks.id", ondelete="CASCADE"), index=True
+    )
+    # Of a reply: the comment that it answers, which has the words.
+    thread_id: Mapped[str | None] = mapped_column(
+        ForeignKey("notebook_comments.id", ondelete="CASCADE"), index=True
+    )
+    # The words it is about and some of what is around them, to find them by
+    # (frontend/src/lib/notebook-comments.ts).
+    quote: Mapped[str] = mapped_column(Text, default="")
+    before: Mapped[str] = mapped_column(String(80), default="")
+    after: Mapped[str] = mapped_column(String(80), default="")
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class NotebookPin(Owned, Base):
     """A highlight or margin note that the reader set aside for a notebook."""
 

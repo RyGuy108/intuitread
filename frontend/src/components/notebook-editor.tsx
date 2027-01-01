@@ -21,6 +21,7 @@ import { citeSentence, insertBlocks, insertClip, sentenceAt, takeOver, writingAt
 import { drawFigure } from "@/lib/notebook-figures";
 import { citedHtml, figureFiles, figureKey, imageKey, toHtml, toMarkdown, type NotebookExport } from "@/lib/notebook-export";
 import { enterTable, fillEvidence, type EvidenceRow } from "@/lib/notebook-evidence";
+import { Comments, placeAt, rangeOf, threadsOf } from "@/lib/notebook-comments";
 import { Find } from "@/lib/notebook-find";
 import { addPicture, pastedPictures, PICTURE_TYPES, pictureToExport } from "@/lib/notebook-images";
 import { NOTHING_WRITTEN, type Writing } from "@/lib/notebook-notes";
@@ -41,12 +42,13 @@ import { fileName, pictureBytes, saveBlob, saveFile, zipOf } from "@/lib/save-fi
 import { inDesktopApp, isAlone, leaveTo } from "@/lib/windows";
 import { useFormatter, StyleSelect } from "./cite-tools";
 import { Dialog } from "./dialog";
-import { Check, ClockIcon, Copy, DocIcon, Download, FeedbackIcon, FindIcon, FolderIcon, More, NotebookIcon, OutlineIcon, QuoteIcon, Search, SidebarRight, Trash, Warning } from "./icons";
+import { Check, ClockIcon, CommentIcon, Copy, DocIcon, Download, FeedbackIcon, FindIcon, FolderIcon, More, NotebookIcon, OutlineIcon, QuoteIcon, Search, SidebarRight, Trash, Warning } from "./icons";
 import { laterComponent } from "@/lib/later";
 import { Menu, type MenuItem } from "./menu";
 import { MoveDialog } from "./move-dialog";
 import { ArgumentWithView } from "./notebook-argument";
 import { CiteMenu } from "./notebook-cite-menu";
+import { CommentBox, CommentsDialog, useNotebookComments, useOpenThread } from "./notebook-comments";
 import { CitationWithView, FigureWithView, ImageWithView, NotebookLinkWithView, NotebookProvider, PassageWithView, TableWithCaption, type Place } from "./notebook-nodes";
 import { ListChat, type AskedFrom } from "./list-chat";
 import { NotesPanel, type NotesTab } from "./notebook-notes";
@@ -270,6 +272,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   const [answer, setAnswer] = useState<{ pos: number; byKey: boolean } | null>(null);
   const closeAnswer = useCallback(() => setAnswer(null), []);
   const [answering, setAnswering] = useState<number | null>(null);
+  /** The list of comments is open, for the words that were selected then. */
+  const [listingComments, setListingComments] = useState<string | null>(null);
   const [math, setMath] = useState<{ latex: string; at: number | null; block: boolean } | null>(null);
   const [linking, setLinking] = useState(false);
   /** The sentence a source is looked for, and where it ends, moved along with what is written meanwhile. */
@@ -345,6 +349,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   }, []);
 
   const editorRef = useRef<Editor | null>(null);
+  const thread = useOpenThread();
   const placed = useRef(false);
   const scroller = useRef<HTMLDivElement>(null);
   /** The scroll to go back to, until the writing is on screen to do so. */
@@ -381,6 +386,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
         numbered: loaded.notebook.numbered,
       }),
       Find.configure({ onOpen: () => setFinding((now) => now ?? { words: "" }) }),
+      Comments.configure({ onOpen: thread.show, onComment: thread.start }),
       Placeholder.configure({ placeholder: "Write, press / to add something, or @ to cite" }),
     ],
     content: loaded.content,
@@ -471,6 +477,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
     editor.view.dispatch(tr.setSelection(TextSelection.between(within(left.selection.from), within(left.selection.to))).setMeta("addToHistory", false));
     placed.current = true;
   }, [editor, left]);
+  const commented = useNotebookComments(id, editor, status === "saved", thread);
   const laidOutBefore = useRef(layout);
   useEffect(() => {
     if (!editor) return;
@@ -933,6 +940,9 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
           })
           .catch(report),
     },
+    ...(commented.comments.length || writing.selection
+      ? [{ label: "Comments", hint: "All of them, the resolved ones too", icon: <CommentIcon />, onSelect: () => setListingComments(selectedWords(editor!)) }]
+      : []),
     { label: "Version history", hint: "What was written before, to read or restore", icon: <ClockIcon />, onSelect: () => void openHistory() },
     { label: "Send feedback", hint: "Report a bug or tell us what is missing", icon: <FeedbackIcon />, onSelect: () => openFeedback() },
     "divider",
@@ -1327,6 +1337,45 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
           if (files.length) void addPictures(files);
         }}
       />
+      {editor && thread.open && (
+        <CommentBox
+          key={thread.open.id}
+          editor={editor}
+          {...thread.open}
+          thread={threadsOf(commented.comments).find(({ first }) => first.id === thread.open?.id) ?? null}
+          onSend={commented.send}
+          onResolve={() => commented.resolve(thread.open!.id, true)}
+          onDelete={commented.remove}
+          onClose={thread.close}
+        />
+      )}
+      {editor && listingComments !== null && (
+        <CommentsDialog
+          editor={editor}
+          comments={commented.comments}
+          selected={listingComments}
+          onStart={() => {
+            setListingComments(null);
+            setPart("write");
+            requestAnimationFrame(() => thread.start(placeAt(editor.state.doc, editor.state.selection)));
+          }}
+          onShow={(wanted) => {
+            const range = rangeOf(editor.state, wanted);
+            setListingComments(null);
+            if (!range) return;
+            setPart("write");
+            setTimeout(() => {
+              editor.commands.setTextSelection(range.from);
+              const { node } = editor.view.domAtPos(range.from);
+              (node instanceof Element ? node : node.parentElement)?.scrollIntoView({ block: "center" });
+              thread.show(wanted, true);
+            }, 60);
+          }}
+          onResolve={commented.resolve}
+          onDelete={commented.remove}
+          onClose={() => setListingComments(null)}
+        />
+      )}
       {editor && <LinkMenu editor={editor} notebookId={id} folderId={notebook.folder_id} />}
       {editor && <SlashMenu editor={editor} tools={inserting} />}
       {editor && <CiteMenu editor={editor} numbered={notebook.numbered} folderId={notebook.folder_id} onAddSource={(query, at) => setSource({ query, at })} />}
@@ -1337,6 +1386,10 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
           onSource={() => {
             setMenu(null);
             findSource();
+          }}
+          onComment={() => {
+            setMenu(null);
+            if (editor) thread.start(placeAt(editor.state.doc, editor.state.selection));
           }}
           onCopy={(cut) => {
             setMenu(null);
@@ -1505,6 +1558,7 @@ function SelectionMenu({
   y,
   onRelated,
   onSource,
+  onComment,
   onCopy,
   onCopyAs,
   onClose,
@@ -1513,6 +1567,7 @@ function SelectionMenu({
   y: number;
   onRelated: () => void;
   onSource: () => void;
+  onComment: () => void;
   onCopy: (cut: boolean) => void;
   /** For another app: `rich` is for Google Docs and Word. */
   onCopyAs: (kind: "rich" | "latex" | "markdown") => void;
@@ -1540,6 +1595,9 @@ function SelectionMenu({
       <button type="button" role="menuitem" className="menuItem" onClick={onSource}>
         <QuoteIcon /> <span className="menuText">Find a source</span>
       </button>
+      <button type="button" role="menuitem" className="menuItem" onClick={onComment}>
+        <CommentIcon /> <span className="menuText">Comment</span>
+      </button>
       <div className="menuSeparator" role="separator" />
       <button type="button" role="menuitem" className="menuItem" onClick={() => onCopy(true)}>
         <Trash /> <span className="menuText">Cut</span>
@@ -1562,6 +1620,8 @@ function SelectionMenu({
     </div>
   );
 }
+
+const selectedWords = ({ state: { doc, selection } }: Editor) => doc.textBetween(selection.from, selection.to, " ", " ").trim();
 
 async function saveWord(what: NotebookExport, name: string): Promise<void> {
   const { toWord } = await import("@/lib/notebook-word");
