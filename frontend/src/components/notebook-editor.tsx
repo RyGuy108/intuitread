@@ -27,7 +27,7 @@ import { citeCopiesAs, countWords, eachNode, notebookSchema, usedNotes, type Fig
 import { forgetWriting, lastSave, NotebookSaver, unsavedWriting, type SaveStatus } from "@/lib/notebook-saver";
 import { rememberNotebook } from "@/lib/notebook-beside";
 import { changeNotebook, folders as folderStore, libraryPapers, notebooks, outsideSources, refreshUses, usePins, useWorks } from "@/lib/notebook-store";
-import { NO_TRAIL, goToUse, placeOfUse, receiveUses, trailAt } from "@/lib/notebook-trail";
+import { NO_TRAIL, goToUse, placeOfBlock, placeOfUse, receiveUses, trailAt } from "@/lib/notebook-trail";
 import { followWriting, showNotebook } from "@/lib/notebook-windows";
 import { notebookPassageHref } from "@/lib/passage-link";
 import { folderQuestion } from "@/lib/research-topic";
@@ -43,6 +43,7 @@ import { CiteMenu } from "./notebook-cite-menu";
 import { CitationWithView, FigureWithView, ImageWithView, NotebookProvider, PassageWithView, TableWithCaption, type Place } from "./notebook-nodes";
 import { ListChat, type AskedFrom } from "./list-chat";
 import { NotesPanel, type NotesTab } from "./notebook-notes";
+import { NotebookFind } from "./notebook-find";
 import { FindBar } from "./notebook-find-bar";
 import { Outline } from "./notebook-outline";
 import { NotebookPicker } from "./notebook-picker";
@@ -81,9 +82,9 @@ const QUESTION_STARTERS = [
 const BLANK_STARTERS = ["Which of my papers disagree with each other, and on what?", "Which of my notes have to do with one another?"];
 
 export type NotebookPart = "write" | Beside;
-type Beside = "notes" | "references" | "trail" | "ask";
+type Beside = "notes" | "find" | "references" | "trail" | "ask";
 
-const BESIDE: Record<Beside, string> = { notes: "Notes", references: "References", trail: "Trail", ask: "Ask" };
+const BESIDE: Record<Beside, string> = { notes: "Notes", find: "Find", references: "References", trail: "Trail", ask: "Ask" };
 
 interface Loaded {
   notebook: Notebook;
@@ -248,6 +249,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   const [moving, setMoving] = useState(false);
   const [listing, setListing] = useState(false);
   const [finding, setFinding] = useState(false);
+  /** What is looked for in the papers and other notebooks. */
+  const [sifted, setSifted] = useState("");
   const [outlined, setOutlined] = useState(layout === "page" && !!left.outline);
   const [folded, setFolded] = useState(left.folded ?? false);
   useEffect(() => keepPlace(id, layout === "page" ? { outline: outlined, folded } : {}), [id, layout, outlined, folded]);
@@ -572,7 +575,9 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
     requestAnimationFrame(() => {
       if (now.isDestroyed) return;
       // The caret goes after a citation: with the citation itself selected, typing would replace it.
-      if (now.state.doc.nodeAt(at)?.isInline) now.commands.setTextSelection(at + 1);
+      const node = now.state.doc.nodeAt(at);
+      if (node?.isInline) now.commands.setTextSelection(at + 1);
+      else if (node && !node.isAtom) now.view.dispatch(now.state.tr.setSelection(TextSelection.near(now.state.doc.resolve(at + 1))));
       else now.commands.setNodeSelection(at);
       if (beside) return;
       setTimeout(() => {
@@ -586,8 +591,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   useEffect(
     () =>
       editor
-        ? receiveUses(id, ({ paperId, use }) => {
-            const at = placeOfUse(editor.state.doc, use, paperId);
+        ? receiveUses(id, (wanted) => {
+            const at = "use" in wanted ? placeOfUse(editor.state.doc, wanted.use, wanted.paperId) : placeOfBlock(editor.state.doc, wanted.block);
             if (at === null) setError("That passage is no longer in this notebook.");
             else showAt(at, false);
           })
@@ -646,6 +651,13 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
     setSide("notes");
     setPart("notes");
     setFolded(false);
+  }
+
+  function findElsewhere(words: string) {
+    setSifted(words);
+    setSide("find");
+    setFolded(false);
+    if (layout === "pane") setPart("find");
   }
 
   /** The writing to export, or the selected part of it, whose citations read as they do in the whole. */
@@ -861,6 +873,27 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
       onError={report}
     />
   );
+  const findPanel = (
+    <NotebookFind
+      notebookId={id}
+      folderId={notebook.folder_id}
+      text={sifted}
+      onText={setSifted}
+      writing={about}
+      onInsert={insert}
+      onCite={(cited) => {
+        const sentence = placed.current && editor && sentenceAt(editor);
+        if (!sentence) return insert({ type: "citation", ...cited });
+        setPart("write");
+        citeSentence(editor, citationNode(cited), sentence.end);
+      }}
+      onOpen={onOpen}
+      onNotebook={(notebookId, block) => {
+        goToUse({ notebookId, block });
+        showNotebookHere(notebookId);
+      }}
+    />
+  );
   const referencesPanel = <ReferencesPanel folderId={notebook.folder_id} cited={cited} onInsert={insert} onOpen={onOpen} onError={report} />;
 
   const trailPanel = (
@@ -1025,7 +1058,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
           {editor && outlined && <Outline editor={editor} scroller={scroller} hasReferences={!!cites.references.length} referencesId={`references-${id}`} onClose={() => setOutlined(false)} />}
           <div className="nbMain">
             {editor && <Toolbar editor={editor} tools={inserting} onLink={() => setLinking(true)} onRelated={related} />}
-            {editor && finding && <FindBar editor={editor} onClose={() => setFinding(false)} />}
+            {editor && finding && <FindBar editor={editor} onElsewhere={findElsewhere} onClose={() => setFinding(false)} />}
             {sought && (
               <div className="nbSources" onKeyDown={(event) => event.key === "Escape" && stopSourcing()}>
                 {sought === "nothing" ? (
@@ -1095,6 +1128,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
               </div>
               {side === "references" && referencesPanel}
               {side === "notes" && notesPanel}
+              {side === "find" && findPanel}
               {side === "trail" && trailPanel}
               {askPanel}
             </aside>
@@ -1102,6 +1136,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
             (part !== "write" || askOpened) && (
               <div className="nbSide" hidden={part === "write"}>
                 {part === "notes" && notesPanel}
+                {part === "find" && findPanel}
                 {part === "references" && referencesPanel}
                 {part === "trail" && trailPanel}
                 {askPanel}

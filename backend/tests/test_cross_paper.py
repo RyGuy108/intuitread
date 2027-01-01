@@ -383,6 +383,13 @@ def test_finding_a_source_for_a_sentence_of_ones_own(
     assert client.post("/api/v1/sources/find", json={"text": "  "}).status_code == 422
 
 
+def test_a_repeated_sentence_is_one_source(client: TestClient) -> None:
+    add(client, [*SLOW_PAPER, *SLOW_PAPER], "Slow")
+    found = client.post("/api/v1/sources/find", json={"text": FULL}).json()["passages"]
+    assert found
+    assert len({(p["page_number"], p["quote"]) for p in found}) == len(found)
+
+
 def test_the_papers_of_a_reference_list(client: TestClient) -> None:
     slow, fast = add(client, SLOW_PAPER, "Slow"), add(client, FAST_PAPER, "Fast")
     found = client.post("/api/v1/papers/to-cite", json={"ids": [fast, "gone", slow, fast]}).json()

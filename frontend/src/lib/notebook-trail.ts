@@ -166,13 +166,27 @@ export interface UseAt {
   paperId: string;
   use: NotebookUse;
 }
+/** A block of a notebook, counted from 0. */
+export interface BlockAt {
+  notebookId: string;
+  block: number;
+}
 
-// A use that was clicked goes to the notebook that is open, or waits for the one being opened.
-type Receiver = (wanted: UseAt) => void;
+/** Where a block starts. The notebook may have become shorter since it was found. */
+export function placeOfBlock(doc: DocNode, block: number): number | null {
+  let at: number | null = null;
+  doc.forEach((_, pos, index) => {
+    if (index === block) at = pos;
+  });
+  return at;
+}
+
+// A place that was clicked goes to the notebook that is open, or waits for the one being opened.
+type Receiver = (wanted: UseAt | BlockAt) => void;
 const receivers = new Map<string, Receiver>();
-let waiting: UseAt | null = null;
+let waiting: UseAt | BlockAt | null = null;
 
-export function goToUse(wanted: UseAt): void {
+export function goToUse(wanted: UseAt | BlockAt): void {
   const receive = receivers.get(wanted.notebookId);
   if (receive) receive(wanted);
   else waiting = wanted;

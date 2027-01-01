@@ -56,6 +56,32 @@ def plain_text(document: Node) -> str:
     return " ".join("".join(parts).split())
 
 
+@dataclass(frozen=True)
+class Block:
+    """A paragraph, quotation, table or list item, with the citations that stand in it."""
+
+    # Which of the blocks of the document it is in, counted from 0.
+    at: int
+    text: str
+    # The editor's nodes, which can be put into another notebook as they are.
+    content: list[Node]
+
+
+_LISTS = {"bulletList", "orderedList", "taskList"}
+
+
+def blocks_of(document: Node) -> Iterator[Block]:
+    """The notebook in pieces that can be read by themselves. Headings say nothing alone."""
+    for at, node in enumerate(_children(document)):
+        if node.get("type") == "heading":
+            continue
+        items = _children(node) if node.get("type") in _LISTS else []
+        for content in [_children(item) for item in items] or [[node]]:
+            text = plain_text({"type": "doc", "content": content})
+            if text:
+                yield Block(at, text, content)
+
+
 def is_empty(document: Node) -> bool:
     """Only paragraphs without anything in them, as a new notebook is."""
     blank = {"doc", "paragraph", "hardBreak"}

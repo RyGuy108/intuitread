@@ -368,3 +368,48 @@ def test_what_ai_was_used_for_around_a_notebook(client: TestClient, paper_id: st
     assert (used["questions"], used["first_question"]) == (0, None)
     client.post(f"{API}/notebooks/{notebook['id']}/chat/stream", json={"question": "Why?"})
     assert client.get(address).json()["questions"] == 1
+
+
+def test_finds_the_same_matter_in_other_notebooks(client: TestClient, paper_id: str) -> None:
+    def folder(name: str, parent: str | None = None) -> str:
+        made = client.post(f"{API}/folders", json={"name": name, "parent_id": parent}).json()
+        return str(made["id"])
+
+    research = folder("Attention")
+    inner, other = folder("Sparse", research), folder("Mosses")
+    cited = _document(paper_id)
+    listed = {
+        "type": "bulletList",
+        "content": [
+            {"type": "listItem", "content": [_line("Mosses grow slowly.")]},
+            {"type": "listItem", "content": [_line("Sparse attention drops far tokens.")]},
+        ],
+    }
+    heading = {"type": "heading", "content": [{"type": "text", "text": "Sparse attention"}]}
+    here = _new(client, title="Here", folder_id=research)
+    _save(client, here, cited)
+    near = _new(client, title="Near", folder_id=inner)
+    _save(client, near, {"type": "doc", "content": [heading, *cited["content"], listed]})
+    far = _new(client, title="Far", folder_id=other)
+    _save(client, far, {"type": "doc", "content": [_line("Sparse attention again.")]})
+
+    def find(text: str, **body: Any) -> list[dict[str, Any]]:
+        answer = client.post(f"{API}/notebooks/{here['id']}/find", json={"text": text, **body})
+        assert answer.status_code == 200, answer.text
+        found: list[dict[str, Any]] = answer.json()
+        return found
+
+    found = find("sparse attention")
+    # Of the same research, without this notebook itself and without bare headings.
+    assert {part["notebook_title"] for part in found} == {"Near"}
+    assert {part["at"] for part in found} == {1, 2, 3}
+    # The sentence comes with its citation, and one item of a list without the others.
+    assert cited["content"][0] in [node for part in found for node in part["content"]]
+    assert all("Mosses" not in part["text"] for part in found)
+    assert {part["notebook_title"] for part in find("sparse attention", everywhere=True)} == {
+        "Near",
+        "Far",
+    }
+    assert find("volcanoes") == [] and find("the of and") == []
+    assert client.post(f"{API}/notebooks/gone/find", json={"text": "x"}).status_code == 404
+    assert client.post(f"{API}/notebooks/{here['id']}/find", json={"text": " "}).status_code == 422

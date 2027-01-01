@@ -174,6 +174,11 @@ class _Ranker:
         self._defines = definition(Term(words).regex) if term else None
         self._usual = sum(length for *_, length in self.pages) / max(1, len(self.pages))
 
+    @property
+    def enough(self) -> float:
+        """What a text must score to be about the same thing as the query."""
+        return (MIN_TERM_SHARE if self.is_term else MIN_SHARE) * self.whole
+
     def best_pages(self) -> list[tuple[str, int]]:
         scored = [
             (self._score(counts, length, self._usual), paper_id, number)
@@ -245,8 +250,7 @@ async def find_passages(
     texts = await _texts(session, {paper_id for paper_id, _ in best})
     own = [replace(note, score=ranker.sentence(note.text)) for note in notes]
     cut = await asyncio.to_thread(_cut, ranker, best, texts)
-    share = MIN_TERM_SHARE if ranker.is_term else MIN_SHARE
-    enough = share * ranker.whole if only_close else 0
+    enough = ranker.enough if only_close else 0
     return _spread([f for f in [*cut, *own] if f.score > 0 and f.score >= enough], max_chars)
 
 
@@ -350,13 +354,16 @@ def question_passages(
     return [(f.page_number or 0, f.text) for f in _spread(close, max_chars)]
 
 
-def rank_texts(query: str, texts: Sequence[str]) -> list[int]:
-    """Which of the texts share words with the query, the closest first, by their place."""
+def rank_texts(query: str, texts: Sequence[str], *, only_close: bool = False) -> list[int]:
+    """Which of the texts share words with the query, the closest first, by their place.
+    ``only_close`` is as for ``find_passages``."""
     if not query_words(query):
         return []
     ranker = _Ranker(query, [], texts)
     scores = [ranker.sentence(text) for text in texts]
-    return sorted((n for n, score in enumerate(scores) if score > 0), key=lambda n: -scores[n])
+    enough = ranker.enough if only_close else 0
+    close = (n for n, score in enumerate(scores) if score > 0 and score >= enough)
+    return sorted(close, key=lambda n: -scores[n])
 
 
 def _cut(

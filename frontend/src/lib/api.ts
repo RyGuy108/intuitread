@@ -535,6 +535,17 @@ export interface Notebook extends NotebookSummary {
 }
 
 /** A place in a notebook where something from a paper is used. */
+/** Part of another notebook, as it stands there. */
+export interface NotebookPassage {
+  notebook_id: string;
+  notebook_title: string;
+  /** Which of that notebook's blocks it is in, counted from 0. */
+  at: number;
+  text: string;
+  /** The editor's nodes, with their citations. */
+  content: Array<Record<string, unknown>>;
+}
+
 export interface NotebookUse {
   notebook_id: string;
   notebook_title: string;
@@ -1574,6 +1585,8 @@ export const client = {
   notebook: (id: string) => request<Notebook>(`/notebooks/${id}`),
   /** Every place in the notebooks where a paper is used. */
   notebookUses: (paperId: string) => request<NotebookUse[]>(`/papers/${paperId}/notebook-uses`),
+  /** What the other notebooks say with the same words. Uses no AI. */
+  findInNotebooks: (id: string, text: string, everywhere: boolean) => request<NotebookPassage[]>(`/notebooks/${id}/find`, json("POST", { text, everywhere })),
   createNotebook: (title: string, folder_id: string | null) =>
     request<Notebook>("/notebooks", json("POST", { title, folder_id })),
   updateNotebook: (id: string, patch: { title?: string; folder_id?: string | null; pin_question?: boolean }) =>

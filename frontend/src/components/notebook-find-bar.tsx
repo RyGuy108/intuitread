@@ -9,7 +9,7 @@ import { find, findNext, findState, replaceAll, replaceOne, stopFinding } from "
 import { ChevronDown, ChevronUp, Close } from "./icons";
 
 /** Find and replace, under the toolbar while it is open. */
-export function FindBar({ editor, onClose }: { editor: Editor; onClose: () => void }) {
+export function FindBar({ editor, onElsewhere, onClose }: { editor: Editor; onElsewhere: (words: string) => void; onClose: () => void }) {
   // It starts with the selected words, from where the writer is.
   const [start] = useState(() => {
     const { selection, doc } = editor.state;
@@ -99,6 +99,9 @@ export function FindBar({ editor, onClose }: { editor: Editor; onClose: () => vo
           <input type="checkbox" checked={matchCase} onChange={(event) => setMatchCase(event.target.checked)} />
           Match case
         </label>
+        <button type="button" className="textButton nbFindElsewhere" title="Look for it in your papers and other notebooks" onClick={() => onElsewhere(query)}>
+          Papers and notebooks
+        </button>
       </div>
       <div className="nbFindRow">
         <input
