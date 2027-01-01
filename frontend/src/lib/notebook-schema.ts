@@ -4,18 +4,22 @@
  * a `passage` (its exact words), a `figure` (drawn from the PDF) and a `citation`. Each keeps where
  * it came from, so that a click leads back to the very sentence. The server reads `paperId`,
  * `quote` and `imageId` (backend/app/services/notebooks.py). A `notebookLink` leads to another
- * notebook, or to a heading (lib/notebook-links.ts).
+ * notebook, or to a heading (lib/notebook-links.ts). A `footnote` holds its words, and an `ownRef`
+ * refers to a figure, table or equation of the notebook (lib/notebook-numbers.ts).
  */
-import { Extension, mergeAttributes, Node, type Extensions, type JSONContent } from "@tiptap/core";
+import { Extension, mergeAttributes, Node, type Editor, type Extensions, type JSONContent } from "@tiptap/core";
 import { BlockMath, InlineMath } from "@tiptap/extension-mathematics";
 import { Subscript } from "@tiptap/extension-subscript";
 import { Superscript } from "@tiptap/extension-superscript";
 import { Table, TableKit } from "@tiptap/extension-table";
 import StarterKit from "@tiptap/starter-kit";
 import { InputRule } from "@tiptap/core";
+import type { Node as DocNode } from "@tiptap/pm/model";
+import { NodeSelection, Plugin } from "@tiptap/pm/state";
 
 import type { HighlightColor } from "./api";
 import type { Box } from "./geometry";
+import { Numbering, type OwnRefAttrs } from "./notebook-numbers";
 
 /** Enough of a work to cite it, kept with the citation in case the paper leaves the library. */
 export interface Work {
@@ -208,10 +212,100 @@ export const NotebookLink = Node.create({
   renderText: ({ node }) => linkWords(node.attrs as NotebookLinkAttrs),
 });
 
-/** What links know a heading by. Of two that have the same one, after a split or a copy, a link goes to the first. */
-const HeadingAnchor = Extension.create({
-  name: "headingAnchor",
-  addGlobalAttributes: () => [{ types: ["heading"], attributes: { anchor: kept("anchor") } }],
+/** Selected with the arrow keys, something in a line opens with Enter. */
+const onEnter = (type: string, open: (node: DocNode, at: number) => void) => ({
+  Enter: ({ editor }: { editor: Editor }) => {
+    const { selection } = editor.state;
+    if (!(selection instanceof NodeSelection) || selection.node.type.name !== type) return false;
+    open(selection.node, selection.from);
+    return true;
+  },
+});
+
+/** A note at the foot of the page. Its number is drawn by the stylesheet. */
+export const Footnote = Node.create<{ onOpen: (at: number) => void }>({
+  name: "footnote",
+  group: "inline",
+  inline: true,
+  atom: true,
+  draggable: true,
+  addOptions: () => ({ onOpen: () => undefined }),
+  addAttributes: () => keptAll({ text: "" }),
+  parseHTML: () => [{ tag: "span[data-footnote]" }],
+  renderHTML: ({ node, HTMLAttributes }) => ["span", mergeAttributes({ "data-footnote": "" }, HTMLAttributes), footnoteWords(node.attrs.text as string)],
+  renderText: ({ node }) => footnoteWords(node.attrs.text as string),
+  addNodeView() {
+    return ({ node, getPos }) => {
+      const dom = document.createElement("sup");
+      dom.className = "nbFootnote";
+      const show = (text: string) => {
+        dom.title = text;
+        dom.setAttribute("aria-label", `Footnote: ${text}`);
+      };
+      show(node.attrs.text as string);
+      dom.addEventListener("click", () => {
+        const at = getPos();
+        if (at !== undefined) this.options.onOpen(at);
+      });
+      return {
+        dom,
+        update(next) {
+          if (next.type !== node.type) return false;
+          show(next.attrs.text as string);
+          return true;
+        },
+        ignoreMutation: () => true,
+      };
+    };
+  },
+  addKeyboardShortcuts() {
+    return onEnter(this.name, (_node, at) => this.options.onOpen(at));
+  },
+});
+const footnoteWords = (text: string) => ` (${text}) `;
+
+/** "Figure 2", for a figure, table or equation of this notebook. */
+export const OwnRef = Node.create<{ onOpen: (to: string) => void }>({
+  name: "ownRef",
+  group: "inline",
+  inline: true,
+  atom: true,
+  draggable: true,
+  addOptions: () => ({ onOpen: () => undefined }),
+  addAttributes: () => keptAll({ to: "", kind: "Figure", label: "" }),
+  parseHTML: () => [{ tag: "span[data-own-ref]" }],
+  renderHTML: ({ node, HTMLAttributes }) => ["span", mergeAttributes({ "data-own-ref": "", class: "nbOwnRef" }, HTMLAttributes), (node.attrs as OwnRefAttrs).label],
+  renderText: ({ node }) => (node.attrs as OwnRefAttrs).label,
+  addProseMirrorPlugins() {
+    const { onOpen } = this.options;
+    return [
+      new Plugin({
+        props: {
+          handleClickOn: (_view, _pos, node, _at, event) => {
+            if (node.type !== this.type || event.shiftKey || event.metaKey || event.ctrlKey) return false;
+            onOpen(node.attrs.to as string);
+            return true;
+          },
+        },
+      }),
+    ];
+  },
+  addKeyboardShortcuts() {
+    return onEnter(this.name, ({ attrs }) => this.options.onOpen(attrs.to as string));
+  },
+});
+
+/** The words of what stands in a line but is not text, as the server reads them (`plain_text`). */
+export function wordsInLine({ type, attrs }: JSONContent): string | null {
+  if (type === "notebookLink") return linkWords(attrs as NotebookLinkAttrs);
+  if (type === "ownRef") return String(attrs?.label ?? "");
+  return type === "footnote" ? footnoteWords(String(attrs?.text ?? "")) : null;
+}
+
+/** What links and references know something by. A copy gets none (lib/notebook-numbers.ts). */
+const Anchors = Extension.create({
+  name: "anchors",
+  addGlobalAttributes: () => [{ types: ["heading", "figure", "image", "table", "blockMath"], attributes: { anchor: kept("anchor") } }],
 });
 
 /** A table that can have a caption: null for none, "" for one that is still to be written. */
@@ -267,10 +361,15 @@ export interface SchemaParts {
   table?: typeof CaptionedTable;
   link?: typeof NotebookLink;
   onMath?: (latex: string, at: number, block: boolean) => void;
+  /** A footnote, or a reference to something in this notebook, was clicked. */
+  onFootnote?: (at: number) => void;
+  onOwnRef?: (anchor: string) => void;
+  /** Whether figures, tables and equations show their numbers at first. */
+  numbered?: boolean;
 }
 
 /** The editor's extensions. The app gives the paper nodes that draw themselves. */
-export function notebookSchema({ citation = Citation, passage = PassageNode, figure = FigureNode, image = ImageNode, table = CaptionedTable, link = NotebookLink, onMath }: SchemaParts = {}): Extensions {
+export function notebookSchema({ citation = Citation, passage = PassageNode, figure = FigureNode, image = ImageNode, table = CaptionedTable, link = NotebookLink, onMath, onFootnote, onOwnRef, numbered = false }: SchemaParts = {}): Extensions {
   const katexOptions = { throwOnError: false };
   return [
     StarterKit.configure({
@@ -290,7 +389,10 @@ export function notebookSchema({ citation = Citation, passage = PassageNode, fig
     figure,
     image,
     link,
-    HeadingAnchor,
+    Footnote.configure({ onOpen: (at) => onFootnote?.(at) }),
+    OwnRef.configure({ onOpen: (anchor) => onOwnRef?.(anchor) }),
+    Anchors,
+    Numbering.configure({ numbered }),
   ];
 }
 
@@ -313,8 +415,7 @@ export function countWords(doc: JSONContent): number {
   for (const node of eachNode(doc)) {
     if (node.type === "text") text += node.text ?? "";
     else if (node.type === "passage") text += ` ${String(node.attrs?.quote ?? "")} `;
-    else if (node.type === "notebookLink") text += linkWords(node.attrs as NotebookLinkAttrs);
-    else if (node.type !== "citation" && node.type !== "inlineMath") text += " ";
+    else if (node.type !== "citation" && node.type !== "inlineMath") text += wordsInLine(node) ?? " ";
   }
   return text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
 }

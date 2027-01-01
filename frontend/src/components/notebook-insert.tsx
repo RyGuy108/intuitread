@@ -15,6 +15,7 @@ export interface InsertTools {
   onMath: () => void;
   /** Looks for a source for the sentence at the caret. */
   onSource: () => void;
+  onFootnote: () => void;
 }
 
 export interface Insert {
@@ -70,7 +71,8 @@ const SOURCE: Insert = {
   run: (_editor, { onSource }) => onSource(),
 };
 const LINK: Insert = { key: "link", label: "Link to a notebook", hint: "Or type [[", icon: <NotebookIcon />, words: "heading section wiki", run: (editor) => editor.chain().focus().insertContent("[[").run() };
-const ALL = [...STYLES, ...INSERTS, CITE, SOURCE, LINK];
+const FOOTNOTE: Insert = { key: "footnote", label: "Footnote", icon: letter("¹"), words: "note endnote", run: (_editor, { onFootnote }) => onFootnote() };
+const ALL = [...STYLES, ...INSERTS, FOOTNOTE, CITE, SOURCE, LINK];
 
 /** Those whose name has every word, or that go by one of them. */
 export function findInserts(query: string): Insert[] {

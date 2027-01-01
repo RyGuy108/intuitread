@@ -6,8 +6,9 @@ import { citeKey, latexCite, withUniqueKeys } from "./citation";
 import type { Formatter } from "./citation-engine";
 import { findStyle } from "./cite-styles";
 import { captionOf, quoted } from "./copy";
-import { FIGURE_SCALE, figureCite, figureFiles, figureKey, imageKey, passageCite, tableCaption, tableGrid, type NotebookExport } from "./notebook-export";
+import { FIGURE_SCALE, figureCite, figureFiles, figureKey, footnoteText, imageKey, passageCite, refLabel, tableCaption, tableGrid, type NotebookExport } from "./notebook-export";
 import { locatorOf, workFor, workKey, type CitedWork } from "./notebook-citations";
+import { numbersOf, type Kind, type Numbered } from "./notebook-numbers";
 import type { CitationAttrs, FigureAttrs, ImageAttrs, PassageAttrs } from "./notebook-schema";
 
 /** Signs that pdfLaTeX has no letter for, as commands of its math. */
@@ -71,6 +72,16 @@ function mathTex(latex: string): string | null {
     .replace(/[^\u0000-\u007f]/gu, (char) => (SIGNS[char] ? `${SIGNS[char]} ` : `\\text{${escapeTex(char)}}`));
 }
 
+/** An equation that LaTeX numbers once, however many lines it has. */
+function inEquation(math: string, label: string): string {
+  const inner = math
+    .replace(/^\\begin\{equation\*?\}([\s\S]*)\\end\{equation\*?\}$/, "$1")
+    .replace(/\\(begin|end)\{(align|flalign|alignat|gather|multline)\*?\}/g, (_, end: string, name: string) => `\\${end}{${{ alignat: "alignedat", gather: "gathered", multline: "gathered" }[name] ?? "aligned"}}`)
+    .trim();
+  const lines = /\\\\/.test(inner) && !/\\begin/.test(inner) ? `\\begin{gathered}\n${inner}\n\\end{gathered}` : inner;
+  return `\\begin{equation}${label}\n${lines}\n\\end{equation}`;
+}
+
 const ENVIRONMENT = /^\\begin\{(?:align|alignat|gather|equation|multline|flalign)\*?\}/;
 
 export interface LatexParts {
@@ -98,6 +109,13 @@ export function latexBody(source: NotebookExport, style: string): LatexParts {
     if (cited.object) return `\\${command}[${escapeTex(cited.object)}]{${citeKey(work)}}`;
     return latexCite(command, citeKey(work), locatorOf(cited, work));
   };
+  const { items, byAnchor } = numbersOf(source);
+  const keyFor = (kind: Kind, anchor: string) => `${{ Figure: "fig", Table: "tab", Equation: "eq" }[kind]}:${anchor.replace(/[^A-Za-z0-9]/g, "")}`;
+  const labelled = ({ kind, anchor }: Numbered) => (anchor && byAnchor.has(anchor) ? `\\label{${keyFor(kind, anchor)}}` : "");
+  const referred = (ref: JSONContent) => {
+    const item = byAnchor.get(String(ref.attrs?.to));
+    return item?.anchor ? `${item.kind}~\\ref{${keyFor(item.kind, item.anchor)}}` : escapeTex(refLabel(ref));
+  };
   const inlineMath = (latex: string) => {
     const math = mathTex(latex);
     return math === null ? `\\texttt{${escapeTex(latex)}}` : `$${math}$`;
@@ -108,6 +126,8 @@ export function latexBody(source: NotebookExport, style: string): LatexParts {
       if (child.type === "text") out += marked(child);
       else if (child.type === "citation") out += cite(child.attrs as CitationAttrs);
       else if (child.type === "inlineMath") out += inlineMath(String(child.attrs?.latex ?? ""));
+      else if (child.type === "ownRef") out += referred(child);
+      else if (child.type === "footnote") out += `\\footnote{${escapeTex(footnoteText(child))}}`;
       else if (child.type === "hardBreak") out += `${out.trim() ? "" : "\\leavevmode"}\\newline\n`;
       else out += inline(child);
     }
@@ -122,21 +142,26 @@ export function latexBody(source: NotebookExport, style: string): LatexParts {
     if (size) return `\\includegraphics[width=${(size / 100).toFixed(2)}\\linewidth,height=560bp,keepaspectratio]{${file.path}}`;
     return `\\includegraphics[width=${Math.round(picture.width * Math.min(points, widest / picture.width, 560 / picture.height))}bp]{${file.path}}`;
   };
-  const image = (attrs: ImageAttrs, floats: boolean): string => {
+  /** A picture with its caption, which LaTeX numbers where the notebook does. */
+  const captioned = (drawn: string, caption: string, item: Numbered | undefined, floats: boolean): string => {
+    const numbered = item && `{${caption}}${labelled(item)}`;
+    const kind = item?.kind === "Table" ? "table" : "figure";
+    return floats && drawn && (numbered || caption)
+      ? `\\begin{${kind}}[!htbp]\n\\centering\n${drawn}\n${numbered ? `\\caption${numbered}` : `\\caption*{${caption}}`}\n\\end{${kind}}`
+      : `\\begin{center}\n${[drawn, numbered ? `\\captionof{${kind}}${numbered}` : caption].filter(Boolean).join("\\par\n")}\n\\end{center}`;
+  };
+  const image = (node: JSONContent, floats: boolean): string => {
+    const attrs = node.attrs as ImageAttrs;
     const drawn = included(imageKey(attrs), attrs.size, 0.75, floats ? 460 : 380);
     const caption = attrs.caption.trim() && `\\textit{${escapeTex(attrs.caption.trim())}}`;
-    if (!drawn && !caption) return "";
-    return floats && drawn && caption
-      ? `\\begin{figure}[!htbp]\n\\centering\n${drawn}\n\\caption*{${caption}}\n\\end{figure}`
-      : `\\begin{center}\n${[drawn, caption].filter(Boolean).join("\\par\n")}\n\\end{center}`;
+    return drawn || caption || items.has(node) ? captioned(drawn, caption, items.get(node), floats) : "";
   };
-  const figure = (attrs: FigureAttrs, floats: boolean): string => {
+  const figure = (node: JSONContent, floats: boolean): string => {
+    const attrs = node.attrs as FigureAttrs;
     const image = included(figureKey(attrs), attrs.size, FIGURE_SCALE, floats ? 460 : 380);
-    // The paper's own number is in the caption, so LaTeX adds none.
+    // The paper's own number stays in the caption.
     const caption = [captionOf(attrs) && `\\textit{${escapeTex(captionOf(attrs))}}`, cite(figureCite(attrs))].filter(Boolean).join(" ");
-    return floats && image
-      ? `\\begin{figure}[!htbp]\n\\centering\n${image}\n\\caption*{${caption}}\n\\end{figure}`
-      : `\\begin{center}\n${[image, caption].filter(Boolean).join("\\par\n")}\n\\end{center}`;
+    return captioned(image, caption, items.get(node), floats);
   };
 
   const table = (node: JSONContent): string => {
@@ -156,7 +181,9 @@ export function latexBody(source: NotebookExport, style: string): LatexParts {
       });
       return `${texts.join(" & ")} \\\\ \\hline`;
     });
-    const caption = tableCaption(node) && `\\caption*{\\textit{${escapeTex(tableCaption(node))}}}\\\\\n`;
+    const words = tableCaption(node) && `\\textit{${escapeTex(tableCaption(node))}}`;
+    const item = items.get(node);
+    const caption = item ? `\\caption{${words}}${labelled(item)}\\\\\n` : words && `\\caption*{${words}}\\\\\n`;
     return `\\begin{longtable}{|${`${width(1)}|`.repeat(columns)}}\n${caption}\\hline\n${rows.join("\n")}\n\\end{longtable}`;
   };
   /** Lists and quotes in a cell as lines: their environments don't fit in every column. */
@@ -177,16 +204,18 @@ export function latexBody(source: NotebookExport, style: string): LatexParts {
     switch (node.type) {
       case "heading": {
         const words = inline(node);
-        return words.trim() && `\\${["section", "subsection", "subsubsection"][Number(node.attrs?.level ?? 1) - 1] ?? "subsubsection"}{${words}}`;
+        // A footnote can't go along into the headers and bookmarks.
+        const bare = words.includes("\\footnote{") ? `[${inline({ ...node, content: (node.content ?? []).filter(({ type }) => type !== "footnote") })}]` : "";
+        return words.trim() && `\\${["section", "subsection", "subsubsection"][Number(node.attrs?.level ?? 1) - 1] ?? "subsubsection"}${bare}{${words}}`;
       }
       case "blockquote":
         return `\\begin{quote}\n${blocks(node.content ?? [], false)}\n\\end{quote}`;
       case "passage":
         return `\\begin{quote}\n${passage(node.attrs as PassageAttrs)}\n\\end{quote}`;
       case "figure":
-        return figure(node.attrs as FigureAttrs, top);
+        return figure(node, top);
       case "image":
-        return image(node.attrs as ImageAttrs, top);
+        return image(node, top);
       case "bulletList":
       case "orderedList": {
         const name = node.type === "bulletList" ? "itemize" : "enumerate";
@@ -204,6 +233,8 @@ export function latexBody(source: NotebookExport, style: string): LatexParts {
       case "blockMath": {
         const latex = String(node.attrs?.latex ?? "");
         const math = mathTex(latex);
+        const item = items.get(node);
+        if (item) return inEquation(math ?? `\\text{\\texttt{${escapeTex(latex)}}}`, labelled(item));
         if (math === null) return `\\begin{center}\n\\texttt{${escapeTex(latex)}}\n\\end{center}`;
         if (!math) return "";
         if (ENVIRONMENT.test(math)) return math;

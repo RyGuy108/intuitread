@@ -1482,6 +1482,127 @@
   border-top: 1px solid var(--line);
 }
 
+/* Footnotes, and the numbers of figures, tables and equations (lib/notebook-numbers.ts) */
+.nbFootnote {
+  padding: 0 1px;
+  border-radius: 3px;
+  color: var(--accent-text);
+  font-size: 0.72em;
+  line-height: 0;
+  cursor: pointer;
+}
+.nbFootnote::before {
+  content: var(--number);
+}
+.nbFootnote:hover {
+  text-decoration: underline;
+}
+.nbFootnote.ProseMirror-selectednode,
+.nbOwnRef.ProseMirror-selectednode {
+  outline: none;
+  background: var(--selection);
+}
+.nbOwnRef {
+  border-radius: 3px;
+  color: var(--accent-text);
+  cursor: pointer;
+}
+.nbOwnRef:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.nbNumbered figcaption::before,
+.nbNumbered .nbOwn:not(:has(figcaption))::after,
+.nbNumbered.tableWrapper::before {
+  color: var(--fg);
+  content: var(--number);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: pre;
+}
+.nbNumbered .nbOwn:not(:has(figcaption))::after {
+  display: block;
+  line-height: 1.5;
+  text-align: center;
+}
+.nbNumbered.tableWrapper::before {
+  display: block;
+  margin-bottom: 2px;
+}
+.nbWriting .nbNumbered[data-type="block-math"] {
+  position: relative;
+  padding-right: 48px;
+  padding-left: 48px;
+}
+.nbNumbered[data-type="block-math"]::after {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  content: var(--number);
+  transform: translateY(-50%);
+}
+.nbFootnotes {
+  margin-top: 40px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.nbFootnotes ol {
+  margin: 0;
+  padding-left: 26px;
+}
+.nbFootnotes li {
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
+}
+.nbFootnotes li::marker {
+  color: var(--fg-muted);
+}
+.nbFootnotes button {
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.nbFootnotes button:hover {
+  background: var(--bg-hover);
+}
+.nbFootnoteBox {
+  position: fixed;
+  z-index: 60;
+  width: min(340px, calc(100vw - 16px));
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-float);
+}
+.nbFootnoteBox textarea {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+  padding: 4px 6px;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  field-sizing: content;
+  resize: none;
+}
+.nbFootnoteBox > div {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 6px 0;
+}
+
 /* Citing while writing */
 .nbCiteMenu {
   position: fixed;

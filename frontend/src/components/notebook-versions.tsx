@@ -182,7 +182,7 @@ export function NotebookVersions({
           )}
           {written[chosen] && !missing ? (
             <NotebookProvider value={context}>
-              <Preview key={chosen} content={written[chosen]} before={marked && before ? written[before] : null} />
+              <Preview key={chosen} content={written[chosen]} before={marked && before ? written[before] : null} numbered={!!view.numbered} />
             </NotebookProvider>
           ) : (
             !error && (
@@ -197,12 +197,12 @@ export function NotebookVersions({
   );
 }
 
-function Preview({ content, before }: { content: JSONContent; before: JSONContent | null }) {
+function Preview({ content, before, numbered }: { content: JSONContent; before: JSONContent | null; numbered: boolean }) {
   const editor = useEditor({
     immediatelyRender: false,
     editable: false,
     extensions: [
-      ...notebookSchema({ citation: CitationWithView, passage: PassageWithView, figure: FigureWithView, image: ImageWithView, table: TableWithCaption }),
+      ...notebookSchema({ citation: CitationWithView, passage: PassageWithView, figure: FigureWithView, image: ImageWithView, table: TableWithCaption, numbered }),
       Differences,
     ],
     content,

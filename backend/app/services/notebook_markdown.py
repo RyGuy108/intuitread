@@ -7,7 +7,7 @@ from a paper links to the note on that paper and to the page in IntuitRead.
 import json
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from typing import Any, Protocol
 from urllib.parse import quote as percent_encode
@@ -15,7 +15,7 @@ from uuid import uuid4
 
 from app.db.models import Notebook
 from app.services.markdown_export import FORMATTING, STARTS_BLOCK, NoteItem, as_written, paper_url
-from app.services.notebooks import Node, link_words, plain_text
+from app.services.notebooks import Node, footnotes_of, link_words, numbers_of, plain_text
 from app.services.notebooks import _attrs as attrs_of
 from app.services.notebooks import _children as children_of
 
@@ -74,6 +74,8 @@ class NotebookLinks:
     notebooks: Mapping[str, str]
     # The app shows tables that are written in Markdown, and <sup> and <sub>.
     rich: bool = True
+    # What this notebook's figures, tables and equations are called, and its footnotes' numbers.
+    numbers: Mapping[int, str] = field(default_factory=dict)
 
 
 def notebook_items(
@@ -98,7 +100,14 @@ def notebook_items(
         items = [NoteItem("details", details), heading]
     else:
         items = [heading, NoteItem("details", f"[Open the notebook in IntuitRead]({address})")]
+    footnotes = {id(node): str(at) for at, node in enumerate(footnotes_of(notebook.content), 1)}
+    numbers = numbers_of(notebook.content) if notebook.numbered else {}
+    links = replace(links, numbers={**numbers, **footnotes})
     blocks = [text for node in children_of(notebook.content) if (text := _block(node, links, 0))]
+    for node in footnotes_of(notebook.content):
+        words = _escaped(" ".join(str(attrs_of(node).get("text") or "").split()))
+        number = footnotes[id(node)]
+        blocks.append(f"[^{number}]: {words}" if links.rich else f"^{number} {words}")
     return items + _keyed([pair for pair in known if pair[0].startswith(_BLOCK)], blocks)
 
 
@@ -122,6 +131,7 @@ def _block(node: Node, links: NotebookLinks, depth: int) -> str:
     if depth > _DEEPEST:
         return as_written(plain_text(node))
     attrs = attrs_of(node)
+    number = links.numbers.get(id(node), "")
     match node.get("type"):
         case "heading":
             level = min(max(_number(attrs.get("level")) or 1, 1), 5)
@@ -137,11 +147,11 @@ def _block(node: Node, links: NotebookLinks, depth: int) -> str:
             caption = " ".join(str(attrs.get("caption") or "").split())
             if not caption.lower().startswith(label.lower()):
                 caption = f"{label}: {caption}"
-            words = _escaped(caption or label or "Picture")
+            words = _escaped(_numbered(number, caption) or label or "Picture")
             return f"*{words}* {_citation(attrs, links)}".rstrip()
         case "image":
-            words = " ".join(str(attrs.get("caption") or attrs.get("alt") or "Picture").split())
-            return f"*{_escaped(words)}*"
+            words = " ".join(str(attrs.get("caption") or attrs.get("alt") or "").split())
+            return f"*{_escaped(_numbered(number, words) or 'Picture')}*"
         case "bulletList":
             return _list(node, links, depth, None)
         case "orderedList":
@@ -153,15 +163,21 @@ def _block(node: Node, links: NotebookLinks, depth: int) -> str:
             return f"{fence}{language}\n{code}\n{fence}"
         case "blockMath":
             latex = re.sub(r"\n\s*\n", "\n", str(attrs.get("latex") or "").strip())
-            return f"$$\n{latex}\n$$" if latex else ""
+            equation = f"$$\n{latex}\n$$" if latex else ""
+            return f"{equation}\n\n({number.split()[-1]})" if number else equation
         case "horizontalRule":
             return "---"
         case "table":
-            caption = _escaped(" ".join(str(attrs.get("caption") or "").split()))
+            caption = " ".join(str(attrs.get("caption") or "").split())
+            caption = _escaped(_numbered(number, caption))
             table = _table(node, links)
             return f"*{caption}*\n\n{table}" if caption and table else table
         case _:
             return "\n".join(_not_a_mark(line) for line in _line(node, links).split("\n"))
+
+
+def _numbered(number: str, caption: str) -> str:
+    return ". ".join(part for part in (number, caption) if part)
 
 
 def _blocks(node: Node, links: NotebookLinks, depth: int) -> str:
@@ -211,6 +227,11 @@ def _line(node: Node, links: NotebookLinks) -> str:
                 parts.append(_citation(attrs, links))
             case "notebookLink":
                 parts.append(_notebook_link(attrs, links))
+            case "ownRef":
+                parts.append(_escaped(str(attrs.get("label") or "")))
+            case "footnote":
+                number = links.numbers.get(id(child), "")
+                parts.append(f"[^{number}]" if links.rich else f"^{number}")
             case "inlineMath":
                 latex = " ".join(str(attrs.get("latex") or "").split())
                 parts.append(f"${latex}$" if latex else "")

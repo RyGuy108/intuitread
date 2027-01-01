@@ -4,6 +4,7 @@ import type { JSONContent } from "@tiptap/core";
 import { workAddress } from "./citation";
 import { captionOf, escapeHtml, quoted } from "./copy";
 import { signature, textOf, workFor, type FormattedCitations, type Works } from "./notebook-citations";
+import { numberedCaption, numbersOf, type Counts } from "./notebook-numbers";
 import { eachNode, plainCitation, type CitationAttrs, type FigureAttrs, type ImageAttrs, type PassageAttrs } from "./notebook-schema";
 
 export interface NotebookExport {
@@ -13,6 +14,9 @@ export interface NotebookExport {
   works: Works;
   /** Its pictures, by `figureKey` and `imageKey`: PNG or JPEG, as every format takes those. */
   pictures: ReadonlyMap<string, { src: string; width: number; height: number }>;
+  /** Its figures, tables and equations have numbers, going on `from` those before a part of it. */
+  numbered?: boolean;
+  from?: Counts;
 }
 
 export const figureKey = ({ paperId, page, cut }: Pick<FigureAttrs, "paperId" | "page" | "cut">) => JSON.stringify([paperId, page, cut]);
@@ -24,6 +28,10 @@ export const FIGURE_SCALE = 1.35;
 export const pictureWidth = (size: number | null | undefined, own: number, widest: number) => Math.round(size ? (widest * size) / 100 : Math.min(widest, own));
 
 /** What the writer called a table, if anything. */
+const inOneLine = (text: unknown) => String(text ?? "").replace(/\s+/g, " ").trim();
+export const footnoteText = (footnote: JSONContent) => inOneLine(footnote.attrs?.text);
+export const refLabel = (ref: JSONContent) => String(ref.attrs?.label ?? "");
+
 export const tableCaption = (table: JSONContent) => String(table.attrs?.caption ?? "").trim();
 
 type AnyCited = Pick<CitationAttrs, "paperId" | "sourceId" | "work" | "page"> & Partial<CitationAttrs>;
@@ -92,6 +100,7 @@ interface MarkdownOptions {
 }
 
 export function toMarkdown(source: NotebookExport, { links = false, images }: MarkdownOptions = {}): string {
+  const { items, footnotes } = numbersOf(source);
   const line = (node: JSONContent): string =>
     children(node)
       .map((child) => {
@@ -99,6 +108,8 @@ export function toMarkdown(source: NotebookExport, { links = false, images }: Ma
         if (child.type === "citation") return cite(child.attrs as CitationAttrs);
         if (child.type === "inlineMath") return `$${child.attrs?.latex as string}$`;
         if (child.type === "hardBreak") return "  \n";
+        if (child.type === "ownRef") return plain(refLabel(child));
+        if (child.type === "footnote") return `[^${footnotes.get(child)}]`;
         return line(child);
       })
       .join("");
@@ -122,12 +133,13 @@ export function toMarkdown(source: NotebookExport, { links = false, images }: Ma
         const attrs = node.attrs as FigureAttrs;
         const picture = images?.get(figureKey(attrs));
         const image = picture ? `![${pictureName(attrs.label || `Page ${attrs.page}`)}](${picture.path})\n\n` : "";
-        return `${image}*${plain(captionOf(attrs) || `Page ${attrs.page}`)}* ${cite(figureCite(attrs))}`;
+        return `${image}*${plain(numberedCaption(items.get(node), captionOf(attrs)) || `Page ${attrs.page}`)}* ${cite(figureCite(attrs))}`;
       }
       case "image": {
         const attrs = node.attrs as ImageAttrs;
         const picture = images?.get(imageKey(attrs));
-        return [picture && `![${pictureName(attrs.alt || attrs.caption)}](${picture.path})`, attrs.caption.trim() && `*${plain(attrs.caption.trim())}*`].filter(Boolean).join("\n\n");
+        const caption = numberedCaption(items.get(node), attrs.caption.trim());
+        return [picture && `![${pictureName(attrs.alt || attrs.caption)}](${picture.path})`, caption && `*${plain(caption)}*`].filter(Boolean).join("\n\n");
       }
       case "bulletList":
         return children(node).map((item) => listItem(item, "- ")).join("\n");
@@ -136,11 +148,11 @@ export function toMarkdown(source: NotebookExport, { links = false, images }: Ma
       case "codeBlock":
         return `\`\`\`${(node.attrs?.language as string) ?? ""}\n${children(node).map((child) => child.text ?? "").join("")}\n\`\`\``;
       case "blockMath":
-        return `$$\n${String(node.attrs?.latex ?? "").trim().replace(/\n\s*\n/g, "\n")}\n$$`;
+        return `$$\n${String(node.attrs?.latex ?? "").trim().replace(/\n\s*\n/g, "\n")}\n$$${items.has(node) ? `\n\n(${items.get(node)!.number})` : ""}`;
       case "horizontalRule":
         return "---";
       case "table": {
-        const caption = tableCaption(node);
+        const caption = numberedCaption(items.get(node), tableCaption(node));
         return [caption && `*${plain(caption)}*`, table(node)].filter(Boolean).join("\n\n");
       }
       default:
@@ -170,7 +182,7 @@ export function toMarkdown(source: NotebookExport, { links = false, images }: Ma
     return [head, `|${" --- |".repeat(columns)}`, ...rest].join("\n");
   };
   const references = source.cites.references.map(({ label, text }) => (label ? `${label} ${text}` : text));
-  return `${[source.title && `# ${plain(source.title)}`, blocks(children(source.doc)), references.length ? `## References\n\n${references.map(plain).join("\n\n")}` : ""].filter(Boolean).join("\n\n")}\n`;
+  return `${[source.title && `# ${plain(source.title)}`, blocks(children(source.doc)), [...footnotes].map(([node, number]) => `[^${number}]: ${plain(footnoteText(node))}`).join("\n"), references.length ? `## References\n\n${references.map(plain).join("\n\n")}` : ""].filter(Boolean).join("\n\n")}\n`;
 }
 
 const pictureName = (words: string) => words.replace(/[[\]\s]+/g, " ").trim();
@@ -206,6 +218,7 @@ const PAGE = 600;
 
 /** `math` writes an equation as HTML. Without it its LaTeX is shown, as other editors can't draw it. */
 export function toHtml(source: NotebookExport, math?: (latex: string, display: boolean) => string): string {
+  const { items, footnotes } = numbersOf(source);
   const inner = (node: JSONContent): string => children(node).map(html).join("");
   const cite = (cited: AnyCited) => {
     const address = addressOf(source, cited);
@@ -224,8 +237,16 @@ export function toHtml(source: NotebookExport, math?: (latex: string, display: b
         return cite(node.attrs as CitationAttrs);
       case "inlineMath":
         return math?.(node.attrs?.latex as string, false) ?? `<i>${escapeHtml(node.attrs?.latex as string)}</i>`;
-      case "blockMath":
-        return math?.(node.attrs?.latex as string, true) ?? `<p style="text-align:center"><i>${escapeHtml(node.attrs?.latex as string)}</i></p>`;
+      case "blockMath": {
+        const number = items.has(node) ? `(${items.get(node)!.number})` : "";
+        const drawn = math?.(node.attrs?.latex as string, true);
+        if (drawn) return number ? `<div class="numbered">${drawn}<span>${number}</span></div>` : drawn;
+        return `<p style="text-align:center"><i>${escapeHtml(node.attrs?.latex as string)}</i>${number && ` ${number}`}</p>`;
+      }
+      case "ownRef":
+        return escapeHtml(refLabel(node));
+      case "footnote":
+        return `<sup>${footnotes.get(node)}</sup>`;
       case "hardBreak":
         return "<br>";
       case "heading": {
@@ -242,13 +263,14 @@ export function toHtml(source: NotebookExport, math?: (latex: string, display: b
         const attrs = node.attrs as FigureAttrs;
         const picture = source.pictures.get(figureKey(attrs));
         const image = picture ? `<p><img src="${picture.src}" width="${pictureWidth(attrs.size, picture.width * FIGURE_SCALE, PAGE)}"></p>` : "";
-        return `<figure style="margin:0">${image}<p><i>${escapeHtml(captionOf(attrs))}</i> ${cite(figureCite(attrs))}</p></figure>`;
+        return `<figure style="margin:0">${image}<p><i>${escapeHtml(numberedCaption(items.get(node), captionOf(attrs)))}</i> ${cite(figureCite(attrs))}</p></figure>`;
       }
       case "image": {
         const attrs = node.attrs as ImageAttrs;
         const picture = source.pictures.get(imageKey(attrs));
         const image = picture ? `<p><img src="${picture.src}" alt="${escapeHtml(attrs.alt)}" width="${pictureWidth(attrs.size, picture.width, PAGE)}"></p>` : "";
-        const caption = attrs.caption.trim() ? `<p><i>${escapeHtml(attrs.caption.trim())}</i></p>` : "";
+        const words = numberedCaption(items.get(node), attrs.caption.trim());
+        const caption = words ? `<p><i>${escapeHtml(words)}</i></p>` : "";
         return image || caption ? `<figure style="margin:0">${image}${caption}</figure>` : "";
       }
       case "bulletList":
@@ -261,9 +283,11 @@ export function toHtml(source: NotebookExport, math?: (latex: string, display: b
         return `<pre>${inner(node)}</pre>`;
       case "horizontalRule":
         return "<hr>";
-      case "table":
+      case "table": {
         // A paragraph of its own, as other editors drop a <caption>.
-        return `${tableCaption(node) ? `<p class="tableCaption"><i>${escapeHtml(tableCaption(node))}</i></p>` : ""}<table border="1" style="border-collapse:collapse">${inner(node)}</table>`;
+        const caption = numberedCaption(items.get(node), tableCaption(node));
+        return `${caption ? `<p class="tableCaption"><i>${escapeHtml(caption)}</i></p>` : ""}<table border="1" style="border-collapse:collapse">${inner(node)}</table>`;
+      }
       case "tableRow":
         return `<tr>${inner(node)}</tr>`;
       case "tableHeader":
@@ -274,6 +298,7 @@ export function toHtml(source: NotebookExport, math?: (latex: string, display: b
         return `<p>${inner(node)}</p>`;
     }
   };
+  const notes = [...footnotes].map(([node, number]) => `<p class="footnote"><sup>${number}</sup> ${escapeHtml(footnoteText(node))}</p>`).join("");
   const references = source.cites.references.map(({ label, html }) => `<p>${label ? `${escapeHtml(label)} ` : ""}${html}</p>`).join("");
-  return `${source.title ? `<h1>${escapeHtml(source.title)}</h1>` : ""}${children(source.doc).map(html).join("")}${references ? `<h2>References</h2>${references}` : ""}`;
+  return `${source.title ? `<h1>${escapeHtml(source.title)}</h1>` : ""}${children(source.doc).map(html).join("")}${notes ? `<hr>${notes}` : ""}${references ? `<h2>References</h2>${references}` : ""}`;
 }

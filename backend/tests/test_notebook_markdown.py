@@ -29,9 +29,12 @@ def para(*content: dict[str, Any] | str) -> dict[str, Any]:
     return block("paragraph", *(text(each) if isinstance(each, str) else each for each in content))
 
 
-def written(*blocks: dict[str, Any], rich: bool = True) -> list[str]:
+def written(*blocks: dict[str, Any], rich: bool = True, numbered: bool = False) -> list[str]:
     notebook = Notebook(
-        id="c" * 32, title="My  chapter", content={"type": "doc", "content": list(blocks)}
+        id="c" * 32,
+        title="My  chapter",
+        content={"type": "doc", "content": list(blocks)},
+        numbered=numbered,
     )
     links = NotebookLinks(
         "http://app", WORKS, frozenset({PAPER}), lambda _, words: f"[[Note|{words}]]", BOOKS, rich
@@ -128,3 +131,42 @@ def test_a_link_to_a_notebook_has_its_name_as_it_is_now() -> None:
     assert written(para("See ", there, " and ", gone, "."))[2:] == [
         f"See [Methods, renamed › Sam\\*pling](http://app/notebooks/{'d' * 32}) and Old ideas."
     ]
+
+
+def test_footnotes_are_numbered_and_listed_last() -> None:
+    notes = [block("footnote", text="First *one*"), block("footnote", text="Second")]
+    lines = [para("It works", notes[0], "."), para("So", notes[1], ".")]
+    assert written(*lines)[2:] == [
+        "It works[^1].",
+        "So[^2].",
+        "[^1]: First \\*one\\*",
+        "[^2]: Second",
+    ]
+    assert written(*lines, rich=False)[-1] == "^2 Second"
+
+
+def test_figures_tables_and_equations_have_numbers_where_they_are_wanted() -> None:
+    from_paper = {"paperId": PAPER, "page": 2, "caption": "Table 3: Scores"}
+    cell = block("tableCell", block("image", caption="In a cell"), para("x"))
+    blocks = [
+        block("image", caption="Mine"),
+        block("figure", label="Table 3", **from_paper),
+        block("table", block("tableRow", cell), caption="Scores"),
+        block("image", caption=""),
+        block("blockMath", latex="a=b"),
+        block("blockMath", latex="c=d \\tag{7}"),
+        para("See ", block("ownRef", label="Figure 2"), "."),
+    ]
+    plain = "\n".join(written(*blocks))
+    assert "*Mine*" in plain and "Figure 1" not in plain
+    items = "\n".join(written(*blocks, numbered=True))
+    for expected in (
+        "*Figure 1. Mine*",
+        "*Table 1. Table 3: Scores*",
+        "*Table 2. Scores*",
+        "*Figure 2*",
+        "a=b\n$$\n\n(1)",
+        "See Figure 2.",
+    ):
+        assert expected in items
+    assert "(2)" not in items

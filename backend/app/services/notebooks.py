@@ -7,6 +7,8 @@ citation of something outside the library has ``attrs.sourceId`` instead. The re
 are "image" nodes, which name their file in ``attrs.imageId`` (app.api.routes.notebook_images).
 A "notebookLink" leads to another notebook (``attrs.notebookId``), or to a heading in it that has
 the same ``attrs.anchor`` as the link's ``attrs.headingId``. It keeps the names it was made with.
+A "footnote" holds its words in ``attrs.text``. An "ownRef" refers to a figure, table or equation of
+the notebook by its anchor; the editor keeps what that is called now in ``attrs.label``.
 """
 
 import re
@@ -16,7 +18,7 @@ from typing import Any
 
 EXCERPT = 240
 # Nodes that stand on lines of their own.
-_INLINE = {"text", "citation", "inlineMath", "hardBreak", "notebookLink"}
+_INLINE = {"text", "citation", "inlineMath", "hardBreak", "notebookLink", "footnote", "ownRef"}
 
 Node = dict[str, Any]
 
@@ -64,6 +66,10 @@ def plain_text(document: Node) -> str:
             parts.append(str(_attrs(node).get("quote", "")))
         elif kind == "notebookLink":
             parts.append(_link_words(node))
+        elif kind == "ownRef":
+            parts.append(str(_attrs(node).get("label") or ""))
+        elif kind == "footnote":
+            parts.append(f" ({_attrs(node).get('text') or ''}) ")
         elif kind == "hardBreak":
             parts.append(" ")
     return " ".join("".join(parts).split())
@@ -175,6 +181,40 @@ def links_to(document: Node, notebook_id: str) -> list[LinkedFrom]:
     return found
 
 
+def footnotes_of(document: Node) -> list[Node]:
+    return [node for node in _nodes(document) if node.get("type") == "footnote"]
+
+
+def numbers_of(document: Node) -> dict[int, str]:
+    """What each figure, table and equation is called where they are numbered, by the node's
+    ``id``. The editor counts the same way (frontend/src/lib/notebook-numbers.ts)."""
+    found: dict[int, str] = {}
+    counts = {"Figure": 0, "Table": 0, "Equation": 0}
+    waiting = [document]
+    while waiting:
+        node = waiting.pop()
+        kind, attrs = node.get("type"), _attrs(node)
+        name = None
+        if kind == "figure":
+            source = str(attrs.get("label") or "")
+            name = "Table" if re.match(r"table\b", source, re.IGNORECASE) else "Figure"
+        elif kind == "image":
+            name = "Figure"
+        elif kind == "table":
+            name = "Table"
+        elif kind == "blockMath":
+            latex = str(attrs.get("latex") or "")
+            # One that the writer numbered with \tag keeps that.
+            name = "Equation" if latex.strip() and "\\tag" not in latex else None
+        if name:
+            counts[name] += 1
+            found[id(node)] = f"{name} {counts[name]}"
+        # What stands in the cells of a table is part of it.
+        if kind != "table":
+            waiting.extend(reversed(_children(node)))
+    return found
+
+
 SOURCES = {"passage", "figure", "citation"}
 _SENTENCE_ENDS = re.compile(r"(?<=[.!?…])[\"”’)\]]*\s+(?=\S)")
 # "Vaswani et al. show", "e.g. attention", "Fig. 2", "J. Ba": the full stop ends no sentence.
@@ -235,6 +275,8 @@ def _sentences_with(line: list[Node], kind: str) -> dict[int, str]:
         mark = _MARKED if node.get("type") == kind else ""
         if node.get("type") == "text":
             return str(node.get("text", ""))
+        if node.get("type") == "ownRef":
+            return str(_attrs(node).get("label") or "")
         return mark + _link_words(node) if node.get("type") == "notebookLink" else mark or " "
 
     text = "".join(read(node) for node in line)
@@ -315,6 +357,10 @@ def written(document: Node, numbers: Mapping[str, int]) -> list[str]:
             add(cited(attrs))
         elif kind == "notebookLink":
             add(_link_words(node))
+        elif kind == "ownRef":
+            add(str(attrs.get("label") or ""))
+        elif kind == "footnote":
+            add(f" (footnote: {attrs.get('text') or ''})")
         elif kind == "inlineMath":
             add(f"${attrs.get('latex', '')}$")
         elif kind == "hardBreak":

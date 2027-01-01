@@ -611,6 +611,8 @@ class Notebook(Owned, Base):
         ForeignKey("folders.id", ondelete="SET NULL"), index=True
     )
     pin_question: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # Its figures, tables and equations have numbers, in the order they stand in.
+    numbered: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # The editor's document (ProseMirror JSON). What its nodes hold: app.services.notebooks.
     content: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     # How it begins, and how long it is, for the list of notebooks.
