@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 
 import { openSlash } from "@/lib/notebook-edit";
 
-import { LineIcon, CodeIcon, ListIcon, NumbersIcon, PictureIcon, QuoteIcon, TableIcon } from "./icons";
+import { LineIcon, CodeIcon, ListIcon, NotebookIcon, NumbersIcon, PictureIcon, QuoteIcon, TableIcon } from "./icons";
 
 /** What takes more than the editor itself: a file to pick, or an equation to write. */
 export interface InsertTools {
@@ -69,7 +69,8 @@ const SOURCE: Insert = {
   words: "evidence passage support citation",
   run: (_editor, { onSource }) => onSource(),
 };
-const ALL = [...STYLES, ...INSERTS, CITE, SOURCE];
+const LINK: Insert = { key: "link", label: "Link to a notebook", hint: "Or type [[", icon: <NotebookIcon />, words: "heading section wiki", run: (editor) => editor.chain().focus().insertContent("[[").run() };
+const ALL = [...STYLES, ...INSERTS, CITE, SOURCE, LINK];
 
 /** Those whose name has every word, or that go by one of them. */
 export function findInserts(query: string): Insert[] {

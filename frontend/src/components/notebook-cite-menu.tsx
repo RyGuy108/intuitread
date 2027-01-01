@@ -10,6 +10,7 @@ import { citationNode, workOf } from "@/lib/notebook-clips";
 import { insertClip, insertInline, openCite } from "@/lib/notebook-edit";
 import { figureOf, paperObjects } from "@/lib/notebook-figures";
 import { folders as folderStore, libraryPapers, outsideSources } from "@/lib/notebook-store";
+import { fold } from "@/lib/notebook-notes";
 import type { PaperObject } from "@/lib/objects";
 import { related } from "@/lib/open-list";
 
@@ -23,7 +24,6 @@ type Choice =
   | { kind: "object"; key: string; object: PaperObject }
   | { kind: "add"; key: string };
 
-const fold = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 const MOST = 8;
 
 /** Papers and outside sources whose title, authors or year have every word, the best first. */

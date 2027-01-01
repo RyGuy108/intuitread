@@ -8,7 +8,8 @@ import type { Node as DocNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
 
 import type { NotebookUse } from "./api";
-import type { CitationAttrs, FigureAttrs, PassageAttrs } from "./notebook-schema";
+import { headingOf, wordsIn } from "./notebook-links";
+import { linkWords, type CitationAttrs, type FigureAttrs, type NotebookLinkAttrs, type PassageAttrs } from "./notebook-schema";
 
 /** One thing behind a sentence, whichever kind of node it is. */
 export type TrailSource = Pick<CitationAttrs, "paperId" | "sourceId" | "page" | "pageEnd" | "quote" | "object" | "noteId" | "noteKind" | "work">;
@@ -25,6 +26,9 @@ const ENDS = /(?<=[.!?…])["”’)\]]*\s+(?=\S)/g;
 const CITED = "\ufffc";
 /** Any other thing within a line, such as an equation. */
 const OTHER = "\ufffd";
+/** A link to another notebook. */
+const LINK = "\ufffe";
+const SIGNS: Record<string, string> = { citation: CITED, notebookLink: LINK };
 
 /** "Vaswani et al. show", "e.g. attention", "Fig. 2", "J. Ba": the full stop ends no sentence. */
 const SHORTENED = /\b(?:et al|e\.g|i\.e|cf|vs|resp|approx|[Ff]igs?|[Ee]qs?|[Ss]ecs?|no|pp?|[A-Z])\.$/;
@@ -47,6 +51,9 @@ export function sentenceAt(line: string, at: number): [number, number] {
   const all = sentencesIn(line);
   return all.findLast(([from]) => from <= at) ?? all[0];
 }
+
+/** Each link to a notebook is one character in a line, and its words in the sentence. */
+const withLinks = (text: string, links: NotebookLinkAttrs[]) => text.replace(/\ufffe/g, () => linkWords(links.shift()!));
 
 /** A sentence as it reads, without its citations. */
 const said = (text: string) =>
@@ -79,10 +86,11 @@ export function claimsIn(doc: JSONContent): Claims {
     else if (!TEXTBLOCKS.has(node.type ?? "")) node.content?.forEach(walk);
     else if (node.type === "paragraph") {
       const inside = node.content ?? [];
-      const text = inside.map((child) => (child.type === "text" ? (child.text ?? "") : child.type === "citation" ? CITED : OTHER)).join("");
+      const text = inside.map((child) => (child.type === "text" ? (child.text ?? "") : (SIGNS[child.type ?? ""] ?? OTHER))).join("");
       const cites = inside.filter((child) => child.type === "citation").map((child) => sourceOf(child.attrs ?? {}));
+      const links = inside.filter((child) => child.type === "notebookLink").map((child) => child.attrs as NotebookLinkAttrs);
       for (const [from, to] of sentencesIn(text)) {
-        const part = text.slice(from, to);
+        const part = withLinks(text.slice(from, to), links);
         const sources = cites.splice(0, part.split(CITED).length - 1);
         if (/[\p{L}\p{N}]/u.test(part)) sentences += 1;
         if (sources.length) sourced.push({ sentence: said(part), sources: distinct(sources) });
@@ -118,14 +126,16 @@ export function trailAt(editor: Editor): Trail {
   const line = $from.parent;
   if (!line.isTextblock || line.type.name === "codeBlock") return NO_TRAIL;
   let text = "";
-  line.forEach((node) => (text += node.isText ? node.text : (node.type.name === "citation" ? CITED : OTHER).repeat(node.nodeSize)));
+  line.forEach((node) => (text += node.isText ? node.text : (SIGNS[node.type.name] ?? OTHER).repeat(node.nodeSize)));
   const [from, to] = sentenceAt(text, $from.parentOffset);
   const sources: TrailSource[] = [];
+  const links: NotebookLinkAttrs[] = [];
   line.forEach((node, offset) => {
     if (node.type.name === "citation" && offset >= from && offset < to) sources.push(sourceOf(node.attrs));
+    if (node.type.name === "notebookLink" && offset >= from && offset < to) links.push(node.attrs as NotebookLinkAttrs);
   });
   // Citing the same place twice in a sentence is one source.
-  return { sentence: said(text.slice(from, to)), sources: distinct(sources) };
+  return { sentence: said(withLinks(text.slice(from, to), links)), sources: distinct(sources) };
 }
 
 export const sourceKey = ({ paperId, sourceId, page, quote, object, noteId }: TrailSource): string =>
@@ -172,6 +182,22 @@ export interface BlockAt {
   block: number;
 }
 
+/** A heading of a notebook, as a link to it says. */
+export interface HeadingAt {
+  notebookId: string;
+  link: Pick<NotebookLinkAttrs, "headingId" | "heading">;
+}
+
+/** Where the heading is that a link leads to, by its anchor or else its words. */
+export function placeOfHeading(doc: DocNode, link: HeadingAt["link"]): number | null {
+  const headings: Array<{ anchor: string | null; text: string; pos: number }> = [];
+  doc.descendants((node, pos) => {
+    if (node.type.name === "heading") headings.push({ anchor: node.attrs.anchor as string | null, text: wordsIn(node.toJSON() as JSONContent), pos });
+    return !node.isTextblock;
+  });
+  return headingOf(link, headings)?.pos ?? null;
+}
+
 /** Where a block starts. The notebook may have become shorter since it was found. */
 export function placeOfBlock(doc: DocNode, block: number): number | null {
   let at: number | null = null;
@@ -182,11 +208,12 @@ export function placeOfBlock(doc: DocNode, block: number): number | null {
 }
 
 // A place that was clicked goes to the notebook that is open, or waits for the one being opened.
-type Receiver = (wanted: UseAt | BlockAt) => void;
+type Wanted = UseAt | BlockAt | HeadingAt;
+type Receiver = (wanted: Wanted) => void;
 const receivers = new Map<string, Receiver>();
-let waiting: UseAt | BlockAt | null = null;
+let waiting: Wanted | null = null;
 
-export function goToUse(wanted: UseAt | BlockAt): void {
+export function goToUse(wanted: Wanted): void {
   const receive = receivers.get(wanted.notebookId);
   if (receive) receive(wanted);
   else waiting = wanted;

@@ -1,5 +1,6 @@
 "use client";
 
+import { NodeSelection } from "@tiptap/pm/state";
 import type { Editor, NodeViewProps } from "@tiptap/react";
 import { NodeViewWrapper, ReactNodeViewRenderer } from "@tiptap/react";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -16,15 +17,19 @@ import {
   Citation,
   FigureNode,
   ImageNode,
+  NotebookLink,
   PassageNode,
   plainCitation,
   type CitationAttrs,
   type FigureAttrs,
   type ImageAttrs,
+  type NotebookLinkAttrs,
   type PassageAttrs,
 } from "@/lib/notebook-schema";
+import { resolveLink } from "@/lib/notebook-links";
 import { peek, type Peek } from "@/lib/notebook-peek";
-import { readerNotes } from "@/lib/notebook-store";
+import { notebookPlaces, notebooks, readerNotes } from "@/lib/notebook-store";
+import { goToUse } from "@/lib/notebook-trail";
 
 import { CaptionedTableView } from "@/lib/notebook-table";
 
@@ -50,6 +55,8 @@ export interface NotebookView {
   onTrail?: (at: number) => void;
   /** Which works were retracted, and which could not be checked. */
   retractions?: Retractions;
+  /** The notebook this is. */
+  ownId?: string;
   /** It is only shown, as an earlier version is: nothing in it can be changed. */
   readOnly?: boolean;
 }
@@ -579,6 +586,53 @@ function FigureView({ node, selected, deleteNode, updateAttributes }: NodeViewPr
   );
 }
 
+/** A link to another notebook or a heading, by the name it has now. The side of the screen it is in follows it. */
+function NotebookLinkView({ node, selected }: NodeViewProps) {
+  const attrs = node.attrs as NotebookLinkAttrs;
+  const { ownId } = useContext(NotebookContext);
+  const { words, state, heading } = resolveLink(attrs, notebookPlaces.use(), notebooks.use());
+  if (state !== "there") {
+    return (
+      <NodeViewWrapper as="span" className={`nbLink gone ${selected ? "selected" : ""}`} title={state === "trash" ? "It is in Deleted notebooks, in the ⋯ menu of your library, where you can recover it." : "It was deleted for good."}>
+        {words} <small>(deleted)</small>
+      </NodeViewWrapper>
+    );
+  }
+  const missing = attrs.heading !== null && !heading;
+  return (
+    <NodeViewWrapper as="span" className={`nbLink ${selected ? "selected" : ""}`}>
+      <a
+        href={`/notebooks/${attrs.notebookId}`}
+        draggable={false}
+        tabIndex={-1}
+        title={missing ? "That heading is no longer there. Opens the notebook." : undefined}
+        onClick={(event) => {
+          if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          if (attrs.heading !== null && !missing) goToUse({ notebookId: attrs.notebookId, link: attrs });
+          if (attrs.notebookId === ownId) event.preventDefault();
+        }}
+      >
+        {words}
+      </a>
+    </NodeViewWrapper>
+  );
+}
+
+export const NotebookLinkWithView = NotebookLink.extend({
+  addNodeView: () => ReactNodeViewRenderer(NotebookLinkView, { as: "span" }),
+  addKeyboardShortcuts() {
+    return {
+      // Selected with the arrow keys, it opens.
+      Enter: ({ editor }) => {
+        const { selection } = editor.state;
+        if (!(selection instanceof NodeSelection) || selection.node.type !== this.type) return false;
+        const element = editor.view.nodeDOM(selection.from);
+        if (element instanceof HTMLElement) element.querySelector("a")?.click();
+        return true;
+      },
+    };
+  },
+});
 export const CitationWithView = Citation.extend({ addNodeView: () => ReactNodeViewRenderer(CitationView, { as: "span" }) });
 export const PassageWithView = PassageNode.extend({ addNodeView: () => ReactNodeViewRenderer(PassageView) });
 export const FigureWithView = FigureNode.extend({ addNodeView: () => ReactNodeViewRenderer(FigureView) });

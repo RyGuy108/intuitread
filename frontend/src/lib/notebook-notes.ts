@@ -45,7 +45,7 @@ export interface NoteContext {
   now: number;
 }
 
-const fold = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+export const fold = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 export const sameTag = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** The notes folder by folder, in the order of `folders`, and within each as they were. */

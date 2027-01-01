@@ -18,6 +18,9 @@ def text(value: str, *marks: dict[str, Any]) -> dict[str, Any]:
     return {"type": "text", "text": value, "marks": list(marks)}
 
 
+BOOKS = {"d" * 32: "Methods, renamed"}
+
+
 def block(kind: str, *content: dict[str, Any], **attrs: Any) -> dict[str, Any]:
     return {"type": kind, "attrs": attrs, "content": list(content)}
 
@@ -31,7 +34,7 @@ def written(*blocks: dict[str, Any], rich: bool = True) -> list[str]:
         id="c" * 32, title="My  chapter", content={"type": "doc", "content": list(blocks)}
     )
     links = NotebookLinks(
-        "http://app", WORKS, frozenset({PAPER}), lambda _, words: f"[[Note|{words}]]", rich
+        "http://app", WORKS, frozenset({PAPER}), lambda _, words: f"[[Note|{words}]]", BOOKS, rich
     )
     return [i.markdown for i in notebook_items(notebook, links, [], front_matter=True)]
 
@@ -117,3 +120,11 @@ def test_a_document_nested_too_deep_is_still_written() -> None:
     for _ in range(5000):
         inside = block("blockquote", inside)
     assert "deep" in written(inside)[2]
+
+
+def test_a_link_to_a_notebook_has_its_name_as_it_is_now() -> None:
+    there = block("notebookLink", notebookId="d" * 32, title="Methods", heading="Sam*pling")
+    gone = block("notebookLink", notebookId="e" * 32, title="Old ideas", heading=None)
+    assert written(para("See ", there, " and ", gone, "."))[2:] == [
+        f"See [Methods, renamed › Sam\\*pling](http://app/notebooks/{'d' * 32}) and Old ideas."
+    ]

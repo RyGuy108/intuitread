@@ -523,6 +523,8 @@ class NotebookContent(BaseModel):
     content: dict[str, Any]
     # The revision that this was written over.
     revision: int = Field(ge=0)
+    # Only what links know its headings by is new: it was not written in now.
+    unwritten: bool = False
 
 
 class NotebookSummaryOut(ORM):
@@ -579,6 +581,34 @@ class NotebookUseOut(ORM):
     quote: str
     label: str
     # The sentence the reader wrote there; "" where the passage stands by itself.
+    sentence: str
+
+
+class NotebookHeadingOut(ORM):
+    text: str
+    level: int
+    # What links know it by, once there is one.
+    anchor: str | None
+
+
+class NotebookPlaceOut(BaseModel):
+    """What can be linked to."""
+
+    notebook_id: str
+    title: str
+    # It is in the trash. What links to it says so.
+    deleted: bool
+    # In the order they are read, the empty ones too.
+    headings: list[NotebookHeadingOut]
+
+
+class LinkedFromOut(ORM):
+    """A sentence in another notebook that links to this one."""
+
+    notebook_id: str
+    notebook_title: str
+    at: int
+    block: int
     sentence: str
 
 

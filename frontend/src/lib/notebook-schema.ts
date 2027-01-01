@@ -3,9 +3,10 @@
  * there are three nodes that come from a paper:
  * a `passage` (its exact words), a `figure` (drawn from the PDF) and a `citation`. Each keeps where
  * it came from, so that a click leads back to the very sentence. The server reads `paperId`,
- * `quote` and `imageId` (backend/app/services/notebooks.py).
+ * `quote` and `imageId` (backend/app/services/notebooks.py). A `notebookLink` leads to another
+ * notebook, or to a heading (lib/notebook-links.ts).
  */
-import { mergeAttributes, Node, type Extensions, type JSONContent } from "@tiptap/core";
+import { Extension, mergeAttributes, Node, type Extensions, type JSONContent } from "@tiptap/core";
 import { BlockMath, InlineMath } from "@tiptap/extension-mathematics";
 import { Subscript } from "@tiptap/extension-subscript";
 import { Superscript } from "@tiptap/extension-superscript";
@@ -95,6 +96,15 @@ export interface ImageAttrs {
   size: number | null;
 }
 
+export interface NotebookLinkAttrs {
+  notebookId: string;
+  /** The anchor of the heading it leads to, if it leads to one. */
+  headingId: string | null;
+  /** What the two were called when the link was made. */
+  title: string;
+  heading: string | null;
+}
+
 /** An attribute kept in the HTML that is copied, so that it survives being pasted. */
 const kept = (name: string, fallback: unknown = null) => ({
   default: fallback,
@@ -182,6 +192,28 @@ export const ImageNode = Node.create({
   renderText: ({ node }) => (node.attrs as ImageAttrs).caption,
 });
 
+/** "Methods › Sampling", as the server writes it (`link_words`). */
+export const linkWords = ({ title, heading }: Pick<NotebookLinkAttrs, "title" | "heading">) => [title.trim() || "Untitled notebook", heading].filter(Boolean).join(" › ");
+
+/** A link to another notebook, or to a heading. */
+export const NotebookLink = Node.create({
+  name: "notebookLink",
+  group: "inline",
+  inline: true,
+  atom: true,
+  draggable: true,
+  addAttributes: () => keptAll({ notebookId: "", headingId: null, title: "", heading: null }),
+  parseHTML: () => [{ tag: "span[data-notebook-link]" }],
+  renderHTML: ({ node, HTMLAttributes }) => ["span", mergeAttributes({ "data-notebook-link": "" }, HTMLAttributes), linkWords(node.attrs as NotebookLinkAttrs)],
+  renderText: ({ node }) => linkWords(node.attrs as NotebookLinkAttrs),
+});
+
+/** What links know a heading by. Of two that have the same one, after a split or a copy, a link goes to the first. */
+const HeadingAnchor = Extension.create({
+  name: "headingAnchor",
+  addGlobalAttributes: () => [{ types: ["heading"], attributes: { anchor: kept("anchor") } }],
+});
+
 /** A table that can have a caption: null for none, "" for one that is still to be written. */
 export const CaptionedTable = Table.extend({
   addAttributes() {
@@ -233,11 +265,12 @@ export interface SchemaParts {
   figure?: typeof FigureNode;
   image?: typeof ImageNode;
   table?: typeof CaptionedTable;
+  link?: typeof NotebookLink;
   onMath?: (latex: string, at: number, block: boolean) => void;
 }
 
 /** The editor's extensions. The app gives the paper nodes that draw themselves. */
-export function notebookSchema({ citation = Citation, passage = PassageNode, figure = FigureNode, image = ImageNode, table = CaptionedTable, onMath }: SchemaParts = {}): Extensions {
+export function notebookSchema({ citation = Citation, passage = PassageNode, figure = FigureNode, image = ImageNode, table = CaptionedTable, link = NotebookLink, onMath }: SchemaParts = {}): Extensions {
   const katexOptions = { throwOnError: false };
   return [
     StarterKit.configure({
@@ -256,6 +289,8 @@ export function notebookSchema({ citation = Citation, passage = PassageNode, fig
     passage,
     figure,
     image,
+    link,
+    HeadingAnchor,
   ];
 }
 
@@ -278,6 +313,7 @@ export function countWords(doc: JSONContent): number {
   for (const node of eachNode(doc)) {
     if (node.type === "text") text += node.text ?? "";
     else if (node.type === "passage") text += ` ${String(node.attrs?.quote ?? "")} `;
+    else if (node.type === "notebookLink") text += linkWords(node.attrs as NotebookLinkAttrs);
     else if (node.type !== "citation" && node.type !== "inlineMath") text += " ";
   }
   return text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;

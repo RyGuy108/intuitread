@@ -11,6 +11,7 @@ import { openFeedback } from "@/lib/feedback";
 import { client, type ConnectedPassage, type Notebook, type NotebookSummary, type NotebookVersion } from "@/lib/api";
 import { useCitePrefs } from "@/lib/cite-prefs";
 import { takeAdditions } from "@/lib/notebook-append";
+import { headingsIn, resolveLink, takeAnchors, withLinksAsText } from "@/lib/notebook-links";
 import { citationsIn, citedSignature, formatCitations, NO_CITATIONS, textOf, workKey, type FormattedCitations } from "@/lib/notebook-citations";
 import { citationNode, noteClip, readClip, receiveClips, workOf, type Clip } from "@/lib/notebook-clips";
 import { handDraft } from "@/lib/notebook-draft";
@@ -25,8 +26,8 @@ import { keepPlace, readPlace, scrollPlace, scrollToPlace, type NotebookPlace } 
 import { citeCopiesAs, countWords, eachNode, notebookSchema, usedNotes, type FigureAttrs, type ImageAttrs } from "@/lib/notebook-schema";
 import { forgetWriting, lastSave, NotebookSaver, unsavedWriting, type SaveStatus } from "@/lib/notebook-saver";
 import { rememberNotebook } from "@/lib/notebook-beside";
-import { changeNotebook, folders as folderStore, libraryPapers, notebooks, outsideSources, refreshUses, usePins, useWorks } from "@/lib/notebook-store";
-import { NO_TRAIL, goToUse, placeOfBlock, placeOfUse, receiveUses, trailAt } from "@/lib/notebook-trail";
+import { changeNotebook, folders as folderStore, libraryPapers, notebookPlaces, notebooks, outsideSources, refreshLinks, refreshUses, usePins, useWorks } from "@/lib/notebook-store";
+import { NO_TRAIL, goToUse, placeOfBlock, placeOfHeading, placeOfUse, receiveUses, trailAt } from "@/lib/notebook-trail";
 import { trashNotebook } from "@/lib/notebook-trash";
 import { announceWriting, followWriting, showNotebook } from "@/lib/notebook-windows";
 import { notebookPassageHref } from "@/lib/passage-link";
@@ -42,7 +43,7 @@ import { laterComponent } from "@/lib/later";
 import { Menu, type MenuItem } from "./menu";
 import { MoveDialog } from "./move-dialog";
 import { CiteMenu } from "./notebook-cite-menu";
-import { CitationWithView, FigureWithView, ImageWithView, NotebookProvider, PassageWithView, TableWithCaption, type Place } from "./notebook-nodes";
+import { CitationWithView, FigureWithView, ImageWithView, NotebookLinkWithView, NotebookProvider, PassageWithView, TableWithCaption, type Place } from "./notebook-nodes";
 import { ListChat, type AskedFrom } from "./list-chat";
 import { NotesPanel, type NotesTab } from "./notebook-notes";
 import { NotebookFind } from "./notebook-find";
@@ -54,6 +55,7 @@ import { BlockHandle } from "./notebook-block-handle";
 import { SlashMenu } from "./notebook-insert";
 import { Toolbar } from "./notebook-toolbar";
 import { commandKey } from "./tab-switcher";
+import { LinkMenu } from "./notebook-link-menu";
 import { TrailPanel } from "./notebook-trail";
 import { RecordDialog } from "./notebook-record";
 import { OutsideSourceDialog } from "./outside-source";
@@ -354,6 +356,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
         figure: FigureWithView,
         image: ImageWithView,
         table: TableWithCaption,
+        link: NotebookLinkWithView,
         onMath: (latex, at, block) => setMath({ latex, at, block }),
       }),
       Find.configure({ onOpen: () => setFinding((now) => now ?? { words: "" }) }),
@@ -558,6 +561,15 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
 
   useEffect(() => (editor && !away ? receiveClips(insert) : undefined), [editor, away, insert]);
   useEffect(() => (editor ? takeAdditions(id, insert) : undefined), [editor, id, insert]);
+  useEffect(() => (editor ? takeAnchors(id, editor) : undefined), [editor, id]);
+  /** The headings as they were saved last, which links go by. */
+  const headed = useRef(JSON.stringify(headingsIn(loaded.content)));
+  useEffect(() => {
+    if (status !== "saved" || !editor || editor.isDestroyed) return;
+    const headings = JSON.stringify(headingsIn(editor.getJSON()));
+    if (headings !== headed.current) void notebookPlaces.refresh().catch(() => undefined);
+    headed.current = headings;
+  }, [status, editor]);
   useEffect(() => (editor && !away ? showNotebook(id, insert) : undefined), [editor, away, id, insert]);
 
   // The same notebook in another window: what is saved there shows here too.
@@ -613,8 +625,9 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
     () =>
       editor
         ? receiveUses(id, (wanted) => {
-            const at = "use" in wanted ? placeOfUse(editor.state.doc, wanted.use, wanted.paperId) : placeOfBlock(editor.state.doc, wanted.block);
-            if (at === null) setError("That passage is no longer in this notebook.");
+            const { doc } = editor.state;
+            const at = "use" in wanted ? placeOfUse(doc, wanted.use, wanted.paperId) : "link" in wanted ? placeOfHeading(doc, wanted.link) : placeOfBlock(doc, wanted.block);
+            if (at === null) setError("link" in wanted ? "That heading is no longer in this notebook." : "That passage is no longer in this notebook.");
             else showAt(at, false);
           })
         : undefined,
@@ -661,7 +674,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   useEffect(() => citeCopiesAs((attrs) => textOf(citedHtml({ cites, works }, { ...attrs, sourceId: attrs.sourceId ?? null }))), [cites, works]);
   const listed = useMemo(() => cites.references.map(({ paper }) => paper), [cites]);
   const cited = useMemo(() => new Set(citationsIn(sig.doc).map(workKey)), [sig]);
-  const view = useMemo(() => ({ cites, works, onOpen, onTrail: (at: number) => showAt(at, true), retractions }), [cites, works, onOpen, showAt, retractions]);
+  const view = useMemo(() => ({ ownId: id, cites, works, onOpen, onTrail: (at: number) => showAt(at, true), retractions }), [id, cites, works, onOpen, showAt, retractions]);
   const withdrawn = useMemo(() => retractedIn(sig.doc, retractions), [sig, retractions]);
   const question = folderQuestion(folders ?? [], notebook.folder_id)?.text ?? "";
   const about = useMemo(() => ({ ...writing, question }), [writing, question]);
@@ -685,7 +698,9 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   /** The writing to export, or the selected part of it, whose citations read as they do in the whole. */
   async function exported(pictures: boolean, selected = false): Promise<NotebookExport> {
     const whole = editor!.getJSON();
-    const doc = selected ? { type: "doc", content: (editor!.state.selection.content().content.toJSON() as JSONContent[] | null) ?? [] } : whole;
+    const chosen = selected ? { type: "doc", content: (editor!.state.selection.content().content.toJSON() as JSONContent[] | null) ?? [] } : whole;
+    if ([...eachNode(chosen)].some(({ type }) => type === "notebookLink")) await Promise.all([notebookPlaces.refresh(), notebooks.refresh()]).catch(() => undefined);
+    const doc = withLinksAsText(chosen, (attrs) => resolveLink(attrs, notebookPlaces.now(), notebooks.now()).words);
     const drawn: NotebookExport["pictures"] extends ReadonlyMap<infer K, infer V> ? Map<K, V> : never = new Map();
     if (pictures) {
       for (const node of eachNode(doc)) {
@@ -984,6 +999,10 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
         if (use.notebook_id === id) return;
         showNotebookHere(use.notebook_id);
       }}
+      onLinked={({ notebook_id, block }) => {
+        goToUse({ notebookId: notebook_id, block });
+        showNotebookHere(notebook_id);
+      }}
     />
   );
 
@@ -1025,6 +1044,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
     changeNotebook(restored);
     announceWriting(id, restored.revision);
     refreshUses();
+    refreshLinks();
     setHistory(null);
     setPart("write");
     say("Restored. What was here before is in Version history.", 8000);
@@ -1237,6 +1257,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
           if (files.length) void addPictures(files);
         }}
       />
+      {editor && <LinkMenu editor={editor} notebookId={id} folderId={notebook.folder_id} />}
       {editor && <SlashMenu editor={editor} tools={inserting} />}
       {editor && <CiteMenu editor={editor} folderId={notebook.folder_id} onAddSource={(query, at) => setSource({ query, at })} />}
       {menu && (
