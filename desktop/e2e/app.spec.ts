@@ -5,7 +5,7 @@ import { get } from "node:http";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 
-import { Desk, mySummary, PAPER, TITLE } from "./app";
+import { Desk, newNotebook, PAPER, question, TITLE } from "./app";
 import { makePdf } from "./pdf";
 
 let desk: Desk;
@@ -27,14 +27,14 @@ test("a PDF opened with the app is read, noted on, and still there the next time
   await skipTour();
   await expect(desk.page.locator("canvas").first()).toBeVisible();
   await expect(desk.page.getByText("reduces memory use").first()).toBeAttached();
-  await (await mySummary(desk.page)).fill("Attention is made sparse, so é = mc².");
+  await (await question(desk.page)).fill("Attention is made sparse, so é = mc².");
   // Closed at once, before the page saves by itself.
   await desk.quit();
 
   await desk.open();
   expect(new URL(desk.page.url()).origin).toBe(new URL(paper).origin);
   await desk.page.waitForURL(paper); // where it was left
-  await expect(await mySummary(desk.page)).toHaveValue("Attention is made sparse, so é = mc².");
+  await expect(await question(desk.page)).toHaveValue("Attention is made sparse, so é = mc².");
   // The tour was skipped the last time, which the page itself remembers.
   await expect(desk.page.getByRole("button", { name: "Skip" })).toBeHidden();
   expect(existsSync(join(desk.folder, "data/library/library.sqlite"))).toBe(true);
@@ -171,10 +171,11 @@ test("a paper popped out has a window of its own, which comes back where it was"
 
   // A second one, to come back with the first.
   const other = new URL(desk.page.url()).pathname;
-  await desk.page.getByRole("button", { name: "Open in its own window" }).click();
+  await desk.page.getByRole("button", { name: "More", exact: true }).click();
+  await desk.page.getByRole("menuitem", { name: /^Open in its own window/ }).click();
   await expect.poll(() => popped().length).toBe(2);
 
-  await (await mySummary(own)).fill("Written in its own window.");
+  await (await question(own)).fill("Written in its own window.");
   const at = await desk.app.evaluate(({ BrowserWindow }, paper) => {
     const window = BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().includes(paper))!;
     window.setBounds({ x: 40, y: 60, width: 980, height: 600 });
@@ -185,7 +186,7 @@ test("a paper popped out has a window of its own, which comes back where it was"
   await desk.open();
   await expect.poll(() => popped().length).toBe(2);
   const again = popped().find((each) => each.url().includes(paper))!;
-  await expect(await mySummary(again)).toHaveValue("Written in its own window.");
+  await expect(await question(again)).toHaveValue("Written in its own window.");
   const back = await desk.app.evaluate(({ BrowserWindow }, paper) => BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().includes(paper))!.getBounds(), `${paper}?window=1`);
   expect([back.width, back.height]).toEqual([at.width, at.height]);
   expect(Math.abs(back.x - at.x) + Math.abs(back.y - at.y)).toBeLessThan(60); // a frame can move it
@@ -200,7 +201,7 @@ test("a paper popped out has a window of its own, which comes back where it was"
       if (data.type === "gone") channel.postMessage({ type: "who" });
     };
   });
-  await again.getByRole("textbox", { name: "My summary" }).fill("Closed by its page.");
+  await (await question(again)).fill("Closed by its page.");
   await again.evaluate(() => window.close()).catch(() => {});
   await expect.poll(() => popped().length).toBe(1);
   const heard = await popped()[0]!.evaluate(() => (window as unknown as { heard: string[] }).heard);
@@ -211,9 +212,9 @@ test("a paper popped out has a window of its own, which comes back where it was"
   await expect.poll(library).toBeTruthy();
   const main = library()!;
   // Its row: "Continue reading" can change to the other paper, which was opened again just now too.
-  await main.locator("a.paperTitle", { hasText: TITLE }).click();
+  await main.getByRole("link", { name: TITLE, exact: true }).first().click();
   await main.waitForURL((url) => url.pathname === paper);
-  await expect(await mySummary(main)).toHaveValue("Closed by its page.");
+  await expect(await question(main)).toHaveValue("Closed by its page.");
   const zoom = (page: Page) => page.locator(".zoomLevel"); // hidden where there is little room
   const changed = async (page: Page, how: string) => {
     const before = (await zoom(page).textContent())!;
@@ -244,10 +245,7 @@ test("a notebook is written in its own window, beside a paper", async () => {
   const alone = () => desk.app.windows().find((each) => /\/notebooks\/.*window=1/.test(each.url()));
   await desk.page.evaluate(() => (window.location.href = "/?view=notebooks"));
   await desk.page.waitForURL(/view=notebooks/);
-  const skip = desk.page.getByRole("button", { name: "Skip" });
-  await desk.page.getByRole("button", { name: "New notebook" }).or(skip).first().waitFor();
-  if (await skip.isVisible()) await skip.click();
-  await desk.page.getByRole("button", { name: "New notebook" }).click();
+  await newNotebook(desk.page);
   await desk.page.getByRole("button", { name: "Open in its own window" }).click();
   await expect.poll(alone).toBeTruthy();
   const notebook = alone()!;
@@ -280,7 +278,7 @@ test("a notebook is saved in every format, and kept up to date in Obsidian", asy
   await desk.page.waitForURL(/\/papers\/[0-9a-f]{32}$/);
   await skipTour();
   await desk.page.evaluate(() => (window.location.href = "/?view=notebooks"));
-  await desk.page.getByRole("button", { name: "New notebook" }).click();
+  await newNotebook(desk.page);
   const writing = desk.page.getByRole("textbox", { name: "Notebook", exact: true });
   await writing.click();
   await desk.page.keyboard.type("What long inputs cost.");
@@ -313,8 +311,8 @@ test("a notebook is saved in every format, and kept up to date in Obsidian", asy
   const vault = join(desk.folder, "My vault");
   mkdirSync(join(vault, ".obsidian"), { recursive: true });
   await desk.page.evaluate(() => (window.location.href = "/?fresh=1"));
-  await desk.page.getByRole("button", { name: "Skip" }).click();
-  await desk.page.getByRole("button", { name: "Obsidian and Notion" }).click();
+  await desk.page.getByRole("button", { name: "Settings" }).click();
+  await desk.page.getByRole("button", { name: /^Obsidian and Notion/ }).click();
   await desk.page.getByRole("textbox", { name: "Folder of the vault" }).fill(vault);
   await desk.page.getByRole("region", { name: "Obsidian" }).getByRole("button", { name: "Connect", exact: true }).last().click();
   const notes = () => (existsSync(join(vault, "IntuitRead")) ? (readdirSync(join(vault, "IntuitRead"), { recursive: true }) as string[]).filter((each) => each.endsWith(".md")) : []);
@@ -339,10 +337,12 @@ test("the page's own bar is the top of the window, and nothing lies under the wi
       return [...document.querySelectorAll("button, a:not(.skipLink), input, select, h1, h2")]
         .filter((each) => {
           const box = each.getBoundingClientRect();
+          const strip = each.closest(".tabStrip")?.getBoundingClientRect(); // tabs scroll out of sight at its ends
           // What is seen of it: the space inside its edges is what leaves the room.
           const { paddingLeft, paddingRight } = getComputedStyle(each);
-          const [left, right] = [box.left + parseFloat(paddingLeft), box.right - parseFloat(paddingRight)];
-          return box.width && box.bottom > 0 && box.top < free.height && (right > free.right + 1 || left < free.left - 1) && each.checkVisibility({ visibilityProperty: true });
+          const left = Math.max(box.left + parseFloat(paddingLeft), strip?.left ?? 0);
+          const right = Math.min(box.right - parseFloat(paddingRight), strip?.right ?? Infinity);
+          return box.width && left < right && box.bottom > 0 && box.top < free.height && (right > free.right + 1 || left < free.left - 1) && each.checkVisibility({ visibilityProperty: true });
         })
         .map((each) => each.outerHTML.slice(0, 120));
     });
@@ -359,14 +359,14 @@ test("the page's own bar is the top of the window, and nothing lies under the wi
     await expect.poll(under).toEqual([]);
     if (width === 1360) photograph("library");
     await go("/?view=notebooks");
-    await desk.page.getByRole("button", { name: "New notebook" }).click();
+    await newNotebook(desk.page);
     await expect(desk.page.getByRole("textbox", { name: "Notebook", exact: true })).toBeVisible();
     await expect.poll(under).toEqual([]);
     if (width === 1360) photograph("notebook");
     // With a notebook open too, a paper has a row of tabs over it.
     await go(paper);
     await expect(desk.page.locator("canvas").first()).toBeVisible();
-    if (width > 760) await expect(desk.page.locator(".reader > .tabRow")).toBeVisible();
+    if (width > 760) await expect(desk.page.locator(".screen > .tabRow")).toBeVisible();
     await expect.poll(under).toEqual([]);
     if (width === 1360) photograph("tabs");
   }

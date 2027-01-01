@@ -9,6 +9,7 @@ import "./notebook.css";
 import "./desktop.css";
 import { AccountGate } from "@/components/account-gate";
 import { FeedbackRoot } from "@/components/feedback";
+import { TrashedNote } from "@/components/trashed-note";
 import { WindowLinks } from "@/components/window-links";
 import { api } from "@/lib/api";
 import { earlyScript } from "@/lib/early";
@@ -40,6 +41,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           <AccountGate>{children}</AccountGate>
         </main>
         <FeedbackRoot />
+        <TrashedNote />
       </body>
     </html>
   );

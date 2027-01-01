@@ -41,6 +41,7 @@ from app.services.literature_review import ReviewRunner
 from app.services.literature_search import LiteratureSearch
 from app.services.mailer import Mailer
 from app.services.manuscript_check import ManuscriptChecker
+from app.services.notebook_trash import empty_daily
 from app.services.notes_sync import NotesSync
 from app.services.paper_check import PaperChecker, TitleSearch
 from app.services.paper_extras import GuideExtra, SummaryExtra
@@ -120,8 +121,14 @@ def create_app(
         await application.state.reviews.carry_on()
         await application.state.notes_sync.carry_on()
         clearing = asyncio.create_task(application.state.deleted.clear_out_daily())
+        closing = asyncio.Event()
+        emptying = asyncio.create_task(
+            empty_daily(application.state.session_factory, application.state.storage, closing)
+        )
         yield
         clearing.cancel()
+        closing.set()
+        await emptying
         await application.state.notes_sync.aclose()
         await application.state.answers.aclose()
         await application.state.prep.aclose()

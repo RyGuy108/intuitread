@@ -12,12 +12,13 @@ import { libraryAddress } from "@/lib/library-view";
 import { rememberNotebook } from "@/lib/notebook-beside";
 import { keepPlace } from "@/lib/notebook-place";
 import { folders as folderStore, libraryPapers, notebooks, startNotebook } from "@/lib/notebook-store";
+import { takeBack } from "@/lib/notebook-trash";
 import { arriveAt, CHOOSE, closeSide, closeTab, goToTab, inView, keepReady, keepTabs, moveTab, NOTHING, openBeside, openHere, openOn, openTabs, paperIn, paperTab, separate, showAlone, tabsOf, withoutTab, type OnScreen, type Side } from "@/lib/notebook-tabs";
 import { readPassageTarget, screenHref, screenIn, type PassageTarget } from "@/lib/passage-link";
 import { NotedIn } from "@/lib/paper-titles";
 import { useWindowTitle } from "@/lib/use-window-title";
 import { returnToTabs } from "@/lib/workspace";
-import { beWindow, BLOCKED, canOpenWindows, forgetWindow, hasWindow, isAlone, linkTarget, notebookWindow, openNotebookWindow, showPaper } from "@/lib/windows";
+import { beWindow, BLOCKED, canOpenWindows, forgetWindow, hasWindow, isAlone, linkTarget, notebookWindow, openNotebookWindow, paperWindow, showPaper } from "@/lib/windows";
 
 import { FolderTrail } from "./folder-trail";
 import { ChevronLeft, Close, Columns, ListIcon, PopOut, Stack } from "./icons";
@@ -213,7 +214,8 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
   const home = useMemo(() => (known ? back : libraryAddress(here)), [known, back, here]);
   const homeLabel = alone ? "Show the library" : known ? backLabel : "Back to library";
   const close = (id: string) => {
-    const next = closeTab(open, id, near);
+    // What is open in a window of its own isn't shown here too: the two would keep their places over each other.
+    const next = closeTab(open, id, (each) => near(each) && !hasWindow(paperIn(each) ? paperWindow(paperIn(each)!) : notebookWindow(each)));
     if (next) return view.includes(id) ? go(next, { instead: true }) : setOpen(next);
     keepTabs(withoutTab(open, id));
     if (alone) window.close();
@@ -253,10 +255,16 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
     openBeside: () => setSwitching("beside"),
     name: (id, title) => setNamed({ id, title }),
   };
+  const openLatest = useRef((id: string) => openOne(id, !!paper));
+  useEffect(() => {
+    openLatest.current = (id) => openOne(id, !!paper);
+  });
   const latest = useRef(actions);
   useEffect(() => {
     latest.current = actions;
   });
+  // A notebook that was deleted here comes back to where it was: beside the paper, or in a tab.
+  useEffect(() => takeBack((id) => openLatest.current(id)), []);
   const [steady] = useState<PaperActions>(() => ({
     showNotebook: (...given) => latest.current.showNotebook(...given),
     closeBeside: (id) => latest.current.closeBeside(id),

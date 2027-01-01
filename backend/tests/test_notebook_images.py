@@ -34,6 +34,11 @@ def _notebook(client: TestClient, *images: str) -> str:
     return notebook_id
 
 
+def _delete_for_good(client: TestClient, notebook_id: str) -> None:
+    client.delete(f"{API}/notebooks/{notebook_id}")
+    assert client.delete(f"{API}/notebook-trash/{notebook_id}").status_code == 204
+
+
 def _shown(client: TestClient, image_id: str) -> bool:
     return client.get(f"{API}/notebook-images/{image_id}").status_code == 200
 
@@ -89,9 +94,9 @@ def test_a_picture_goes_with_the_last_notebook_that_shows_it(client: TestClient)
     shared, own, unplaced = _add(client), _add(client), _add(client)
     first, second = _notebook(client, shared, own), _notebook(client, shared)
     root: Path = client.app.state.storage.root  # type: ignore[attr-defined]
-    client.delete(f"{API}/notebooks/{first}")
+    _delete_for_good(client, first)
     assert [_shown(client, i) for i in (shared, own, unplaced)] == [True, False, True]
-    client.delete(f"{API}/notebooks/{second}")
+    _delete_for_good(client, second)
     # What was only just added may be on its way into a notebook.
     assert [_shown(client, i) for i in (shared, unplaced)] == [False, True]
     assert len(list(root.glob("*.png"))) == 1

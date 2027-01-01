@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { folders, libraryPapers, notebooks } from "@/lib/notebook-store";
 import { keepTabs, openTabs, paperTab } from "@/lib/notebook-tabs";
+import { hasWindow, watchWindows } from "@/lib/windows";
 
 import type { EditorProps } from "./notebook-editor";
 import type { ReaderProps } from "./reader";
@@ -290,6 +291,22 @@ it("closes a side and keeps its tab, and closes a tab with its side", async () =
   expect([sides(), at()]).toEqual([["p1"], "/papers/p1"]);
   await click(page.querySelector("[aria-label='Close Paper p1']"));
   expect(router.push).toHaveBeenCalledWith("/?folder=f&tab=recent"); // its workspace
+});
+
+it("goes past a tab that has a window of its own when another is closed", async () => {
+  await visit("/papers/p1", [paperTab("p2"), paperTab("p1")]);
+  watchWindows();
+  const other = new BroadcastChannel("intuitread.windows");
+  const tell = async (type: string) => {
+    other.postMessage({ type, name: "paper-p2" });
+    await vi.waitFor(() => expect(hasWindow("paper-p2")).toBe(type === "here"));
+  };
+  await tell("here");
+  await click(page.querySelector("[aria-label='Close Paper p1']"));
+  expect(sides()).toEqual(["p1"]); // on the way to its workspace
+  expect(router.push).toHaveBeenCalledWith("/?folder=f&tab=recent");
+  await tell("gone");
+  other.close();
 });
 
 it("opens the paper alone when the notebook that was beside it is gone", async () => {

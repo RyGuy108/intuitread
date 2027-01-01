@@ -11,7 +11,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { version } from "../package.json";
-import { Desk, mySummary, PAPER, TITLE } from "./app";
+import { Desk, PAPER, TITLE } from "./app";
 import { open } from "./installed";
 
 const program = process.env.INTUITREAD_APP ?? "";
@@ -33,7 +33,10 @@ test("an update keeps papers and notes", async () => {
     await before.page.waitForURL(/\/papers\/[0-9a-f]{32}$/, { timeout: 120_000 });
     expect(await before.page.evaluate(() => navigator.userAgent)).not.toContain(`/${version} `);
     await before.page.getByRole("button", { name: "Skip" }).click();
-    await (await mySummary(before.page)).fill(NOTE);
+    // Versions up to 0.1.3 had a summary of one's own on a paper, which is still there to read.
+    const fold = before.page.locator("summary", { hasText: "My summary" });
+    if (!(await fold.evaluate((summary) => (summary.parentElement as HTMLDetailsElement).open))) await fold.click();
+    await before.page.getByRole("textbox", { name: "My summary" }).fill(NOTE);
     // It is there once the download is whole and is the file that the release says it is.
     if (!install) await expect.poll(() => existsSync(join(downloads, "pending/update-info.json")), { timeout: 240_000 }).toBe(true);
     await before.quit();
@@ -59,7 +62,9 @@ test("an update keeps papers and notes", async () => {
       await skip.click();
       await after.page.getByText(TITLE).first().click();
     }
-    await expect(await mySummary(after.page)).toHaveValue(NOTE);
+    const earlier = after.page.locator("details", { hasText: "Your earlier summary" }).last();
+    if (!(await earlier.evaluate((details) => (details as HTMLDetailsElement).open))) await earlier.locator("summary").click();
+    await expect(earlier).toContainText(NOTE);
     await expect(after.page.locator("canvas").first()).toBeVisible();
     await after.quit();
   } finally {

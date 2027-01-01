@@ -39,13 +39,15 @@ export interface Place {
   quote: string | null;
 }
 
-interface NotebookView {
+export interface NotebookView {
   cites: FormattedCitations;
   works: Works;
   /** Open a paper at a passage. */
   onOpen: (place: Place) => void;
   /** Show what stands behind the citation or passage at this place in the document. */
   onTrail?: (at: number) => void;
+  /** It is only shown, as an earlier version is: nothing in it can be changed. */
+  readOnly?: boolean;
 }
 const NotebookContext = createContext<NotebookView>({ cites: NO_CITATIONS, works: new Map(), onOpen: () => undefined });
 export const NotebookProvider = NotebookContext.Provider;
@@ -128,8 +130,8 @@ function OpenButton({ cited, open }: { cited: AnyCited; open: (() => void) | nul
 
 /** Shows what stands behind a citation or a passage, beside the writing. */
 function TrailButton({ getPos }: Pick<NodeViewProps, "getPos">) {
-  const { onTrail } = useContext(NotebookContext);
-  if (!onTrail) return null;
+  const { onTrail, readOnly } = useContext(NotebookContext);
+  if (!onTrail || readOnly) return null;
   return (
     <button
       type="button"
@@ -147,6 +149,7 @@ function TrailButton({ getPos }: Pick<NodeViewProps, "getPos">) {
 
 function CitationView({ node, editor, getPos, selected, updateAttributes, deleteNode }: NodeViewProps) {
   const cited = node.attrs as CitationAttrs;
+  const { readOnly } = useContext(NotebookContext);
   const single = selected && editor.state.selection.to - editor.state.selection.from === 1;
   return (
     <NodeViewWrapper as="span" className={`nbCitation ${selected ? "selected" : ""}`} data-drag-handle="">
@@ -155,17 +158,21 @@ function CitationView({ node, editor, getPos, selected, updateAttributes, delete
           <>
             <OpenButton cited={cited} open={open} />
             <TrailButton getPos={getPos} />
-            <button type="button" className="textButton quiet" onClick={() => updateAttributes({ narrative: !cited.narrative })}>
-              {cited.narrative ? "Put the name in brackets" : "Name in the sentence"}
-            </button>
-            {cited.page && !cited.object && (
-              <button type="button" className="textButton quiet" onClick={() => updateAttributes({ showPage: cited.showPage === false })}>
-                {cited.showPage === false ? "Show the page" : "Hide the page"}
-              </button>
+            {!readOnly && (
+              <>
+                <button type="button" className="textButton quiet" onClick={() => updateAttributes({ narrative: !cited.narrative })}>
+                  {cited.narrative ? "Put the name in brackets" : "Name in the sentence"}
+                </button>
+                {cited.page && !cited.object && (
+                  <button type="button" className="textButton quiet" onClick={() => updateAttributes({ showPage: cited.showPage === false })}>
+                    {cited.showPage === false ? "Show the page" : "Hide the page"}
+                  </button>
+                )}
+                <button type="button" className="textButton quiet" onClick={deleteNode}>
+                  Remove
+                </button>
+              </>
             )}
-            <button type="button" className="textButton quiet" onClick={deleteNode}>
-              Remove
-            </button>
           </>
         )}
       </Cited>
@@ -260,6 +267,7 @@ function Card({
 }
 
 function BlockTools({ children, onDelete, what }: { children?: React.ReactNode; onDelete: () => void; what: string }) {
+  if (useContext(NotebookContext).readOnly) return null;
   return (
     <span className="nbBlockTools" contentEditable={false}>
       {children}
@@ -321,6 +329,7 @@ function PassageView({ node, editor, getPos, selected, deleteNode }: NodeViewPro
 
 /** A picture that can be made wider or narrower by its edge. `own` is how wide it is by itself. */
 function Sized({ size, own, onSize, children }: { size: number | null | undefined; own: number | null; onSize: (size: number | null) => void; children: React.ReactNode }) {
+  const { readOnly } = useContext(NotebookContext);
   const box = useRef<HTMLDivElement>(null);
   const [dragged, setDragged] = useState<number | null>(null);
   const start = useRef({ x: 0, width: 0, full: 1 });
@@ -332,43 +341,45 @@ function Sized({ size, own, onSize, children }: { size: number | null | undefine
   return (
     <div ref={box} className="nbSized" style={{ width: shown ? `${shown}%` : (own ?? undefined) }}>
       {children}
-      <span
-        className="nbSizer"
-        contentEditable={false}
-        role="slider"
-        tabIndex={0}
-        aria-label="Width of the picture"
-        aria-valuemin={LEAST_SIZE}
-        aria-valuemax={100}
-        aria-valuenow={shown ?? 100}
-        aria-valuetext={shown ? `${shown}% of the writing` : "Its own size"}
-        title="Drag to resize. Double-click for its own size."
-        onPointerDown={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          event.currentTarget.setPointerCapture(event.pointerId);
-          start.current = { x: event.clientX, width: box.current!.offsetWidth, full: box.current!.parentElement!.clientWidth || 1 };
-          setDragged(now());
-        }}
-        onPointerMove={(event) => {
-          if (dragged === null) return;
-          // It stands in the middle, so both edges move.
-          const { x, width, full } = start.current;
-          setDragged(sizeWithin(((width + 2 * (event.clientX - x)) / full) * 100));
-        }}
-        onPointerUp={(event) => {
-          if (dragged !== null && Math.abs(event.clientX - start.current.x) > 2) onSize(dragged);
-          setDragged(null);
-        }}
-        onPointerCancel={() => setDragged(null)}
-        onDoubleClick={() => onSize(null)}
-        onKeyDown={(event) => {
-          const by = { ArrowRight: 5, ArrowUp: 5, ArrowLeft: -5, ArrowDown: -5 }[event.key];
-          if (!by) return;
-          event.preventDefault();
-          onSize(sizeWithin((size ?? now()) + by));
-        }}
-      />
+      {!readOnly && (
+        <span
+          className="nbSizer"
+          contentEditable={false}
+          role="slider"
+          tabIndex={0}
+          aria-label="Width of the picture"
+          aria-valuemin={LEAST_SIZE}
+          aria-valuemax={100}
+          aria-valuenow={shown ?? 100}
+          aria-valuetext={shown ? `${shown}% of the writing` : "Its own size"}
+          title="Drag to resize. Double-click for its own size."
+          onPointerDown={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            event.currentTarget.setPointerCapture(event.pointerId);
+            start.current = { x: event.clientX, width: box.current!.offsetWidth, full: box.current!.parentElement!.clientWidth || 1 };
+            setDragged(now());
+          }}
+          onPointerMove={(event) => {
+            if (dragged === null) return;
+            // It stands in the middle, so both edges move.
+            const { x, width, full } = start.current;
+            setDragged(sizeWithin(((width + 2 * (event.clientX - x)) / full) * 100));
+          }}
+          onPointerUp={(event) => {
+            if (dragged !== null && Math.abs(event.clientX - start.current.x) > 2) onSize(dragged);
+            setDragged(null);
+          }}
+          onPointerCancel={() => setDragged(null)}
+          onDoubleClick={() => onSize(null)}
+          onKeyDown={(event) => {
+            const by = { ArrowRight: 5, ArrowUp: 5, ArrowLeft: -5, ArrowDown: -5 }[event.key];
+            if (!by) return;
+            event.preventDefault();
+            onSize(sizeWithin((size ?? now()) + by));
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -376,6 +387,7 @@ function Sized({ size, own, onSize, children }: { size: number | null | undefine
 /** A caption that is written in place, once `editing`. */
 function Caption({ text, editing, onEdit, onChange }: { text: string; editing: boolean; onEdit: (editing: boolean) => void; onChange: (text: string) => void }) {
   const [draft, setDraft] = useState(text);
+  if (useContext(NotebookContext).readOnly) return <span>{text}</span>;
   if (!editing)
     return (
       <span

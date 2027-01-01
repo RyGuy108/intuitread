@@ -15,10 +15,9 @@ from sqlalchemy import ColumnElement, Select, String, cast, func, or_, select, u
 from sqlalchemy.exc import IntegrityError
 
 from app.ai.base import Task
-from app.api.deps import ImporterDep, SessionDep, StorageDep, WebPagesDep, load_paper
+from app.api.deps import ImporterDep, SessionDep, WebPagesDep, load_paper
 from app.api.details import correct_details, find_details
 from app.api.routes.library_search import parts_out
-from app.api.routes.notebook_images import discard_unused
 from app.api.schemas import (
     AIUseOut,
     NotebookAIUseOut,
@@ -56,13 +55,14 @@ from app.domain.search_text import parse_search
 from app.services.folders import family
 from app.services.library_search import PassageFinder, PassageKind
 from app.services.link_parser import LinkKind, UnsupportedLinkError, parse_link
+from app.services.notebook_versions import keep_before_saving
 from app.services.notebooks import (
     blocks_of,
     cited_papers,
     excerpt_of,
-    own_pictures,
     plain_text,
     uses_of,
+    word_count,
 )
 from app.services.passages import rank_texts
 from app.services.pdf_fetcher import PdfDownloadError
@@ -97,7 +97,7 @@ async def list_notebook_notes(
     """The notes to write a notebook with, newest first: those of the same research, which is all
     that is in the outermost folder around the notebook, or of its `own_folder` alone. A notebook in
     no folder has the notes of the papers that are in none."""
-    folder_id = (await _load(session, notebook_id)).folder_id
+    folder_id = (await load_notebook(session, notebook_id)).folder_id
     if folder_id is None:
         return await _notes(session, Paper.folder_id.is_(None))
     if own_folder:
@@ -191,7 +191,7 @@ async def _of_research(
 ) -> Sequence[Notebook]:
     """The notebooks of the same research as this one, itself among them, or all there are. The
     last one written in comes first."""
-    folder_id = (await _load(session, notebook_id)).folder_id
+    folder_id = (await load_notebook(session, notebook_id)).folder_id
     wanted = select(Notebook)
     if not everywhere:
         if folder_id is None:
@@ -273,7 +273,7 @@ async def list_uses(paper_id: str, session: SessionDep) -> list[NotebookUseOut]:
 
 @router.post("/notebooks", response_model=NotebookOut, status_code=status.HTTP_201_CREATED)
 async def create_notebook(payload: NotebookCreate, session: SessionDep) -> Notebook:
-    await _check_room(session)
+    await check_notebook_room(session)
     await _check_folder(session, payload.folder_id)
     notebook = Notebook(title=payload.title, folder_id=payload.folder_id, content=EMPTY)
     session.add(notebook)
@@ -283,13 +283,13 @@ async def create_notebook(payload: NotebookCreate, session: SessionDep) -> Noteb
 
 @router.get("/notebooks/{notebook_id}", response_model=NotebookOut)
 async def get_notebook(notebook_id: str, session: SessionDep) -> Notebook:
-    return await _load(session, notebook_id)
+    return await load_notebook(session, notebook_id)
 
 
 @router.get("/notebooks/{notebook_id}/ai-use", response_model=NotebookAIUseOut)
 async def ai_use(notebook_id: str, session: SessionDep) -> NotebookAIUseOut:
     """What AI was used for on the papers a notebook cites, and beside it."""
-    notebook = await _load(session, notebook_id)
+    notebook = await load_notebook(session, notebook_id)
     calls = await session.execute(
         select(AICall.paper_id, AICall.task, AICall.model, AICall.created_at)
         .where(
@@ -345,7 +345,7 @@ def _by_task(calls: list[tuple[str, str, datetime]]) -> list[AIUseOut]:
 async def update_notebook(
     notebook_id: str, payload: NotebookUpdate, session: SessionDep
 ) -> Notebook:
-    notebook = await _load(session, notebook_id)
+    notebook = await load_notebook(session, notebook_id)
     if payload.title is not None:
         notebook.title = payload.title
     if "folder_id" in payload.model_fields_set:
@@ -368,7 +368,7 @@ async def save_content(notebook_id: str, payload: NotebookContent, session: Sess
             status.HTTP_413_CONTENT_TOO_LARGE,
             "This notebook is too long to save. Continue in a new one.",
         )
-    await _load(session, notebook_id)
+    await keep_before_saving(session, await load_notebook(session, notebook_id), payload.content)
     text = plain_text(payload.content)
     # In one statement, so that of two windows saving at once only one can win.
     saved = await session.scalar(
@@ -377,7 +377,7 @@ async def save_content(notebook_id: str, payload: NotebookContent, session: Sess
         .values(
             content=payload.content,
             excerpt=excerpt_of(text),
-            words=sum(any(c.isalnum() for c in word) for word in text.split()),
+            words=word_count(text),
             revision=payload.revision + 1,
             updated_at=datetime.now(UTC),
         )
@@ -389,7 +389,7 @@ async def save_content(notebook_id: str, payload: NotebookContent, session: Sess
             status.HTTP_409_CONFLICT, "This notebook was changed in another window."
         )
     await session.commit()
-    return await _load(session, notebook_id)
+    return await load_notebook(session, notebook_id)
 
 
 @router.post(
@@ -398,8 +398,8 @@ async def save_content(notebook_id: str, payload: NotebookContent, session: Sess
     status_code=status.HTTP_201_CREATED,
 )
 async def duplicate_notebook(notebook_id: str, session: SessionDep) -> Notebook:
-    await _check_room(session)
-    original = await _load(session, notebook_id)
+    await check_notebook_room(session)
+    original = await load_notebook(session, notebook_id)
     copy = Notebook(
         title=f"{original.title or 'Untitled notebook'} (copy)"[:300],
         folder_id=original.folder_id,
@@ -424,13 +424,13 @@ async def list_all_pins(session: SessionDep) -> list[NotebookPin]:
 
 @router.get("/notebooks/{notebook_id}/pins", response_model=PinsOut)
 async def list_pins(notebook_id: str, session: SessionDep) -> PinsOut:
-    await _load(session, notebook_id)
+    await load_notebook(session, notebook_id)
     return await _pins(session, notebook_id)
 
 
 @router.put("/notebooks/{notebook_id}/pins/{note_id}", response_model=PinsOut)
 async def pin_note(notebook_id: str, note_id: str, session: SessionDep) -> PinsOut:
-    await _load(session, notebook_id)
+    await load_notebook(session, notebook_id)
     if (
         await session.get(Highlight, note_id) is None
         and await session.get(MarginNote, note_id) is None
@@ -447,7 +447,7 @@ async def pin_note(notebook_id: str, note_id: str, session: SessionDep) -> PinsO
 
 @router.delete("/notebooks/{notebook_id}/pins/{note_id}", response_model=PinsOut)
 async def unpin_note(notebook_id: str, note_id: str, session: SessionDep) -> PinsOut:
-    await _load(session, notebook_id)
+    await load_notebook(session, notebook_id)
     pin = await session.get(NotebookPin, (notebook_id, note_id))
     if pin is not None:
         await session.delete(pin)
@@ -456,12 +456,10 @@ async def unpin_note(notebook_id: str, note_id: str, session: SessionDep) -> Pin
 
 
 @router.delete("/notebooks/{notebook_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_notebook(notebook_id: str, session: SessionDep, storage: StorageDep) -> Response:
-    notebook = await _load(session, notebook_id)
-    pictures = own_pictures(notebook.content)
-    await session.delete(notebook)
+async def delete_notebook(notebook_id: str, session: SessionDep) -> Response:
+    """To the trash (app.api.routes.notebook_trash)."""
+    (await load_notebook(session, notebook_id)).deleted_at = datetime.now(UTC)
     await session.commit()
-    await discard_unused(session, storage, pictures)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -572,16 +570,17 @@ def _all_pins() -> Select[NotebookPin]:
     return (
         select(NotebookPin)
         .where(
+            NotebookPin.notebook_id.in_(select(Notebook.id)),
             or_(
                 NotebookPin.note_id.in_(select(Highlight.id)),
                 NotebookPin.note_id.in_(select(MarginNote.id)),
-            )
+            ),
         )
         .order_by(NotebookPin.created_at.desc(), NotebookPin.note_id)
     )
 
 
-async def _load(session: SessionDep, notebook_id: str) -> Notebook:
+async def load_notebook(session: SessionDep, notebook_id: str) -> Notebook:
     notebook = await session.get(Notebook, notebook_id, populate_existing=True)
     if notebook is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "notebook not found")
@@ -600,8 +599,8 @@ async def _check_folder(session: SessionDep, folder_id: str | None) -> None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
 
 
-async def _check_room(session: SessionDep) -> None:
-    count = await session.scalar(select(func.count()).select_from(Notebook))
+async def check_notebook_room(session: SessionDep) -> None:
+    count = await session.scalar(select(func.count(Notebook.id)))
     if (count or 0) >= MAX_NOTEBOOKS:
         raise HTTPException(
             status.HTTP_409_CONFLICT,

@@ -542,6 +542,21 @@ export interface Notebook extends NotebookSummary {
   content: Record<string, unknown>;
 }
 
+/** The writing of a notebook as it was at one time. */
+export interface NotebookVersion {
+  id: string;
+  /** Empty when the writer gave it none. */
+  name: string;
+  words: number;
+  written_at: string;
+}
+
+/** A deleted notebook, which can be recovered until `ends_at`. */
+export interface TrashedNotebook extends NotebookSummary {
+  deleted_at: string;
+  ends_at: string;
+}
+
 /** A place in a notebook where something from a paper is used. */
 /** Part of another notebook, as it stands there. */
 export interface NotebookPassage {
@@ -1666,7 +1681,22 @@ export const client = {
     return request<{ id: string }>("/notebook-images", { method: "POST", body });
   },
   notebookImage: async (id: string) => (await send(`/notebook-images/${id}`)).blob(),
+  /** To the trash, where it stays for 30 days. */
   deleteNotebook: (id: string) => request<void>(`/notebooks/${id}`, { method: "DELETE" }),
+  notebookTrash: () => request<TrashedNotebook[]>("/notebook-trash"),
+  recoverNotebook: (id: string) => request<NotebookSummary>(`/notebook-trash/${id}/recover`, { method: "POST" }),
+  deleteNotebookForGood: (id: string) => request<void>(`/notebook-trash/${id}`, { method: "DELETE" }),
+  /** The last one first, without the writing as it is now. */
+  notebookVersions: (id: string) => request<NotebookVersion[]>(`/notebooks/${id}/versions`),
+  notebookVersion: (id: string, version: string) =>
+    request<NotebookVersion & { content: Record<string, unknown> }>(`/notebooks/${id}/versions/${version}`),
+  /** Keeps the writing as it is now under a name. */
+  keepNotebookVersion: (id: string, name: string) => request<NotebookVersion>(`/notebooks/${id}/versions`, json("POST", { name })),
+  nameNotebookVersion: (id: string, version: string, name: string) =>
+    request<NotebookVersion>(`/notebooks/${id}/versions/${version}`, json("PATCH", { name })),
+  /** `revision` is of the writing on screen, which becomes a version itself. */
+  restoreNotebookVersion: (id: string, version: string, revision: number) =>
+    request<Notebook>(`/notebooks/${id}/versions/${version}/restore?revision=${revision}`, { method: "POST" }),
   outsideSources: () => request<OutsideSource[]>("/outside-sources"),
   addOutsideSource: (details: OutsideSourcePatch & { title: string }) =>
     request<OutsideSource>("/outside-sources", json("POST", details)),

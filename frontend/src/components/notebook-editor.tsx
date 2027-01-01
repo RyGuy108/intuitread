@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { openFeedback } from "@/lib/feedback";
-import { client, type ConnectedPassage, type Notebook, type NotebookSummary } from "@/lib/api";
+import { client, type ConnectedPassage, type Notebook, type NotebookSummary, type NotebookVersion } from "@/lib/api";
 import { useCitePrefs } from "@/lib/cite-prefs";
 import { takeAdditions } from "@/lib/notebook-append";
 import { citationsIn, citedSignature, formatCitations, NO_CITATIONS, textOf, workKey, type FormattedCitations } from "@/lib/notebook-citations";
@@ -21,13 +21,14 @@ import { Find } from "@/lib/notebook-find";
 import { addPicture, pastedPictures, PICTURE_TYPES, pictureToExport } from "@/lib/notebook-images";
 import { NOTHING_WRITTEN, type Writing } from "@/lib/notebook-notes";
 import { listsFromWord } from "@/lib/notebook-paste";
-import { forgetPlace, keepPlace, readPlace, scrollPlace, scrollToPlace, type NotebookPlace } from "@/lib/notebook-place";
+import { keepPlace, readPlace, scrollPlace, scrollToPlace, type NotebookPlace } from "@/lib/notebook-place";
 import { citeCopiesAs, countWords, eachNode, notebookSchema, usedNotes, type FigureAttrs, type ImageAttrs } from "@/lib/notebook-schema";
 import { forgetWriting, lastSave, NotebookSaver, unsavedWriting, type SaveStatus } from "@/lib/notebook-saver";
 import { rememberNotebook } from "@/lib/notebook-beside";
 import { changeNotebook, folders as folderStore, libraryPapers, notebooks, outsideSources, refreshUses, usePins, useWorks } from "@/lib/notebook-store";
 import { NO_TRAIL, goToUse, placeOfBlock, placeOfUse, receiveUses, trailAt } from "@/lib/notebook-trail";
-import { followWriting, showNotebook } from "@/lib/notebook-windows";
+import { trashNotebook } from "@/lib/notebook-trash";
+import { announceWriting, followWriting, showNotebook } from "@/lib/notebook-windows";
 import { notebookPassageHref } from "@/lib/passage-link";
 import { folderQuestion } from "@/lib/research-topic";
 import { copyLater } from "@/lib/copy";
@@ -35,7 +36,7 @@ import { fileName, pictureBytes, saveBlob, saveFile, zipOf } from "@/lib/save-fi
 import { inDesktopApp, isAlone, leaveTo } from "@/lib/windows";
 import { useFormatter, StyleSelect } from "./cite-tools";
 import { Dialog } from "./dialog";
-import { Check, Copy, DocIcon, Download, FeedbackIcon, FindIcon, FolderIcon, More, NotebookIcon, OutlineIcon, QuoteIcon, Search, SidebarRight, Trash } from "./icons";
+import { Check, ClockIcon, Copy, DocIcon, Download, FeedbackIcon, FindIcon, FolderIcon, More, NotebookIcon, OutlineIcon, QuoteIcon, Search, SidebarRight, Trash } from "./icons";
 import { laterComponent } from "@/lib/later";
 import { Menu, type MenuItem } from "./menu";
 import { MoveDialog } from "./move-dialog";
@@ -59,6 +60,7 @@ import { ReferenceList } from "./reference-list";
 import { ResearchQuestion } from "./research-question";
 
 const SourceFinder = laterComponent(() => import("./source-finder").then((code) => code.SourceFinder));
+const NotebookVersions = laterComponent(() => import("./notebook-versions").then((code) => code.NotebookVersions));
 const EquationBuilder = laterComponent(() => import("./equation-builder").then((code) => code.EquationBuilder));
 
 /** Writing is still for this long before the notes that go with it are looked up. */
@@ -257,7 +259,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   const [sought, setSought] = useState<{ key: string; text: string; end: { at: number } } | "nothing" | null>(null);
   const [source, setSource] = useState<{ query: string; at: { from: number; to: number } } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; text: string } | null>(null);
-  const [ending, setEnding] = useState(false);
+  /** The writing as it was when the version history was opened. */
+  const [history, setHistory] = useState<JSONContent | null>(null);
   // The writing that a record is being made of.
   const [recording, setRecording] = useState<JSONContent | null>(null);
   const [moving, setMoving] = useState(false);
@@ -844,9 +847,10 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
           })
           .catch(report),
     },
+    { label: "Version history", hint: "What was written before, to read or restore", icon: <ClockIcon />, onSelect: () => void openHistory() },
     { label: "Send feedback", hint: "Report a bug or tell us what is missing", icon: <FeedbackIcon />, onSelect: () => openFeedback() },
     "divider",
-    { label: "Delete notebook", icon: <Trash />, danger: true, onSelect: () => setEnding(true) },
+    { label: "Delete notebook", icon: <Trash />, danger: true, onSelect: () => void remove() },
   ];
 
   const tools = (
@@ -988,6 +992,32 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
       />
     </div>
   );
+
+  async function openHistory() {
+    await saver.flush();
+    setHistory(editor!.getJSON());
+  }
+  async function restore(version: NotebookVersion) {
+    await saver.flush();
+    if (saver.behind) throw new Error("What is written now has to be saved first. Try again when it says Saved.");
+    const restored = await client.restoreNotebookVersion(id, version.id, saver.at);
+    takeOver(editor!, restored.content as JSONContent);
+    saver.follow(restored.revision);
+    readAgain(editor!.getJSON());
+    setNotebook(restored);
+    changeNotebook(restored);
+    announceWriting(id, restored.revision);
+    refreshUses();
+    setHistory(null);
+    setPart("write");
+    say("Restored. What was here before is in Version history.", 8000);
+  }
+  async function remove() {
+    await saver.flush();
+    // Deleted now, the last words would be in no version and not in the trash.
+    if (saver.behind) return report(new Error("What is written here has to be saved before the notebook can be deleted. Try again when it says Saved."));
+    await trashNotebook({ ...notebook, title }, true).then(gone, report);
+  }
 
   function gone() {
     forgetWriting(id);
@@ -1267,13 +1297,14 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
           onClose={() => setRecording(null)}
         />
       )}
-      {ending && (
-        <DeleteNotebookDialog
-          notebook={{ ...notebook, title }}
-          onClose={() => setEnding(false)}
-          onDeleted={() => {
-            gone();
-          }}
+      {history && editor && (
+        <NotebookVersions
+          notebookId={id}
+          title={title.trim() || "Untitled notebook"}
+          now={history}
+          view={view}
+          onClose={() => setHistory(null)}
+          onRestore={restore}
         />
       )}
     </NotebookProvider>
@@ -1439,47 +1470,3 @@ function LinkDialog({ editor, onClose }: { editor: Editor; onClose: () => void }
     </Dialog>
   );
 }
-
-export function DeleteNotebookDialog({ notebook, onDeleted, onClose }: { notebook: Pick<NotebookSummary, "id" | "title">; onDeleted: () => void; onClose: () => void }) {
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  return (
-    <Dialog title="Delete this notebook?" onClose={onClose}>
-      <p>
-        “{notebook.title.trim() || "Untitled notebook"}” and everything written in it will be deleted. This can’t be undone. Your papers, highlights and notes stay.
-      </p>
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="detailsActions">
-        <button type="button" className="button" onClick={onClose}>
-          Cancel
-        </button>
-        <button
-          type="button"
-          className="button danger"
-          disabled={busy}
-          onClick={() => {
-            setBusy(true);
-            client.deleteNotebook(notebook.id).then(
-              () => {
-                forgetPlace(notebook.id);
-                notebooks.set((all) => (all ?? []).filter((each) => each.id !== notebook.id));
-                onDeleted();
-              },
-              (caught: Error) => {
-                setError(caught.message);
-                setBusy(false);
-              },
-            );
-          }}
-        >
-          Delete notebook
-        </button>
-      </div>
-    </Dialog>
-  );
-}
-

@@ -92,7 +92,7 @@ html[data-app] .topBar {
   padding-left: calc(8px + var(--app-left));
 }
 html[data-app="mac"] .library > .libBrand {
-  padding-left: max(16px, calc(var(--app-left) - 2px));
+  padding-left: max(16px, var(--app-left));
 }
 
 /* Under a row of tabs, a bar is not at the top, and needs no such room. */
