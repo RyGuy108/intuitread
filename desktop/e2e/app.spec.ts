@@ -337,10 +337,12 @@ test("the page's own bar is the top of the window, and nothing lies under the wi
       return [...document.querySelectorAll("button, a:not(.skipLink), input, select, h1, h2")]
         .filter((each) => {
           const box = each.getBoundingClientRect();
+          const strip = each.closest(".tabStrip")?.getBoundingClientRect(); // tabs scroll out of sight at its ends
           // What is seen of it: the space inside its edges is what leaves the room.
           const { paddingLeft, paddingRight } = getComputedStyle(each);
-          const [left, right] = [box.left + parseFloat(paddingLeft), box.right - parseFloat(paddingRight)];
-          return box.width && box.bottom > 0 && box.top < free.height && (right > free.right + 1 || left < free.left - 1) && each.checkVisibility({ visibilityProperty: true });
+          const left = Math.max(box.left + parseFloat(paddingLeft), strip?.left ?? 0);
+          const right = Math.min(box.right - parseFloat(paddingRight), strip?.right ?? Infinity);
+          return box.width && left < right && box.bottom > 0 && box.top < free.height && (right > free.right + 1 || left < free.left - 1) && each.checkVisibility({ visibilityProperty: true });
         })
         .map((each) => each.outerHTML.slice(0, 120));
     });
