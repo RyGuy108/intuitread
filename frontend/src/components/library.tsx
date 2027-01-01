@@ -2057,6 +2057,7 @@ function FolderBranch({ folder, ...tree }: FolderTreeProps & { folder: Folder })
   const drop = useDrop(tree.takesIn(folder.id));
   const inner = tree.folders.some((each) => each.parent_id === folder.id);
   const within = tree.contents.get(folder.id) ?? [];
+  const count = [folder.id, ...descendants(tree.folders, folder.id)].reduce((sum, id) => sum + (tree.contents.get(id)?.length ?? 0), 0);
   // The way to the open folder is unfolded, until the reader folds it.
   const around = !open && folderPath(tree.folders, tree.selected).some(({ id }) => id === folder.id);
   const [chosen, setChosen] = useState<boolean | null>(null);
@@ -2074,6 +2075,7 @@ function FolderBranch({ folder, ...tree }: FolderTreeProps & { folder: Folder })
       >
         <FolderIcon />
         <span className="navLabel">{folder.name}</span>
+        {count > 0 && <span className="count">{count}</span>}
       </button>
       <button type="button" className="iconButton small rowFold" aria-expanded={unfolded} aria-label={`What is in ${folder.name}`} onClick={() => setChosen(!unfolded)}>
         <ChevronRight />
