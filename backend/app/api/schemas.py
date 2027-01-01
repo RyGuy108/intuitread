@@ -562,6 +562,26 @@ class NotebookPassageOut(BaseModel):
     content: list[dict[str, Any]]
 
 
+class NotebookMatchOut(BaseModel):
+    """A part of a notebook that has the words that were looked for."""
+
+    # Which of that notebook's blocks it is in, counted from 0.
+    at: int
+    parts: list["PassagePart"]
+    cut_start: bool
+    cut_end: bool
+    text: str
+    content: list[dict[str, Any]]
+
+
+class NotebookMatchesOut(BaseModel):
+    notebook_id: str
+    notebook_title: str
+    matches: list[NotebookMatchOut]
+    # How many there are, of which the first are sent.
+    total: int
+
+
 class AIUseOut(BaseModel):
     """What AI was asked to do of one kind, how often and when."""
 
@@ -1648,6 +1668,8 @@ class PassageOut(BaseModel):
     meaning: Meaning | None
     # The highlighted sentence, when it was the note on it that matched.
     quote: str | None
+    # The highlight or margin note it is from.
+    note_id: str | None
     # Whether the sentence goes on before or after what is shown.
     cut_start: bool
     cut_end: bool

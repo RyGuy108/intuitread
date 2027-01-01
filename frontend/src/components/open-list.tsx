@@ -27,6 +27,7 @@ export function OpenList({
   folderId,
   loading,
   before,
+  beforeIs = "Open before this",
   label,
   placeholder,
   autoFocus,
@@ -41,6 +42,8 @@ export function OpenList({
   loading: boolean;
   /** What was in use before this. It comes first when it is of the same research, so that Enter goes back. */
   before?: string;
+  /** The heading over that one. */
+  beforeIs?: string;
   label: string;
   placeholder: string;
   autoFocus?: boolean;
@@ -72,7 +75,7 @@ export function OpenList({
       const own = folderPath(folders, folderId)[0]?.id;
       const last = byFolders(entries, folders, folderId).groups.flatMap((group) => group.entries).find((entry) => entry.id === before);
       if (last) {
-        heads.set(0, <h3 className="openListPart">Open before this</h3>);
+        heads.set(0, <h3 className="openListPart">{beforeIs}</h3>);
         add([last], true);
       }
       const { groups, more } = byFolders(last ? entries.filter((entry) => entry !== last) : entries, folders, folderId, all);
@@ -84,7 +87,7 @@ export function OpenList({
     }
     if (onNew) rows.push({ kind: "new", title });
     return { heads, rows, cut };
-  }, [entries, folders, folderId, before, loading, title, all, onNew]);
+  }, [entries, folders, folderId, before, beforeIs, loading, title, all, onNew]);
   const chosen = Math.min(at, rows.length - 1);
   useEffect(() => {
     // The first one is shown with the heading over it.

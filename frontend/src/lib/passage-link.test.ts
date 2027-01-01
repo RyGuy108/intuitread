@@ -14,6 +14,7 @@ const passage: Passage = {
   ],
   meaning: null,
   quote: null,
+  note_id: null,
   cut_start: false,
   cut_end: false,
 };

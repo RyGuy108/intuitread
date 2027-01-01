@@ -9,7 +9,7 @@ import { pageLabel, shownQuote } from "@/lib/quotes";
 import { NoAnswer, SavedAnswer, StandIn, useCopy } from "./answer-parts";
 import { ConfirmButton } from "./inline-controls";
 import { ArrowRight, Check, Copy, Search } from "./icons";
-import { useInsideSearch } from "./inside-papers";
+import { FoundWords, useInsideSearch } from "./inside-papers";
 import { WorkProgress } from "./work-progress";
 
 /** A search that is still running, with the sentences it has found so far. */
@@ -168,9 +168,7 @@ export function FindPanel({
                     <span className="findPage">{passage.page_number ? `p. ${passage.page_number}` : "—"}</span>
                     <span>
                       {KIND[passage.kind] && <em>{KIND[passage.kind]}: </em>}
-                      {passage.cut_start && "… "}
-                      {passage.parts.map((part, at) => (part.hit ? <mark key={at}>{part.text}</mark> : part.text))}
-                      {passage.cut_end && " …"}
+                      <FoundWords passage={passage} />
                     </span>
                   </button>
                 </li>
@@ -246,7 +244,7 @@ export function FindPanel({
 }
 
 /** What to light up on its page. The reader's own words are not in the paper. */
-function quoteOf({ kind, quote, parts }: Passage): string | undefined {
+export function quoteOf({ kind, quote, parts }: Passage): string | undefined {
   if (quote) return quote;
   return kind === "note" || kind === "summary" ? undefined : parts.map((part) => part.text).join("");
 }

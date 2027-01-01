@@ -282,7 +282,7 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
     );
   }, [alone, home, homeLabel]);
   const closeOne = (id: string) => <CloseSide onClick={() => go(closeSide(open, id), { instead: true })} />;
-  const besideThis: BarAction = { short: "Beside", label: "Open something beside this", hint: "Another notebook, or a paper", icon: <Columns />, onSelect: () => setSwitching("beside") };
+  const besideThis: BarAction = { short: "Beside", plain: true, label: "Open something beside this", hint: "Another notebook, or a paper", icon: <Columns />, onSelect: () => setSwitching("beside") };
 
   const list = (show: boolean) => {
     setListed(show);
@@ -395,7 +395,7 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
                         ? NONE
                         : [
                             ...(alone ? [] : [besideThis]),
-                            ...(canOpenWindows() ? [{ short: "Window", label: "Open in its own window", hint: "To write on another screen", icon: <PopOut />, onSelect: () => popOut(id) }] : []),
+                            ...(canOpenWindows() ? [{ short: "Window", plain: true, label: "Open in its own window", hint: "To write on another screen", icon: <PopOut />, onSelect: () => popOut(id) }] : []),
                             ...(alone || paper ? [] : [allBeside]),
                           ]
                     }

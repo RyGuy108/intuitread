@@ -446,8 +446,8 @@ export const FilterIcon = (p: IconProps) => (
 );
 export const NotebookIcon = (p: IconProps) => (
   <Icon {...p}>
-    <rect x="3.5" y="2" width="9.5" height="12" rx="1.25" />
-    <path d="M6 2v12M2 5h1.5M2 8h1.5M2 11h1.5M8.25 5.25h2.5" />
+    <rect x="4" y="2" width="9.5" height="12" rx="1.25" />
+    <path d="M6.5 2v12M2.5 5H4M2.5 8H4M2.5 11H4M8.75 5.25h2.5" />
   </Icon>
 );
 export const LinkIcon = (p: IconProps) => (

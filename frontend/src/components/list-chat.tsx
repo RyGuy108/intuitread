@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { storedLevel } from "@/lib/ahead";
@@ -118,6 +118,8 @@ export function ListChat({
   folderId = null,
   passagesBack,
   notebook,
+  sent,
+  onSent,
   onShowPaper,
   onAdded,
   onChanged,
@@ -136,6 +138,9 @@ export function ListChat({
   /** For a folder: the library's address, which a cited passage's page leads back to. */
   passagesBack?: string;
   notebook?: AskedFrom;
+  /** A question the reader asked elsewhere on the page, until it is taken up. */
+  sent?: string | null;
+  onSent?: () => void;
   onShowPaper: (id: string) => void;
   onAdded: () => void;
   /** Something the AI once changed in the library was undone. */
@@ -210,6 +215,17 @@ export function ListChat({
       setAsking(null);
     }
   }
+
+  const askSent = useEffectEvent((question: string) => {
+    onSent?.();
+    void ask(question);
+  });
+  const ready = !!messages && !asking;
+  useEffect(() => {
+    if (!sent || !ready) return;
+    const timer = setTimeout(() => askSent(sent));
+    return () => clearTimeout(timer);
+  }, [sent, ready]);
 
   function undone(id: string, changes: ChangesMade) {
     setMessages((now) => now && now.map((m) => (m.id === id ? { ...m, extra: { ...m.extra, changes } } : m)));

@@ -28,12 +28,14 @@ async def search_inside_papers(
     unfiled: bool = False,
     status: ReadingStatus | None = None,
     paper_id: str | None = None,
+    own: bool | None = None,
 ) -> LibrarySearchOut:
     """Passages of the papers, and of the reader's notes on them, that have every word of ``q``.
     Words in double quotes are looked for as a phrase. A folder includes the folders inside it.
-    With ``paper_id``, all the passages of that paper rather than the first few. Uses no AI."""
+    With ``paper_id``, all the passages of that paper rather than the first few. ``own``: only the
+    reader's notes and highlights, or, when false, only the papers' text. Uses no AI."""
     folder_ids = await with_subfolders(session, folder_id) if folder_id else None
-    scope = Scope(folder_ids, unfiled, status, paper_id)
+    scope = Scope(folder_ids, unfiled, status, paper_id, own)
     hits = await search_library(session, parse_search(q), scope)
     return LibrarySearchOut(
         papers=[
@@ -54,13 +56,18 @@ async def with_subfolders(session: AsyncSession, folder_id: str) -> list[str]:
     return [folder_id, *sorted(descendants(folders, folder_id))]
 
 
+def parts_out(passage: Passage) -> list[PassagePart]:
+    return [PassagePart(text=text, hit=hit) for text, hit in passage.parts]
+
+
 def _passage_out(passage: Passage) -> PassageOut:
     return PassageOut(
         kind=passage.kind,
         page_number=passage.page_number,
-        parts=[PassagePart(text=text, hit=hit) for text, hit in passage.parts],
+        parts=parts_out(passage),
         meaning=passage.meaning,
         quote=passage.quote,
+        note_id=passage.note_id,
         cut_start=passage.cut_start,
         cut_end=passage.cut_end,
     )
