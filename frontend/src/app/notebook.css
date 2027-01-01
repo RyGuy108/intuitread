@@ -1718,6 +1718,15 @@
   background: var(--bg-hover);
   color: var(--fg);
 }
+.noteTag .tagName {
+  padding: 0;
+  color: inherit;
+  font: inherit;
+}
+.noteTag .tagName:hover {
+  background: none;
+  text-decoration: underline;
+}
 .nbChip svg,
 .noteTag svg {
   width: 10px;
@@ -1906,7 +1915,7 @@ div.nbAbout {
   width: 100%;
 }
 .nbFilterScroll {
-  max-height: 170px;
+  max-height: 148px;
   overflow: auto;
 }
 .nbFilterScroll > p {
@@ -1933,6 +1942,33 @@ div.nbAbout {
 }
 .nbFilterRow .foldCount {
   margin-left: auto;
+}
+.nbFilterPills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 122px;
+  overflow: auto;
+}
+.nbPill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 2px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: none;
+  color: var(--fg);
+  font-size: 12px;
+  cursor: pointer;
+}
+.nbPill:hover {
+  background: var(--bg-hover);
+}
+.nbPill[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--accent-text);
 }
 .nbFilterColors {
   display: flex;

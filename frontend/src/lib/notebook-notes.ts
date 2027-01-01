@@ -8,10 +8,10 @@ import { closeness, type WordMeanings } from "./word-meanings";
 
 /** A margin note, a highlight with a note on it, or a highlight alone. */
 export type NoteKind = "margin" | "annotation" | "highlight";
-export const NOTE_KINDS: Array<{ value: NoteKind; label: string }> = [
+export const NOTE_KINDS: Array<{ value: NoteKind; label: string; title?: string }> = [
   { value: "margin", label: "Margin notes" },
-  { value: "annotation", label: "Annotations" },
-  { value: "highlight", label: "Highlights" },
+  { value: "annotation", label: "Annotations", title: "Highlights with a note on them" },
+  { value: "highlight", label: "Highlights", title: "Highlights without a note" },
 ];
 export const kindOf = (note: ReaderNote): NoteKind => (note.kind === "margin" ? "margin" : note.text.trim() ? "annotation" : "highlight");
 
@@ -108,16 +108,11 @@ function sortNotes(notes: ReaderNote[], sort: NoteFilter["sort"], context: NoteC
   );
 }
 
-// Meanings are worked out once for each text and kept while the note exists.
-const vectors = new WeakMap<ReaderNote, Float32Array>();
-function meaningOf(note: ReaderNote, meanings: WordMeanings): Float32Array {
-  let vector = vectors.get(note);
-  if (!vector) vectors.set(note, (vector = meanings.vector(`${note.text} ${note.tags.join(" ")} ${note.quote}`)));
-  return vector;
-}
-
-/** Below this, texts are as close as any two sentences of papers are. */
-const CLOSE = 0.3;
+/** How well a note goes with a text: 0.3 and up is a good match, and near 0 is none. */
+const GOOD = 0.3;
+const FAIR = 0.22;
+/** A meaning less like the text than this, as it stands, is no reason to list a note that only may fit. */
+const ALIKE = 0.3;
 const MOST_CLOSE = 12;
 
 export interface NoteSearch {
@@ -139,12 +134,11 @@ export function searchNotes(notes: ReaderNote[], q: string, papers: NoteContext[
   const exact = notes.filter(has);
   // Two letters mean nothing yet.
   if (!meanings || q.trim().length < 3) return { exact, close: [] };
-  const wanted = meanings.vector(q);
   const found = new Set(exact);
+  const match = matcher(notes, meanings)(q);
   const close = notes
-    .filter((note) => !found.has(note))
-    .map((note) => ({ note, score: closeness(wanted, meaningOf(note, meanings)) }))
-    .filter(({ score }) => score >= CLOSE)
+    .map((note, index) => ({ note, score: match[index].score }))
+    .filter(({ note, score }) => score >= FAIR && !found.has(note))
     .sort((a, b) => b.score - a.score)
     .slice(0, MOST_CLOSE)
     .map(({ note }) => note);
@@ -198,50 +192,116 @@ export interface RelevantNote {
   note: ReaderNote;
   /** Words it has in common with the writing, for the reader to see why it is here. */
   shared: string[];
+  /** Whether it goes well with the writing, or only may. */
+  good: boolean;
+}
+
+// Worked out once for each note and kept while the note exists.
+const wordsOfNotes = new WeakMap<ReaderNote, Map<string, string>>();
+function wordsOf(note: ReaderNote): Map<string, string> {
+  let words = wordsOfNotes.get(note);
+  if (!words) wordsOfNotes.set(note, (words = keyWords(`${note.quote} ${note.text} ${note.tags.join(" ")}`)));
+  return words;
+}
+/** The passage and what the reader wrote on it have a meaning each: a short remark is not lost in a long quote. */
+const meaningsOfNotes = new WeakMap<ReaderNote, Float32Array[]>();
+function meaningsOf(note: ReaderNote, meanings: WordMeanings): Float32Array[] {
+  let vectors = meaningsOfNotes.get(note);
+  if (!vectors) {
+    vectors = [note.quote, note.text].filter((text) => text.trim()).map(meanings.vector);
+    meaningsOfNotes.set(note, vectors);
+  }
+  return vectors;
+}
+
+interface Match {
+  score: number;
+  /** The stems it shares with the text, the rarest among the notes first. */
+  shared: string[];
 }
 
 /**
- * The notes that go with what is being written: the selected words, or else the paragraph, with the
- * section's heading and the research question counting for less. Shared words and a close meaning
- * count alike. Empty when nothing is close enough, rather than padded with the least bad.
+ * Compares texts with the notes. Notes on one subject all sound alike, so what they have in common
+ * is taken off first: a word counts for more the fewer of them have it, and a meaning counts by how
+ * it differs from their average.
  */
-export function relevantNotes(notes: ReaderNote[], writing: Writing, meanings: WordMeanings | null, most = MOST_CLOSE): RelevantNote[] {
-  const parts = (writing.selection ? [[writing.selection, 1]] : [[writing.paragraph, 1], [writing.heading, 0.4], [writing.question, 0.25]]) as Array<[string, number]>;
-  const weights = new Map<string, number>();
-  const shown = new Map<string, string>();
-  for (const [text, weight] of parts) {
-    for (const [root, word] of keyWords(text)) {
-      weights.set(root, Math.max(weights.get(root) ?? 0, weight));
-      if (!shown.has(root)) shown.set(root, word);
-    }
-  }
-  if (!weights.size) return [];
-  const wanted = meanings && average(parts.filter(([text]) => text.trim()).map(([text, weight]) => [meanings.vector(text), weight]));
-  const roots = notes.map((note) => keyWords(`${note.quote} ${note.text} ${note.tags.join(" ")}`));
+function matcher(notes: ReaderNote[], meanings: WordMeanings | null): (text: string) => Match[] {
+  const words = notes.map(wordsOf);
   const notesWith = new Map<string, number>();
-  for (const words of roots) for (const root of words.keys()) if (weights.has(root)) notesWith.set(root, (notesWith.get(root) ?? 0) + 1);
-  const rarity = (root: string) => Math.log(1 + notes.length / (notesWith.get(root) ?? 1));
-  const scored = notes.map((note, index) => {
-    const shared = [...roots[index].keys()].filter((root) => weights.has(root)).sort((a, b) => rarity(b) - rarity(a));
-    // A long note is not ahead just for being long.
-    const words = shared.reduce((sum, root) => sum + weights.get(root)! * rarity(root), 0) / Math.sqrt(8 + roots[index].size);
-    return { note, shared, words, meaning: wanted && meanings ? closeness(wanted, meaningOf(note, meanings)) : 0 };
-  });
-  const best = Math.max(...scored.map(({ words }) => words), 0.001);
-  return scored
-    .filter(({ shared, meaning }) => meaning >= CLOSE || shared.length >= 2)
-    .map((each) => ({ ...each, score: each.words / best + Math.max(0, each.meaning) }))
-    .sort((a, b) => b.score - a.score || b.note.created_at.localeCompare(a.note.created_at))
-    .slice(0, most)
-    .map(({ note, shared }) => ({ note, shared: shared.slice(0, 4).map((root) => shown.get(root)!) }));
+  for (const own of words) for (const root of own.keys()) notesWith.set(root, (notesWith.get(root) ?? 0) + 1);
+  const rarity = (root: string) => Math.log(1 + notes.length / (notesWith.get(root) ?? 0.5)) ** 2;
+  const weight = (roots: Iterable<string>) => [...roots].reduce((sum, root) => sum + rarity(root), 0);
+  const weights = words.map((own) => weight(own.keys()));
+  const vectors = meanings && notes.map((note) => meaningsOf(note, meanings));
+  // A few notes say little about what is usual.
+  const usual = vectors && average(vectors.flat(), notes.length / (notes.length + 2));
+  const apart = (vector: Float32Array) => (usual ? unit(vector.map((value, i) => value - usual[i])) : vector);
+  const own = vectors?.map((each) => each.map((vector) => ({ vector, apart: apart(vector) })));
+  return (text) => {
+    const wanted = keyWords(text);
+    const whole = weight(wanted.keys());
+    const meaning = meanings?.vector(text);
+    // All zeros when it has no known word.
+    const about = meaning?.some(Boolean) ? apart(meaning) : null;
+    return notes.map((_, index) => {
+      const shared = [...wanted.keys()].filter((root) => words[index].has(root)).sort((a, b) => rarity(b) - rarity(a));
+      const alike = shared.length ? weight(shared) / Math.sqrt(whole * weights[index]) : 0;
+      let near = 0;
+      let plain = 0;
+      if (meaning && about && own) {
+        for (const each of own[index]) {
+          near = Math.max(near, closeness(about, each.apart));
+          plain = Math.max(plain, closeness(meaning, each.vector));
+        }
+      }
+      const score = alike + near;
+      return { score: score >= GOOD || shared.length || plain >= ALIKE ? score : 0, shared };
+    });
+  };
 }
 
-function average(parts: Array<[Float32Array, number]>): Float32Array | null {
-  if (!parts.length) return null;
-  const sum = parts[0][0].map(() => 0);
-  for (const [vector, weight] of parts) vector.forEach((value, i) => (sum[i] += value * weight));
-  const length = Math.hypot(...sum);
-  return length ? sum.map((value) => value / length) : null;
+/**
+ * The notes that go with what is being written: the selected words, or else the paragraph. A note is
+ * only listed for these; the section's heading and the research question just help to order them, as
+ * every note of a research has something to do with its question. Empty when nothing is close enough,
+ * rather than padded with the least bad.
+ */
+export function relevantNotes(notes: ReaderNote[], writing: Writing, meanings: WordMeanings | null, most = MOST_CLOSE): RelevantNote[] {
+  const [said, ...around] = [writing.selection, writing.paragraph, writing.heading, writing.question].filter((text) => text.trim());
+  if (!said) return [];
+  const match = matcher(notes, meanings);
+  const wanted = keyWords(said);
+  const context = match(around.slice(writing.selection ? 1 : 0).join(" "));
+  // A long paragraph makes more than one point, and a note may go with any of them.
+  const points = [said, ...sentences(said)].map(match);
+  return notes
+    .map((note, index) => {
+      const score = Math.max(...points.map((matches) => matches[index].score));
+      return { note, good: score >= GOOD, score, order: score + 0.1 * context[index].score, shared: points[0][index].shared };
+    })
+    .filter(({ score }) => score >= FAIR)
+    .sort((a, b) => Number(b.good) - Number(a.good) || b.order - a.order || b.note.created_at.localeCompare(a.note.created_at))
+    .slice(0, most)
+    .map(({ note, good, shared }) => ({ note, good, shared: shared.slice(0, 4).map((root) => wanted.get(root)!) }));
+}
+
+/** The sentences of a text with more than one, without those too short to say what they are about. */
+function sentences(text: string): string[] {
+  const found = text.split(/(?<=[.!?])\s+(?=\p{Lu})/u);
+  return found.length > 1 ? found.filter((sentence) => keyWords(sentence).size >= 4) : [];
+}
+
+/** The average of some vectors, times `share`. */
+function average(vectors: Float32Array[], share: number): Float32Array | null {
+  if (!vectors.length) return null;
+  const sum = new Float32Array(vectors[0].length);
+  for (const vector of vectors) vector.forEach((value, i) => (sum[i] += (value * share) / vectors.length));
+  return sum;
+}
+
+function unit(vector: Float32Array): Float32Array {
+  const length = Math.hypot(...vector);
+  return length ? vector.map((value) => value / length) : vector;
 }
 
 /** Every tag in use, the most used first, for picking from. */
