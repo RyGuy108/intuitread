@@ -51,6 +51,7 @@ from app.services.plans import PlanLimits
 from app.services.prerequisites import PrereqStore
 from app.services.reading_map import ReadingMapFinder
 from app.services.references import ReferenceLists
+from app.services.retractions import Lookup, Retractions
 from app.services.storage import PdfStorage
 from app.services.storage_room import GB, NoRoomError
 from app.services.structured_summary import SummaryStore
@@ -74,6 +75,7 @@ def create_app(
     hosted_http: httpx2.AsyncClient | None = None,
     web_pages: WebPageReader | None = None,
     notion_http: httpx.AsyncClient | None = None,
+    retraction_lookup: Lookup | None = None,
     download_code: Callable[[str, int], Awaitable[bytes]] | None = None,
 ) -> FastAPI:
     """Assemble the API in one place so tests can swap the AI and network pieces."""
@@ -125,10 +127,12 @@ def create_app(
         emptying = asyncio.create_task(
             empty_daily(application.state.session_factory, application.state.storage, closing)
         )
+        checking = asyncio.create_task(application.state.retractions.run())
         yield
         clearing.cancel()
         closing.set()
-        await emptying
+        application.state.retractions.close()
+        await asyncio.gather(emptying, checking)
         await application.state.notes_sync.aclose()
         await application.state.answers.aclose()
         await application.state.prep.aclose()
@@ -210,6 +214,9 @@ def create_app(
             if resolved.semantic_scholar_api_key
             else None
         ),
+    )
+    application.state.retractions = Retractions(
+        application.state.session_factory, retraction_lookup or openalex.by_dois
     )
     sources: list[tuple[str, TitleSearch]] = [
         ("semantic_scholar", scholar.match_title),

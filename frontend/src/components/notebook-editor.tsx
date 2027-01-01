@@ -31,12 +31,13 @@ import { trashNotebook } from "@/lib/notebook-trash";
 import { announceWriting, followWriting, showNotebook } from "@/lib/notebook-windows";
 import { notebookPassageHref } from "@/lib/passage-link";
 import { folderQuestion } from "@/lib/research-topic";
+import { placeOfWork, retractedIn, useRetractions } from "@/lib/retractions";
 import { copyLater } from "@/lib/copy";
 import { fileName, pictureBytes, saveBlob, saveFile, zipOf } from "@/lib/save-file";
 import { inDesktopApp, isAlone, leaveTo } from "@/lib/windows";
 import { useFormatter, StyleSelect } from "./cite-tools";
 import { Dialog } from "./dialog";
-import { Check, ClockIcon, Copy, DocIcon, Download, FeedbackIcon, FindIcon, FolderIcon, More, NotebookIcon, OutlineIcon, QuoteIcon, Search, SidebarRight, Trash } from "./icons";
+import { Check, ClockIcon, Copy, DocIcon, Download, FeedbackIcon, FindIcon, FolderIcon, More, NotebookIcon, OutlineIcon, QuoteIcon, Search, SidebarRight, Trash, Warning } from "./icons";
 import { laterComponent } from "@/lib/later";
 import { Menu, type MenuItem } from "./menu";
 import { MoveDialog } from "./move-dialog";
@@ -281,6 +282,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
     setOutlined(layout === "page" && !!readPlace(id).outline);
   }
   const works = useWorks();
+  const retractions = useRetractions(works);
   const papers = libraryPapers.use();
   const folders = folderStore.use();
   const pins = usePins(id);
@@ -659,7 +661,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   useEffect(() => citeCopiesAs((attrs) => textOf(citedHtml({ cites, works }, { ...attrs, sourceId: attrs.sourceId ?? null }))), [cites, works]);
   const listed = useMemo(() => cites.references.map(({ paper }) => paper), [cites]);
   const cited = useMemo(() => new Set(citationsIn(sig.doc).map(workKey)), [sig]);
-  const view = useMemo(() => ({ cites, works, onOpen, onTrail: (at: number) => showAt(at, true) }), [cites, works, onOpen, showAt]);
+  const view = useMemo(() => ({ cites, works, onOpen, onTrail: (at: number) => showAt(at, true), retractions }), [cites, works, onOpen, showAt, retractions]);
+  const withdrawn = useMemo(() => retractedIn(sig.doc, retractions), [sig, retractions]);
   const question = folderQuestion(folders ?? [], notebook.folder_id)?.text ?? "";
   const about = useMemo(() => ({ ...writing, question }), [writing, question]);
 
@@ -781,6 +784,20 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   }
 
   const exports: Array<MenuItem | "divider"> = [
+    ...(withdrawn.length
+      ? [
+          {
+            label: withdrawn.length === 1 ? "1 cited work was retracted" : `${withdrawn.length} cited works were retracted`,
+            hint: "Show where it is cited",
+            icon: <Warning />,
+            onSelect: () => {
+              const at = placeOfWork(editor!.state.doc, withdrawn[0]);
+              if (at !== null) showAt(at, false);
+            },
+          },
+          "divider" as const,
+        ]
+      : []),
     { label: "Word", hint: "A .docx, for Word or Google Docs", onSelect: () => void downloadWord() },
     { label: "LaTeX", hint: "A .zip with the text, references and figures, for Overleaf", onSelect: () => void downloadLatex() },
     { label: "Markdown", hint: "For Obsidian or Notion", onSelect: () => void downloadMarkdown() },

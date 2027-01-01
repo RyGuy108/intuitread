@@ -2950,3 +2950,25 @@ div.nbRemoved {
     padding: 14px 4px 30px;
   }
 }
+
+/* A citation of a retracted work */
+.nbRetracted {
+  display: inline-flex;
+  margin-left: 3px;
+  color: var(--danger-text);
+  vertical-align: -2px;
+}
+.nbRetracted svg {
+  width: 14px;
+  height: 14px;
+}
+.nbCard .nbCardRetracted {
+  margin-top: 6px;
+  color: var(--danger-text);
+  font-size: 12px;
+  font-weight: 500;
+}
+.nbCardRetracted a {
+  color: inherit;
+  text-decoration: underline;
+}

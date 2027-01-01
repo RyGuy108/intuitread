@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event, select
+from sqlalchemy import select
 
 from app.ai.base import (
     AIProviderError,
@@ -404,12 +404,6 @@ def saved_files(client: TestClient) -> dict[str, bytes]:
 def test_deleting_papers_and_bringing_them_back(
     client: TestClient, explainer: ObligingExplainer
 ) -> None:
-    # As Postgres does: what belongs to a paper goes with it.
-    engine = client.app.state.engine.sync_engine  # type: ignore[attr-defined]
-    if engine.dialect.name == "sqlite":
-        event.listen(engine, "connect", lambda db, _: db.execute("PRAGMA foreign_keys=ON"))
-        engine.dispose(close=False)
-
     a, b, c = add(client, "2001.00001", "2001.00002", "2001.00003")
     inside = folder(client, "Hindu LLM")
     for paper in (a, b):
