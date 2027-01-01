@@ -14,7 +14,8 @@ import { takeAdditions } from "@/lib/notebook-append";
 import { countsBefore, itemsIn } from "@/lib/notebook-numbers";
 import { headingsIn, resolveLink, takeAnchors, withLinksAsText } from "@/lib/notebook-links";
 import { citationsIn, citedSignature, formatCitations, NO_CITATIONS, textOf, workKey, type FormattedCitations } from "@/lib/notebook-citations";
-import { citationNode, noteClip, readClip, receiveClips, workOf, type Clip } from "@/lib/notebook-clips";
+import { addToOutline, outlineNear, SIDES, withoutOutlines } from "@/lib/notebook-argument";
+import { citationNode, clipNodes, noteClip, readClip, receiveClips, workOf, type Clip } from "@/lib/notebook-clips";
 import { handDraft } from "@/lib/notebook-draft";
 import { citeSentence, insertBlocks, insertClip, sentenceAt, takeOver, writingAt } from "@/lib/notebook-edit";
 import { drawFigure } from "@/lib/notebook-figures";
@@ -44,6 +45,7 @@ import { Check, ClockIcon, Copy, DocIcon, Download, FeedbackIcon, FindIcon, Fold
 import { laterComponent } from "@/lib/later";
 import { Menu, type MenuItem } from "./menu";
 import { MoveDialog } from "./move-dialog";
+import { ArgumentWithView } from "./notebook-argument";
 import { CiteMenu } from "./notebook-cite-menu";
 import { CitationWithView, FigureWithView, ImageWithView, NotebookLinkWithView, NotebookProvider, PassageWithView, TableWithCaption, type Place } from "./notebook-nodes";
 import { ListChat, type AskedFrom } from "./list-chat";
@@ -327,6 +329,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
 
   const pause = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [trail, setTrail] = useState(NO_TRAIL);
+  /** The claim of the outline that a note is added to. */
+  const [claim, setClaim] = useState<string | null>(null);
   const follow = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [sig, setSig] = useState(() => ({ text: citedSignature(loaded.content), doc: loaded.content }));
   const read = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -369,6 +373,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
         image: ImageWithView,
         table: TableWithCaption,
         link: NotebookLinkWithView,
+        argument: ArgumentWithView,
         onMath: (latex, at, block) => setMath({ latex, at, block }),
         onFootnote: setFootnote,
         onAnswer: (pos, byKey) => setAnswer({ pos, byKey }),
@@ -447,6 +452,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
       if (follow.current) clearTimeout(follow.current);
       follow.current = setTimeout(() => {
         if (editor.isDestroyed) return;
+        setClaim(outlineNear(editor.state.doc, editor.state.selection.from)?.claim ?? null);
         const next = trailAt(editor);
         setTrail((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next));
       }, 120);
@@ -456,6 +462,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   });
   useEffect(() => {
     editorRef.current = editor;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- what is in the writing is known once the editor is there
+    if (editor) setClaim(outlineNear(editor.state.doc, 0)?.claim ?? null);
     if (!editor || !left.selection || placed.current) return;
     // The caret goes back without taking the keyboard from the paper beside it.
     const { doc, tr } = editor.state;
@@ -722,7 +730,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
     const whole = editor!.getJSON();
     const chosen = selected ? { type: "doc", content: (editor!.state.selection.content().content.toJSON() as JSONContent[] | null) ?? [] } : whole;
     if ([...eachNode(chosen)].some(({ type }) => type === "notebookLink")) await Promise.all([notebookPlaces.refresh(), notebooks.refresh()]).catch(() => undefined);
-    const doc = withLinksAsText(chosen, (attrs) => resolveLink(attrs, notebookPlaces.now(), notebooks.now()).words);
+    const doc = withLinksAsText(withoutOutlines(chosen), (attrs) => resolveLink(attrs, notebookPlaces.now(), notebooks.now()).words);
     const drawn: NotebookExport["pictures"] extends ReadonlyMap<infer K, infer V> ? Map<K, V> : never = new Map();
     if (pictures) {
       for (const node of eachNode(doc)) {
@@ -996,6 +1004,13 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
       asked={asked}
       onAsked={setAsked}
       onInsert={(note, paper) => insert(noteClip(note, workOf(paper as Parameters<typeof workOf>[0])))}
+      claim={claim}
+      onOutline={(note, paper, side) => {
+        const outline = editor && outlineNear(editor.state.doc, placed.current ? editor.state.selection.from : 0);
+        if (!outline) return;
+        addToOutline(editor, outline.pos, side, clipNodes(noteClip(note, workOf(paper as Parameters<typeof workOf>[0])), paperList.current));
+        say(`Added under ${SIDES[side]}.`, 4000);
+      }}
       onOpen={onOpen}
       onError={report}
     />

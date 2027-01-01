@@ -58,7 +58,9 @@ afterEach(async () => {
 async function show(notebookId: string, folderId: string | null, { tab = "all" as NotesTab, pinned = [] as string[], onMove = () => undefined as void } = {}) {
   const nothing = () => undefined;
   const pins = { ids: pinned, has: (id: string) => pinned.includes(id), toggle: async () => undefined };
-  const props = { notebookId, folderId, onMove, used: new Set<string>(), pins, tab, onTab: nothing, writing: NOTHING_WRITTEN, asked: null, onAsked: nothing, onInsert: nothing, onOpen: nothing, onError: nothing };
+  const props = { notebookId, folderId, onMove, used: new Set<string>(), pins, tab, onTab: nothing, writing: NOTHING_WRITTEN, asked: null, onAsked: nothing, claim: null,
+      onOutline: () => undefined,
+      onInsert: nothing, onOpen: nothing, onError: nothing };
   await act(async () => root.render(createElement(NotesPanel, props)));
   await act(async () => void (await Promise.all([folders.refresh(), libraryPapers.refresh()])));
 }

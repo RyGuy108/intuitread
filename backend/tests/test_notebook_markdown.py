@@ -2,6 +2,8 @@ from typing import Any
 
 from app.db.models import Notebook
 from app.services.notebook_markdown import CitedWork, NotebookLinks, notebook_items
+from app.services.notebooks import plain_text, uses_of
+from app.services.notebooks import written as read_by_ai
 from app.services.notion_blocks import blocks_of
 
 PAPER = "a" * 32
@@ -170,3 +172,34 @@ def test_figures_tables_and_equations_have_numbers_where_they_are_wanted() -> No
     ):
         assert expected in items
     assert "(2)" not in items
+
+
+def test_an_argument_outline_is_its_claim_and_its_groups_by_name() -> None:
+    passage = {"paperId": PAPER, "page": 3, "quote": "It works."}
+    outline = block(
+        "argument",
+        para("Noise ", text("helps", {"type": "bold"})),
+        block("argumentGroup", block("passage", **passage), para("So I think."), side="supports"),
+        block("argumentGroup", block("figure", label="", caption="Mine"), side="unsure"),
+        folded=True,
+    )
+    [item] = written(outline, numbered=True)[2:]
+    assert item.split("\n\n") == [
+        "**Noise** **helps**",
+        "*Supports*",
+        "> It works. ([[Note|Vaswani et al., 2017]], "
+        f"[p. 3](http://app/papers/{PAPER}?page=3&quote=It%20works.))",
+        "So I think.",
+        "*Unsure*",
+        "*Figure 1. Mine*",
+    ]
+    document = {"type": "doc", "content": [outline]}
+    assert plain_text(document) == "Noise helps It works. So I think."
+    assert read_by_ai(document, {PAPER: 1})[:3] == [
+        "Noise helps",
+        "(Supports:)",
+        "> It works. [P1, p. 3]",
+    ]
+    assert [use.page for use in uses_of(document, PAPER)] == [3]
+    notion = [each["type"] for each in blocks_of(item)]
+    assert notion == ["paragraph", "paragraph", "quote", "paragraph", "paragraph", "paragraph"]

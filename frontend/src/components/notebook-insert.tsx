@@ -5,9 +5,9 @@ import { useEditorState } from "@tiptap/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { openSlash } from "@/lib/notebook-edit";
+import { insertOutline, openSlash } from "@/lib/notebook-edit";
 
-import { LineIcon, CodeIcon, ListIcon, NotebookIcon, NumbersIcon, PictureIcon, QuoteIcon, TableIcon } from "./icons";
+import { LineIcon, CodeIcon, ListIcon, NotebookIcon, NumbersIcon, OutlineIcon, PictureIcon, QuoteIcon, TableIcon } from "./icons";
 
 /** What takes more than the editor itself: a file to pick, or an equation to write. */
 export interface InsertTools {
@@ -52,6 +52,7 @@ export const INSERTS: Insert[] = [
   { key: "equation", label: "Equation", hint: "Or type $x^2$", icon: letter("∑"), words: "math formula latex", run: (_editor, { onMath }) => onMath() },
   { key: "table", label: "Table", icon: <TableIcon />, words: "grid rows columns", run: (editor) => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
   { key: "evidence", label: "Evidence table", hint: "What each paper says on your questions", icon: <TableIcon />, words: "table papers questions compare matrix synthesis", run: (_editor, { onEvidence }) => onEvidence() },
+  { key: "argument", label: "Argument outline", hint: "A claim, and the notes for and against it", icon: <OutlineIcon />, words: "claim supports disagrees unsure debate reasons", run: insertOutline },
   { key: "picture", label: "Picture", hint: "Or paste one, or drag it in", icon: <PictureIcon />, words: "image photo figure upload", run: (_editor, { onPicture }) => onPicture() },
   { key: "line", label: "Dividing line", icon: <LineIcon />, words: "rule separator horizontal", run: (editor) => editor.chain().focus().setHorizontalRule().run() },
 ];

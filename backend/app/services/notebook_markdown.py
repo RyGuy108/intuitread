@@ -15,7 +15,14 @@ from uuid import uuid4
 
 from app.db.models import Notebook
 from app.services.markdown_export import FORMATTING, STARTS_BLOCK, NoteItem, as_written, paper_url
-from app.services.notebooks import Node, footnotes_of, link_words, numbers_of, plain_text
+from app.services.notebooks import (
+    Node,
+    footnotes_of,
+    link_words,
+    numbers_of,
+    plain_text,
+    side_of,
+)
 from app.services.notebooks import _attrs as attrs_of
 from app.services.notebooks import _children as children_of
 
@@ -152,6 +159,10 @@ def _block(node: Node, links: NotebookLinks, depth: int) -> str:
         case "image":
             words = " ".join(str(attrs.get("caption") or attrs.get("alt") or "").split())
             return f"*{_escaped(_numbered(number, words) or 'Picture')}*"
+        case "argument":
+            return _blocks(_claim_in_bold(node), links, depth)
+        case "argumentGroup":
+            return f"*{side_of(node)}*\n\n{_blocks(node, links, depth)}"
         case "bulletList":
             return _list(node, links, depth, None)
         case "orderedList":
@@ -174,6 +185,17 @@ def _block(node: Node, links: NotebookLinks, depth: int) -> str:
             return f"*{caption}*\n\n{table}" if caption and table else table
         case _:
             return "\n".join(_not_a_mark(line) for line in _line(node, links).split("\n"))
+
+
+def _claim_in_bold(argument: Node) -> Node:
+    claim, *groups = children_of(argument) or [{}]
+    words = []
+    for child in children_of(claim):
+        marks = [mark for mark in child.get("marks") or [] if isinstance(mark, dict)]
+        if child.get("type") == "text" and all(mark.get("type") != "bold" for mark in marks):
+            child = {**child, "marks": [*marks, {"type": "bold"}]}
+        words.append(child)
+    return {**argument, "content": [{**claim, "content": words}, *groups]}
 
 
 def _numbered(number: str, caption: str) -> str:

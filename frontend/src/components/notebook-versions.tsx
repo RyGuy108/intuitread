@@ -8,6 +8,7 @@ import { differenceMarks, Differences, differences, differencesKey } from "@/lib
 import { notebookSchema } from "@/lib/notebook-schema";
 
 import { Dialog } from "./dialog";
+import { ArgumentWithView } from "./notebook-argument";
 import { CitationWithView, FigureWithView, ImageWithView, NotebookProvider, PassageWithView, TableWithCaption, type NotebookView } from "./notebook-nodes";
 
 /** The writing as it is on screen, which is in the list too. */
@@ -202,7 +203,7 @@ function Preview({ content, before, numbered }: { content: JSONContent; before: 
     immediatelyRender: false,
     editable: false,
     extensions: [
-      ...notebookSchema({ citation: CitationWithView, passage: PassageWithView, figure: FigureWithView, image: ImageWithView, table: TableWithCaption, numbered }),
+      ...notebookSchema({ citation: CitationWithView, passage: PassageWithView, figure: FigureWithView, image: ImageWithView, table: TableWithCaption, argument: ArgumentWithView, numbered }),
       Differences,
     ],
     content,

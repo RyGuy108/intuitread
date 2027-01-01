@@ -310,7 +310,9 @@ export function Card({
   );
 }
 
-function BlockTools({ children, onDelete, what }: { children?: React.ReactNode; onDelete: () => void; what: string }) {
+export const useReadOnly = (): boolean => !!useContext(NotebookContext).readOnly;
+
+export function BlockTools({ children, onDelete, what }: { children?: React.ReactNode; onDelete: () => void; what: string }) {
   if (useContext(NotebookContext).readOnly) return null;
   return (
     <span className="nbBlockTools" contentEditable={false}>

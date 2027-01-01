@@ -1333,6 +1333,7 @@
 }
 .nbPassage:hover > .nbBlockTools,
 .nbFigure:hover > .nbBlockTools,
+.nbArgument:hover > .nbBlockTools,
 .nbBlockTools:focus-within,
 .selected > .nbBlockTools {
   opacity: 1;
@@ -1409,7 +1410,7 @@
   cursor: grab;
 }
 /* The handle beside the line takes its place. */
-.nbWriting > .react-renderer .nbGrip {
+.nbWriting > .react-renderer > * > .nbBlockTools > .nbGrip {
   display: none;
 }
 
@@ -3213,4 +3214,103 @@ div.nbRemoved {
 }
 .nbEvidenceDialog .pickPapers input {
   width: auto;
+}
+
+/* A claim, with the notes for and against it */
+.nbArgument {
+  position: relative;
+  margin: 0 0 1em;
+  padding: 10px 12px 10px 34px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  white-space: normal;
+}
+.nbArgument.selected {
+  background: var(--accent-tint);
+}
+.nbFold {
+  position: absolute;
+  top: 10px;
+  left: 6px;
+}
+.nbFold:disabled {
+  visibility: hidden;
+}
+.nbArgumentBody > * > p:first-child,
+.nbArgumentBody > p:first-child {
+  margin: 0;
+  font-weight: 600;
+}
+.nbArgument.blank .nbArgumentBody > * > p:first-child::before,
+.nbArgument.blank .nbArgumentBody > p:first-child::before {
+  float: left;
+  height: 0;
+  color: var(--fg-faint);
+  content: "What is the claim?";
+  pointer-events: none;
+}
+.nbArgument.folded .nbArgumentGroup {
+  display: none;
+}
+.nbWriting .nbArgumentLabel {
+  margin: 12px 0 6px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  user-select: none;
+}
+.nbArgumentGroup > div > :last-child,
+.nbArgumentGroup > div > :last-child > .nbPassage {
+  margin-bottom: 0;
+}
+.nbWriting .nbArgumentHint {
+  margin: 4px 0 0;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  user-select: none;
+}
+.nbArgumentTakes {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 6px;
+  border-radius: inherit;
+  background: var(--bg-elevated);
+}
+.nbArgumentTakes > div {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.nbArgumentTakes > .over {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--accent-text);
+}
+/* Without a pointer to rest on it, the tools of an outline stand below its notes, and not over them. */
+@media (hover: none) {
+  .nbFold {
+    top: 2px;
+    left: -2px;
+  }
+  .nbArgument > .nbBlockTools {
+    position: static;
+    justify-content: flex-end;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .nbArgumentGroup .nbPassage:not(.selected) > .nbBlockTools,
+  .nbArgumentGroup .nbFigure:not(.selected) > .nbBlockTools {
+    opacity: 0;
+    pointer-events: none;
+  }
 }

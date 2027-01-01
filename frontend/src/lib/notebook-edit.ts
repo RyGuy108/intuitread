@@ -1,8 +1,9 @@
 import type { Editor, JSONContent } from "@tiptap/core";
 import { Fragment, Slice } from "@tiptap/pm/model";
-import { NodeSelection, Selection } from "@tiptap/pm/state";
+import { NodeSelection, Selection, TextSelection } from "@tiptap/pm/state";
 import { dropPoint } from "@tiptap/pm/transform";
 
+import { addToOutline, outlineAt } from "./notebook-argument";
 import { clipNodes, type Clip } from "./notebook-clips";
 import { answerAt, fillWith } from "./notebook-evidence";
 import { claimAt } from "./note-sources";
@@ -21,6 +22,9 @@ export function insertClip(editor: Editor, clip: Clip, papers: Papers, at?: numb
     return;
   }
   const nodes = clipNodes(clip, papers);
+  const outline = clip.type === "citation" ? null : outlineAt(editor.state.doc, at ?? editor.state.selection.to);
+  // On which side of a claim it is, only the writer can say.
+  if (outline && addToOutline(editor, outline.pos, outline.side ?? "unsure", nodes, { after: outline.after })) return;
   if (clip.type === "citation") insertInline(editor, nodes, at ?? editor.state.selection.to);
   else insertBlocks(editor, nodes, at ?? editor.state.selection.to, { dropped: at !== undefined });
 }
@@ -28,9 +32,9 @@ export function insertClip(editor: Editor, clip: Clip, papers: Papers, at?: numb
 /**
  * Puts blocks of their own into the writing: after the paragraph at `at` or, when they were
  * `dropped` there, before or after it, whichever is nearer. An empty paragraph gives way to them.
- * The caret goes on after them, unless it is to `stay` where it is.
+ * The caret goes on after them, unless it is to `stay` where it is. Returns where they start.
  */
-export function insertBlocks(editor: Editor, nodes: JSONContent[], at: number, { dropped = false, stay = false } = {}): void {
+export function insertBlocks(editor: Editor, nodes: JSONContent[], at: number, { dropped = false, stay = false } = {}): number {
   const { doc } = editor.state;
   const blocks = nodes.map((node) => editor.schema.nodeFromJSON(node));
   let from = dropped ? dropPoint(doc, at, new Slice(Fragment.from(blocks), 0, 0)) : null;
@@ -57,6 +61,13 @@ export function insertBlocks(editor: Editor, nodes: JSONContent[], at: number, {
       .scrollIntoView()
       .focus();
   chain.run();
+  return from;
+}
+
+/** Starts an argument outline where the writer is, at its claim. */
+export function insertOutline(editor: Editor): void {
+  const at = insertBlocks(editor, [{ type: "argument", content: [{ type: "paragraph" }] }], editor.state.selection.to);
+  editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, at + 2)));
 }
 
 /** Takes over a later version of the writing: only what differs, so the caret and the view stay. */

@@ -6,6 +6,7 @@ import type { Folder, ReaderNote } from "@/lib/api";
 import { folderFamily, folderPath } from "@/lib/folder-path";
 import { authorsAndYear } from "@/lib/format";
 import { useGrowingList } from "@/lib/growing-list";
+import { SIDE_ORDER, SIDES, type Side } from "@/lib/notebook-argument";
 import { noteClip, clipText, workOf, writeClip } from "@/lib/notebook-clips";
 import {
   byFolder,
@@ -30,9 +31,10 @@ import { readPlace, keepPlace } from "@/lib/notebook-place";
 import { loadMeanings, type WordMeanings } from "@/lib/word-meanings";
 
 import { FolderHead } from "./folder-head";
-import { Close, FilterIcon, FolderIcon, PinIcon, Search } from "./icons";
+import { Close, FilterIcon, FolderIcon, OutlineIcon, PinIcon, Search } from "./icons";
 import { Markdown } from "./markdown";
 import { MathText } from "./math-text";
+import { Menu } from "./menu";
 import type { Place } from "./notebook-nodes";
 import { TagEditor } from "./note-tags";
 
@@ -65,6 +67,8 @@ export function NotesPanel({
   asked,
   onAsked,
   onInsert,
+  claim,
+  onOutline,
   onOpen,
   onError,
 }: {
@@ -84,6 +88,9 @@ export function NotesPanel({
   asked: string | null;
   onAsked: (asked: string | null) => void;
   onInsert: (note: ReaderNote, paper: NotePaper | undefined) => void;
+  /** The claim of the argument outline being worked on; null without one. */
+  claim: string | null;
+  onOutline: (note: ReaderNote, paper: NotePaper | undefined, side: Side) => void;
   onOpen: (place: Place) => void;
   onError: (caught: unknown) => void;
 }) {
@@ -158,6 +165,7 @@ export function NotesPanel({
       onPin: (note) => void pins.toggle(note.id).catch(onError),
       onTags: (note, tags) => void tagNote(note, tags).catch(onError),
       onInsert: (note) => onInsert(note, byId.get(note.paper_id)),
+      onOutline: (note, side) => onOutline(note, byId.get(note.paper_id), side),
       onOpen: (note) => onOpen({ paperId: note.paper_id, page: note.page_number, quote: note.quote || null }),
       onTag: (tag) => !filter.tags.some((each) => sameTag(each, tag)) && setFilter({ tags: [...filter.tags, tag] }),
     };
@@ -166,6 +174,7 @@ export function NotesPanel({
     onPin: (note) => latest.current?.onPin(note),
     onTags: (note, tags) => latest.current?.onTags(note, tags),
     onInsert: (note) => latest.current?.onInsert(note),
+    onOutline: (note, side) => latest.current?.onOutline(note, side),
     onOpen: (note) => latest.current?.onOpen(note),
     onTag: (tag) => latest.current?.onTag(tag),
   }));
@@ -188,6 +197,7 @@ export function NotesPanel({
       pinned={pins.has(note.id)}
       why={why}
       folder={mixed && inUse.length > 1 ? inUse.find(({ id }) => id === folderOf(note))?.name : undefined}
+      claim={claim}
       actions={actions}
     />
   );
@@ -409,6 +419,7 @@ interface NoteActions {
   onPin: (note: ReaderNote) => void;
   onTags: (note: ReaderNote, tags: string[]) => void;
   onInsert: (note: ReaderNote) => void;
+  onOutline: (note: ReaderNote, side: Side) => void;
   onOpen: (note: ReaderNote) => void;
   /** List only the notes with this tag. */
   onTag: (tag: string) => void;
@@ -421,6 +432,7 @@ const NoteCard = memo(function NoteCard({
   pinned,
   why,
   folder,
+  claim,
   actions,
 }: {
   note: ReaderNote;
@@ -431,6 +443,7 @@ const NoteCard = memo(function NoteCard({
   why?: string;
   /** The name of the folder its paper is in. */
   folder?: string;
+  claim: string | null;
   actions: NoteActions;
 }) {
   const [whole, setWhole] = useState(false);
@@ -472,6 +485,19 @@ const NoteCard = memo(function NoteCard({
       <footer>
         <TagEditor tags={note.tags} onChange={(tags) => actions.onTags(note, tags)} onPick={actions.onTag} quiet />
         <span className="nbNoteActions">
+          {claim !== null && (
+            <Menu
+              label="Add to the outline"
+              title="Add to the outline"
+              buttonClassName="iconButton small"
+              button={<OutlineIcon />}
+              align="end"
+              items={[
+                { heading: claim ? `“${claim.length > 60 ? `${claim.slice(0, 60).trimEnd()}…` : claim}”` : "Add to the outline" },
+                ...SIDE_ORDER.map((side) => ({ label: SIDES[side], onSelect: () => actions.onOutline(note, side) })),
+              ]}
+            />
+          )}
           <button
             type="button"
             className={`iconButton small ${pinned ? "on" : ""}`}
