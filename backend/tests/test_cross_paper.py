@@ -25,7 +25,14 @@ from app.ai.hosted_explainer import FOLDER_SCHEMA
 from app.ai.prompts import connect_instruction, folder_block, folder_instruction
 from app.services.cross_paper import Listed, Sources
 from app.services.library_search import PassageKind
-from app.services.passages import Found, opening, query_words, readable_sentences
+from app.services.passages import (
+    PAGES_PER_PAPER,
+    Found,
+    opening,
+    paper_passages,
+    query_words,
+    readable_sentences,
+)
 from tests.test_anthropic_explainer import FakeClient, _explainer
 from tests.test_library_search import add as upload
 
@@ -140,6 +147,34 @@ def test_only_whole_sentences_are_shown() -> None:
         "This is a whole sentence of the paper, which is as long as a line.",
         "And this one goes on over the page without",
     ]
+
+
+def test_sentences_that_give_numbers_are_read() -> None:
+    told = [
+        "At n = 100, Theorem 1.2 gives at most 118 edges (or 117 in the bipartite case), compared "
+        "with 123 and 122 in [8], while lowering the leading coefficient from 29/24 by 1/120.",
+        "Females slept more than males (main effect of sex: F(1, 32) = 5.89, p = 0.021, η = 0.16).",
+    ]
+    for sentence in told:
+        assert readable_sentences(sentence) == [sentence]
+    for symbols in (
+        "0 ≤ 2m − 12f = 2m − 12(m − n + χ), 5m ≤ 6(n − χ).",
+        "Ours 2.41 9.68 2.45 9.73 2.38 9.83 2.20 9.89.",
+    ):
+        assert readable_sentences(symbols) == []
+
+
+def test_the_best_sentence_may_be_on_a_page_that_is_not_among_the_best() -> None:
+    often = (
+        "In total there were nine. Night fell on the cages. The female left. Some mice like sleep."
+    )
+    pages = [(n, often) for n in range(1, PAGES_PER_PAPER + 3)]
+    filler = " ".join(f"The chamber was cleaned before session {n} began again." for n in range(30))
+    answer = "Total sleep fell significantly in female mice only."
+    pages.append((20, f"{filler} {answer}"))
+    found = paper_passages(pages, "total sleep fell in female mice", max_chars=800)
+    assert found[0][0] == 20
+    assert answer in found[0][1]
 
 
 def test_an_opening_is_the_abstract() -> None:
