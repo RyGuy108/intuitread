@@ -233,7 +233,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   const [left] = useState(() => readPlace(id));
   const [part, setPart] = useState<NotebookPart>(left.part ?? "write");
   const [side, setSide] = useState<Beside>(left.side ?? "notes");
-  const [tab, setTab] = useState<NotesTab>(left.tab ?? "all");
+  const [tab, setTab] = useState<NotesTab>(left.tab ?? "relevant");
   useEffect(() => keepPlace(id, layout === "pane" ? { part, tab } : { side, tab }), [id, layout, part, side, tab]);
   const [asked, setAsked] = useState<string | null>(null);
   const [writing, setWriting] = useState<Omit<Writing, "question">>(NOTHING_WRITTEN);

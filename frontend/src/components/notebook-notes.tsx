@@ -38,9 +38,9 @@ import { TagEditor } from "./note-tags";
 
 export type NotesTab = "all" | "pinned" | "relevant";
 const TABS: Array<{ id: NotesTab; label: string }> = [
+  { id: "relevant", label: "Relevant" },
   { id: "all", label: "All notes" },
   { id: "pinned", label: "Pinned" },
-  { id: "relevant", label: "Relevant" },
 ];
 
 const DATES = [
@@ -104,6 +104,7 @@ export function NotesPanel({
   const [chosen, setFilterState] = useState(() => readFilter(notebookId));
   const [filtering, setFiltering] = useState(false);
   const [meanings, setMeanings] = useState<WordMeanings | null>(null);
+  const [wordsOnly, setWordsOnly] = useState(false);
   const [now] = useState(() => Date.now());
   const id = useId();
 
@@ -112,7 +113,7 @@ export function NotesPanel({
   useEffect(() => {
     if (!wants || meanings) return;
     let stopped = false;
-    loadMeanings().then((loaded) => !stopped && setMeanings(loaded), () => undefined);
+    loadMeanings().then((loaded) => !stopped && setMeanings(loaded), () => !stopped && setWordsOnly(true));
     return () => {
       stopped = true;
     };
@@ -158,6 +159,7 @@ export function NotesPanel({
       onTags: (note, tags) => void tagNote(note, tags).catch(onError),
       onInsert: (note) => onInsert(note, byId.get(note.paper_id)),
       onOpen: (note) => onOpen({ paperId: note.paper_id, page: note.page_number, quote: note.quote || null }),
+      onTag: (tag) => !filter.tags.some((each) => sameTag(each, tag)) && setFilter({ tags: [...filter.tags, tag] }),
     };
   });
   const [actions] = useState<NoteActions>(() => ({
@@ -165,6 +167,7 @@ export function NotesPanel({
     onTags: (note, tags) => latest.current?.onTags(note, tags),
     onInsert: (note) => latest.current?.onInsert(note),
     onOpen: (note) => latest.current?.onOpen(note),
+    onTag: (tag) => latest.current?.onTag(tag),
   }));
   const folderOf = (note: ReaderNote) => byId.get(note.paper_id)?.folder_id ?? null;
   const inFolder = useMemo(() => {
@@ -176,14 +179,14 @@ export function NotesPanel({
     return counts;
   }, [found, byId]);
   // Where the folders are mixed, each note says which one it is from.
-  const card = (note: ReaderNote, shared?: string[], mixed = true) => (
+  const card = (note: ReaderNote, why?: string, mixed = true) => (
     <NoteCard
       key={note.id}
       note={note}
       paper={byId.get(note.paper_id)}
       used={used.has(note.id)}
       pinned={pins.has(note.id)}
-      shared={shared?.join(", ")}
+      why={why}
       folder={mixed && inUse.length > 1 ? inUse.find(({ id }) => id === folderOf(note))?.name : undefined}
       actions={actions}
     />
@@ -261,8 +264,22 @@ export function NotesPanel({
         ) : tab === "relevant" ? (
           <>
             <About asked={asked} writing={writing} onClear={() => onAsked(null)} />
-            {relevant.map(({ note, shared }) => card(note, shared))}
-            {!relevant.length && <p className="nbEmpty">{nothingRelevant(notes.length, about, !!chips.length || !!q.trim())}</p>}
+            {relevant.map(({ note, shared, good }, index) => (
+              <Fragment key={note.id}>
+                {!good && (!index || relevant[index - 1].good) && <p className="nbListHead">{index ? "May also fit" : "Nothing fits closely. These may:"}</p>}
+                {card(note, shared.length ? `Shares ${shared.join(", ")}` : "Close in meaning")}
+              </Fragment>
+            ))}
+            {!relevant.length && (
+              <p className="nbEmpty" role="status">
+                {!meanings && !wordsOnly ? "Looking through your notes…" : nothingRelevant(notes.length, about, !!chips.length || !!q.trim())}{" "}
+                {!!notes.length && (
+                  <button type="button" className="textButton" onClick={() => onTab("all")}>
+                    Show all notes
+                  </button>
+                )}
+              </p>
+            )}
           </>
         ) : (
           <>
@@ -393,6 +410,8 @@ interface NoteActions {
   onTags: (note: ReaderNote, tags: string[]) => void;
   onInsert: (note: ReaderNote) => void;
   onOpen: (note: ReaderNote) => void;
+  /** List only the notes with this tag. */
+  onTag: (tag: string) => void;
 }
 
 const NoteCard = memo(function NoteCard({
@@ -400,7 +419,7 @@ const NoteCard = memo(function NoteCard({
   paper,
   used,
   pinned,
-  shared,
+  why,
   folder,
   actions,
 }: {
@@ -408,8 +427,8 @@ const NoteCard = memo(function NoteCard({
   paper: NotePaper | undefined;
   used: boolean;
   pinned: boolean;
-  /** The words it shares with what is written. */
-  shared?: string;
+  /** Why it is listed for what is written. */
+  why?: string;
   /** The name of the folder its paper is in. */
   folder?: string;
   actions: NoteActions;
@@ -438,7 +457,7 @@ const NoteCard = memo(function NoteCard({
         </blockquote>
       )}
       {note.text.trim() && <Markdown text={note.text} />}
-      {shared && <p className="nbShared">Shares {shared}</p>}
+      {why && <p className="nbShared">{why}</p>}
       <p className="nbWhere">
         <button type="button" className="nbSource" onClick={() => actions.onOpen(note)} title={paper ? `Open “${paper.title}” at this passage` : "Open the paper"}>
           {paper ? <MathText text={authorsAndYear(paper.authors.length ? paper.authors : [paper.title], paper.year)} /> : "Open the paper"}, p. {note.page_number}
@@ -451,7 +470,7 @@ const NoteCard = memo(function NoteCard({
         {used && <span className="nbUsed">In this notebook</span>}
       </p>
       <footer>
-        <TagEditor tags={note.tags} onChange={(tags) => actions.onTags(note, tags)} quiet />
+        <TagEditor tags={note.tags} onChange={(tags) => actions.onTags(note, tags)} onPick={actions.onTag} quiet />
         <span className="nbNoteActions">
           <button
             type="button"
@@ -531,12 +550,17 @@ function FilterMenu({
     const has = now.some((each) => (name === "tags" ? sameTag(each, value) : each === value));
     onChange({ [name]: has ? now.filter((each) => !(name === "tags" ? sameTag(each, value) : each === value)) : [...now, value] } as Partial<NoteFilter>);
   };
-  const box = (name: Parameters<typeof toggle>[0], value: string, label: React.ReactNode, aside?: React.ReactNode) => (
+  const box = (name: "papers" | "folders", value: string, label: React.ReactNode, aside?: React.ReactNode) => (
     <label key={value} className="nbFilterRow">
-      <input type="checkbox" checked={(filter[name] as string[]).some((each) => (name === "tags" ? sameTag(each, value) : each === value))} onChange={() => toggle(name, value)} />
+      <input type="checkbox" checked={filter[name].includes(value)} onChange={() => toggle(name, value)} />
       <span>{label}</span>
       {aside !== undefined && <span className="foldCount">{aside}</span>}
     </label>
+  );
+  const pill = (name: "kinds" | "tags", value: string, label: string, times: number, title?: string) => (
+    <button key={value} type="button" className="nbPill" title={title} aria-pressed={(filter[name] as string[]).some((each) => sameTag(each, value))} onClick={() => toggle(name, value)}>
+      {label} <span className="foldCount">{times}</span>
+    </button>
   );
   const matches = (text: string) => !words || text.toLowerCase().includes(words);
   const kinds = useMemo(() => {
@@ -562,12 +586,12 @@ function FilterMenu({
       </fieldset>
       <fieldset>
         <legend>Type</legend>
-        {NOTE_KINDS.map(({ value, label }) => box("kinds", value, value === "annotation" ? "Annotations (highlights with a note)" : label, kinds.get(value) ?? 0))}
+        <div className="nbFilterPills">{NOTE_KINDS.map(({ value, label, title }) => pill("kinds", value, label, kinds.get(value) ?? 0, title))}</div>
       </fieldset>
       <fieldset>
         <legend>Tags</legend>
         {tags.length ? (
-          <div className="nbFilterScroll">{tags.map(([tag, times]) => box("tags", tag, tag, times))}</div>
+          <div className="nbFilterPills">{tags.map(([tag, times]) => pill("tags", tag, tag, times))}</div>
         ) : (
           <p className="hint">Add tags of your own to notes, here or while you read, to filter by them.</p>
         )}

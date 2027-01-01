@@ -90,13 +90,23 @@ describe("relevantNotes", () => {
 
   it("says which words a note shares with the writing", () => {
     expect(near("Dropout at random")).toEqual([]);
-    expect(near("The weights of attention are not reasons")).toEqual([{ note: notes[0], shared: ["attention", "weights"] }]);
+    expect(near("The weights of attention are not reasons")).toEqual([{ note: notes[0], good: true, shared: ["weights", "attention"] }]);
   });
 
   it("goes by the selection alone when there is one, and is empty rather than padded", () => {
     expect(near("The weights of attention", { selection: "masked tokens" }).map(({ note }) => note.id)).toEqual(["2"]);
     expect(near("")).toEqual([]);
     expect(near("Nothing here is related")).toEqual([]);
+  });
+
+  it("does not list a note for the research question or the heading alone while something else is written", () => {
+    expect(near("The soup needs salt", { question: "Do attention weights explain?", heading: "Masked tokens" })).toEqual([]);
+    expect(near("", { question: "Do attention weights explain?" }).map(({ note }) => note.id)).toEqual(["1"]);
+  });
+
+  it("finds a note for one point of a long paragraph", () => {
+    const long = "We bought lamps, chairs, tables and seven carpets yesterday. Masked tokens were drawn first. Every window of the building faces north towards mountains.";
+    expect(near(long).map(({ note }) => note.id)).toEqual(["2"]);
   });
 });
 

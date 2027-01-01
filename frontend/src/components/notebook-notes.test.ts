@@ -101,3 +101,15 @@ it("offers a folder to a notebook that is in none", async () => {
   await act(async () => page.querySelector<HTMLButtonElement>(".nbScope button")!.click());
   expect(onMove).toHaveBeenCalledOnce();
 });
+
+it("lists only the notes with a tag when the tag is pressed, with a chip that takes it off", async () => {
+  const tagged = NOTES.find(({ id }) => id === "note islam")!;
+  tagged.tags = ["critique"];
+  await show("tagged", "sources");
+  await act(async () => page.querySelector<HTMLButtonElement>(".noteTag .tagName")!.click());
+  expect(texts(".nbCount span")).toEqual(["1 of 4 notes"]);
+  expect(texts(".nbChip > span")).toEqual(["critique"]);
+  await act(async () => page.querySelector<HTMLButtonElement>(".nbChip button")!.click());
+  expect(texts(".nbCount span")).toEqual(["4 notes"]);
+  tagged.tags = [];
+});

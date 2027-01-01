@@ -9,7 +9,19 @@ import { pinNote, readerNotes, tagNote, usePins } from "@/lib/notebook-store";
 import { Check, Close, PinIcon, Plus, TagIcon } from "./icons";
 
 /** The tags of a note, with a cross on each, and a list to add more from. New ones are made there. */
-export function TagEditor({ tags, onChange, quiet = false }: { tags: string[]; onChange: (tags: string[]) => void; /** Shows the button only on hover while there are no tags. */ quiet?: boolean }) {
+export function TagEditor({
+  tags,
+  onChange,
+  onPick,
+  quiet = false,
+}: {
+  tags: string[];
+  onChange: (tags: string[]) => void;
+  /** Press a tag itself, to list the notes that have it. */
+  onPick?: (tag: string) => void;
+  /** Shows the button only on hover while there are no tags. */
+  quiet?: boolean;
+}) {
   const notes = readerNotes.use();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
@@ -37,7 +49,13 @@ export function TagEditor({ tags, onChange, quiet = false }: { tags: string[]; o
     <span className={`noteTags ${quiet && !tags.length && !open ? "quiet" : ""}`} ref={root} onClick={(event) => event.stopPropagation()}>
       {tags.map((tag) => (
         <span key={tag} className="noteTag">
-          {tag}
+          {onPick ? (
+            <button type="button" className="tagName" onClick={() => onPick(tag)} title={`Show only notes tagged ${tag}`}>
+              {tag}
+            </button>
+          ) : (
+            tag
+          )}
           <button type="button" onClick={() => toggle(tag)} aria-label={`Remove the tag ${tag}`} title="Remove">
             <Close />
           </button>
