@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
-import { client, type Folder, type HighlightColor, type LinkedFrom, type NotebookPin, type NotebookSummary, type NotebookUse, type OutsideSource, type Paper, type ReaderNote, type WebLink } from "./api";
+import { client, type Folder, type HighlightColor, type LinkedFrom, type NotebookPin, type NotebookSummary, type NotebookUse, type OutsideSource, type OwnFigure, type Paper, type ReaderNote, type WebLink } from "./api";
 import { workKey, type CitedWork, type Works } from "./notebook-citations";
 import { useOnReturn } from "./use-on-return";
 
@@ -56,6 +56,7 @@ export const notebooks = share<NotebookSummary[]>(client.notebooks);
 /** The notebooks and headings that can be linked to, and those in the trash. */
 export const notebookPlaces = share(client.notebookPlaces);
 export const outsideSources = share<OutsideSource[]>(client.outsideSources);
+export const ownFigures = share<OwnFigure[]>(client.ownFigures);
 // The list has all that a citation needs; its type says less.
 export const libraryPapers = share<Paper[]>(() => client.papers() as Promise<Paper[]>);
 export const folders = share<Folder[]>(client.folders);

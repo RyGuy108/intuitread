@@ -77,8 +77,8 @@ async def empty_expired(sessions: async_sessionmaker[AsyncSession], storage: Pdf
 
 async def discard_unused(session: AsyncSession, storage: PdfStorage, shown: set[str]) -> None:
     """Delete the pictures that no notebook has any more, in the trash or in an earlier version
-    either: those of a notebook that was just deleted for good (``shown``), and those taken out of
-    one long ago. Commits."""
+    either, nor the reader among their figures: those of a notebook that was just deleted for good
+    (``shown``), and those taken out of one long ago. Commits."""
     in_a_notebook = exists().where(cast(Notebook.content, Text).contains(NotebookImage.id))
     in_a_version = exists().where(cast(NotebookVersion.content, Text).contains(NotebookImage.id))
     query = select(NotebookImage).where(
@@ -86,6 +86,7 @@ async def discard_unused(session: AsyncSession, storage: PdfStorage, shown: set[
             NotebookImage.id.in_(shown),
             NotebookImage.created_at < datetime.now(UTC) - KEPT_FOR,
         ),
+        ~NotebookImage.kept,
         ~in_a_notebook,
         ~in_a_version,
     )

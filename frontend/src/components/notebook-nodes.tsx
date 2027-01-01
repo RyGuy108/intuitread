@@ -479,7 +479,7 @@ function CaptionButton({ text, onEdit }: { text: string; onEdit: (editing: boole
 }
 
 /** Calls back once the element is nearly in view: far down a long notebook, a picture can wait. */
-function useNearView(box: React.RefObject<HTMLElement | null>, onNear: () => void): void {
+export function useNearView(box: React.RefObject<HTMLElement | null>, onNear: () => void): void {
   useEffect(() => {
     const element = box.current;
     if (!element) return;

@@ -54,6 +54,7 @@ from app.db.models import (
     LiteratureReview,
     MarginNote,
     Notebook,
+    NotebookImage,
     Paper,
     PaperPage,
     WebLink,
@@ -151,6 +152,9 @@ async def delete_folder(
         paper.folder_id = place
     for link in await session.scalars(select(WebLink).where(WebLink.folder_id.in_(doomed))):
         link.folder_id = place
+    figures = select(NotebookImage).where(NotebookImage.folder_id.in_(doomed))
+    for figure in await session.scalars(figures):
+        figure.folder_id = place
     notebooks = select(Notebook).where(Notebook.folder_id.in_(doomed))
     for notebook in await session.scalars(notebooks, execution_options=WITH_TRASH):
         notebook.folder_id = place

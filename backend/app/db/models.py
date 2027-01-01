@@ -707,6 +707,12 @@ class NotebookImage(Owned, Base):
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
     file_key: Mapped[str] = mapped_column(String(200))
+    # Among the reader's figures, where it stays until they delete it, in a notebook or not.
+    kept: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    caption: Mapped[str] = mapped_column(Text, default="", server_default="")
+    folder_id: Mapped[str | None] = mapped_column(
+        ForeignKey("folders.id", ondelete="SET NULL"), index=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

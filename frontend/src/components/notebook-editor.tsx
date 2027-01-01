@@ -49,6 +49,7 @@ import { MoveDialog } from "./move-dialog";
 import { ArgumentWithView } from "./notebook-argument";
 import { CiteMenu } from "./notebook-cite-menu";
 import { CommentBox, CommentsDialog, useNotebookComments, useOpenThread } from "./notebook-comments";
+import { FiguresPanel } from "./notebook-figures";
 import { CitationWithView, FigureWithView, ImageWithView, NotebookLinkWithView, NotebookProvider, PassageWithView, TableWithCaption, type Place } from "./notebook-nodes";
 import { ListChat, type AskedFrom } from "./list-chat";
 import { NotesPanel, type NotesTab } from "./notebook-notes";
@@ -96,9 +97,9 @@ const QUESTION_STARTERS = [
 const BLANK_STARTERS = ["Which of my papers disagree with each other, and on what?", "Which of my notes have to do with one another?"];
 
 export type NotebookPart = "write" | Beside;
-type Beside = "notes" | "find" | "references" | "trail" | "ask";
+type Beside = "notes" | "find" | "references" | "figures" | "trail" | "ask";
 
-const BESIDE: Record<Beside, string> = { notes: "Notes", find: "Find", references: "References", trail: "Trail", ask: "Ask" };
+const BESIDE: Record<Beside, string> = { notes: "Notes", find: "Find", references: "References", figures: "Figures", trail: "Trail", ask: "Ask" };
 /** The tabs that an icon is enough for. */
 const TAB_ICONS: Partial<Record<string, React.ReactNode>> = { Find: <Search />, Ask: <FeedbackIcon /> };
 const iconTab = (label: string) => (TAB_ICONS[label] ? { "aria-label": label, title: TAB_HINTS[label], className: "iconTab" } : {});
@@ -199,14 +200,14 @@ function useBarRoom(layout: "page" | "pane") {
   }, []);
   const icons = layout === "page" && width >= 1320;
   // What else is there: the tabs and Export, or the name of the notebook, its state and Export.
-  const room = width - (layout === "page" ? 590 : 320);
+  const room = width - (layout === "page" ? 590 : 362);
   const fitting = (actions: BarAction[]): number => {
     if (icons) return actions.length;
     let left = room;
     const over = actions.findIndex(({ plain }) => (left -= plain ? 34 : 66) < 0);
     return over < 0 ? actions.length : over;
   };
-  return { bar, icons, inRow: layout === "pane" && width >= 380, fitting };
+  return { bar, icons, inRow: layout === "pane" && width >= 422, fitting };
 }
 
 export interface EditorProps {
@@ -1060,6 +1061,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
       }}
     />
   );
+  const figuresPanel = <FiguresPanel folderId={notebook.folder_id} cited={cited} onInsert={insert} onOpen={onOpen} onError={report} />;
   const referencesPanel = <ReferencesPanel folderId={notebook.folder_id} cited={cited} onInsert={insert} onOpen={onOpen} onError={report} />;
 
   const trailPanel = (
@@ -1310,6 +1312,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
                 ))}
               </div>
               {side === "references" && referencesPanel}
+              {side === "figures" && figuresPanel}
               {side === "notes" && notesPanel}
               {side === "find" && findPanel}
               {side === "trail" && trailPanel}
@@ -1321,6 +1324,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
                 {part === "notes" && notesPanel}
                 {part === "find" && findPanel}
                 {part === "references" && referencesPanel}
+                {part === "figures" && figuresPanel}
                 {part === "trail" && trailPanel}
                 {askPanel}
               </div>
