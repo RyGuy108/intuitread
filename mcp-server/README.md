@@ -20,7 +20,6 @@ Setup steps are in the main [README](../README.md#use-intuitread-from-claude).
 | `list_notes` | A paper's highlights and margin notes. |
 | `add_highlight` | Highlight a passage, with an optional hover note. The quote must appear word for word in the paper. |
 | `add_margin_note` | Write a Markdown note in the margin of a page. |
-| `update_summary` | Add to (or, if asked, replace) the paper's Summary panel. |
 | `get_paper_memory` | Read the paper's memory file: reading notes and past chat. |
 
 These save work that the assistant did itself, in the place where IntuitRead's own AI would have put

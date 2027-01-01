@@ -249,11 +249,6 @@ class Paper(Owned, Reference, Base):
         cascade="all, delete-orphan", order_by="PaperPage.page_number", lazy="raise"
     )
 
-    @property
-    def summary_start(self) -> str:
-        """Enough of the reader's summary for one line in the library's list."""
-        return self.summary.strip()[:300]
-
 
 class PaperPage(Base):
     __tablename__ = "paper_pages"

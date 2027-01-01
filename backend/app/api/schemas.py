@@ -240,8 +240,6 @@ class PaperSummaryOut(ORM):
     last_page: int | None
     # Why the reader saved it, or "".
     saved_note: str
-    # How their own summary begins, or "". The whole of it comes with the paper.
-    summary_start: str
     created_at: datetime
     updated_at: datetime
 

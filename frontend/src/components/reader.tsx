@@ -194,7 +194,6 @@ const pageHeight = (row: HTMLElement) => row.querySelector<HTMLElement>(".pdfPag
 
 /** Reloading the page later should open it where the reader is by then. */
 const AT_NO_PLACE = { page: null, quote: null };
-const SUMMARY_NOT_SAVED = "Your summary is not saved yet, and is kept in this browser until it is.";
 const TEAM_REFRESH_MS = 30_000;
 
 const windowWidth = () => (typeof window === "undefined" ? 1440 : window.innerWidth);
@@ -327,12 +326,12 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
     [measure],
   );
   const bookBeside = beside && !paperIn(beside) ? beside : null;
-  // With little room, or something beside the paper, the panel starts closed, unless the reader came
-  // for their summary, which is in it. It is as it was once there is room again.
+  // With little room, or something beside the paper, the panel starts closed. It is as it was once
+  // there is room again.
   const tight = narrow || beside !== null;
   const [panel, setPanel] = useState(() => ({
-    tight: start.summary || (!!returned?.narrow && returned.panelOpen),
-    roomy: start.summary || !returned || returned.narrow || returned.panelOpen,
+    tight: !!returned?.narrow && returned.panelOpen,
+    roomy: !returned || returned.narrow || returned.panelOpen,
   }));
   const panelOpen = tight ? panel.tight : panel.roomy;
   // Closed, the companion leaves a strip with its tabs. Only the strip's cross takes that away too,
@@ -1040,8 +1039,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
   function libraryChanged() {
     void refreshPaperTitles();
     client.paper(paperId).then(
-      // The reader may be in the middle of writing their summary.
-      (found) => setPaper((current) => (current ? { ...found, summary: current.summary } : found)),
+      (found) => setPaper(found),
       () => undefined,
     );
   }
@@ -1070,7 +1068,6 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
                 !cancelled &&
                 setPaper((current) => ({
                   ...found,
-                  summary: current?.summary ?? found.summary,
                   reading_status: current?.reading_status ?? found.reading_status,
                 })),
               () => undefined,
@@ -1498,29 +1495,6 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
     returnTo(cameFrom);
   }
 
-  const saveSummary = useCallback(
-    (summary: string, over: string[], retrying = false) => {
-      return client.updatePaper(paperId, { summary, summary_over: over }).then(
-        () => {
-          // Only now: until then the panel has it from what is kept in the browser.
-          setPaper((current) => (current ? { ...current, summary } : current));
-          setError((current) => (current?.startsWith(SUMMARY_NOT_SAVED) ? null : current));
-          return "saved" as const;
-        },
-        async (caught: Error) => {
-          if (caught instanceof ApiError && caught.status === 409) {
-            const now = await client.paper(paperId).catch(() => null);
-            if (now) return { theirs: now.summary };
-          }
-          // Said once, not at every try.
-          if (!retrying) setError(`${SUMMARY_NOT_SAVED} ${caught.message}`);
-          return "failed" as const;
-        },
-      );
-    },
-    [paperId],
-  );
-
   if (error && !paper) {
     return (
       <div className="readerError">
@@ -1757,7 +1731,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
             },
             {
               label: "Export notes as Markdown",
-              hint: "Highlights, margin notes and your summary",
+              hint: "Highlights and margin notes",
               icon: <Download />,
               onSelect: () => {
                 window.location.href = exportUrl(paper.id);
@@ -1995,7 +1969,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
             </div>
           )}
         </div>
-        <FoldsProvider key={paperId} start={start.summary ? { "my-summary": true } : returned?.folds} onChange={keepFolds}>
+        <FoldsProvider key={paperId} start={returned?.folds} onChange={keepFolds}>
         {!panelShown && !panelHidden && (
           <PanelRail
             tab={tab}
@@ -2085,7 +2059,6 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
             }, reportError)
           }
           onJump={(page, quote, pageEnd) => jumpTo(page, true, quote, pageEnd)}
-          onSummary={saveSummary}
           onWhySaved={async (saved_note) => {
             await client.updatePaper(paperId, { saved_note });
             setPaper((current) => (current ? { ...current, saved_note } : current));

@@ -98,7 +98,6 @@ import { AskButton, ListChat, WithListChat } from "./list-chat";
 import { PastChanges } from "./past-changes";
 import { RecentList } from "./recent-list";
 import { LIBRARY_TOUR, Tour } from "./tour";
-import { WhySavedForm } from "./why-saved";
 import { DeleteFolderDialog, PlaceTabs, QuestionBar, SearchField, WorkspaceSwitcher } from "./workspaces";
 import { LINK_DRAG, WebLinkDialog, WebsiteCard, WebsiteRow, type LinkActions, type WebLinkDraft } from "./web-links";
 
@@ -231,8 +230,6 @@ export function Library() {
   const [duplicates, setDuplicates] = useState<Array<{ paper: PaperSummary; addAnyway: () => Promise<unknown> }>>([]);
   // A paper that was just put in another folder too, or was there already.
   const [copied, setCopied] = useState<{ paper: PaperSummary; there: boolean } | null>(null);
-  // Papers just added, to ask why while the reader still knows.
-  const [justAdded, setJustAdded] = useState<PaperSummary[]>([]);
   // An earlier literature search, opened to change and run again.
   const [reviewDraft, setReviewDraft] = useState<ReviewRequest | null>(null);
   // An earlier draft, opened to change and check again.
@@ -282,7 +279,6 @@ export function Library() {
       setQuery("");
       setReach(null);
       setDrawer(null);
-      setJustAdded([]);
       const address = viewToQuery(next);
       router.push(address ? `/?${address}` : "/", { scroll: false });
     },
@@ -687,7 +683,6 @@ export function Library() {
       setError("Only PDF files can be added.");
       return;
     }
-    setJustAdded([]);
     await run(`Adding ${pdfs.length === 1 ? pdfs[0].name : `${pdfs.length} PDFs`}…`, async () => {
       const known: typeof duplicates = [];
       const failed: string[] = [];
@@ -697,7 +692,6 @@ export function Library() {
           fetchPdfAhead(added.id);
           if (added.details_pending) awaitDetails(added.id);
           if (added.already_in_library) known.push({ paper: added, addAnyway: () => client.upload(file, targetFolder, { allow_duplicate: true }) });
-          else setJustAdded((all) => [...all, added]);
         } catch (caught) {
           // One file that can't be read must not keep the others out.
           failed.push(`${file.name}: ${(caught as Error).message}`);
@@ -1299,7 +1293,6 @@ export function Library() {
                       ? [{ paper: added, addAnyway: () => client.importLink(wanted, targetFolder, { allow_duplicate: true }) }]
                       : [],
                   );
-                  setJustAdded(added.already_in_library ? [] : [added]);
                   setLink("");
                   setAdding(null);
                 });
@@ -1355,29 +1348,6 @@ export function Library() {
                 go({ kind: "folder", id: folderId });
               }}
             />
-          )}
-
-          {justAdded.length > 0 && !busy && !adding && (
-            <section className="duplicateNote" aria-label="Why you saved it">
-              <span role="status">
-                Added{" "}
-                <strong>
-                  {justAdded.length === 1 ? (
-                    <MathText text={papers.find((p) => p.id === justAdded[0].id)?.title ?? justAdded[0].title} />
-                  ) : (
-                    paperCount(justAdded.length)
-                  )}
-                </strong>
-                . Why did you save {justAdded.length === 1 ? "it" : "them"}?
-              </span>
-              <WhySavedForm
-                key={justAdded[0].id}
-                label={`Why you saved ${justAdded.length === 1 ? "it" : "them"}`}
-                cancelLabel="Skip"
-                onSave={(note) => saveWhy(justAdded.map((p) => p.id), note)}
-                onClose={() => setJustAdded([])}
-              />
-            </section>
           )}
 
           {copied && (

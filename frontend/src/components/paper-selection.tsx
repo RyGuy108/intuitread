@@ -355,7 +355,7 @@ export function SelectionBar({
             }
             items={[
               { label: "Reference list", hint: "In any style, or as BibTeX, RIS or CSV", icon: <QuoteIcon />, onSelect: onCite },
-              { label: "Notes as Markdown", hint: count === 1 ? "Highlights, margin notes and your summary" : "A .zip with a file for each paper", icon: <Download />, onSelect: onExportNotes },
+              { label: "Notes as Markdown", hint: count === 1 ? "Highlights and margin notes" : "A .zip with a file for each paper", icon: <Download />, onSelect: onExportNotes },
             ]}
           />
           {onShare && (

@@ -333,18 +333,6 @@ def create_server(api: IntuitReadApi) -> MCPServer:
         )
         return {"id": made["id"], "page": page_number, "reader_url": api.reader_url(paper_id)}
 
-    @mcp.tool(title="Update a paper's summary", annotations=WRITE)
-    async def update_summary(
-        paper_id: str, summary: str, mode: Literal["append", "replace"] = "append"
-    ) -> dict[str, Any]:
-        """Write to the paper's Summary panel in Markdown. append (the default) adds below what
-        the user already wrote; replace overwrites it, so only use it when the user asks."""
-        if mode == "append":
-            current = (await call(api.get(f"/papers/{paper_id}")))["summary"].rstrip()
-            summary = f"{current}\n\n{summary.strip()}" if current else summary.strip()
-        paper = await call(api.patch(f"/papers/{paper_id}", {"summary": summary}))
-        return {"summary": paper["summary"], "reader_url": api.reader_url(paper_id)}
-
     @mcp.tool(title="Read a paper's memory", annotations=READ)
     async def get_paper_memory(paper_id: str) -> dict[str, Any]:
         """Read the paper's memory file: IntuitRead's own reading notes, the user's notes for

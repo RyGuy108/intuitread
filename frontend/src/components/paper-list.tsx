@@ -10,8 +10,7 @@ import { authorLine } from "@/lib/format";
 import { canOpenWindows } from "@/lib/windows";
 
 import { FolderChoices } from "./folder-choices";
-import { ChevronDown, DocIcon, FolderIcon, More, Pencil } from "./icons";
-import { Markdown } from "./markdown";
+import { DocIcon, FolderIcon, More } from "./icons";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
 import { paperCount } from "./paper-selection";
@@ -288,12 +287,11 @@ export const PaperRow = memo(function PaperRow({ paper, selected, folderName, op
   );
 });
 
-/** A paper among what was used last: with the start of the reader's own summary, when there is one. */
+/** A paper among what was used last. */
 export const RecentPaperRow = memo(function RecentPaperRow({ paper, used, folderName, options, canShare, actions }: Omit<PaperProps, "selected"> & { used: string }) {
   const [mode, setMode] = useState<Mode>(null);
-  const [summary, setSummary] = useState(false);
   return (
-    <tr draggable={mode === null && !summary} onDragStart={(event) => actions.current?.drag(event, paper.id)}>
+    <tr draggable={mode === null} onDragStart={(event) => actions.current?.drag(event, paper.id)}>
       <td className="titleCell">
         <div className="recentName">
           <DocIcon />
@@ -304,17 +302,6 @@ export const RecentPaperRow = memo(function RecentPaperRow({ paper, used, folder
               <Link className="paperTitle" href={`/papers/${paper.id}`} onMouseEnter={() => readyPaper(paper.id, paper.last_page ?? 1)} onFocus={() => readyPaper(paper.id, paper.last_page ?? 1)}>
                 <MathText text={paper.title} />
               </Link>
-            )}
-            {paper.summary_start && (
-              <button type="button" className="textButton mySummary" aria-expanded={summary} onClick={() => setSummary(!summary)}>
-                <Pencil /> My summary <ChevronDown />
-              </button>
-            )}
-            {summary && (
-              <div className="summaryStart">
-                <Markdown text={paper.summary_start} />
-                <Link href={`/papers/${paper.id}?summary=1`}>Open my summary</Link>
-              </div>
             )}
           </div>
         </div>

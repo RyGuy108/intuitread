@@ -723,27 +723,6 @@ textarea {
   color: var(--heading);
   font-weight: 550;
 }
-.mySummary {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 2px;
-  font-size: 12px;
-}
-.mySummary svg {
-  width: 12px;
-  height: 12px;
-}
-.mySummary[aria-expanded="true"] svg:last-child {
-  transform: rotate(180deg);
-}
-.summaryStart {
-  max-width: 64ch;
-  margin-top: 6px;
-  padding-left: 12px;
-  border-left: 2px solid var(--line-strong);
-  font-size: 13px;
-}
 .paperTable .typeCol,
 .paperTable .usedCol {
   width: 1%;
