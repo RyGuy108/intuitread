@@ -442,3 +442,31 @@ def test_finds_the_same_matter_in_other_notebooks(client: TestClient, paper_id: 
     assert find("volcanoes") == [] and find("the of and") == []
     assert client.post(f"{API}/notebooks/gone/find", json={"text": "x"}).status_code == 404
     assert client.post(f"{API}/notebooks/{here['id']}/find", json={"text": " "}).status_code == 422
+
+
+def test_search_notebooks_for_words(client: TestClient) -> None:
+    research = client.post(f"{API}/folders", json={"name": "Attention"}).json()["id"]
+    heading = {"type": "heading", "content": [{"type": "text", "text": "Sparse attention"}]}
+    here = _new(client, title="Here", folder_id=research)
+    _save(client, here, {"type": "doc", "content": [_line("Attention is costly.")]})
+    near = _new(client, title="Near", folder_id=research)
+    lines = [heading, _line("Mosses grow."), _line("With attention, tokens are weighed.")]
+    _save(client, near, {"type": "doc", "content": lines})
+    far = _new(client, title="Far")
+    _save(client, far, {"type": "doc", "content": [_line("Attention again.")]})
+
+    def search(q: str, **params: Any) -> list[dict[str, Any]]:
+        answer = client.get(f"{API}/notebooks/{here['id']}/search", params={"q": q, **params})
+        assert answer.status_code == 200, answer.text
+        return list(answer.json())
+
+    found = search("attention")
+    # This one first, then those of the same research, each place with the word marked.
+    assert [each["notebook_title"] for each in found] == ["Here", "Near"]
+    assert [match["at"] for match in found[1]["matches"]] == [0, 2] and found[1]["total"] == 2
+    marked = [part["text"] for part in found[1]["matches"][1]["parts"] if part["hit"]]
+    assert marked == ["attention"]
+    assert len(search("attention", everywhere=True)) == 3
+    # Every word has to be there, and half a word is enough while typing goes on.
+    assert search("attention mosses") == [] and search("  ") == []
+    assert client.get(f"{API}/notebooks/gone/search", params={"q": "x"}).status_code == 404

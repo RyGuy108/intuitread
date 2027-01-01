@@ -565,14 +565,16 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
     const timer = setTimeout(() => setSent(null), 8000);
     return () => clearTimeout(timer);
   }, [sent]);
-  /** Opens the notebook of this paper, or asks for one. One that has its own window comes forward instead. */
+  /** For what is dragged to the button: opens the notebook of this paper, or asks for one. One that has its own window comes forward instead. */
   const openNotebook = async (stays = false) => {
     if (!notebooks.now()) await notebooks.refresh().catch(() => undefined);
     const id = (notebook ?? notebookNow(paperId, paper?.folder_id))?.id ?? null;
     if (id && hasWindow(notebookWindow(id))) openNotebookWindow(id);
     else onNotebook(id, stays);
   };
-  const toggleNotebook = () => (bookBeside ? onCloseNotebook() : void openNotebook());
+  const [pickingNotebook, setPickingNotebook] = useState(false);
+  /** The reader says which notebook to open. None opens by itself. */
+  const toggleNotebook = () => (bookBeside ? onCloseNotebook() : setPickingNotebook((open) => !open));
   // The one that is open is where this paper and its folder come back to.
   const openId = allNotebooks?.some((each) => each.id === bookBeside) ? bookBeside : null;
   const inFolder = paper?.folder_id;
@@ -1685,18 +1687,23 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
             className={`barButton ${bookBeside ? "on" : ""}`}
             data-tour="notebook"
             aria-pressed={!!bookBeside}
+            aria-haspopup={bookBeside ? undefined : "dialog"}
+            aria-expanded={bookBeside ? undefined : pickingNotebook}
             onClick={toggleNotebook}
             // Text or a note can be dragged here while the notebook is closed.
             onDragEnter={() => bookBeside || void openNotebook(true)}
-            title={withKey(bookBeside ? "Close the notebook" : notebook ? `Open “${notebook.title || "Untitled notebook"}” beside the paper` : "Write beside the paper", "notebook")}
+            title={withKey(bookBeside ? "Close the notebook" : "Open a notebook beside the paper", "notebook")}
           >
             <NotebookIcon />
             <span>Notebook</span>
           </button>
           <NotebookPicker
             folderId={folderId}
-            current={notebook?.id}
-            label="Choose another notebook"
+            current={openId ?? undefined}
+            last={openId ? undefined : notebook?.id}
+            open={pickingNotebook}
+            onOpen={setPickingNotebook}
+            label={openId ? "Choose another notebook" : "Choose a notebook"}
             className="iconButton small"
             align="end"
             onChoose={(id) => {

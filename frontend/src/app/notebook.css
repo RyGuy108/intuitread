@@ -594,6 +594,17 @@
   height: 28px;
   padding: 0 8px;
 }
+.nbTool.plain {
+  justify-content: center;
+  width: 32px;
+  padding: 0;
+}
+.nbParts .iconTab {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  padding: 0;
+}
 /* Tabs, the same as the reading companion's */
 .nbParts,
 .nbTabs {
@@ -2079,6 +2090,116 @@ button.nbRefTitle:hover {
 }
 .nbFindList .findHead {
   margin: 14px 0 6px;
+}
+.nbFindAll > .findForm {
+  padding: 8px 14px 6px;
+}
+.findKinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 14px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.findKinds button {
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.findKinds button:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+.findKinds button[aria-pressed="true"] {
+  background: var(--accent-tint);
+  color: var(--accent-text);
+}
+.findKinds button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.findKinds span {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.findHeadRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.nbFindList > section + section {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.nbFindList section > .findHead,
+.findHeadRow > .findHead {
+  color: var(--fg);
+  font-size: 13.5px;
+}
+.findGroup {
+  margin-bottom: 12px;
+}
+.findGroup h4 {
+  margin: 8px 0 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.findGroup h4 small {
+  display: block;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+/* What can be done with a place, over its end while it is pointed at */
+.nbFindList .findWords {
+  margin: 0 -8px;
+}
+.nbFindList .findWords li {
+  position: relative;
+}
+.nbFindList .findWords li > button > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.findUse {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  opacity: 0;
+}
+.findWords li:hover > .findUse,
+.findUse:focus-within {
+  opacity: 1;
+}
+@media (hover: none) {
+  .findUse {
+    position: static;
+    width: fit-content;
+    margin: 0 8px 6px;
+    opacity: 1;
+  }
+}
+.findOn {
+  display: block;
+  margin-top: 2px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.findAll {
+  margin: 2px 0 0;
+  font-size: 12.5px;
 }
 .nbFindList mark {
   border-radius: 2px;

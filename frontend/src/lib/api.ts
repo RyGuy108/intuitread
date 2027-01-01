@@ -1356,11 +1356,31 @@ export interface Passage {
   meaning: "definition" | "abbreviation" | null;
   /** The highlighted sentence, when it was the note on it that matched. */
   quote: string | null;
+  /** The highlight or margin note it is from. */
+  note_id: string | null;
   cut_start: boolean;
   cut_end: boolean;
 }
 
-interface PaperPassages {
+/** A part of a notebook that has the words that were looked for. */
+export interface NotebookMatch {
+  at: number;
+  parts: Passage["parts"];
+  cut_start: boolean;
+  cut_end: boolean;
+  text: string;
+  /** The editor's nodes, with their citations. */
+  content: Array<Record<string, unknown>>;
+}
+
+export interface NotebookMatches {
+  notebook_id: string;
+  notebook_title: string;
+  matches: NotebookMatch[];
+  total: number;
+}
+
+export interface PaperPassages {
   paper_id: string;
   passages: Passage[];
   /** How many there are, of which the first few are sent. */
@@ -1380,6 +1400,8 @@ export interface SearchScope {
   status?: ReadingStatus;
   /** Every passage of this one paper. */
   paper_id?: string;
+  /** Only the reader's notes and highlights, or only what the papers say. Left out, both. */
+  own?: boolean;
 }
 
 interface AnswerEvent<T> {
@@ -1617,6 +1639,9 @@ export const client = {
   notebookUses: (paperId: string) => request<NotebookUse[]>(`/papers/${paperId}/notebook-uses`),
   /** What the other notebooks say with the same words. Uses no AI. */
   findInNotebooks: (id: string, text: string, everywhere: boolean) => request<NotebookPassage[]>(`/notebooks/${id}/find`, json("POST", { text, everywhere })),
+  /** Each place in this notebook and the others with every word, this one's first. Uses no AI. */
+  searchNotebooks: (id: string, q: string, everywhere: boolean, signal?: AbortSignal) =>
+    request<NotebookMatches[]>(`/notebooks/${id}/search?q=${encodeURIComponent(q)}&everywhere=${everywhere}`, { signal }),
   createNotebook: (title: string, folder_id: string | null) =>
     request<Notebook>("/notebooks", json("POST", { title, folder_id })),
   updateNotebook: (id: string, patch: { title?: string; folder_id?: string | null; pin_question?: boolean }) =>
@@ -1662,7 +1687,7 @@ export const client = {
   /** Passages inside the papers, and in the reader's notes on them. Uses no AI. */
   searchInside: (q: string, scope: SearchScope, signal?: AbortSignal) => {
     const query = new URLSearchParams({ q });
-    for (const [key, value] of Object.entries(scope)) if (value) query.set(key, String(value));
+    for (const [key, value] of Object.entries(scope)) if (value || value === false) query.set(key, String(value));
     return request<LibrarySearch>(`/search?${query}`, { signal });
   },
   paper: (id: string) => request<Paper>(`/papers/${id}`),

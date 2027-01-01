@@ -9,12 +9,12 @@ import { find, findNext, findState, replaceAll, replaceOne, stopFinding } from "
 import { ChevronDown, ChevronUp, Close } from "./icons";
 
 /** Find and replace, under the toolbar while it is open. */
-export function FindBar({ editor, onElsewhere, onClose }: { editor: Editor; onElsewhere: (words: string) => void; onClose: () => void }) {
+export function FindBar({ editor, words: asked = "", onElsewhere, onClose }: { editor: Editor; /** What to look for, if not the selected words. */ words?: string; onElsewhere: (words: string) => void; onClose: () => void }) {
   // It starts with the selected words, from where the writer is.
   const [start] = useState(() => {
     const { selection, doc } = editor.state;
     const words = doc.textBetween(selection.from, selection.to, "\n", "\ufffc");
-    return { words: /[\n\ufffc]/.test(words) || words.length > 100 ? "" : words, from: selection.from };
+    return { words: asked || (/[\n\ufffc]/.test(words) || words.length > 100 ? "" : words), from: selection.from };
   });
   const [query, setQuery] = useState(start.words);
   const [words, setWords] = useState("");

@@ -9,11 +9,11 @@ import { passageHref } from "@/lib/passage-link";
 import { Byline, RecordTitle } from "./paper-record";
 
 /** Long enough that a word typed at speed is one search, short enough not to be noticed. */
-const PAUSE = 120;
-const MIN_LETTERS = 2;
+export const PAUSE = 120;
+export const MIN_LETTERS = 2;
 const KEPT = 30;
 /** The longest text the server searches for. A pasted paragraph is searched by its start. */
-const LONGEST = 200;
+export const LONGEST = 200;
 
 /** Past results, so that coming back from a paper shows them at once, scrolled where they were. */
 const remembered = new Map<string, LibrarySearch>();
@@ -74,6 +74,17 @@ const KIND: Record<Passage["kind"], string | null> = {
   note: "Your margin note",
   summary: "Your summary",
 };
+
+/** The words that were found, in the sentence they are in. */
+export function FoundWords({ passage }: { passage: Pick<Passage, "parts" | "cut_start" | "cut_end"> }) {
+  return (
+    <>
+      {passage.cut_start && "… "}
+      {passage.parts.map((part, index) => (part.hit ? <mark key={index}>{part.text}</mark> : part.text))}
+      {passage.cut_end && " …"}
+    </>
+  );
+}
 
 const MEANING = { definition: "Defines the term", abbreviation: "Gives the abbreviation" };
 
@@ -202,9 +213,7 @@ function PassageLink({ passage, href }: { passage: Passage; href: string }) {
       <span className="passageText">
         {label && <span className="passageLabel">{label}</span>}
         <span className={passage.kind === "note" || passage.kind === "summary" || passage.quote ? "passageOwn" : "passageQuote"}>
-          {passage.cut_start && "… "}
-          {passage.parts.map((part, index) => (part.hit ? <mark key={index}>{part.text}</mark> : part.text))}
-          {passage.cut_end && " …"}
+          <FoundWords passage={passage} />
         </span>
       </span>
     </Link>

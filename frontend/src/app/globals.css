@@ -3853,19 +3853,24 @@ a.button {
 .splitButton {
   display: inline-flex;
   align-items: center;
-}
-.splitButton .barButton {
-  padding-right: 5px;
+  gap: 4px;
 }
 .splitButton .barButton.on {
   background: var(--book-tint);
   color: var(--book);
 }
 .splitButton .nbPicker > .iconButton {
-  width: 20px;
+  width: 24px;
+  height: 30px;
 }
 :where(.upTo1180) .barButton span {
   display: none;
+}
+/* Only its icon is left, in the middle of it */
+.upTo1180 .barButton:not(.creditMeter) {
+  justify-content: center;
+  width: 32px;
+  padding: 0;
 }
 .pages.hiddenPages {
   display: none;
@@ -4044,7 +4049,7 @@ a.button {
   transform: rotate(180deg);
 }
 .foldBody {
-  padding: 0 12px 12px;
+  padding: 12px;
 }
 .foldBody > :first-child {
   margin-top: 0;
