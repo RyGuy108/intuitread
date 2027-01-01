@@ -657,6 +657,14 @@ export interface NotebookAIUse {
   last_question: string | null;
 }
 
+/** A picture of the reader's own, kept to use in notebooks. */
+export interface OwnFigure {
+  id: string;
+  caption: string;
+  folder_id: string | null;
+  created_at: string;
+}
+
 /** A work cited in a notebook that is not in the library. */
 export interface OutsideSource {
   id: string;
@@ -1739,6 +1747,11 @@ export const client = {
     body.set("file", file);
     return request<{ id: string }>("/notebook-images", { method: "POST", body });
   },
+  /** The reader's own figures, the last one first. */
+  ownFigures: () => request<OwnFigure[]>("/own-figures"),
+  /** Puts a picture among them, or changes what is said of it there. */
+  keepFigure: (id: string, said: { caption?: string; folder_id?: string | null }) => request<OwnFigure>(`/own-figures/${id}`, json("PUT", said)),
+  deleteFigure: (id: string) => request<void>(`/own-figures/${id}`, { method: "DELETE" }),
   notebookImage: async (id: string) => (await send(`/notebook-images/${id}`)).blob(),
   /** `checking`: some are being looked up now, so ask again in a moment. */
   retractions: () => request<{ works: Retraction[]; checking: boolean }>("/retractions"),

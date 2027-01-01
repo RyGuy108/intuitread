@@ -11,8 +11,8 @@ export interface NotebookPlace {
   /** The block at the top, counted from 0, and how far into it the view starts; -1 is the title. */
   scroll?: { block: number; offset: number };
   /** What was open: the part of the panel beside a paper, and what stands beside the writing. */
-  part?: "write" | "notes" | "find" | "references" | "trail" | "ask";
-  side?: "notes" | "find" | "references" | "trail" | "ask";
+  part?: "write" | "notes" | "find" | "references" | "figures" | "trail" | "ask";
+  side?: "notes" | "find" | "references" | "figures" | "trail" | "ask";
   tab?: "all" | "pinned" | "relevant";
   search?: string;
   /** The notes listed are those of its own folder alone. */

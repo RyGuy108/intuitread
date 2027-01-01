@@ -660,6 +660,19 @@ class NotebookImageOut(ORM):
     id: str
 
 
+class OwnFigureOut(NotebookImageOut):
+    caption: str
+    folder_id: str | None
+    created_at: datetime
+
+
+class OwnFigureUpdate(BaseModel):
+    """What is left out stays as it is."""
+
+    caption: str | None = Field(default=None, max_length=2000)
+    folder_id: str | None = None
+
+
 class NotebookUseOut(ORM):
     """A place in a notebook where something from a paper is used."""
 

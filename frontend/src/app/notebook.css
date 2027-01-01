@@ -571,8 +571,20 @@
   justify-content: space-between;
   border-bottom: 1px solid var(--line);
 }
+/* In a narrow pane the tabs scroll, rather than run out of it. */
 .nbPartsRow > .nbParts {
+  flex: 0 1 auto;
+  gap: 0;
+  min-width: 0;
+  overflow-x: auto;
   border-bottom: 0;
+  scrollbar-width: none;
+}
+.nbPartsRow > .nbParts button {
+  flex: none;
+}
+.nbPartsRow > .nbParts button[aria-selected="true"]::after {
+  bottom: 0;
 }
 .nbTools {
   display: flex;
@@ -2388,6 +2400,101 @@ button.nbRefTitle:hover {
   width: 11px;
 }
 .nbRefActions > .menuRoot {
+  margin-left: auto;
+}
+/* The Figures tab: the writer's own, and each paper's */
+.nbFiguresPanel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.nbFiguresPanel.over {
+  box-shadow: inset 0 0 0 2px var(--book);
+}
+.nbPaperFigures {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.nbFigureList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 14px 12px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.nbFigureCard {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.nbFigureCard[draggable="true"] {
+  cursor: grab;
+}
+.nbFigureCard[draggable="true"]:active {
+  cursor: grabbing;
+}
+/* On white, as in the paper: most figures are drawn for it. */
+.nbFigureThumb {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 110px;
+  padding: 6px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-sidebar);
+}
+.nbFigureThumb:has(img) {
+  background: var(--page);
+}
+button.nbFigureThumb {
+  cursor: pointer;
+}
+.nbFigureThumb img {
+  max-width: 100%;
+  max-height: 96px;
+  object-fit: contain;
+}
+.nbFigureThumb .hint {
+  margin: 0;
+  text-align: center;
+}
+.nbFigureCard > p {
+  display: -webkit-box;
+  margin: 6px 0 0;
+  overflow: hidden;
+  color: var(--fg-muted);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.nbFigureCard > p strong {
+  color: var(--fg);
+}
+.nbFigureCard > .textButton {
+  font-size: 12px;
+  align-self: flex-start;
+  margin-top: 6px;
+}
+.nbFigureCard > textarea {
+  width: 100%;
+  margin-top: 6px;
+  padding: 5px 7px;
+  font-size: 12px;
+  resize: vertical;
+}
+.nbFigureActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  margin-top: auto;
+}
+.nbFigureActions > :last-child:not(.textButton) {
   margin-left: auto;
 }
 .nbObjects {

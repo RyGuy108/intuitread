@@ -60,6 +60,18 @@ export function drawFigure({ paperId, page, cut }: Pick<FigureAttrs, "paperId" |
   return picture;
 }
 
+/** A figure or table cut out of its paper, to show and to put in a notebook. In turn, as above. */
+export function cutFigure(paperId: string, object: PaperObject, work: Work | null): Promise<{ figure: FigureAttrs; src: string } | null> {
+  const cut = last.then(async () => {
+    const doc = await docOf(paperId);
+    const figure = await figureOf(paperId, object, work, doc);
+    const picture = figure && (await cropObject(doc, object));
+    return picture ? { figure, src: picture.src } : null;
+  });
+  last = cut.catch(() => undefined);
+  return cut;
+}
+
 /** The figures, tables and numbered equations of a paper. */
 export function paperObjects(paperId: string): Promise<PaperObject[]> {
   let found = objects.get(paperId);

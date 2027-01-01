@@ -5,13 +5,15 @@
 import type { JSONContent } from "@tiptap/core";
 
 import type { ReaderNote } from "./api";
-import type { CitationAttrs, FigureAttrs, PassageAttrs, Work } from "./notebook-schema";
+import type { CitationAttrs, FigureAttrs, ImageAttrs, PassageAttrs, Work } from "./notebook-schema";
 import { resolveWikiTarget, wikiPage } from "./wikilinks";
 
 export type Clip =
   | ({ type: "passage"; /** What the reader wrote about it, as Markdown. */ note?: string } & PassageAttrs)
   | { type: "margin"; paperId: string; page: number; text: string; noteId: string; work: Work | null }
   | ({ type: "figure" } & FigureAttrs)
+  /** A picture of the writer's own. */
+  | ({ type: "image" } & ImageAttrs)
   | ({ type: "citation" } & Partial<CitationAttrs>)
   /** Part of another notebook, as the editor has it, with its citations. */
   | { type: "writing"; text: string; content: JSONContent[] };
@@ -25,7 +27,7 @@ export function readClip(data: DataTransfer | null): Clip | null {
   try {
     const clip = JSON.parse(raw) as Clip;
     if (clip.type === "writing") return Array.isArray(clip.content) ? clip : null;
-    return ["passage", "margin", "figure", "citation"].includes(clip.type) ? clip : null;
+    return ["passage", "margin", "figure", "image", "citation"].includes(clip.type) ? clip : null;
   } catch {
     return null;
   }
@@ -134,7 +136,8 @@ export function clipNodes(clip: Clip, papers: Papers = []): JSONContent[] {
       const { type, note, ...attrs } = clip;
       return [{ type, attrs }, ...noteToNodes(note ?? "", papers)];
     }
-    case "figure": {
+    case "figure":
+    case "image": {
       const { type, ...attrs } = clip;
       return [{ type, attrs }];
     }
