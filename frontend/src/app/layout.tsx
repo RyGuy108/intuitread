@@ -13,7 +13,7 @@ import { TrashedNote } from "@/components/trashed-note";
 import { WindowLinks } from "@/components/window-links";
 import { api } from "@/lib/api";
 import { earlyScript } from "@/lib/early";
-import { THEME_BOOT_SCRIPT } from "@/lib/theme";
+import { DEFAULT_THEME, THEME_BOOT_SCRIPT, THEME_COLORS } from "@/lib/theme";
 
 export const metadata: Metadata = {
   title: "IntuitRead",
@@ -21,13 +21,13 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#f7f7f6",
+  themeColor: THEME_COLORS[DEFAULT_THEME],
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    // The boot script sets data-theme before React hydrates, so the attribute differs from the server's.
-    <html lang="en" suppressHydrationWarning>
+    // The boot script sets data-theme before React hydrates, so the attribute can differ from the server's.
+    <html lang="en" data-theme={DEFAULT_THEME} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
         <script dangerouslySetInnerHTML={{ __html: earlyScript(api) }} />

@@ -1,6 +1,6 @@
 // App themes. The chosen theme lives in localStorage and is applied as `data-theme` on <html>;
-// light is the default and carries no attribute. An inline script in the root layout applies the
-// saved choice before the first paint, so a reload never flashes the wrong theme.
+// light carries no attribute. Dark is the default, which the page is sent with. An inline script in
+// the root layout applies the saved choice before the first paint, so a reload never flashes the wrong theme.
 
 export const THEMES = [
   { value: "light", label: "Light" },
@@ -14,11 +14,14 @@ export type AppliedTheme = Exclude<ThemeChoice, "system">;
 
 export const THEME_KEY = "intuitread.theme";
 
+/** Until the reader chooses one. */
+export const DEFAULT_THEME = "dark" satisfies AppliedTheme;
+
 /** Browser chrome color (address bar, iOS status bar) for each applied theme. */
-const THEME_COLORS: Record<AppliedTheme, string> = {
+export const THEME_COLORS: Record<AppliedTheme, string> = {
   light: "#f7f7f6",
   parchment: "#eebd89",
-  dark: "#161618",
+  dark: "#0a0a0b",
 };
 
 export function isThemeChoice(value: unknown): value is ThemeChoice {
@@ -35,14 +38,14 @@ export function resolveTheme(choice: ThemeChoice, prefersDark: boolean): Applied
  * window has no title bar of its own (see desktop.css). Kept free of imports and in sync with
  * `resolveTheme` and `applyTheme` by hand; it must never throw (private mode can block storage).
  */
-export const THEME_BOOT_SCRIPT = `(function(){var u=navigator.userAgent;if(u.indexOf("IntuitRead/")>=0)document.documentElement.setAttribute("data-app",/Mac/.test(u)?"mac":"other");try{var c=localStorage.getItem(${JSON.stringify(THEME_KEY)});var t=c==="system"?(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):c;if(t==="parchment"||t==="dark")document.documentElement.setAttribute("data-theme",t);var m=document.querySelector('meta[name="theme-color"]');var k=${JSON.stringify(THEME_COLORS)};if(m&&k[t])m.setAttribute("content",k[t]);}catch(e){}})();`;
+export const THEME_BOOT_SCRIPT = `(function(){var u=navigator.userAgent;if(u.indexOf("IntuitRead/")>=0)document.documentElement.setAttribute("data-app",/Mac/.test(u)?"mac":"other");try{var c=localStorage.getItem(${JSON.stringify(THEME_KEY)});var t=c==="system"?(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):c;var k=${JSON.stringify(THEME_COLORS)};if(!k[t])t=${JSON.stringify(DEFAULT_THEME)};if(t==="light")document.documentElement.removeAttribute("data-theme");else document.documentElement.setAttribute("data-theme",t);var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",k[t]);}catch(e){}})();`;
 
 export function readThemeChoice(): ThemeChoice {
   try {
     const saved = window.localStorage.getItem(THEME_KEY);
-    return isThemeChoice(saved) ? saved : "light";
+    return isThemeChoice(saved) ? saved : DEFAULT_THEME;
   } catch {
-    return "light";
+    return DEFAULT_THEME;
   }
 }
 
