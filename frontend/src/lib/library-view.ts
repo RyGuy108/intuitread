@@ -31,6 +31,12 @@ export const isPlace = (view: View): view is Place => view.kind === "unfiled" ||
 /** An outermost folder, null while none is known, or undefined for what is no part of one. */
 export type Workspace = string | null | undefined;
 
+/** The folder that something is in, for a place that says "Folder". A workspace is not one. */
+export function folderNamed(folders: Folder[], id: string | null): string {
+  const folder = folders.find((each) => each.id === id);
+  return folder?.parent_id ? folder.name : "—";
+}
+
 export function workspaceOf(folders: Folder[], view: View, teams: Team[] = []): Workspace {
   if (view.kind === "unfiled") return null;
   if (view.kind === "folder") return researchOf(folders, view.id) ?? undefined;
