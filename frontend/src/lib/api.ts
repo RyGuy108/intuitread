@@ -400,6 +400,8 @@ export interface Folder {
   parent_id: string | null;
   /** What its papers are read for. Null: go by the name. Empty: no topic. */
   topic: string | null;
+  /** The team that a workspace is for. Null for one's own. */
+  team_id: string | null;
   created_at: string;
 }
 
@@ -1572,6 +1574,8 @@ export const client = {
   createFolder: (name: string, parent_id: string | null) =>
     request<Folder>("/folders", json("POST", { name, parent_id })),
   renameFolder: (id: string, name: string) => request<Folder>(`/folders/${id}`, json("PATCH", { name })),
+  /** Into another folder or workspace, or, for null, to be a workspace of its own. */
+  moveFolder: (id: string, parent_id: string | null) => request<Folder>(`/folders/${id}`, json("PATCH", parent_id ? { parent_id } : { move_to_root: true })),
   /** Null goes back to the folder's name; "" is no topic. */
   setFolderTopic: (id: string, topic: string | null) => request<Folder>(`/folders/${id}`, json("PATCH", { topic })),
   paperTopic: (paperId: string) => request<{ topic: ResearchTopic | null }>(`/papers/${paperId}/topic`),

@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import { folderFamily, folderPath } from "./folder-path";
 
-const folder = (id: string, parent_id: string | null) => ({ id, name: id, parent_id, topic: null, created_at: "" });
+const folder = (id: string, parent_id: string | null) => ({ id, name: id, parent_id, topic: null, team_id: null, created_at: "" });
 const names = (path: Array<{ name: string }>) => path.map((f) => f.name);
 
 test("a paper's folder is shown with the folders around it", () => {

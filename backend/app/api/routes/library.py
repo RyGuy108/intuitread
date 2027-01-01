@@ -105,11 +105,20 @@ async def update_folder(folder_id: str, payload: FolderUpdate, session: SessionD
     folder = await session.get(Folder, folder_id)
     if folder is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
+    if folder.team_id and (payload.name is not None and payload.name != folder.name):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This workspace has the name of its team. Rename the team."
+        )
     if payload.name is not None:
         folder.name = payload.name
     if payload.move_to_root:
         folder.parent_id = None
     elif payload.parent_id is not None:
+        if folder.parent_id is None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "A workspace can’t go inside another one. Move its papers or folders instead.",
+            )
         if await _would_cycle(session, folder_id, payload.parent_id):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "a folder cannot go inside itself")
         folder.parent_id = payload.parent_id
@@ -124,6 +133,10 @@ async def delete_folder(folder_id: str, session: SessionDep) -> Response:
     folder = await session.get(Folder, folder_id)
     if folder is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
+    if folder.team_id:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This workspace is there while you are in its team."
+        )
     # What is in a folder is never deleted with it: it moves to the parent (or the root).
     folders = list((await session.scalars(select(Folder))).all())
     doomed = descendants(folders, folder_id) | {folder_id}

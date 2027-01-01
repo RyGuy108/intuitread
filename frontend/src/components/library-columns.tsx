@@ -30,14 +30,13 @@ interface ColumnsProps {
   onFolder: (id: string | null) => void;
   takesIn: (folderId: string) => Drops;
   folderName: (id: string | null) => string;
-  options: Array<{ folder: Folder; depth: number }>;
   canShare: boolean;
   actions: React.RefObject<RowActions | null>;
   linkActions: LinkActions;
 }
 
 /** Folders side by side, from the workspace to the open one, with what is in each. What is chosen is described at the end. */
-export function LibraryColumns({ folders, items, papers, notebooks, folderId, onFolder, takesIn, folderName, options, canShare, actions, linkActions }: ColumnsProps) {
+export function LibraryColumns({ folders, items, papers, notebooks, folderId, onFolder, takesIn, folderName, canShare, actions, linkActions }: ColumnsProps) {
   const router = useRouter();
   const root = useRef<HTMLDivElement>(null);
   const [chosen, setChosen] = useState<Chosen>(null);
@@ -156,7 +155,7 @@ export function LibraryColumns({ folders, items, papers, notebooks, folderId, on
       })}
       {shown &&
         (paper ? (
-          <PaperPreview key={paper.id} paper={paper} folderName={folderName(paper.folder_id)} options={options} canShare={canShare} actions={actions} />
+          <PaperPreview key={paper.id} paper={paper} folderName={folderName(paper.folder_id)} canShare={canShare} actions={actions} />
         ) : website ? (
           <WebsitePreview key={website.id} link={website} papers={papers} folderName={folderName(website.folder_id)} actions={linkActions} />
         ) : (

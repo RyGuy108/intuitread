@@ -12,6 +12,7 @@ import { Dialog } from "./dialog";
 import { Download, FolderIcon, More, PeopleIcon, Plus, Search } from "./icons";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
+import { useDrop, type Drops } from "./paper-list";
 import { TeamListsTables } from "./team-lists";
 import { TeamNotes } from "./team-notes";
 import { TeamReferences } from "./team-references";
@@ -20,74 +21,94 @@ import { WhySavedForm } from "./why-saved";
 
 const DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-/** The teams in the sidebar, each with its folders. */
-export function TeamList({
-  teams,
-  selected,
-  paperDrag,
-  onSelect,
-  onPopup,
-}: {
-  teams: Team[];
-  selected: string | null;
+/** What is done with papers of one's own that are dropped on a team folder: they are shared, if one may. */
+const sharedIn = (folder: TeamFolder, paperDrag: string, onPopup: (popup: TeamPopup) => void): Drops | undefined =>
+  folder.can_edit ? { [paperDrag]: (paperIds) => onPopup({ kind: "share", paperIds: paperIds.filter(Boolean), folderId: folder.id }) } : undefined;
+
+interface SharedProps {
+  team: Team;
   /** The kind of drag that carries papers. */
   paperDrag: string;
   onSelect: (folderId: string) => void;
   onPopup: (popup: TeamPopup) => void;
-}) {
-  const [over, setOver] = useState<string | null>(null);
+}
+
+/** The folders that a team shares, in the sidebar of its workspace. */
+export function TeamFolders({ team, selected, paperDrag, onSelect, onPopup }: SharedProps & { selected: string | null }) {
   return (
     <>
       <div className="sectionHead">
-        <h2>Teams</h2>
-        <button className="iconButton" onClick={() => onPopup({ kind: "new" })} aria-label="New team" title="New team">
+        <h2>Shared with the team</h2>
+        <button className="iconButton" onClick={() => onPopup({ kind: "folder", teamId: team.id })} aria-label="New shared folder" title="New shared folder">
           <Plus />
         </button>
       </div>
-      {!teams.length && <p className="sidebarHint">Share folders of papers, and the notes you choose, with people you work with.</p>}
-      {teams.map((team) => (
-        <ul key={team.id} className="navList teamList" aria-label={`Folders of ${team.name}`}>
-          <li className="folderRow">
-            <button onClick={() => onPopup({ kind: "team", teamId: team.id })} title="People and invitations">
-              <PeopleIcon />
-              <span className="navLabel">{team.name}</span>
-            </button>
-            <button
-              className="iconButton small rowAdd"
-              aria-label={`New folder in ${team.name}`}
-              title="New team folder"
-              onClick={() => onPopup({ kind: "folder", teamId: team.id })}
-            >
-              <Plus />
-            </button>
-          </li>
-          {team.folders.map((folder) => (
-            <li key={folder.id} className="folderRow teamFolderRow">
-              <button
-                className={`${selected === folder.id ? "active" : ""} ${over === folder.id ? "dropTarget" : ""}`}
-                aria-current={selected === folder.id ? "page" : undefined}
-                onClick={() => onSelect(folder.id)}
-                onDragOver={(event) => {
-                  if (!folder.can_edit || !event.dataTransfer.types.includes(paperDrag)) return;
-                  event.preventDefault();
-                  setOver(folder.id);
-                }}
-                onDragLeave={() => setOver(null)}
-                onDrop={(event) => {
-                  const paperIds = event.dataTransfer.getData(paperDrag).split("\n").filter(Boolean);
-                  setOver(null);
-                  if (paperIds.length) onPopup({ kind: "share", paperIds, folderId: folder.id });
-                }}
-              >
-                <FolderIcon />
-                <span className="navLabel">{folder.name}</span>
-                {folder.papers > 0 && <span className="count">{folder.papers}</span>}
-              </button>
-            </li>
-          ))}
-        </ul>
-      ))}
+      <ul className="navList" aria-label={`Folders of ${team.name}`}>
+        {team.folders.map((folder) => (
+          <TeamFolderRow key={folder.id} folder={folder} open={selected === folder.id} takes={sharedIn(folder, paperDrag, onPopup)} onSelect={() => onSelect(folder.id)} />
+        ))}
+        <li>
+          <button onClick={() => onPopup({ kind: "team", teamId: team.id })}>
+            <PeopleIcon />
+            <span className="navLabel">People and settings</span>
+            <span className="count">{team.members.length}</span>
+          </button>
+        </li>
+      </ul>
     </>
+  );
+}
+
+function TeamFolderRow({ folder, open, takes, onSelect }: { folder: TeamFolder; open: boolean; takes?: Drops; onSelect: () => void }) {
+  const drop = useDrop(takes);
+  return (
+    <li className="folderRow teamFolderRow">
+      <button className={`${open ? "active" : ""} ${drop.over ? "dropTarget" : ""}`} aria-current={open ? "page" : undefined} onClick={onSelect} {...drop.handlers}>
+        <FolderIcon />
+        <span className="navLabel">{folder.name}</span>
+        {folder.papers > 0 && <span className="count">{folder.papers}</span>}
+      </button>
+    </li>
+  );
+}
+
+/** What a team shares, at the top of its workspace, and that the rest of it is the reader's alone. */
+export function TeamShared({ team, paperDrag, onSelect, onPopup }: SharedProps) {
+  return (
+    <section className="teamShared" aria-labelledby="team-shared-heading">
+      <header>
+        <h2 id="team-shared-heading">Shared with the team</h2>
+        <button className="button small" onClick={() => onPopup({ kind: "folder", teamId: team.id })}>
+          <Plus /> New shared folder
+        </button>
+        <button className="button small" onClick={() => onPopup({ kind: "team", teamId: team.id })}>
+          <PeopleIcon /> {team.members.length === 1 ? "Invite people" : `${team.members.length} people`}
+        </button>
+      </header>
+      <p>
+        {team.folders.length
+          ? "Everyone in the team sees these folders. The papers, notebooks and searches below are yours alone until you share them."
+          : "Make a folder that everyone in the team sees, and share papers and the notes you choose in it. The rest of this workspace is yours alone."}
+      </p>
+      <ul className="folderTiles" aria-label="Shared folders">
+        {team.folders.map((folder) => (
+          <TeamFolderTile key={folder.id} folder={folder} takes={sharedIn(folder, paperDrag, onPopup)} onOpen={() => onSelect(folder.id)} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function TeamFolderTile({ folder, takes, onOpen }: { folder: TeamFolder; takes?: Drops; onOpen: () => void }) {
+  const drop = useDrop(takes);
+  return (
+    <li>
+      <button type="button" className={drop.over ? "dropTarget" : ""} onClick={onOpen} {...drop.handlers}>
+        <FolderIcon />
+        <span>{folder.name}</span>
+        <span className="count">{folder.papers}</span>
+      </button>
+    </li>
   );
 }
 
@@ -200,6 +221,11 @@ export function TeamFolderView({
         <button className="button" onClick={() => onPopup({ kind: "team", teamId: team.id })}>
           <PeopleIcon /> People
         </button>
+        {folder.can_edit && (
+          <button className="button primary" onClick={() => onPopup({ kind: "pick", folderId: folder.id })}>
+            <Plus /> Add papers
+          </button>
+        )}
       </header>
       {deleting && (
         <p className="duplicateNote" role="alertdialog" aria-label="Delete this folder?">
@@ -260,7 +286,7 @@ export function TeamFolderView({
           <h2>No papers yet</h2>
           <p>
             {folder.can_edit
-              ? "Select papers in your library and choose Share with team, or drag them onto this folder in the sidebar."
+              ? "Choose Add papers to share some of yours with the team. Your notes on them stay private until you share those too."
               : "Papers appear here when someone who can change this folder adds them."}
           </p>
         </div>

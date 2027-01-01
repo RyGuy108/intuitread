@@ -12,6 +12,7 @@ import { useOnReturn } from "@/lib/use-on-return";
 
 import { NOTEBOOK_DRAG, notebooksIn, useNotebookMenu } from "./folder-notebooks";
 import { ArrowRight, FolderIcon, NotebookIcon, Plus } from "./icons";
+import { PlaceIcon } from "./move-dialog";
 import { useDrop, type Drops } from "./paper-list";
 
 interface Group {
@@ -47,6 +48,7 @@ export function NotebooksHome({
   onError,
   onNew,
   onFolder,
+  onMove,
   takesIn,
 }: {
   folders: Folder[];
@@ -56,13 +58,14 @@ export function NotebooksHome({
   onError: (message: string | null) => void;
   onNew: (folderId: string | null) => void;
   onFolder: (id: string) => void;
+  onMove: (id: string, folderId: string | null) => void;
   takesIn: (folderId: string | null) => Drops;
 }) {
   const every = notebooks.use();
   const open = place.kind === "folder" ? place.id : null;
   const all = useMemo(() => every?.filter((each) => holds(folders, place)(each.folder_id)) ?? null, [every, folders, place]);
   const [grouped, setGrouped] = useState(true);
-  const { menu, name, dialogs } = useNotebookMenu(onError);
+  const { menu, name, dialogs } = useNotebookMenu(onError, onMove);
   useOnReturn(() => void notebooks.refresh().catch(() => undefined));
   /** The way back from a notebook that is opened here. */
   const back = `?${new URLSearchParams({ back: viewToQuery(place) })}`;
@@ -196,7 +199,7 @@ function NotebookGroup({ folder, count, takes, onFolder, onNew, children }: { fo
         <h2>
           {folder ? (
             <button type="button" title="Open this folder" onClick={() => onFolder(folder.id)}>
-              <FolderIcon /> {name}
+              {folder ? <PlaceIcon folder={folder} /> : <FolderIcon />} {name}
             </button>
           ) : (
             name

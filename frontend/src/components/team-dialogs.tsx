@@ -4,10 +4,15 @@ import { useState } from "react";
 
 import { client, type Team, type TeamAccess, type TeamFolder, type TeamMember } from "@/lib/api";
 import { useAccount } from "@/lib/account";
+import { folderPath } from "@/lib/folder-path";
+import { authorLine } from "@/lib/format";
+import { folders as folderStore, libraryPapers } from "@/lib/notebook-store";
 
 import { CreateAccountForm } from "./account-button";
 import { Dialog } from "./dialog";
+import { Search } from "./icons";
 import { ConfirmButton } from "./inline-controls";
+import { MathText } from "./math-text";
 import { paperCount } from "./paper-selection";
 import { FormFoot, useSubmit } from "./sign-in";
 import { TeamKeysSection } from "./team-keys";
@@ -19,16 +24,19 @@ export type TeamPopup =
   | { kind: "new" }
   | { kind: "team"; teamId: string }
   | { kind: "folder"; teamId: string; folderId?: string }
+  /** To choose papers of one's own for a team folder. */
+  | { kind: "pick"; folderId: string }
   /** Papers of one's own to put in a team folder. */
-  | { kind: "share"; paperIds: string[]; name?: string; folderId?: string }
+  | { kind: "share"; paperIds: string[]; name?: string; folderId?: string; teamId?: string }
   /** A literature review of one's own, to put in a team folder. */
-  | { kind: "shareReview"; id: string };
+  | { kind: "shareReview"; id: string; teamId?: string };
 
 export function TeamPopups({
   popup,
   teams,
   onPopup,
   onChanged,
+  onMade,
   onOpenFolder,
 }: {
   popup: TeamPopup;
@@ -36,6 +44,8 @@ export function TeamPopups({
   onPopup: (popup: TeamPopup | null) => void;
   /** Resolves once the list of teams is new again. */
   onChanged: () => Promise<void>;
+  /** A new team, to show the workspace for it. */
+  onMade: (team: Team) => void;
   /** `lists`: at its reviews. */
   onOpenFolder: (id: string, lists?: boolean) => void;
 }) {
@@ -56,7 +66,15 @@ export function TeamPopups({
   }
   const sharing = popup.kind === "share" || popup.kind === "shareReview";
   if (popup.kind === "new" || (sharing && !teams.length)) {
-    return <NewTeamDialog onClose={close} onMade={(team) => changed(sharing ? popup : { kind: "team", teamId: team.id })} />;
+    return (
+      <NewTeamDialog
+        onClose={close}
+        onMade={async (team) => {
+          await changed(sharing ? popup : { kind: "team", teamId: team.id });
+          if (!sharing) onMade(team);
+        }}
+      />
+    );
   }
   if (popup.kind === "share" || popup.kind === "shareReview") {
     return (
@@ -71,7 +89,11 @@ export function TeamPopups({
       />
     );
   }
-  const team = teams.find((t) => t.id === popup.teamId);
+  if (popup.kind === "pick") {
+    const folder = teams.flatMap((each) => each.folders).find(({ id }) => id === popup.folderId);
+    return folder ? <PickDialog folder={folder} onClose={close} onPicked={(paperIds) => onPopup({ kind: "share", paperIds, folderId: folder.id })} /> : null;
+  }
+  const team = teams.find((each) => each.id === popup.teamId);
   if (!team) return null;
   if (popup.kind === "team") return <TeamDialog team={team} onClose={close} onChanged={onChanged} onGone={() => changed(null)} />;
   return (
@@ -91,10 +113,10 @@ function NewTeamDialog({ onClose, onMade }: { onClose: () => void; onMade: (team
   const [name, setName] = useState("");
   const { saving, error, submit } = useSubmit(async () => onMade(await client.createTeam(name)));
   return (
-    <Dialog title="New team" className="folderDialog" onClose={onClose}>
+    <Dialog title="New team workspace" className="folderDialog" onClose={onClose}>
       <p className="folderAbout">
-        A team shares folders of papers. Everyone keeps a library of their own, and nobody sees your notes, highlights or chats until
-        you share one.
+        A team workspace has folders of papers that everyone in the team sees. Each person also has papers, notebooks and searches of their
+        own in it, and nobody sees your notes, highlights or chats until you share one.
       </p>
       <form className="detailsForm" onSubmit={submit}>
         <label className="wide">
@@ -106,7 +128,7 @@ function NewTeamDialog({ onClose, onMade }: { onClose: () => void; onMade: (team
             Cancel
           </button>
           <button className="button primary" disabled={saving || !name.trim()}>
-            Create team
+            Create team workspace
           </button>
         </FormFoot>
       </form>
@@ -212,8 +234,7 @@ function TeamDialog({
           {team.leaves_notes
             ? "If you leave, the team keeps a copy of the notes you shared, as you chose above."
             : "If you leave, the notes you shared are no longer shown to the team."}{" "}
-          The papers you added stay in its folders, and you keep your
-          own copies and notes.
+          The papers you added stay in its folders. You keep this workspace as one of your own, with your copies and notes.
           {owns && " Deleting the team removes its folders and what was shared there. Everyone keeps their own copies and notes."}
         </p>
         <div className="detailsActions">
@@ -447,6 +468,51 @@ function TeamFolderDialog({
   );
 }
 
+/** The papers of one's own library, from every workspace, to share some of them in a team folder. */
+function PickDialog({ folder, onClose, onPicked }: { folder: TeamFolder; onClose: () => void; onPicked: (paperIds: string[]) => void }) {
+  const papers = libraryPapers.use() ?? [];
+  const folders = folderStore.use() ?? [];
+  const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = papers.filter((paper) => words.every((word) => `${paper.title} ${paper.authors.join(" ")} ${paper.year ?? ""}`.toLowerCase().includes(word)));
+  return (
+    <Dialog title={`Share papers in ${folder.name}`} className="folderDialog pickDialog" onClose={onClose}>
+      <label className="searchField">
+        <Search />
+        <span className="visuallyHidden">Search your papers</span>
+        <input type="search" autoFocus placeholder="Search your papers" value={query} onChange={(event) => setQuery(event.target.value)} />
+      </label>
+      <ul className="pickPapers" aria-label="Your papers">
+        {shown.map((paper) => (
+          <li key={paper.id}>
+            <label>
+              <input
+                type="checkbox"
+                checked={picked.includes(paper.id)}
+                onChange={(event) => setPicked(event.target.checked ? [...picked, paper.id] : picked.filter((id) => id !== paper.id))}
+              />
+              <span>
+                <MathText text={paper.title} />
+                <small>{[authorLine(paper.authors, paper.year), folderPath(folders, paper.folder_id)[0]?.name ?? "Unfiled"].filter(Boolean).join(" · ")}</small>
+              </span>
+            </label>
+          </li>
+        ))}
+        {!shown.length && <li className="hint">{papers.length ? "None of your papers match." : "You have no papers yet. Add one to a workspace first."}</li>}
+      </ul>
+      <div className="detailsActions">
+        <button type="button" className="button" onClick={onClose}>
+          Cancel
+        </button>
+        <button type="button" className="button primary" disabled={!picked.length} onClick={() => onPicked(picked)}>
+          {picked.length ? `Share ${paperCount(picked.length)}…` : "Share"}
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
 const NEW_IN = "new:";
 
 /** Putting papers of one's own in a team folder. */
@@ -458,7 +524,7 @@ const ABOUT = {
 
 function ShareDialog({
   what,
-  teams,
+  teams: all,
   onClose,
   onShared,
 }: {
@@ -468,9 +534,12 @@ function ShareDialog({
   onShared: (folderId: string) => Promise<void>;
 }) {
   const { name: suggested = "", folderId = undefined } = what.kind === "share" ? what : {};
+  // The team whose workspace is open comes first.
+  const teams = [...all].sort((a, b) => Number(b.id === what.teamId) - Number(a.id === what.teamId));
   const open = teams.flatMap((team) => team.folders.filter((folder) => folder.can_edit));
+  const first = open.find((folder) => !what.teamId || folder.team_id === what.teamId);
   // A whole folder of one's own starts a team folder of the same name.
-  const [place, setPlace] = useState(folderId ?? (suggested || !open.length ? `${NEW_IN}${teams[0].id}` : open[0].id));
+  const [place, setPlace] = useState(folderId ?? (suggested || !first ? `${NEW_IN}${teams[0].id}` : first.id));
   const [name, setName] = useState(suggested);
   const [withPdf, setWithPdf] = useState(false);
   const [why, setWhy] = useState("");

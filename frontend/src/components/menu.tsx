@@ -12,9 +12,12 @@ export interface MenuItem {
   onSelect: () => void;
   danger?: boolean;
   disabled?: boolean;
-  /** Shows a check before the label (for pick-one menus). */
+  /** Shows a check at the end of the row (for pick-one menus). */
   checked?: boolean;
 }
+
+/** What a menu lists. A heading names the items after it. */
+export type MenuEntry = MenuItem | "divider" | { heading: string };
 
 /**
  * A button that opens a small list of actions. Closes on Escape, on a click outside, and after an
@@ -34,7 +37,7 @@ export function Menu({
   /** What the button shows; defaults to the label. */
   button?: ReactNode;
   buttonClassName?: string;
-  items: Array<MenuItem | "divider">;
+  items: MenuEntry[];
   align?: "start" | "end";
   title?: string;
   disabled?: boolean;
@@ -122,12 +125,18 @@ function moveFocus(event: React.KeyboardEvent, list: HTMLElement | null) {
   buttons[(next + buttons.length) % buttons.length]?.focus();
 }
 
-function Items({ items, onChosen }: { items: Array<MenuItem | "divider">; onChosen: () => void }) {
+function Items({ items, onChosen }: { items: MenuEntry[]; onChosen: () => void }) {
+  // Where some have an icon, the others leave room for one, so that all labels start at the same place.
+  const icons = items.some((item) => item !== "divider" && "icon" in item && item.icon);
   return (
     <>
       {items.map((item, index) =>
         item === "divider" ? (
           <div key={`d${index}`} className="menuSeparator" role="separator" />
+        ) : "heading" in item ? (
+          <div key={`h${index}`} className="menuHeading" role="presentation">
+            {item.heading}
+          </div>
         ) : (
           <button
             key={item.key ?? item.label}
@@ -141,16 +150,16 @@ function Items({ items, onChosen }: { items: Array<MenuItem | "divider">; onChos
               item.onSelect();
             }}
           >
+            {icons && <span className="menuIcon">{item.icon}</span>}
+            <span className="menuText">
+              <span title={item.label}>{item.label}</span>
+              {item.hint && <span className="menuHint">{item.hint}</span>}
+            </span>
             {item.checked !== undefined && (
               <span className="menuCheck" aria-hidden>
                 {item.checked ? "✓" : ""}
               </span>
             )}
-            {item.icon}
-            <span className="menuText">
-              <span>{item.label}</span>
-              {item.hint && <span className="menuHint">{item.hint}</span>}
-            </span>
           </button>
         ),
       )}
@@ -159,7 +168,7 @@ function Items({ items, onChosen }: { items: Array<MenuItem | "divider">; onChos
 }
 
 /** The same list for a right click: where the pointer is, or as near as the window lets it. */
-export function MenuAt({ at, label, items, onClose }: { at: { x: number; y: number }; label: string; items: Array<MenuItem | "divider">; onClose: () => void }) {
+export function MenuAt({ at, label, items, onClose }: { at: { x: number; y: number }; label: string; items: MenuEntry[]; onClose: () => void }) {
   const list = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   useEffect(() => {

@@ -16,9 +16,9 @@ const day = (iso: string, opened = true) => {
 };
 
 /** What was used last here, papers and notebooks together. */
-export function RecentList({ items, back, folderName, onError, ...row }: { items: RecentItem[]; back: string; folderName: (id: string | null) => string; onError: (message: string) => void } & Pick<PaperProps, "options" | "canShare" | "actions">) {
+export function RecentList({ items, back, folderName, onMove, onError, ...row }: { items: RecentItem[]; back: string; folderName: (id: string | null) => string; onMove: (id: string, folderId: string | null) => void; onError: (message: string) => void } & Pick<PaperProps, "canShare" | "actions">) {
   return (
-    <section className="recentItems" aria-labelledby="recent-heading">
+    <section className="recentItems" aria-labelledby="recent-heading" data-tour="list">
       <h2 id="recent-heading">Recently used</h2>
       <table className="paperTable">
         <thead>
@@ -43,7 +43,7 @@ export function RecentList({ items, back, folderName, onError, ...row }: { items
             item.kind === "paper" ? (
               <RecentPaperRow key={item.id} paper={item.paper} used={day(item.at, item.opened)} folderName={folderName(item.paper.folder_id)} {...row} />
             ) : (
-              <NotebookRow key={item.id} notebook={item.notebook} used={day(item.at)} folder={folderName(item.notebook.folder_id)} back={back} onError={onError} />
+              <NotebookRow key={item.id} notebook={item.notebook} used={day(item.at)} folder={folderName(item.notebook.folder_id)} back={back} onMove={onMove} onError={onError} />
             ),
           )}
         </tbody>
@@ -52,8 +52,8 @@ export function RecentList({ items, back, folderName, onError, ...row }: { items
   );
 }
 
-const NotebookRow = memo(function NotebookRow({ notebook, used, folder, back, onError }: { notebook: NotebookSummary; used: string; folder: string; back: string; onError: (message: string) => void }) {
-  const { menu, name, dialogs } = useNotebookMenu(onError);
+const NotebookRow = memo(function NotebookRow({ notebook, used, folder, back, onMove, onError }: { notebook: NotebookSummary; used: string; folder: string; back: string; onMove: (id: string, folderId: string | null) => void; onError: (message: string) => void }) {
+  const { menu, name, dialogs } = useNotebookMenu(onError, onMove);
   return (
     <tr draggable onDragStart={(event) => event.dataTransfer.setData(NOTEBOOK_DRAG, notebook.id)}>
       <td className="titleCell">

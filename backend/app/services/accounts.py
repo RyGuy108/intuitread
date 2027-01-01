@@ -34,11 +34,13 @@ from app.db.models import (
     Invite,
     PasswordReset,
     SignIn,
+    Team,
     TeamMember,
     User,
 )
 from app.services.google_sign_in import GoogleIdentity
 from app.services.mailboxes import is_throwaway, mailbox_of, plain_email
+from app.services.teams import add_workspace
 
 SIGNED_IN_FOR = timedelta(days=60)
 RENEW_AFTER = timedelta(days=1)
@@ -601,6 +603,7 @@ class Accounts:
         """Does not commit."""
         if invite.team_id and await session.get(TeamMember, (invite.team_id, user.id)) is None:
             session.add(TeamMember(team_id=invite.team_id, user_id=user.id))
+            await add_workspace(session, await session.get_one(Team, invite.team_id), user.id)
         await session.delete(invite)
 
     # Passwords

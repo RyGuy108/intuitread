@@ -10,7 +10,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openFeedback } from "@/lib/feedback";
 import { client, type ConnectedPassage, type Notebook, type NotebookSummary } from "@/lib/api";
 import { useCitePrefs } from "@/lib/cite-prefs";
-import { folderPath } from "@/lib/folder-path";
 import { takeAdditions } from "@/lib/notebook-append";
 import { citationsIn, citedSignature, formatCitations, NO_CITATIONS, textOf, workKey, type FormattedCitations } from "@/lib/notebook-citations";
 import { citationNode, noteClip, readClip, receiveClips, workOf, type Clip } from "@/lib/notebook-clips";
@@ -39,6 +38,7 @@ import { Dialog } from "./dialog";
 import { Check, ChevronDown, Copy, DocIcon, Download, FeedbackIcon, FindIcon, FolderIcon, More, NotebookIcon, OutlineIcon, QuoteIcon, Search, SidebarRight, Trash } from "./icons";
 import { laterComponent } from "@/lib/later";
 import { Menu, type MenuItem } from "./menu";
+import { MoveDialog } from "./move-dialog";
 import { CiteMenu } from "./notebook-cite-menu";
 import { CitationWithView, FigureWithView, ImageWithView, NotebookProvider, PassageWithView, TableWithCaption, type Place } from "./notebook-nodes";
 import { ListChat, type AskedFrom } from "./list-chat";
@@ -1229,12 +1229,11 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
       )}
       {moving && (
         <MoveDialog
-          folderId={notebook.folder_id}
+          what={`“${title.trim() || "Untitled notebook"}”`}
+          from={notebook.folder_id}
+          folders={folders ?? []}
           onClose={() => setMoving(false)}
-          onMove={(folder_id) => {
-            setMoving(false);
-            void change({ folder_id });
-          }}
+          onMove={(folder_id) => void change({ folder_id })}
         />
       )}
       {recording && (
@@ -1412,46 +1411,6 @@ function LinkDialog({ editor, onClose }: { editor: Editor; onClose: () => void }
           </button>
           <button type="submit" className="button primary">
             {before && !address.trim() ? "Remove the link" : "Save"}
-          </button>
-        </div>
-      </form>
-    </Dialog>
-  );
-}
-
-export function MoveDialog({ folderId, onMove, onClose }: { folderId: string | null; onMove: (folderId: string | null) => void; onClose: () => void }) {
-  const folders = folderStore.use() ?? [];
-  const [chosen, setChosen] = useState(folderId ?? "");
-  const named = folders
-    .map((folder) => ({ id: folder.id, name: folderPath(folders, folder.id).map((each) => each.name).join(" / ") }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-  return (
-    <Dialog title="Move to a folder" onClose={onClose}>
-      <form
-        className="detailsForm"
-        onSubmit={(event) => {
-          event.preventDefault();
-          onMove(chosen || null);
-        }}
-      >
-        <label className="wide">
-          <span>Folder</span>
-          <select autoFocus value={chosen} onChange={(event) => setChosen(event.target.value)}>
-            <option value="">No folder</option>
-            {named.map(({ id, name }) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </select>
-          <small>The notebook then shows the folder’s research question, and its papers come first when you cite.</small>
-        </label>
-        <div className="detailsActions wide">
-          <button type="button" className="button" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="button primary">
-            Move
           </button>
         </div>
       </form>

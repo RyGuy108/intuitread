@@ -4,12 +4,10 @@ import Link from "next/link";
 import { memo, useState } from "react";
 
 import { readyPaper } from "@/lib/ahead";
-import { exportUrl, READING_STATUS, type Folder, type PaperSummary, type ReadingStatus } from "@/lib/api";
-import { researchOf } from "@/lib/folder-path";
+import { exportUrl, READING_STATUS, type PaperSummary, type ReadingStatus } from "@/lib/api";
 import { authorLine } from "@/lib/format";
 import { canOpenWindows } from "@/lib/windows";
 
-import { FolderChoices } from "./folder-choices";
 import { DocIcon, FolderIcon, More } from "./icons";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
@@ -30,8 +28,8 @@ export function StatusBadge({ status }: { status: ReadingStatus }) {
 }
 
 export const PAPER_DRAG = "text/x-paper";
-/** The choice in a paper's folder list that makes a folder; real choices are folder IDs. */
-const NEW_FOLDER = "new";
+/** What a folder carries when it is dragged into another one. */
+export const FOLDER_DRAG = "text/x-folder";
 
 /** Dragging several papers shows how many are being carried, not just the row under the pointer. */
 export function startPaperDrag(event: React.DragEvent, ids: string[], papers: PaperSummary[]) {
@@ -74,11 +72,10 @@ export interface RowActions {
   toggle: (id: string) => void;
   /** Dragging a selected row carries the whole selection. */
   drag: (event: React.DragEvent, id: string) => void;
-  move: (id: string, folderId: string | null) => void;
-  /** Make a folder, then move the paper into it. */
-  moveToNew: (id: string) => void;
-  /** Put a copy in the folder of another research, with notes of its own. */
-  copy: (id: string, folderId: string) => void;
+  /** Ask where it goes, and move it there. */
+  move: (id: string) => void;
+  /** Ask for another workspace, and put a copy there with notes of its own. */
+  copy: (id: string) => void;
   /** Open it in its own window. */
   window: (id: string) => void;
   /** Show its reference, to copy or save. */
@@ -91,87 +88,29 @@ export interface RowActions {
   remove: (id: string) => void;
 }
 
-type Mode = "move" | "copy" | "why" | "delete" | null;
+type Mode = "why" | "delete" | null;
 
 export interface PaperProps {
   paper: PaperSummary;
   selected: boolean;
   folderName: string;
-  options: Array<{ folder: Folder; depth: number }>;
   /** False where there can be no teams. */
   canShare: boolean;
   actions: React.RefObject<RowActions | null>;
 }
 
-function MoveChoice({ paper, options, actions, onDone }: Pick<PaperProps, "paper" | "options" | "actions"> & { onDone: () => void }) {
+/** The folder that a paper is in, and the way to another one. */
+function Place({ paper, folderName, actions, icon = false }: Pick<PaperProps, "paper" | "folderName" | "actions"> & { icon?: boolean }) {
   return (
-    <label>
-      <span className="visuallyHidden">Folder for {paper.title}</span>
-      <select
-        autoFocus
-        value={paper.folder_id ?? ""}
-        onBlur={onDone}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") onDone();
-        }}
-        onChange={(event) => {
-          onDone();
-          if (event.target.value === NEW_FOLDER) actions.current?.moveToNew(paper.id);
-          else actions.current?.move(paper.id, event.target.value || null);
-        }}
-      >
-        <FolderChoices options={options} from={paper.folder_id} />
-        <option value={NEW_FOLDER}>{paper.folder_id ? "New folder…" : "New workspace…"}</option>
-      </select>
-    </label>
+    <button type="button" className={`folderButton ${paper.folder_id ? "" : "muted"}`} title={`In ${folderName}. Click to move it`} onClick={() => actions.current?.move(paper.id)}>
+      {icon && <FolderIcon />}
+      <span>{folderName}</span>
+    </button>
   );
-}
-
-/** The folders of other researches: within one, a paper is in one place. */
-const elsewhere = (paper: PaperSummary, options: PaperProps["options"]) => {
-  const folders = options.map(({ folder }) => folder);
-  const own = researchOf(folders, paper.folder_id);
-  return own ? options.filter(({ folder }) => researchOf(folders, folder.id) !== own) : [];
-};
-
-function CopyChoice({ paper, options, actions, onDone }: Parameters<typeof MoveChoice>[0]) {
-  return (
-    <label>
-      <span className="visuallyHidden">Another folder for {paper.title}</span>
-      <select
-        autoFocus
-        value=""
-        onBlur={onDone}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") onDone();
-        }}
-        onChange={(event) => {
-          onDone();
-          actions.current?.copy(paper.id, event.target.value);
-        }}
-      >
-        <option value="" disabled>
-          Also add to…
-        </option>
-        {elsewhere(paper, options).map(({ folder, depth }) => (
-          <option key={folder.id} value={folder.id}>
-            {"\u2003".repeat(depth)}
-            {folder.name}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
-/** The folder a paper is in, or the choice of one. */
-function Place({ mode, onMode, children, ...rest }: Pick<PaperProps, "paper" | "options" | "actions"> & { mode: Mode; onMode: (mode: Mode) => void; children: React.ReactNode }) {
-  const onDone = () => onMode(null);
-  return mode === "move" ? <MoveChoice {...rest} onDone={onDone} /> : mode === "copy" ? <CopyChoice {...rest} onDone={onDone} /> : children;
 }
 
 /** The menu of a paper, or the question that one of its items asks. */
-function PaperMenu({ paper, options, canShare, actions, mode, onMode }: Pick<PaperProps, "paper" | "options" | "canShare" | "actions"> & { mode: Mode; onMode: (mode: Mode) => void }) {
+function PaperMenu({ paper, canShare, actions, mode, onMode }: Pick<PaperProps, "paper" | "canShare" | "actions"> & { mode: Mode; onMode: (mode: Mode) => void }) {
   if (mode === "delete") {
     return (
       <span className="confirm" role="group" aria-label="Delete this paper and its notes?">
@@ -185,10 +124,6 @@ function PaperMenu({ paper, options, canShare, actions, mode, onMode }: Pick<Pap
       </span>
     );
   }
-  const research = researchOf(
-    options.map(({ folder }) => folder),
-    paper.folder_id,
-  );
   return (
     <Menu
       label={`Actions for ${paper.title}`}
@@ -199,10 +134,8 @@ function PaperMenu({ paper, options, canShare, actions, mode, onMode }: Pick<Pap
         ...(canOpenWindows()
           ? [{ label: "Open in its own window", hint: "To read beside another paper", onSelect: () => actions.current?.window(paper.id) }, "divider" as const]
           : []),
-        { label: "Move to folder…", onSelect: () => onMode("move") },
-        ...(paper.folder_id && options.some(({ folder, depth }) => !depth && folder.id !== research)
-          ? [{ label: "Also add to another workspace…", hint: "A copy with its own notes", onSelect: () => onMode("copy") }]
-          : []),
+        { label: "Move…", hint: "To a folder, or to another workspace", onSelect: () => actions.current?.move(paper.id) },
+        ...(paper.folder_id ? [{ label: "Also add to another workspace…", hint: "A copy with its own notes", onSelect: () => actions.current?.copy(paper.id) }] : []),
         { label: paper.saved_note ? "Edit why I saved it…" : "Add why I saved it…", onSelect: () => onMode("why") },
         ...(canShare ? [{ label: "Share with team…", onSelect: () => actions.current?.share(paper.id) }] : []),
         "divider",
@@ -251,7 +184,7 @@ function PaperText({ paper, actions, mode, onMode }: Pick<PaperProps, "paper" | 
 }
 
 /** Drawn again only when something about this paper changes: a library can have hundreds. */
-export const PaperRow = memo(function PaperRow({ paper, selected, folderName, options, canShare, actions }: PaperProps) {
+export const PaperRow = memo(function PaperRow({ paper, selected, folderName, canShare, actions }: PaperProps) {
   const [mode, setMode] = useState<Mode>(null);
   return (
     // Dragged from anywhere, but not while something is being written in it.
@@ -269,9 +202,7 @@ export const PaperRow = memo(function PaperRow({ paper, selected, folderName, op
         <PaperText paper={paper} actions={actions} mode={mode} onMode={setMode} />
       </td>
       <td className="folderCol">
-        <Place paper={paper} options={options} actions={actions} mode={mode} onMode={setMode}>
-          <span className={paper.folder_id ? "" : "muted"}>{folderName}</span>
-        </Place>
+        <Place paper={paper} folderName={folderName} actions={actions} />
       </td>
       <td className="statusCol">
         <StatusBadge status={paper.reading_status} />
@@ -281,14 +212,14 @@ export const PaperRow = memo(function PaperRow({ paper, selected, folderName, op
       </td>
       <td className="date openedCol">{paper.last_opened_at ? DATE_FORMAT.format(new Date(paper.last_opened_at)) : "—"}</td>
       <td className="actionsCol">
-        <PaperMenu paper={paper} options={options} canShare={canShare} actions={actions} mode={mode} onMode={setMode} />
+        <PaperMenu paper={paper} canShare={canShare} actions={actions} mode={mode} onMode={setMode} />
       </td>
     </tr>
   );
 });
 
 /** A paper among what was used last. */
-export const RecentPaperRow = memo(function RecentPaperRow({ paper, used, folderName, options, canShare, actions }: Omit<PaperProps, "selected"> & { used: string }) {
+export const RecentPaperRow = memo(function RecentPaperRow({ paper, used, folderName, canShare, actions }: Omit<PaperProps, "selected"> & { used: string }) {
   const [mode, setMode] = useState<Mode>(null);
   return (
     <tr draggable={mode === null} onDragStart={(event) => actions.current?.drag(event, paper.id)}>
@@ -308,13 +239,11 @@ export const RecentPaperRow = memo(function RecentPaperRow({ paper, used, folder
       </td>
       <td className="typeCol">Paper</td>
       <td className="folderCol">
-        <Place paper={paper} options={options} actions={actions} mode={mode} onMode={setMode}>
-          <span className={paper.folder_id ? "" : "muted"}>{folderName}</span>
-        </Place>
+        <Place paper={paper} folderName={folderName} actions={actions} />
       </td>
       <td className="date usedCol">{used}</td>
       <td className="actionsCol">
-        <PaperMenu paper={paper} options={options} canShare={canShare} actions={actions} mode={mode} onMode={setMode} />
+        <PaperMenu paper={paper} canShare={canShare} actions={actions} mode={mode} onMode={setMode} />
       </td>
     </tr>
   );
@@ -331,7 +260,7 @@ function Progress({ paper }: { paper: PaperSummary }) {
 }
 
 /** The same paper as a card, for the grid. */
-export const PaperCard = memo(function PaperCard({ paper, selected, folderName, options, canShare, actions }: PaperProps) {
+export const PaperCard = memo(function PaperCard({ paper, selected, folderName, canShare, actions }: PaperProps) {
   const [mode, setMode] = useState<Mode>(null);
   return (
     <li data-paper-id={paper.id} className={`paperCard ${selected ? "selected" : ""}`} draggable={mode === null} onDragStart={(event) => actions.current?.drag(event, paper.id)}>
@@ -344,13 +273,9 @@ export const PaperCard = memo(function PaperCard({ paper, selected, folderName, 
       <PaperText paper={paper} actions={actions} mode={mode} onMode={setMode} />
       <footer>
         {mode !== "delete" && (
-          <Place paper={paper} options={options} actions={actions} mode={mode} onMode={setMode}>
-            <span className="cardFolder">
-              <FolderIcon /> <span>{folderName}</span>
-            </span>
-          </Place>
+          <Place paper={paper} folderName={folderName} actions={actions} icon />
         )}
-        <PaperMenu paper={paper} options={options} canShare={canShare} actions={actions} mode={mode} onMode={setMode} />
+        <PaperMenu paper={paper} canShare={canShare} actions={actions} mode={mode} onMode={setMode} />
       </footer>
       <Progress paper={paper} />
     </li>
@@ -358,7 +283,7 @@ export const PaperCard = memo(function PaperCard({ paper, selected, folderName, 
 });
 
 /** All about one paper, beside the columns. */
-export function PaperPreview({ paper, folderName, options, canShare, actions }: Omit<PaperProps, "selected">) {
+export function PaperPreview({ paper, folderName, canShare, actions }: Omit<PaperProps, "selected">) {
   const [mode, setMode] = useState<Mode>(null);
   return (
     <div className="columnPreview">
@@ -371,9 +296,7 @@ export function PaperPreview({ paper, folderName, options, canShare, actions }: 
         </dd>
         <dt>Folder</dt>
         <dd>
-          <Place paper={paper} options={options} actions={actions} mode={mode} onMode={setMode}>
-            {folderName}
-          </Place>
+          <Place paper={paper} folderName={folderName} actions={actions} />
         </dd>
         <dt>Pages</dt>
         <dd>{paper.last_page ? `${paper.last_page} of ${paper.page_count}` : paper.page_count}</dd>
@@ -392,7 +315,7 @@ export function PaperPreview({ paper, folderName, options, canShare, actions }: 
         <Link className="button primary" href={`/papers/${paper.id}`}>
           {paper.last_page ? "Continue reading" : "Read"}
         </Link>
-        <PaperMenu paper={paper} options={options} canShare={canShare} actions={actions} mode={mode} onMode={setMode} />
+        <PaperMenu paper={paper} canShare={canShare} actions={actions} mode={mode} onMode={setMode} />
       </div>
     </div>
   );

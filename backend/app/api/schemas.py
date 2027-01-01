@@ -48,6 +48,8 @@ class FolderOut(ORM):
     name: str
     parent_id: str | None
     topic: str | None = None
+    # The team that a workspace is for. Null for one's own.
+    team_id: str | None = None
     created_at: datetime
 
 

@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.viewer import viewer_id
 from app.db.models import (
     ChatMessage,
+    Folder,
     Highlight,
     MarginNote,
     NoteReply,
@@ -252,7 +253,13 @@ async def open_copy(
         await session.commit()
         return own.id
     data = storage.path(team_paper.pdf_key).read_bytes()
-    paper = await create_paper(session, storage, data, filename="paper.pdf")
+    paper = await create_paper(
+        session,
+        storage,
+        data,
+        filename="paper.pdf",
+        folder_id=await _workspace_id(session, team_paper),
+    )
     _copy_reference(team_paper, paper)
     await _link(session, team_paper, paper, same_file=True)
     await session.commit()
@@ -281,7 +288,12 @@ async def _copy_from_arxiv(
     if copy is not None:
         return copy.paper_id
     paper = await create_paper(
-        session, storage, data, filename=f"{arxiv_id}.pdf", extracted=extracted
+        session,
+        storage,
+        data,
+        filename=f"{arxiv_id}.pdf",
+        folder_id=await _workspace_id(session, there),
+        extracted=extracted,
     )
     _copy_reference(there, paper)
     await _link(session, there, paper, same_file=await _same_text(session, there, paper.id))
@@ -379,7 +391,46 @@ async def remove_member(session: AsyncSession, member: TeamMember) -> None:
     await session.execute(
         delete(TeamKey).where(TeamKey.team_id == member.team_id, TeamKey.added_by == member.user_id)
     )
+    await end_workspaces(session, member.team_id, member.user_id)
     await session.delete(member)
+
+
+# Each member has a workspace for the team, with what is theirs alone: their copies of its papers,
+# notebooks and searches. It is a folder like any other, and becomes one of their own workspaces
+# when they are no longer in the team. Most of these change it for others than the viewer, so they
+# go by the table itself.
+
+
+async def add_workspace(session: AsyncSession, team: Team, user_id: str) -> None:
+    """Does not commit."""
+    session.add(Folder(name=team.name, team_id=team.id, user_id=user_id))
+
+
+async def rename_workspaces(session: AsyncSession, team: Team) -> None:
+    """Does not commit."""
+    table = Folder.__table__
+    await session.execute(
+        update(table).where(table.c.team_id == team.id).values(name=team.name)  # type: ignore[arg-type]
+    )
+
+
+async def end_workspaces(session: AsyncSession, team_id: str, user_id: str | None = None) -> None:
+    """For one member, or for all of them. Does not commit."""
+    table = Folder.__table__
+    which = update(table).where(table.c.team_id == team_id)  # type: ignore[arg-type]
+    if user_id is not None:
+        which = which.where(table.c.user_id == user_id)
+    await session.execute(which.values(team_id=None))
+
+
+async def _workspace_id(session: AsyncSession, team_paper: TeamPaper) -> str | None:
+    """The viewer's workspace for the team that has this paper."""
+    return await session.scalar(
+        select(Folder.id)
+        .join(TeamFolder, TeamFolder.team_id == Folder.team_id)
+        .where(TeamFolder.id == team_paper.folder_id)
+        .limit(1)
+    )
 
 
 async def _leave_copies(session: AsyncSession, user_id: str, papers: Sequence[str]) -> None:
