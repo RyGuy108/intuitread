@@ -257,7 +257,7 @@ set `WRITE_API_KEY` in `.env`; use that one. The full list of tools is in [mcp-s
 
 ## Report a bug or send feedback
 
-In the app, choose **Send feedback**: at the foot of the library's sidebar, under **⋯** while
+In the app, choose **Report a bug or give feedback** at the foot of the library's sidebar, or **Send feedback** under **⋯** while
 reading a paper or writing in a notebook, on the sign-in page, and under **Help** in the desktop
 app. Say what is broken, missing or confusing, and it goes straight to the people who make
 IntuitRead. Leave your email if you'd like an answer.
@@ -276,13 +276,13 @@ a copy you build yourself, build the frontend with `NEXT_PUBLIC_FEEDBACK_URL` se
 
 ## Accounts
 
-On your own computer IntuitRead needs no account. **Create an account** at the foot of the sidebar
+On your own computer IntuitRead needs no account. **Create an account** in the menu at the top right of the library
 makes one: the papers, notes and folders already there become that account's, and IntuitRead asks
 people to sign in from then on. Anyone else who makes an account gets an empty library of their own.
 People see only what is theirs, in the app and through the API.
 
 - To use IntuitRead from Claude with an account, make a key in **Account settings** (see above).
-- **Account settings**, under your name in the sidebar, changes your email address and password, and
+- **Account settings**, under your initials at the top right, changes your email address and password, and
   shows the browsers you are signed in on, with a button to sign out everywhere else.
 - **Continue with Google** appears once you have made keys for it
   ([how](docs/hosting.md#sign-in-with-google)). It makes an account, signs in to one, or is connected
@@ -291,6 +291,10 @@ People see only what is theirs, in the app and through the API.
   prints a link that sets a new one. It works once, for two hours.
 - **Stop using an account**, in Account settings, goes back to opening without signing in and keeps
   the library. It is offered while you have the only account.
+- **Delete account**, at the end of Account settings, deletes the account with its papers, notes and
+  notebooks for good, after asking for the password. If it was the only account on your own computer,
+  IntuitRead opens there as new. Whoever set up a copy that others use can't delete theirs while
+  other accounts are there.
 - Under "AI model", the first account chooses the AI for everyone who uses this copy.
 
 ## Teams

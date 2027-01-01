@@ -21,7 +21,15 @@ export function AccountDialog({ account, user, onClose }: { account: Account; us
       <NameForm user={user} />
       <WaysToSignIn account={account} user={user} />
       <Keys />
-      <Leave account={account} user={user} />
+      {account.can_turn_off && <Leave user={user} keeps />}
+      {account.can_turn_off || !account.owner ? (
+        <Leave user={user} onlyOne={account.can_turn_off} />
+      ) : (
+        <details>
+          <summary>Delete account</summary>
+          <p className="folderAbout">You set up this IntuitRead and other people have accounts on it, so yours can’t be deleted while they do.</p>
+        </details>
+      )}
     </Dialog>
   );
 }
@@ -338,27 +346,28 @@ function Browsers() {
   );
 }
 
-/** Going back to no account on one's own computer, or deleting an account with all that is in it. */
-function Leave({ account, user }: { account: Account; user: Person }) {
+/** Going back to no account on one's own computer (`keeps`), or deleting an account with all that is in it. */
+function Leave({ user, keeps = false, onlyOne = false }: { user: Person; keeps?: boolean; onlyOne?: boolean }) {
   const [password, setPassword] = useState("");
   const { saving, error, submit } = useSubmit(async () => {
-    await (account.can_turn_off ? client.turnAccountOff(password) : client.deleteAccount(password));
-    await loadAccount();
+    await (keeps ? client.turnAccountOff(password) : client.deleteAccount(password));
+    // What was opened here is gone: the app starts again.
+    if (onlyOne) window.location.replace("/");
+    else await loadAccount();
   });
-  if (!account.can_turn_off && account.owner) return null;
   return (
     <details>
-      <summary>{account.can_turn_off ? "Stop using an account" : "Delete account"}</summary>
+      <summary>{keeps ? "Stop using an account" : "Delete account"}</summary>
       <p className="folderAbout">
-        {account.can_turn_off
+        {keeps
           ? "Your library stays on this computer, and IntuitRead opens without signing in, as before. Keys for Claude stop working and are no longer needed."
-          : "This deletes your papers, notes, highlights, chats and reviews. Teams you chose to leave your shared notes with keep a copy without your name. It can’t be undone."}
+          : `This deletes your account with your papers, notes, highlights, notebooks, chats and reviews. ${onlyOne ? "IntuitRead then opens here without an account, with an empty library." : "Teams you chose to leave your shared notes with keep a copy without your name."} It can’t be undone.`}
       </p>
       <form className="detailsForm" onSubmit={submit}>
         {user.has_password && <PasswordField label="Your password" value={password} onChange={setPassword} />}
         <FormFoot error={error}>
-          <button className={account.can_turn_off ? "button" : "button danger"} disabled={saving}>
-            {account.can_turn_off ? "Stop using an account" : "Delete my account and library"}
+          <button className={keeps ? "button" : "button danger"} disabled={saving}>
+            {keeps ? "Stop using an account" : "Delete my account and library"}
           </button>
         </FormFoot>
       </form>

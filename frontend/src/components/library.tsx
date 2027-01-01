@@ -51,6 +51,7 @@ import {
   Close,
   DocIcon,
   Download,
+  FeedbackIcon,
   FolderIcon,
   FolderPlus,
   GlobeIcon,
@@ -965,6 +966,17 @@ export function Library() {
         </div>
 
         <div className="sidebarFoot">
+          <button
+            type="button"
+            className="navLink"
+            onClick={() => {
+              setDrawer(null);
+              openFeedback();
+            }}
+          >
+            <FeedbackIcon />
+            Report a bug or give feedback
+          </button>
           <CreditMeter />
           <div className="footRow">
             <button
