@@ -210,7 +210,7 @@ def explained(error: openai.OpenAIError) -> AIProviderError:
         return AIProviderError("ChatGPT is rate limited; try again in a moment")
     if isinstance(error, openai.AuthenticationError | openai.PermissionDeniedError):
         return KeyRefusedError(
-            "OpenAI did not accept the API key; check it under AI model in the library, or "
+            "OpenAI did not accept the API key; check it under AI model in Settings, or "
             f"OPENAI_API_KEY in {SETTINGS_FILE}"
         )
     if isinstance(error, openai.NotFoundError):

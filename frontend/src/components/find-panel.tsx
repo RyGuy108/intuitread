@@ -6,11 +6,18 @@ import type { ChatMessage, Citation, Passage } from "@/lib/api";
 import { isComposing } from "@/lib/composing";
 import { pageLabel, shownQuote } from "@/lib/quotes";
 
-import { NoAnswer, SavedAnswer, useCopy } from "./answer-parts";
+import { NoAnswer, SavedAnswer, StandIn, useCopy } from "./answer-parts";
 import { ConfirmButton } from "./inline-controls";
 import { ArrowRight, Check, Copy, Search } from "./icons";
 import { useInsideSearch } from "./inside-papers";
 import { WorkProgress } from "./work-progress";
+
+/** A search that is still running, with the sentences it has found so far. */
+export interface Finding {
+  id: number;
+  question: string;
+  quotes: Citation[];
+}
 
 type Jump = (page: number, quote?: string, pageEnd?: number | null) => void;
 
@@ -21,10 +28,13 @@ function QuoteCards({
   citations,
   onJump,
   onFollowUp,
+  more = false,
 }: {
   citations: Citation[];
   onJump: Jump;
   onFollowUp?: () => void;
+  /** Others may follow, so how many there are is not known. */
+  more?: boolean;
 }) {
   const [copied, copy] = useCopy();
   if (!citations.length) return <p className="nothingFound">Nothing in this paper answers this.</p>;
@@ -33,7 +43,7 @@ function QuoteCards({
       {citations.map((citation, index) => (
         <figure key={index} className="quoteCard">
           <div className="quoteHead">
-            <span>{citations.length > 1 ? `Exact quote ${index + 1} of ${citations.length}` : "Exact quote"}</span>
+            <span>{more ? `Exact quote ${index + 1}` : citations.length > 1 ? `Exact quote ${index + 1} of ${citations.length}` : "Exact quote"}</span>
             <button
               className="textButton quiet"
               onClick={() => copy(`q${index}`, `“${shownQuote(citation.quote)}” (${pageLabel(citation)})`)}
@@ -64,7 +74,7 @@ const FIND_STEPS = [
   { key: "reading", label: "Reading the paper", seconds: 2 },
   { key: "finding", label: "Looking for sentences that answer this", seconds: 3 },
 ];
-
+const FIND_MORE = [{ key: "more", label: "Looking for more", seconds: 2 }];
 
 /**
  * The paper's own sentences: those with the words that are typed, at once and without AI, and
@@ -87,7 +97,7 @@ export function FindPanel({
   messages: ChatMessage[];
   text: string;
   onText: (text: string) => void;
-  citing: string[];
+  citing: Finding[];
   failed: Array<{ question: string; reason: string }>;
   onFind: (question: string, fresh?: boolean) => void;
   onDropped: (question: string) => void;
@@ -196,10 +206,11 @@ export function FindPanel({
       )}
 
       <div aria-live="polite">
-        {citing.map((question, index) => (
-          <section key={index} className="findResult">
+        {citing.map(({ id, question, quotes }) => (
+          <section key={id} className="findResult">
             <h3>{question}</h3>
-            <WorkProgress steps={FIND_STEPS} />
+            {!!quotes.length && <QuoteCards citations={quotes} onJump={onJump} more />}
+            <WorkProgress steps={quotes.length ? FIND_MORE : FIND_STEPS} />
           </section>
         ))}
         {failed.map(({ question, reason }) => (
@@ -225,6 +236,7 @@ export function FindPanel({
           <section key={answer.id} className="findResult">
             <h3>{question}</h3>
             <QuoteCards citations={answer.citations} onJump={onJump} onFollowUp={answer.citations.length ? () => onFollowUp(question, answer.citations) : undefined} />
+            <StandIn model={answer.extra.stand_in} />
             <SavedAnswer message={answer} onAgain={() => onFind(question, true)} />
           </section>
         ))}

@@ -15,6 +15,7 @@ import {
   type DraftClaim,
   type DraftVerdict,
   type Folder,
+  type SkippedSentence,
 } from "@/lib/api";
 import { citeKey, latexCite } from "@/lib/citation";
 import { loadFormatter } from "@/lib/citation-engine";
@@ -378,6 +379,7 @@ export function DraftCheckDetail({
   const request: DraftCheckRequest = { title: check.title, text: check.text, folder_id: check.folder_id };
   const folder = check.folder_id ? folderName(check.folder_id) : undefined;
   const latex = isLatex(check.text);
+  const notChecked = Math.max(0, (stats.sentences ?? 0) - claims.length);
 
   return (
     <div className="mapsPage">
@@ -402,8 +404,9 @@ export function DraftCheckDetail({
           <h1 id="library-heading">{check.title}</h1>
           {check.status === "done" && (
             <p>
-              {plural(claims.length, "claim")} checked against {plural(stats.papers ?? 0, "paper")} on{" "}
-              {DATE_FORMAT.format(new Date(check.created_at))}.
+              {plural(stats.sentences ?? 0, "sentence")} read on {DATE_FORMAT.format(new Date(check.created_at))}:{" "}
+              {plural(claims.length, "claim")} checked against {plural(stats.papers ?? 0, "paper")}
+              {notChecked > 0 && `, ${notChecked} not checked`}.
               {folder && ` Uncited sources were looked for in “${folder}”.`}
             </p>
           )}
@@ -446,6 +449,7 @@ export function DraftCheckDetail({
             <p>Nothing in this draft says something that a reader would expect a citation for.</p>
           </div>
         )}
+        {check.status === "done" && !claims.length && <Skipped sentences={stats.skipped} open />}
 
         {claims.length > 0 && (
           <div className="reviewColumns">
@@ -486,6 +490,7 @@ export function DraftCheckDetail({
                   </section>
                 ))
               )}
+              {check.status === "done" && <Skipped sentences={stats.skipped} />}
             </div>
             <aside className="rail reviewRail" aria-label="About this check">
               {missing.length > 0 && (
@@ -515,6 +520,35 @@ export function DraftCheckDetail({
         )}
       </div>
     </div>
+  );
+}
+
+const WHY_SKIPPED: Record<NonNullable<SkippedSentence["why"]> | "unsaid", string> = {
+  own: "Your own work",
+  opinion: "Opinion, aim or outline",
+  known: "Common knowledge",
+  names: "Only names a method or tool",
+  unsaid: "Passed over by the AI",
+};
+
+/** The sentences that nothing was looked up for, so that a claim among them is not taken as checked. */
+function Skipped({ sentences, open }: { sentences?: SkippedSentence[]; open?: boolean }) {
+  if (!sentences?.length) return null;
+  return (
+    <details className="skippedSentences" open={open}>
+      <summary>
+        Not checked <span className="count">{sentences.length}</span>
+      </summary>
+      <p className="hint">The AI took these to need no source, and nothing was looked up for them. If one does, check it by itself.</p>
+      <ul>
+        {sentences.map(({ number, text, why }) => (
+          <li key={number}>
+            <span>{WHY_SKIPPED[why ?? "unsaid"]}</span>
+            <MathText text={text} />
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 

@@ -948,7 +948,7 @@ class ChangesUndoneOut(BaseModel):
 
 
 class AnswerEvent(BaseModel):
-    """One line of a streamed answer: exactly one of searching, doing, text, points,
+    """One line of a streamed answer: exactly one of searching, doing, text, points, quotes,
     result and error."""
 
     # The searches being run before the answer is written.
@@ -960,6 +960,8 @@ class AnswerEvent(BaseModel):
     restart: bool = False
     # The points of a comparison finished so far, all of them each time.
     points: list[CheckedPoint] | None = None
+    # The paper's sentences found so far, all of them each time.
+    quotes: list[CitationOut] | None = None
     result: (
         ExplainOut | list[ChatMessageOut] | list[ListMessageOut] | TakeComparison | Lesson | None
     ) = None

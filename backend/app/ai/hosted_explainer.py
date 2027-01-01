@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 from pydantic_core import from_json
 
 from app.ai.base import (
@@ -26,6 +26,7 @@ from app.ai.base import (
     AIRefusedError,
     AIUse,
     Allowance,
+    Answered,
     AnswerWatcher,
     ChangeKind,
     ChatDraft,
@@ -55,6 +56,7 @@ from app.ai.base import (
     ListChatRequest,
     ListContext,
     MapPick,
+    NoSourceNeeded,
     OrganizeDraft,
     OrganizeRequest,
     PaperContext,
@@ -317,8 +319,20 @@ CLAIMS_SCHEMA: dict[str, Any] = {
                 "additionalProperties": False,
             },
         },
+        "left_out": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "sentence": {"type": "integer"},
+                    "why": {"type": "string", "enum": [w.value for w in NoSourceNeeded]},
+                },
+                "required": ["sentence", "why"],
+                "additionalProperties": False,
+            },
+        },
     },
-    "required": ["claims"],
+    "required": ["claims", "left_out"],
     "additionalProperties": False,
 }
 CHECKS_SCHEMA: dict[str, Any] = {
@@ -443,7 +457,9 @@ THEME_SCHEMA: dict[str, Any] = {
 }
 
 
-class Output(BaseModel):
+class Output(Answered):
+    model_config = ConfigDict(extra="ignore")
+
     answer: str
     key_terms: list[KeyTerm] = []
     quotes: list[str] = []
@@ -557,6 +573,8 @@ class Reply:
     uses: list[tuple[str, Tokens]] = field(default_factory=list)
     # Done overnight, at half the price.
     batch: bool = False
+    # The model that wrote it, when the one that was asked declined.
+    stand_in: str | None = None
 
 
 @dataclass(frozen=True)
@@ -650,7 +668,12 @@ class HostedExplainer(ABC):
             hard=request.hard,
             on_text=request.on_text,
         )
-        return ExplainDraft(explanation=out.answer, key_terms=out.key_terms, quotes=out.quotes)
+        return ExplainDraft(
+            explanation=out.answer,
+            key_terms=out.key_terms,
+            quotes=out.quotes,
+            stand_in=out.stand_in,
+        )
 
     async def chat(self, paper: PaperContext, request: ChatRequest) -> ChatDraft:
         draft = await self._chat(paper, request)
@@ -693,7 +716,7 @@ class HostedExplainer(ABC):
             light=at_once,
             on_text=request.on_text,
         )
-        return ChatDraft(answer=out.answer, quotes=out.quotes)
+        return ChatDraft(answer=out.answer, quotes=out.quotes, stand_in=out.stand_in)
 
     async def digest(self, paper: PaperContext, request: DigestRequest) -> str:
         question = Question(digest_instruction(request))
@@ -754,8 +777,14 @@ class HostedExplainer(ABC):
             raise
 
     async def cite(self, paper: PaperContext, request: CiteRequest) -> CiteDraft:
-        out = await self._call(paper, Question(cite_instruction(request)), Task.FIND)
-        return CiteDraft(quotes=out.quotes)
+        out = await self._call(
+            paper,
+            Question(cite_instruction(request)),
+            Task.FIND,
+            on_text=quote_watcher(request.on_quotes) if request.on_quotes else None,
+            read=str,  # the whole reply: the quotes are picked out of it
+        )
+        return CiteDraft(quotes=out.quotes, stand_in=out.stand_in)
 
     async def structured_summary(
         self, paper: PaperContext, request: SummaryRequest
@@ -1239,7 +1268,7 @@ class HostedExplainer(ABC):
             raise AIRefusedError(
                 f"{self.label} declined to answer this. Its safety check sometimes stops harmless "
                 "questions, mostly about code-breaking, security or biology. You can ask again, or "
-                "choose another model under AI model in the library."
+                "choose another model under AI model in Settings."
             )
         if reply.stop is Stop.CUT_OFF:
             raise AIProviderError(
@@ -1250,9 +1279,12 @@ class HostedExplainer(ABC):
         if not reply.text:
             raise AIProviderError(f"{self.label} returned no answer")
         try:
-            return shape.model_validate(json.loads(reply.text))
+            draft = shape.model_validate(json.loads(reply.text))
         except (json.JSONDecodeError, ValidationError) as error:
             raise AIProviderError(f"{self.label} returned an answer in the wrong shape") from error
+        if isinstance(draft, Answered):
+            draft.stand_in = reply.stand_in
+        return draft
 
     async def _ask(
         self,
@@ -1476,6 +1508,27 @@ def answer_so_far(text: str) -> str:
     written = _partial(text)
     answer = written.get("answer") if written else None
     return answer if isinstance(answer, str) else ""
+
+
+def quote_watcher(on_quotes: Callable[[list[str]], None]) -> AnswerWatcher:
+    """Hears a reply grow, and passes on its quotes as each is finished."""
+    heard = 0
+
+    def on_reply(text: str) -> None:
+        nonlocal heard
+        try:
+            written = from_json(text, allow_partial=True)  # leaves out a string still being written
+        except ValueError:
+            return
+        listed = written.get("quotes") if isinstance(written, dict) else None
+        quotes = [q for q in listed if isinstance(q, str)] if isinstance(listed, list) else []
+        if len(quotes) < heard:
+            heard = 0  # another model took over and began again
+        if len(quotes) > heard:
+            heard = len(quotes)
+            on_quotes(quotes)
+
+    return on_reply
 
 
 def point_watcher(

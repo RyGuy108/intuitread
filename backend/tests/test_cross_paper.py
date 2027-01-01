@@ -306,6 +306,7 @@ def test_a_folder_that_cannot_be_asked(client: TestClient, explainer: ScriptedEx
         "doing": None,
         "text": None,
         "points": None,
+        "quotes": None,
         "restart": False,
         "result": None,
         "error": "overloaded",

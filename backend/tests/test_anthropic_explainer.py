@@ -20,16 +20,19 @@ from app.ai.base import (
     PaperContext,
     Target,
 )
+from app.ai.hosted_explainer import quote_watcher
 
 PAPER = PaperContext("p1", "A Paper", ["Ada"], [(1, "First page."), (2, "Second page.")])
 
 
 class FakeStream:
-    def __init__(self, text: str, stop_reason: str = "end_turn") -> None:
+    def __init__(
+        self, text: str, stop_reason: str = "end_turn", model: str = "claude-served"
+    ) -> None:
         self._message = SimpleNamespace(
             stop_reason=stop_reason,
             stop_details=None,
-            model="claude-served",
+            model=model,
             content=[SimpleNamespace(type="text", text=text)],
             usage=SimpleNamespace(
                 input_tokens=10,
@@ -62,7 +65,7 @@ class FakeClient:
         class Messages:
             def stream(self, **kwargs: Any) -> FakeStream:
                 outer.calls.append(kwargs)
-                return FakeStream(text, stop_reason)
+                return FakeStream(text, stop_reason, kwargs["model"])
 
         self.beta = SimpleNamespace(messages=Messages())
 
@@ -142,8 +145,9 @@ def test_other_models_are_asked_when_one_declines(
     def stream(**request: Any) -> FakeStream:
         client.calls.append(request)
         if request["model"] == answers:
-            return FakeStream(json.dumps({"answer": "A", "key_terms": [], "quotes": []}))
-        declined = FakeStream("", "refusal")
+            reply = json.dumps({"answer": "A", "key_terms": [], "quotes": []})
+            return FakeStream(reply, model=request["model"])
+        declined = FakeStream("", "refusal", request["model"])
         declined._message.stop_details = BetaRefusalStopDetails(
             type="refusal",
             category=category,  # type: ignore[arg-type]
@@ -166,7 +170,8 @@ def test_other_models_are_asked_when_one_declines(
     )
     chat = explainer.chat(PAPER, ChatRequest("q", Level.GRAD, hard=hard))
     if answers == asked[-1]:
-        assert asyncio.run(chat).answer == "A"
+        draft = asyncio.run(chat)
+        assert draft.answer == "A" and draft.credit() == {"stand_in": answers}
         # What the declined attempts cost is counted too.
         assert explainer.usage["output"] == 5 * (len(asked) + (2 if by_the_api else 1) - 1)
     else:
@@ -175,6 +180,28 @@ def test_other_models_are_asked_when_one_declines(
     assert [call["model"] for call in client.calls] == asked
     assert ["fallbacks" in call for call in client.calls] == [True, *(False for _ in asked[1:])]
     assert all(call["output_config"]["effort"] == "medium" for call in client.calls)
+
+
+def test_the_model_that_was_chosen_is_not_called_a_stand_in() -> None:
+    client = FakeClient(json.dumps({"answer": "A", "quotes": []}))
+    draft = asyncio.run(_explainer(client).chat(PAPER, ChatRequest("q", Level.GRAD)))
+    assert draft.credit() == {}
+
+
+def test_quotes_are_passed_on_as_each_is_finished() -> None:
+    heard: list[list[str]] = []
+    watch = quote_watcher(heard.append)
+    for text in (
+        '{"answer": "", "quo',
+        '{"answer": "", "quotes": ["On',
+        '{"answer": "", "quotes": ["One."',
+        '{"answer": "", "quotes": ["One.", "Tw',
+        '{"answer": "", "quotes": ["One.", "Two."]}',
+        # Another model took over and began again.
+        '{"answer": "", "quotes": ["Uno."',
+    ):
+        watch(text)
+    assert heard == [["One."], ["One.", "Two."], ["Uno."]]
 
 
 def test_every_call_shares_one_output_format_so_the_cache_survives() -> None:

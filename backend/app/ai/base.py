@@ -11,6 +11,19 @@ from app.ai.pricing import Tokens
 AnswerWatcher = Callable[[str], None]
 
 
+class Answered(BaseModel):
+    """An answer that a reader sees."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # The model that wrote it, when the one that was chosen declined.
+    stand_in: str | None = None
+
+    def credit(self) -> dict[str, str]:
+        """What is kept with the saved answer, so that the reader is told."""
+        return {"stand_in": self.stand_in} if self.stand_in else {}
+
+
 class Task(StrEnum):
     """What an AI call was for, as the cost counter lists it."""
 
@@ -183,11 +196,11 @@ class CiteRequest:
     """Cite mode: find the paper's own sentences that answer a question, and nothing else."""
 
     question: str
+    # Hears the sentences finished so far, each time there is another.
+    on_quotes: Callable[[list[str]], None] | None = None
 
 
-class CiteDraft(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class CiteDraft(Answered):
     # Sentences copied from the paper, most relevant first. Empty when nothing answers it.
     quotes: list[str] = Field(default_factory=list)
 
@@ -288,9 +301,7 @@ class DigestRequest:
     on_start: Callable[[], None] | None = None
 
 
-class ExplainDraft(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class ExplainDraft(Answered):
     explanation: str = Field(description="Markdown. Use $...$ / $$...$$ for math.")
     key_terms: list[KeyTerm] = Field(default_factory=list)
     quotes: list[str] = Field(
@@ -299,9 +310,7 @@ class ExplainDraft(BaseModel):
     )
 
 
-class ChatDraft(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class ChatDraft(Answered):
     answer: str
     quotes: list[str] = Field(default_factory=list)
 
@@ -432,9 +441,7 @@ class ListChatRequest:
     on_text: AnswerWatcher | None = None
 
 
-class ListChatDraft(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class ListChatDraft(Answered):
     # Searches to run before answering, when the list can't settle the question. The answer is
     # then empty, and the model is asked again with what they found.
     searches: list[str] = Field(default_factory=list)
@@ -531,9 +538,7 @@ class FolderRequest:
     writing: Writing | None = None
 
 
-class FolderDraft(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class FolderDraft(Answered):
     # Other words to look for in the papers, when the passages shown can't settle the question.
     # The answer is then empty, and the model is asked again with what they brought up.
     look_for: list[str] = Field(default_factory=list)
@@ -673,10 +678,29 @@ class FoundClaim(BaseModel):
     look_for: str = ""
 
 
+class NoSourceNeeded(StrEnum):
+    """Why a sentence of a draft is not checked."""
+
+    OWN = "own"  # what the authors did or found themselves
+    OPINION = "opinion"  # also motivation, questions, and what the draft says about itself
+    KNOWN = "known"  # what every reader takes as given
+    NAMES = "names"  # only names a method, tool or dataset that was used
+
+
+class LeftOutSentence(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sentence: int
+    why: NoSourceNeeded
+
+
 class ClaimsDraft(BaseModel):
+    """Every sentence is in one of the two, so that one that was passed over is noticed."""
+
     model_config = ConfigDict(extra="forbid")
 
     claims: list[FoundClaim] = Field(default_factory=list)
+    left_out: list[LeftOutSentence] = Field(default_factory=list)
 
 
 @dataclass(frozen=True)

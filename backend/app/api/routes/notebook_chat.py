@@ -95,11 +95,11 @@ async def _ask(
         on_text=lambda text: on_text(library.link_notebooks(sources.link_so_far(text))),
         writing=replace(writing, unlisted=unlisted),
     )
-    text, looked_for = await answered(session, explainer, library.context, ask, look, on_search)
-    await sources.check(session, sources.cited_in(text))
-    content, cited = sources.link(text)
+    draft, looked_for = await answered(session, explainer, library.context, ask, look, on_search)
+    await sources.check(session, sources.cited_in(draft.answer))
+    content, cited = sources.link(draft.answer)
     await _notebook(session, notebook_id)  # it may have been deleted meanwhile
-    extra: dict[str, Any] = {"searched": looked_for} if looked_for else {}
+    extra: dict[str, Any] = draft.credit() | ({"searched": looked_for} if looked_for else {})
     answer = ListMessage(
         notebook_id=notebook_id,
         role="assistant",

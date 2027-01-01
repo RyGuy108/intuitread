@@ -50,8 +50,8 @@ import { MatchingPassages } from "./matching-passages";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
 import { NoteEditor } from "./note-editor";
-import { NoAnswer, SavedAnswer } from "./answer-parts";
-import { FindPanel } from "./find-panel";
+import { NoAnswer, SavedAnswer, StandIn } from "./answer-parts";
+import { FindPanel, type Finding } from "./find-panel";
 import { NoteToolbar } from "./note-tags";
 import { PaperCodeView, type CodeProps } from "./paper-code";
 import { PaperResources } from "./paper-resources";
@@ -137,7 +137,7 @@ interface SidePanelProps {
   findText: string;
   onFindText: (text: string) => void;
   /** Searches of the Find tab ("cite" in code and in saved chats) that wait for their sentences. */
-  citing: string[];
+  citing: Finding[];
   /** Searches that failed, with what went wrong. */
   citeFailed: Array<{ question: string; reason: string }>;
   onCite: (question: string, fresh?: boolean) => void;
@@ -299,22 +299,25 @@ export function ResizeHandle({
 }
 
 /**
- * Which ends of a scrolling row have more in them, so the row can show arrows instead of quietly
- * cutting off tabs. Rechecks when the row resizes, scrolls or gets new children.
+ * Whether a scrolling row has more than its parent has room for, and at which ends, so it can show
+ * arrows instead of quietly cutting off tabs. Rechecks when the row resizes, scrolls or gets new
+ * children.
  */
 function useOverflow(row: React.RefObject<HTMLElement | null>, deps: unknown[]) {
-  const [ends, setEnds] = useState({ before: false, after: false });
+  const [ends, setEnds] = useState({ any: false, before: false, after: false });
   useEffect(() => {
     const element = row.current;
     if (!element) return;
     const check = () => {
       const before = element.scrollLeft > 1;
       const after = element.scrollLeft + element.clientWidth < element.scrollWidth - 1;
-      setEnds((current) => (current.before === before && current.after === after ? current : { before, after }));
+      const any = element.scrollWidth > element.parentElement!.clientWidth + 1;
+      setEnds((current) => (current.any === any && current.before === before && current.after === after ? current : { any, before, after }));
     };
     check();
     const observer = new ResizeObserver(check);
     observer.observe(element);
+    observer.observe(element.parentElement!);
     element.addEventListener("scroll", check, { passive: true });
     return () => {
       observer.disconnect();
@@ -424,36 +427,39 @@ export function SidePanel(props: SidePanelProps) {
       {moving && <div className="dockPreview" style={moving.style} aria-hidden />}
       <ResizeHandle panel={panel} dock={props.dock} width={props.width} onWidth={props.onWidth} />
       <div className={`tabs ${overflow.before ? "moreBefore" : ""} ${overflow.after ? "moreAfter" : ""}`}>
-        {overflow.before && (
-          <button className="iconButton small tabScroll" onClick={() => scrollTabs(-1)} aria-label="Show earlier tabs" title="More tabs">
-            <ChevronLeft />
-          </button>
-        )}
-        <div className="tabList" role="tablist" aria-label="Panel" onKeyDown={onTabKey} ref={tabRow}>
-          {tabs.map((id) => (
-            <button
-              key={id}
-              role="tab"
-              id={`${own}tab-${id}`}
-              data-tour={`${id}-tab`}
-              aria-selected={props.tab === id}
-              aria-controls={`${own}panel-${id}`}
-              tabIndex={props.tab === id ? 0 : -1}
-              className={props.tab === id ? "active" : ""}
-              onClick={() => props.onTab(id)}
-              title={TITLES[id]}
-            >
-              {LABELS[id]}
-              {id === "notes" && noteCount > 0 && <span className="tabCount">{noteCount}</span>}
-              {id === "team" && teamCount > 0 && <span className="tabCount">{teamCount}</span>}
+        <div className="panelTabs">
+          {/* Both arrows are there while either is needed: the tabs would move under the pointer if one came or went. */}
+          {overflow.any && (
+            <button className="iconButton small tabScroll" disabled={!overflow.before} onClick={() => scrollTabs(-1)} aria-label="Show earlier tabs" title="More tabs">
+              <ChevronLeft />
             </button>
-          ))}
+          )}
+          <div className="tabList" role="tablist" aria-label="Panel" onKeyDown={onTabKey} ref={tabRow}>
+            {tabs.map((id) => (
+              <button
+                key={id}
+                role="tab"
+                id={`${own}tab-${id}`}
+                data-tour={`${id}-tab`}
+                aria-selected={props.tab === id}
+                aria-controls={`${own}panel-${id}`}
+                tabIndex={props.tab === id ? 0 : -1}
+                className={props.tab === id ? "active" : ""}
+                onClick={() => props.onTab(id)}
+                title={TITLES[id]}
+              >
+                {LABELS[id]}
+                {id === "notes" && noteCount > 0 && <span className="tabCount">{noteCount}</span>}
+                {id === "team" && teamCount > 0 && <span className="tabCount">{teamCount}</span>}
+              </button>
+            ))}
+          </div>
+          {overflow.any && (
+            <button className="iconButton small tabScroll" disabled={!overflow.after} onClick={() => scrollTabs(1)} aria-label="Show more tabs" title="More tabs">
+              <ChevronRight />
+            </button>
+          )}
         </div>
-        {overflow.after && (
-          <button className="iconButton small tabScroll" onClick={() => scrollTabs(1)} aria-label="Show more tabs" title="More tabs">
-            <ChevronRight />
-          </button>
-        )}
         <button
           className="iconButton small grip"
           onPointerDown={startMove}
@@ -1193,6 +1199,7 @@ function AskPanel({
                       not be found word for word in the paper and {message.extra.unverified_quotes > 1 ? "were" : "was"} removed.
                     </p>
                   )}
+                  <StandIn model={message.extra.stand_in} />
                   {asked && <SavedAnswer message={message} onAgain={() => askAgain(asked)} />}
                   <ShareToggle kind="answer" noteId={message.id} />
                 </>

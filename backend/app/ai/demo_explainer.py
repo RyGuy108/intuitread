@@ -36,11 +36,13 @@ from app.ai.base import (
     FoundClaim,
     Kept,
     KeyTerm,
+    LeftOutSentence,
     Level,
     ListChatDraft,
     ListChatRequest,
     ListContext,
     MapPick,
+    NoSourceNeeded,
     OrganizeDraft,
     OrganizeRequest,
     PaperContext,
@@ -281,12 +283,16 @@ class DemoExplainer:
     async def find_claims(self, request: FindClaimsRequest) -> ClaimsDraft:
         """Sentences that cite something, or that hold a number and do not speak of "we"."""
         claims: list[FoundClaim] = []
+        left_out: list[LeftOutSentence] = []
         for number, text in request.sentences:
             cites = bool(re.search(r"\(.*\d{4}.*\)|\[\d|\\\w*cite|et al", text))
             own = re.search(r"\b(?:we|our|this paper)\b", text, re.IGNORECASE)
             if cites or (not own and re.search(r"\d", text)):
                 claims.append(FoundClaim(sentence=number, cited_in=number if cites else 0))
-        return ClaimsDraft(claims=claims)
+            else:
+                why = NoSourceNeeded.OWN if own else NoSourceNeeded.KNOWN
+                left_out.append(LeftOutSentence(sentence=number, why=why))
+        return ClaimsDraft(claims=claims, left_out=left_out)
 
     async def check_claims(self, request: CheckClaimsRequest) -> ClaimChecksDraft:
         """Takes the sentence that shares the most words as support, if it shares enough."""

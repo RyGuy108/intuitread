@@ -7,7 +7,7 @@ import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 
-import { markBareMath } from "@/lib/math-text";
+import { displayMath, markBareMath } from "@/lib/math-text";
 import { NotedIn, usePaperTitles } from "@/lib/paper-titles";
 import { linkTerms, TERM_SCHEME } from "@/lib/terms";
 import { resolveWikiTarget, WIKI_SCHEME, wikilinksToMarkdown, wikiPage } from "@/lib/wikilinks";
@@ -29,12 +29,37 @@ function urlTransform(url: string): string {
   return KEPT.some((scheme) => url.startsWith(scheme)) ? url : defaultUrlTransform(url);
 }
 
+/** A formula is on the page twice, as drawn and as read aloud, and both would be copied in pieces.
+ * It is copied as its LaTeX. */
+function copyWithMath(event: React.ClipboardEvent) {
+  const selection = window.getSelection();
+  if (!selection?.rangeCount || selection.isCollapsed) return;
+  const copied = document.createElement("div");
+  copied.append(selection.getRangeAt(0).cloneContents());
+  const formulas = copied.querySelectorAll(".katex");
+  if (!formulas.length) return;
+  for (const formula of formulas) {
+    const latex = formula.querySelector("annotation")?.textContent;
+    if (!latex) return; // only a part of it is selected
+    const around = formula.closest(".katex-display") ? "$$" : "$";
+    formula.replaceWith(`${around}${latex.trim()}${around}`);
+  }
+  // The line breaks of a text are known only once it is laid out.
+  copied.style.cssText = "position: fixed; left: -9999px; width: 1000px";
+  document.body.append(copied);
+  const text = copied.innerText;
+  copied.remove();
+  event.clipboardData.setData("text/plain", text);
+  event.clipboardData.setData("text/html", copied.innerHTML);
+  event.preventDefault();
+}
+
 export function MarkdownBody({ text, className, renderPaper, renderNotebook, renderCitation, renderQuote, terms, renderTerm }: MarkdownProps) {
   const papers = usePaperTitles(useContext(NotedIn));
   const plugins = useMemo(() => (terms?.length ? [...remarkPlugins, linkTerms(terms)] : remarkPlugins), [terms]);
-  const source = wikilinksToMarkdown(markBareMath(text));
+  const source = wikilinksToMarkdown(displayMath(markBareMath(text)));
   return (
-    <div className={`markdown ${className ?? ""}`}>
+    <div className={`markdown ${className ?? ""}`} onCopy={copyWithMath}>
       <ReactMarkdown
         remarkPlugins={plugins}
         rehypePlugins={rehypePlugins}
