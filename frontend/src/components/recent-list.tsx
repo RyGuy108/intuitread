@@ -3,7 +3,7 @@
 import { memo } from "react";
 
 import type { NotebookSummary } from "@/lib/api";
-import { relativeDay } from "@/lib/format";
+import { calendarDay } from "@/lib/format";
 import type { RecentItem } from "@/lib/recent-items";
 
 import { useNotebookMenu, NOTEBOOK_DRAG } from "./folder-notebooks";
@@ -11,15 +11,15 @@ import { NotebookIcon } from "./icons";
 import { RecentPaperRow, type PaperProps } from "./paper-list";
 
 const day = (iso: string, opened = true) => {
-  const said = relativeDay(iso);
-  return opened ? said.charAt(0).toUpperCase() + said.slice(1) : `Added ${said}`;
+  const said = calendarDay(iso);
+  return opened ? said : `Added ${said.replace(/^(Today|Yesterday)$/, (word) => word.toLowerCase())}`;
 };
 
 /** What was used last here, papers and notebooks together. */
 export function RecentList({ items, back, folderName, onMove, onError, ...row }: { items: RecentItem[]; back: string; folderName: (id: string | null) => string; onMove: (id: string, folderId: string | null) => void; onError: (message: string) => void } & Pick<PaperProps, "canShare" | "actions">) {
   return (
     <section className="recentItems" aria-labelledby="recent-heading" data-tour="list">
-      <h2 id="recent-heading">Recently used</h2>
+      <h2 id="recent-heading">Recently opened</h2>
       <table className="paperTable">
         <thead>
           <tr>
@@ -31,7 +31,7 @@ export function RecentList({ items, back, folderName, onMove, onError, ...row }:
               Folder
             </th>
             <th scope="col" className="date usedCol">
-              Last used
+              Last opened
             </th>
             <th scope="col" className="actionsCol">
               <span className="visuallyHidden">Actions</span>

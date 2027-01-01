@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { authorLine, shortAuthors } from "./format";
+import { calendarDay, authorLine, shortAuthors } from "./format";
 
 describe("authorLine", () => {
   it.each([
@@ -21,5 +21,17 @@ describe("shortAuthors", () => {
     [[], "Unknown authors"],
   ])("%j", (authors, names) => {
     expect(shortAuthors(authors)).toBe(names);
+  });
+});
+
+describe("calendarDay", () => {
+  const now = new Date(2027, 0, 1, 9);
+  it("goes by the calendar, not by 24 hours", () => {
+    expect(calendarDay(new Date(2027, 0, 1, 1).toISOString(), now)).toBe("Today");
+    expect(calendarDay(new Date(2026, 11, 31, 22).toISOString(), now)).toBe("Yesterday");
+  });
+  it("names the year only when it is long ago", () => {
+    expect(calendarDay(new Date(2026, 11, 28).toISOString(), now)).toBe("Dec 28");
+    expect(calendarDay(new Date(2026, 0, 5).toISOString(), now)).toBe("Jan 5, 2026");
   });
 });

@@ -28,7 +28,6 @@ import {
 } from "@/lib/api";
 import { useAccount } from "@/lib/account";
 import { folderPath, researchOf } from "@/lib/folder-path";
-import { relativeDay } from "@/lib/format";
 import { holds, homeOf, isPlace, lastWorkspace, leftLibraryAt, viewFromParams, viewToQuery, workspaceOf, type LibraryTab, type Place, type Reach, type View } from "@/lib/library-view";
 import { keepSame, rowsToReach, useGrowingList } from "@/lib/growing-list";
 import { laterComponent, loadTheRest } from "@/lib/later";
@@ -36,6 +35,7 @@ import { libraryItems, type SortKey } from "@/lib/library-items";
 import { setLibraryLayout, useLibraryLayout, type LibraryLayout } from "@/lib/library-layout";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 import { recentItems } from "@/lib/recent-items";
+import { chosenTopic } from "@/lib/research-topic";
 import { tourSeen } from "@/lib/tour";
 import { useOnReturn } from "@/lib/use-on-return";
 import { leftPlace, scrollWhenReady, takeLibraryScroll } from "@/lib/workspace";
@@ -44,6 +44,7 @@ import { linkTitle, matchesWebLink } from "@/lib/web-links";
 import {
   ArrowRight,
   BookIcon,
+  BrandMark,
   ChevronDown,
   ChevronRight,
   ColumnsIcon,
@@ -51,11 +52,10 @@ import {
   DocIcon,
   Download,
   FolderIcon,
+  FolderPlus,
   GlobeIcon,
   GridIcon,
   ListIcon,
-  FeedbackIcon,
-  HelpIcon,
   MenuIcon,
   More,
   PeopleIcon,
@@ -63,7 +63,7 @@ import {
   Plus,
   QuoteIcon,
   Search,
-  SettingsIcon,
+  GearIcon,
   SyncIcon,
   Trash,
   Tray,
@@ -82,10 +82,9 @@ import { choicesFrom } from "./folder-choices";
 import { FolderNotebooks, NOTEBOOK_DRAG, notebooksIn } from "./folder-notebooks";
 import { InsidePapers, useInsideSearch } from "./inside-papers";
 import { SettingsDialog } from "./settings-dialog";
-import { ThemePicker } from "./theme-picker";
 import { InlineInput } from "./inline-controls";
 import type { ReferencesOf } from "./references-dialog";
-import { FolderTopicDialog } from "./research-topic";
+import { FolderTopicDialog, questionChanged } from "./research-topic";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
 import { MoveDialog, PlaceIcon } from "./move-dialog";
@@ -99,7 +98,7 @@ import { AskButton, ListChat, WithListChat } from "./list-chat";
 import { PastChanges } from "./past-changes";
 import { RecentList } from "./recent-list";
 import { libraryTour, Tour } from "./tour";
-import { DeleteFolderDialog, PlaceTabs, QuestionBar, SearchField, WorkspaceSwitcher } from "./workspaces";
+import { DeleteFolderDialog, EditWorkspaceDialog, PlaceTabs, QuestionBar, SearchField, WorkspaceSwitcher } from "./workspaces";
 import { LINK_DRAG, WebLinkDialog, WebsiteCard, WebsiteRow, type LinkActions, type WebLinkDraft } from "./web-links";
 
 // Not on screen when the page opens, so the page doesn't wait for their code.
@@ -227,6 +226,8 @@ export function Library() {
   const [renamed, setRenaming] = useState<string | null>(null);
   const renaming = view.kind === "folder" && renamed === view.id;
   const [topicOpen, setTopicOpen] = useState(false);
+  /** The workspace whose name and question are being changed. */
+  const [editing, setEditing] = useState<Folder | null>(null);
   const [deletingFolder, setDeletingFolder] = useState<Folder | null>(null);
   const [adding, setAdding] = useState<"link" | "zotero" | null>(null);
   const [link, setLink] = useState("");
@@ -297,11 +298,6 @@ export function Library() {
   const toReviews = (folderId?: string | null) => {
     const id = researchOf(folders, folderId ?? null);
     go(id ? { kind: "folder", id, tab: "reviews" } : { kind: "unfiled", tab: "reviews" });
-  };
-  /** The same workspace or folder, at another tab. */
-  const goTab = (tab: LibraryTab) => {
-    setReviewDraft(null);
-    if (place) go({ ...place, tab });
   };
   const canShare = !!(account?.user || account?.available);
   const tourSteps = useMemo(() => libraryTour(canShare), [canShare]);
@@ -436,7 +432,7 @@ export function Library() {
 
   // The tour points at a tool in the sidebar, which may be closed.
   const showForTour = useCallback(
-    (target: string | undefined) => setDrawer(target && !["add-paper", "list", "tabs"].includes(target) ? "tour" : null),
+    (target: string | undefined) => setDrawer(target && !["add-paper", "list", "tabs", "write", "literature-review"].includes(target) ? "tour" : null),
     [],
   );
 
@@ -487,6 +483,11 @@ export function Library() {
   const workspace = viewed === undefined ? (workspaceOf(folders, home) ?? null) : viewed;
   /** The open workspace, or what is in none. */
   const hub = useMemo((): Place => (workspace ? { kind: "folder", id: workspace } : { kind: "unfiled" }), [workspace]);
+  /** The same workspace or folder, at another tab. */
+  const goTab = (tab: LibraryTab) => {
+    setReviewDraft(null);
+    go({ ...(place ?? hub), tab });
+  };
   /** The team that the open workspace is for. */
   const teamId = folders.find(({ id }) => id === workspace)?.team_id ?? undefined;
   const workspaceTeam = teams.find(({ id }) => id === teamId);
@@ -807,6 +808,8 @@ export function Library() {
   // Someone without workspaces has nothing to file yet.
   const unfiledName = workspaces.length ? "Unfiled" : "Library";
   const heading = view.kind === "unfiled" ? unfiledName : (folderView?.name ?? "Folder");
+  /** The open workspace is named at the foot of the sidebar. */
+  const pageTitle = view.kind === "folder" && folderView && !folderView.parent_id ? "Library" : heading;
   const isLoose = ({ folder_id }: { folder_id: string | null }) => !folder_id;
   const hasUnfiled = papers.some(isLoose) || links.some(isLoose) || !!writing?.some(isLoose);
   const inWorkspace = holds(folders, hub);
@@ -814,6 +817,15 @@ export function Library() {
   const isWorkspace = !!folderView && !folderView.parent_id;
   const above = around.slice(0, -1);
 
+  /** What is under each folder in the sidebar, by folder. */
+  const inFolders = folderContents(papers, writing ?? NO_NOTEBOOKS);
+  function searchAll() {
+    // Notebooks have a search of their own, which stays in the place.
+    if (!place || place.tab === "notebooks") go({ ...(place ?? hub), tab: "recent" });
+    searchIn("all");
+    setDrawer(null);
+    setTimeout(() => document.querySelector<HTMLInputElement>(".placeBar input")?.focus(), 0);
+  }
   const resumeCard = resume && !adding && (
     <Link className="resumeCard" href={`/papers/${resume.id}`}>
       <span className="resumeIcon" aria-hidden>
@@ -827,7 +839,6 @@ export function Library() {
         <span className="resumeMeta">
           {resume.folder_id && `${folderName(resume.folder_id)} · `}
           {resume.last_page ? `Page ${resume.last_page} of ${resume.page_count}` : `${resume.page_count} pages`}
-          {resume.last_opened_at && ` · opened ${relativeDay(resume.last_opened_at)}`}
         </span>
       </span>
       <span className="resumeAction">
@@ -839,7 +850,7 @@ export function Library() {
     <SearchField
       value={query}
       onChange={typeQuery}
-      label={place?.tab === "notebooks" ? "Search notebooks" : isWorkspace ? "Search workspace" : view.kind === "folder" ? "Search folder" : `Search ${unfiledName}`}
+      label={reach === "all" ? "Search all workspaces" : place?.tab === "notebooks" ? "Search notebooks" : isWorkspace ? "Search library" : view.kind === "folder" ? "Search folder" : `Search ${unfiledName}`}
     />
   );
   const startActions = (
@@ -864,6 +875,25 @@ export function Library() {
 
   return (
     <div className="library">
+      <Link className="brand libBrand" href="/">
+        <BrandMark /> IntuitRead
+      </Link>
+      <div className="libTools">
+        <button type="button" className="iconButton" aria-label="Search all workspaces" title="Search all workspaces" onClick={searchAll}>
+          <Search />
+        </button>
+        <AccountButton
+          onTour={() => {
+            if (!place) go(hub);
+            setDrawer(null);
+            setTour("open");
+          }}
+          onFeedback={() => {
+            setDrawer(null);
+            openFeedback();
+          }}
+        />
+      </div>
       <header className="topBar">
         <button
           ref={menuButton}
@@ -876,18 +906,14 @@ export function Library() {
           <MenuIcon />
         </button>
         <Link className="brand" href="/">
-          IntuitRead
+          <BrandMark /> IntuitRead
         </Link>
-        <ThemePicker compact />
       </header>
       {drawer && <div className="drawerBackdrop" onClick={closeDrawer} aria-hidden />}
       <aside ref={sidebar} id="library-sidebar" className={`libSidebar ${drawer ? "open" : ""}`} aria-label="Library">
         <button className="iconButton drawerClose" onClick={closeDrawer} aria-label="Close menu">
           <Close />
         </button>
-        <Link className="brand" href="/">
-          IntuitRead
-        </Link>
         {/* Shown in the desktop app on Windows and Linux, which opens its menu for this name. */}
         <button
           className="iconButton appMenu"
@@ -900,74 +926,7 @@ export function Library() {
         >
           <MenuIcon />
         </button>
-        {known && (
-          <WorkspaceSwitcher
-            workspaces={workspaces}
-            current={workspace}
-            name={workspaces.find(({ id }) => id === workspace)?.name ?? unfiledName}
-            hasUnfiled={hasUnfiled}
-            canTeam={canShare}
-            takesIn={filedIn}
-            onOpen={(id) => go(id ? { kind: "folder", id, tab: "recent" } : { kind: "unfiled", tab: "recent" })}
-            onNew={() => newWorkspace()}
-            onNewTeam={() => openTeamPopup({ kind: "new" })}
-            onPeople={(id) => openTeamPopup({ kind: "team", teamId: id })}
-            onRename={() => {
-              go(hub);
-              setRenaming(workspace);
-            }}
-            onDelete={() => setDeletingFolder(workspaces.find(({ id }) => id === workspace) ?? null)}
-          />
-        )}
-        <ul className="navList">
-          <NavButton
-            active={isHub && tab === "papers"}
-            onClick={() => go(hub)}
-            takes={filedIn(workspace)}
-            icon={<DocIcon />}
-            label="All papers"
-            count={known ? [...papers, ...links].filter((each) => inWorkspace(each.folder_id)).length : undefined}
-          />
-        </ul>
-
-        <div className="sectionHead">
-          <h2 id="find-papers-heading">Find papers</h2>
-        </div>
-        <ul className="navList" aria-labelledby="find-papers-heading">
-          <NavButton
-            active={(isHub && tab === "reviews") || view.kind === "review"}
-            onClick={() => toReviews(workspace)}
-            icon={<Search />}
-            label="Literature review"
-            hint="The papers on a question"
-            tour="literature-review"
-          />
-        </ul>
-
-        <div className="sectionHead">
-          <h2 id="write-heading">Write</h2>
-        </div>
-        <ul className="navList" aria-labelledby="write-heading" data-tour="write">
-          <NavButton
-            active={isHub && tab === "notebooks"}
-            onClick={() => go({ ...hub, tab: "notebooks" })}
-            icon={<NotebookIcon />}
-            label="Notebooks"
-            hint="Write beside your notes"
-            count={writing?.filter((each) => inWorkspace(each.folder_id)).length || undefined}
-          />
-          <NavButton
-            active={view.kind === "drafts" || view.kind === "draft"}
-            onClick={() => {
-              setDraftAgain(null);
-              go({ kind: "drafts" });
-            }}
-            icon={<Pencil />}
-            label="Check a draft"
-            hint="Its claims against your papers"
-          />
-        </ul>
-
+        <div className="sidebarBody">
         {workspaceTeam && (
           <TeamFolders
             team={workspaceTeam}
@@ -979,12 +938,7 @@ export function Library() {
         )}
         {workspace ? (
           <div data-tour="folders">
-            <div className="sectionHead">
-              <h2>{teamId ? "Your folders" : "Folders"}</h2>
-              <button className="iconButton" onClick={() => newFolder(workspace)} aria-label="New folder" title="New folder">
-                <Plus />
-              </button>
-            </div>
+            <FoldersHead title={teamId ? "Your folders" : "Folders"} takes={filedIn(workspace)} onNew={() => newFolder(workspace)} />
             <FolderTree
               folders={folders}
               parentId={workspace}
@@ -993,8 +947,10 @@ export function Library() {
               onSelect={(id) => go(view.kind === "folder" && view.id === id ? hub : { kind: "folder", id })}
               onNewSubfolder={newFolder}
               takesIn={filedIn}
+              contents={inFolders}
+              back={address}
             />
-            {!folders.some((folder) => folder.parent_id === workspace) && <p className="sidebarHint">{teamId ? "Folders here are only yours, for what you don’t share." : "No folders in this workspace yet. Make one to keep the papers on a topic together."}</p>}
+            {!folders.some((folder) => folder.parent_id === workspace) && <p className="sidebarHint">{teamId ? "Folders here are only yours, for what you don’t share." : "Make a folder to keep the papers on a topic together."}</p>}
           </div>
         ) : (
           known && (
@@ -1006,47 +962,49 @@ export function Library() {
             </p>
           )
         )}
+        </div>
 
         <div className="sidebarFoot">
           <CreditMeter />
-          <button
-            className="navLink"
-            onClick={() => {
-              if (!place) go(hub);
-              setDrawer(null);
-              setTour("open");
-            }}
-          >
-            <HelpIcon />
-            Show the tour
-          </button>
-          <button
-            className="navLink"
-            onClick={() => {
-              setDrawer(null);
-              openFeedback();
-            }}
-          >
-            <FeedbackIcon />
-            Send feedback
-          </button>
-          <button
-            className="navLink"
-            data-tour="settings"
-            onClick={() => {
-              setDrawer(null);
-              setSettingsOpen(true);
-            }}
-          >
-            <SettingsIcon />
-            Settings
-            {connectProblem && <span className="navProblem">Needs attention</span>}
-          </button>
-          <AccountButton />
+          <div className="footRow">
+            <button
+              className="navLink"
+              data-tour="settings"
+              onClick={() => {
+                setDrawer(null);
+                setSettingsOpen(true);
+              }}
+            >
+              <GearIcon />
+              Settings
+              {connectProblem && <span className="navProblem" role="img" aria-label="Needs attention" title="Needs attention" />}
+            </button>
+            {known && (
+              <WorkspaceSwitcher
+                workspaces={workspaces}
+                current={workspace}
+                name={workspaces.find(({ id }) => id === workspace)?.name ?? unfiledName}
+                hasUnfiled={hasUnfiled}
+                canTeam={canShare}
+                takesIn={filedIn}
+                onOpen={(id) => go(id ? { kind: "folder", id, tab: "recent" } : { kind: "unfiled", tab: "recent" })}
+                onNew={() => newWorkspace()}
+                onNewTeam={() => openTeamPopup({ kind: "new" })}
+                onPeople={(id) => openTeamPopup({ kind: "team", teamId: id })}
+                onEdit={() => {
+                  setDrawer(null);
+                  setEditing(workspaces.find(({ id }) => id === workspace) ?? null);
+                }}
+                onDelete={() => setDeletingFolder(workspaces.find(({ id }) => id === workspace) ?? null)}
+              />
+            )}
+          </div>
         </div>
       </aside>
       <WorkspaceTabs workspace={workspace} folderId={targetFolder} address={address} onError={setError} />
 
+      {/* What is not under a tab still has them over it, as the way back. */}
+      {!place && <PlaceTabs tab={view.kind === "review" ? "reviews" : null} onTab={goTab} />}
       {view.kind === "teamFolder" &&
         (openTeam && openTeamFolder ? (
           <TeamFolderView
@@ -1183,7 +1141,7 @@ export function Library() {
           <header className="pageHeader">
             {renaming && view.kind === "folder" ? (
               <InlineInput
-                label={isWorkspace ? "Workspace name" : "Folder name"}
+                label="Folder name"
                 initial={heading}
                 onCancel={() => setRenaming(null)}
                 onSubmit={(name) => {
@@ -1203,7 +1161,7 @@ export function Library() {
                   </nav>
                 )}
                 <h1 id="library-heading">
-                  {heading} {known && showsPapers && (!query.trim() || items.length > 0) && <span className="headingCount">{items.length}</span>}
+                  {pageTitle} {known && showsPapers && (!query.trim() || items.length > 0) && <span className="headingCount">{items.length}</span>}
                 </h1>
               </div>
             )}
@@ -1215,13 +1173,13 @@ export function Library() {
                 items={[
                   ...(folderView?.team_id
                     ? [{ label: "People and settings…", hint: "Its name, and who is in the team", icon: <PeopleIcon />, onSelect: () => openTeamPopup({ kind: "team", teamId: folderView.team_id! }) }]
-                    : [{ label: "Rename", icon: <Pencil />, onSelect: () => setRenaming(view.id) }]),
-                  {
+                    : [isWorkspace && folderView ? { label: "Edit workspace", hint: "Its name and research question", icon: <Pencil />, onSelect: () => setEditing(folderView) } : { label: "Rename", icon: <Pencil />, onSelect: () => setRenaming(view.id) }]),
+                  ...(isWorkspace && !folderView?.team_id ? [] : [{
                     label: "Research question…",
                     hint: "What you want to find out with its papers",
                     icon: <BookIcon />,
                     onSelect: () => setTopicOpen(true),
-                  },
+                  }]),
                   { label: "New folder inside", icon: <Plus />, onSelect: () => newFolder(view.id) },
                   ...(folderView && !isWorkspace
                     ? [{ label: "Move…", hint: "Into another folder, or to another workspace", icon: <FolderIcon />, onSelect: () => setMoving(folderToMove(folderView)) }]
@@ -1234,6 +1192,38 @@ export function Library() {
                           icon: <PeopleIcon />,
                           disabled: !folderPapers.length,
                           onSelect: () => shareWithTeam(folderPapers.map((p) => p.id), heading),
+                        },
+                      ]
+                    : []),
+                  "divider",
+                  { heading: "Export" },
+
+                  {
+                    label: "Reference list",
+                    hint: "In any style, or as BibTeX, RIS or CSV",
+                    icon: <QuoteIcon />,
+                    disabled: !folderPapers.length,
+                    onSelect: () => setReferences({ name: heading, ids: folderPapers.map((p) => p.id) }),
+                  },
+                  {
+                    label: "Notes for Obsidian",
+                    hint: "A .zip: unzip it into your vault",
+                    disabled: !canExport,
+                    onSelect: () => void (window.location.href = folderExportUrl(view.id, "obsidian")),
+                  },
+                  {
+                    label: "Notes for Notion",
+                    hint: "A .zip: in Notion, type /zip on a page",
+                    disabled: !canExport,
+                    onSelect: () => void (window.location.href = folderExportUrl(view.id, "notion")),
+                  },
+                  ...(canConnect
+                    ? [
+                        {
+                          label: "Connect Obsidian or Notion",
+                          hint: "Notes stay up to date by themselves",
+                          icon: <SyncIcon />,
+                          onSelect: () => setConnectOpen(true),
                         },
                       ]
                     : []),
@@ -1253,61 +1243,24 @@ export function Library() {
               />
             )}
             <span className="headerSpacer" />
-            {view.kind === "folder" && !renaming && (
-              <Menu
-                label="Export"
-                align="end"
-                disabled={!canExport}
-                title={canExport ? undefined : "This folder is empty"}
-                button={
-                  <>
-                    <Download /> Export <ChevronDown />
-                  </>
-                }
-                items={[
-                  {
-                    label: "Reference list",
-                    hint: "In any style, or as BibTeX, RIS or CSV",
-                    icon: <QuoteIcon />,
-                    disabled: !folderPapers.length,
-                    onSelect: () => setReferences({ name: heading, ids: folderPapers.map((p) => p.id) }),
-                  },
-                  "divider",
-                  {
-                    label: "Notes for Obsidian",
-                    hint: "A .zip: unzip it into your vault",
-                    onSelect: () => void (window.location.href = folderExportUrl(view.id, "obsidian")),
-                  },
-                  {
-                    label: "Notes for Notion",
-                    hint: "A .zip: in Notion, type /zip on a page",
-                    onSelect: () => void (window.location.href = folderExportUrl(view.id, "notion")),
-                  },
-                  ...(canConnect
-                    ? [
-                        {
-                          label: "Connect Obsidian or Notion",
-                          hint: "Notes stay up to date by themselves",
-                          icon: <SyncIcon />,
-                          onSelect: () => setConnectOpen(true),
-                        },
-                      ]
-                    : []),
-                ]}
-              />
-            )}
             {canAsk && <AskButton label={isWorkspace ? "Ask this workspace" : "Ask this folder"} open={asking} onToggle={() => setAsking(!asking)} />}
             {isHub && <PastChanges onUndone={reload} />}
-            <span data-tour="add-paper">
+            <span data-tour="add-paper" className="addSplit">
+              <button
+                type="button"
+                className="button primary"
+                onClick={() => {
+                  setError(null);
+                  setAdding(adding === "link" ? null : "link");
+                }}
+              >
+                <Plus /> Add
+              </button>
               <Menu
-                label="Add a paper, website or notebook"
+                label="More ways to add: a PDF, website, notebook or draft"
                 buttonClassName="button primary"
                 align="end"
-                button={
-                  <>
-                    <Plus /> Add <ChevronDown />
-                  </>
-                }
+                button={<ChevronDown />}
                 items={[
                   {
                     label: "Upload PDF",
@@ -1342,6 +1295,16 @@ export function Library() {
                     hint: "To write in, with your notes beside you",
                     icon: <NotebookIcon />,
                     onSelect: () => newNotebook(targetFolder),
+                  },
+                  "divider",
+                  {
+                    label: "Check a draft",
+                    hint: "Its claims against your papers",
+                    icon: <Pencil />,
+                    onSelect: () => {
+                      setDraftAgain(null);
+                      go({ kind: "drafts" });
+                    },
                   },
                 ]}
               />
@@ -1398,8 +1361,11 @@ export function Library() {
                 <button className="button primary" type="submit" disabled={!!busy || !link.trim()}>
                   Add
                 </button>
-                <button className="button" type="button" onClick={() => setAdding(null)}>
-                  Cancel
+                <button className="button" type="button" onClick={() => fileInput.current?.click()}>
+                  <Upload /> Upload PDF
+                </button>
+                <button className="iconButton" type="button" aria-label="Cancel" title="Cancel" onClick={() => setAdding(null)}>
+                  <Close />
                 </button>
               </div>
               {error && (
@@ -1421,7 +1387,7 @@ export function Library() {
                   Save it as a website instead
                 </button>
               )}
-              <p className="hint">{targetFolder ? `It goes into ${heading}.` : "It goes to Unfiled."}</p>
+              <p className="hint">{targetFolder ? `It goes into ${folderView?.name ?? heading}.` : "It goes to Unfiled."}</p>
             </form>
           )}
           {adding === "zotero" && (
@@ -1849,6 +1815,20 @@ export function Library() {
           onClose={() => setTopicOpen(false)}
         />
       )}
+      {editing && (
+        <EditWorkspaceDialog
+          folder={editing}
+          onSave={async (name, question) => {
+            if (name !== editing.name) await client.renameFolder(editing.id, name);
+            if (question !== (editing.topic ?? "")) {
+              await client.setFolderTopic(editing.id, chosenTopic(question, editing.topic !== ""));
+              questionChanged();
+            }
+            await reload();
+          }}
+          onClose={() => setEditing(null)}
+        />
+      )}
       {deletingFolder && (
         <DeleteFolderDialog
           folder={deletingFolder}
@@ -2018,39 +1998,16 @@ function MovedNote({ moved, folders, onOpen, onUndo, onClose }: { moved: Moved; 
   );
 }
 
-function NavButton({
-  active,
-  onClick,
-  takes,
-  icon,
-  label,
-  hint,
-  count,
-  tour,
-}: {
-  active: boolean;
-  onClick: () => void;
-  takes?: Drops;
-  icon: React.ReactNode;
-  label: string;
-  /** A second line saying what it is for. */
-  hint?: string;
-  count?: number;
-  /** The first-time guide points at it by this name. */
-  tour?: string;
-}) {
+/** Over the folders. What is dropped on it is in the workspace, and in no folder of it. */
+function FoldersHead({ title, takes, onNew }: { title: string; takes: Drops; onNew: () => void }) {
   const drop = useDrop(takes);
   return (
-    <li data-tour={tour}>
-      <button className={`${active ? "active" : ""} ${hint ? "hinted" : ""} ${drop.over ? "dropTarget" : ""}`} aria-current={active ? "page" : undefined} onClick={onClick} {...drop.handlers}>
-        {icon}
-        <span className="navLabel">
-          {label}
-          {hint && <span className="navHint">{hint}</span>}
-        </span>
-        {count !== undefined && <span className="count">{count}</span>}
+    <div className={`sectionHead foldersHead ${drop.over ? "dropTarget" : ""}`} {...drop.handlers}>
+      <h2>{drop.over ? "Out of its folder" : title}</h2>
+      <button className="iconButton" onClick={onNew} aria-label="New folder" title="New folder">
+        <FolderPlus />
       </button>
-    </li>
+    </div>
   );
 }
 
@@ -2074,7 +2031,14 @@ interface FolderTreeProps {
   onSelect: (id: string) => void;
   onNewSubfolder: (id: string) => void;
   takesIn: (folderId: string) => Drops;
+  /** The papers and notebooks in each folder. */
+  contents: Map<string, Content[]>;
+  /** The library's address, to come back to. */
+  back: string;
 }
+
+/** More than this are seen by opening the folder. */
+const MOST_IN_TREE = 12;
 
 function FolderTree({ parentId, ...tree }: FolderTreeProps & { parentId: string | null }) {
   const children = tree.folders.filter((f) => f.parent_id === parentId).sort((a, b) => a.name.localeCompare(b.name));
@@ -2091,8 +2055,12 @@ function FolderTree({ parentId, ...tree }: FolderTreeProps & { parentId: string 
 function FolderBranch({ folder, ...tree }: FolderTreeProps & { folder: Folder }) {
   const open = tree.selected === folder.id;
   const drop = useDrop(tree.takesIn(folder.id));
-  const [folded, setFolded] = useState(false);
   const inner = tree.folders.some((each) => each.parent_id === folder.id);
+  const within = tree.contents.get(folder.id) ?? [];
+  // The way to the open folder is unfolded, until the reader folds it.
+  const around = !open && folderPath(tree.folders, tree.selected).some(({ id }) => id === folder.id);
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const unfolded = chosen ?? around;
   return (
     <li className="folderRow">
       <button
@@ -2107,17 +2075,61 @@ function FolderBranch({ folder, ...tree }: FolderTreeProps & { folder: Folder })
         <FolderIcon />
         <span className="navLabel">{folder.name}</span>
       </button>
-      {inner && (
-        <button type="button" className="iconButton small rowFold" aria-expanded={!folded} aria-label={`Folders in ${folder.name}`} onClick={() => setFolded(!folded)}>
-          {folded ? <ChevronRight /> : <ChevronDown />}
-        </button>
-      )}
+      <button type="button" className="iconButton small rowFold" aria-expanded={unfolded} aria-label={`What is in ${folder.name}`} onClick={() => setChosen(!unfolded)}>
+        <ChevronRight />
+      </button>
       <button className="iconButton small rowAdd" aria-label={`New folder inside ${folder.name}`} title="New folder inside" onClick={() => tree.onNewSubfolder(folder.id)}>
         <Plus />
       </button>
-      {!folded && <FolderTree parentId={folder.id} {...tree} />}
+      {unfolded && (
+        <>
+          <FolderTree parentId={folder.id} {...tree} />
+          {within.length > 0 ? (
+            <ul className="treeItems" aria-label={`Papers and notebooks in ${folder.name}`}>
+              {within.slice(0, MOST_IN_TREE).map((item) => (
+                <li key={item.id}>
+                  <Link href={`${item.href}?${new URLSearchParams({ back: tree.back })}`} title={item.title} className={item.notebook ? "ofNotebook" : ""}>
+                    {item.notebook ? <NotebookIcon /> : <DocIcon />}
+                    <span>
+                      <MathText text={item.title} />
+                    </span>
+                  </Link>
+                </li>
+              ))}
+              {within.length > MOST_IN_TREE && (
+                <li>
+                  <button type="button" onClick={() => !open && tree.onSelect(folder.id)}>
+                    {within.length - MOST_IN_TREE} more
+                  </button>
+                </li>
+              )}
+            </ul>
+          ) : (
+            !inner && <p className="treeEmpty">Empty</p>
+          )}
+        </>
+      )}
     </li>
   );
+}
+
+interface Content {
+  id: string;
+  title: string;
+  href: string;
+  notebook: boolean;
+}
+
+/** By folder, what is right in it, by name. */
+function folderContents(papers: PaperSummary[], written: NotebookSummary[]): Map<string, Content[]> {
+  const found = new Map<string, Content[]>();
+  const put = (folderId: string | null, content: Content) => {
+    if (folderId) found.set(folderId, [...(found.get(folderId) ?? []), content]);
+  };
+  for (const { id, title, folder_id } of papers) put(folder_id, { id, title, href: `/papers/${id}`, notebook: false });
+  for (const { id, title, folder_id } of written) put(folder_id, { id, title: title || "Untitled notebook", href: `/notebooks/${id}`, notebook: true });
+  for (const list of found.values()) list.sort((a, b) => a.title.localeCompare(b.title));
+  return found;
 }
 
 function descendants(folders: Folder[], id: string): string[] {

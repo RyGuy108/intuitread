@@ -61,10 +61,14 @@ const paperName = (paper: ChatPaper | undefined, whole = false) =>
   paper ? authorsAndYear(paper.authors, paper.year) : `A paper no longer in ${whole ? "your library" : "this folder"}`;
 
 /** The button in a page's header that opens and closes the chat beside it. */
-export function AskButton({ open, onToggle, label = "Ask AI" }: { open: boolean; onToggle: () => void; label?: string }) {
+export function AskButton({ open, onToggle, label = "Ask AI" }: { open: boolean; onToggle: () => void; label?: `Ask ${string}` }) {
   return (
     <button className={`button ${open ? "selected" : ""}`} aria-expanded={open} aria-controls="list-chat" onClick={onToggle}>
-      <Sparkle /> {label}
+      <Sparkle />
+      {/* A phone has room only for "Ask". */}
+      <span>
+        Ask<span className="askWhat">{label.slice(3)}</span>
+      </span>
     </button>
   );
 }
