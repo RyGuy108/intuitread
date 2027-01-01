@@ -83,7 +83,6 @@ def test_the_only_account_can_be_given_up_and_the_library_kept(
     sign_up(client, ADA)
     assert client.get(f"{API}/account").json()["can_turn_off"]
     password = {"password": ADA["password"]}
-    assert client.post(f"{API}/account/delete", json=password).status_code == 409
     wrong = client.post(f"{API}/account/turn-off", json={"password": "wrong"})
     assert wrong.status_code == 403
     assert client.post(f"{API}/account/turn-off", json=password).is_success
@@ -94,6 +93,27 @@ def test_the_only_account_can_be_given_up_and_the_library_kept(
     sign_up(client, BO)
     sign_in(client, ADA)
     assert client.get(f"{API}/account").json()["can_turn_off"] is False
+    refused = client.post(f"{API}/account/delete", json=password)
+    assert refused.status_code == 409 and "other people" in refused.json()["detail"]
+
+
+def test_the_only_account_can_be_deleted_with_its_library(
+    client: TestClient, paper_id: str
+) -> None:
+    sign_up(client, ADA)
+    made = client.post(f"{API}/notebooks", json={"title": "Draft"}).json()["id"]
+    wrong = client.post(f"{API}/account/delete", json={"password": "wrong"})
+    assert wrong.status_code == 403 and client.get(f"{API}/notebooks/{made}").is_success
+    gone = client.post(f"{API}/account/delete", json={"password": ADA["password"]})
+    assert gone.status_code == 204
+    # The app is there as if it were new: no account, and nothing in the library.
+    assert client.get(f"{API}/account").json()["on"] is False
+    assert client.get(f"{API}/papers").json() == client.get(f"{API}/notebooks").json() == []
+    root = client.app.state.storage.root  # type: ignore[attr-defined]
+    assert not list(root.glob("*.pdf"))
+    assert client.post(f"{API}/folders", json={"name": "New start"}).status_code == 201
+    sign_up(client, ADA)
+    assert [f["name"] for f in client.get(f"{API}/folders").json()] == ["New start"]
 
 
 @pytest.mark.parametrize(

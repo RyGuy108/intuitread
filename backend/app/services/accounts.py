@@ -721,3 +721,10 @@ class Accounts:
             await session.execute(delete(kept).where(kept.user_id == user.id))
         await session.commit()
         self._any = False
+
+    async def start_over(self, session: AsyncSession) -> None:
+        """Once the only account on someone's own computer is deleted: whoever is at the computer
+        next has an empty library there, without an account."""
+        session.add(User(id=LOCAL_USER_ID))
+        await session.commit()
+        self._any = False

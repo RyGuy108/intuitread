@@ -529,11 +529,14 @@ async def delete_account(
     accounts: AccountsDep,
     user: PersonDep,
 ) -> Response:
-    """Delete the account with its papers, notes and everything else. This can't be undone."""
-    if user.id == LOCAL_USER_ID:
+    """Delete the account with its papers, notes and everything else. This can't be undone.
+    Without the only account on someone's own computer, the app opens there as if it were new."""
+    only_one = await accounts.can_turn_off(session, user)
+    if user.id == LOCAL_USER_ID and not only_one:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            "the account of the person who set up this IntuitRead can't be deleted",
+            "You set up this IntuitRead and other people have accounts on it, so yours can’t be "
+            "deleted while they do.",
         )
     for member in await session.scalars(select(TeamMember).where(TeamMember.user_id == user.id)):
         if await is_last_owner(session, member):
@@ -550,6 +553,8 @@ async def delete_account(
     for member in (await session.scalars(theirs)).all():
         await remove_member(session, member)
     await discard_account(request.app.state, session, user)
+    if only_one:
+        await accounts.start_over(session)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     response.delete_cookie(SESSION_COOKIE)
     return response
