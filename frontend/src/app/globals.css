@@ -980,18 +980,15 @@ textarea {
 
 .brandMark {
   flex: none;
-  fill: var(--accent);
-  stroke: none;
 }
-.brandMark path {
-  stroke: #b9d1ff;
-  stroke-width: 2.4;
-}
-.brandMark circle {
-  fill: #ffffff;
-}
-.brandMark circle:last-child {
-  fill: #b9d1ff;
+/* The mark is nearly black, so on a dark page it sits on a white tile. */
+[data-theme="dark"] .brandMark {
+  box-sizing: border-box;
+  height: 28px;
+  width: 28px;
+  padding: 4px;
+  border-radius: 6px;
+  background: #ffffff;
 }
 
 .navList {

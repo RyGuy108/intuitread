@@ -83,13 +83,14 @@ export const FolderPlus = (p: IconProps) => (
   </Icon>
 );
 
-/** The mark of IntuitRead: two ideas and the line between them. */
+/** The mark of IntuitRead. It is taller than it is wide, so only its height is set. */
 export const BrandMark = () => (
-  <svg className="brandMark" width="28" height="28" viewBox="0 0 32 32" aria-hidden focusable="false">
-    <rect width="32" height="32" rx="7" />
-    <path d="M12.2 19.8 19.8 12.2" />
-    <circle cx="10.5" cy="21.5" r="3.5" />
-    <circle cx="21.5" cy="10.5" r="3.5" />
+  <svg className="brandMark" height="26" viewBox="133 91 270 326" aria-hidden focusable="false">
+    <g fill="#17181c" stroke="#17181c" strokeLinejoin="round" strokeWidth="14">
+      <path d="M262 100V410H204Q196 410 196 402V261C162 253 140 222 140 181C140 134 172 100 216 100Z" />
+      <path d="M304 196H374V372H388Q396 372 396 380V402Q396 410 388 410H304V372H322V234H304Z" />
+    </g>
+    <circle cx="350" cy="127" r="36" fill="#4b6384" />
   </svg>
 );
 
