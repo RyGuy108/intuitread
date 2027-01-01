@@ -6,7 +6,8 @@
  * `quote` and `imageId` (backend/app/services/notebooks.py). A `notebookLink` leads to another
  * notebook, or to a heading (lib/notebook-links.ts). A `footnote` holds its words, and an `ownRef`
  * refers to a figure, table or equation of the notebook (lib/notebook-numbers.ts). A table with
- * `evidence` has papers down its side and questions along its top (lib/notebook-evidence.ts).
+ * `evidence` has papers down its side and questions along its top (lib/notebook-evidence.ts). An
+ * `argument` is a claim with the notes on it, in an `argumentGroup` for each side (lib/notebook-argument.ts).
  */
 import { Extension, mergeAttributes, Node, type Editor, type Extensions, type JSONContent } from "@tiptap/core";
 import { BlockMath, InlineMath } from "@tiptap/extension-mathematics";
@@ -20,6 +21,7 @@ import { NodeSelection, Plugin } from "@tiptap/pm/state";
 
 import type { HighlightColor } from "./api";
 import type { Box } from "./geometry";
+import { ArgumentGroup, ArgumentNode, NotebookDocument } from "./notebook-argument";
 import { Evidence } from "./notebook-evidence";
 import { Numbering, type OwnRefAttrs } from "./notebook-numbers";
 
@@ -369,6 +371,7 @@ export interface SchemaParts {
   image?: typeof ImageNode;
   table?: typeof CaptionedTable;
   link?: typeof NotebookLink;
+  argument?: typeof ArgumentNode;
   onMath?: (latex: string, at: number, block: boolean) => void;
   /** A footnote, or a reference to something in this notebook, was clicked. */
   onFootnote?: (at: number) => void;
@@ -380,10 +383,12 @@ export interface SchemaParts {
 }
 
 /** The editor's extensions. The app gives the paper nodes that draw themselves. */
-export function notebookSchema({ citation = Citation, passage = PassageNode, figure = FigureNode, image = ImageNode, table = CaptionedTable, link = NotebookLink, onMath, onFootnote, onOwnRef, onAnswer, numbered = false }: SchemaParts = {}): Extensions {
+export function notebookSchema({ citation = Citation, passage = PassageNode, figure = FigureNode, image = ImageNode, table = CaptionedTable, link = NotebookLink, argument = ArgumentNode, onMath, onFootnote, onOwnRef, onAnswer, numbered = false }: SchemaParts = {}): Extensions {
   const katexOptions = { throwOnError: false };
   return [
+    NotebookDocument,
     StarterKit.configure({
+      document: false,
       heading: { levels: [1, 2, 3] },
       link: { openOnClick: false, defaultProtocol: "https" },
       codeBlock: { enableTabIndentation: true, tabSize: 2 },
@@ -401,6 +406,8 @@ export function notebookSchema({ citation = Citation, passage = PassageNode, fig
     figure,
     image,
     link,
+    argument,
+    ArgumentGroup,
     Footnote.configure({ onOpen: (at) => onFootnote?.(at) }),
     OwnRef.configure({ onOpen: (anchor) => onOwnRef?.(anchor) }),
     Anchors,

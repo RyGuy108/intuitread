@@ -9,6 +9,8 @@ A "notebookLink" leads to another notebook (``attrs.notebookId``), or to a headi
 the same ``attrs.anchor`` as the link's ``attrs.headingId``. It keeps the names it was made with.
 A "footnote" holds its words in ``attrs.text``. An "ownRef" refers to a figure, table or equation of
 the notebook by its anchor; the editor keeps what that is called now in ``attrs.label``.
+An "argument" is a claim, its first paragraph, and an "argumentGroup" for each side that has notes
+(``attrs.side``).
 """
 
 import re
@@ -104,6 +106,14 @@ def blocks_of(document: Node, *, headings: bool = False) -> Iterator[Block]:
             text = plain_text({"type": "doc", "content": content})
             if text:
                 yield Block(at, text, content)
+
+
+_SIDES = {"supports": "Supports", "disagrees": "Disagrees"}
+
+
+def side_of(group: Node) -> str:
+    """What a group of an argument outline is called."""
+    return _SIDES.get(str(_attrs(group).get("side")), "Unsure")
 
 
 def is_empty(document: Node) -> bool:
@@ -386,6 +396,8 @@ def written(document: Node, numbers: Mapping[str, int]) -> list[str]:
             elif kind != "paragraph":  # the paragraph of a list's item keeps the item's mark
                 mark = ""
             open_block = False
+            if kind == "argumentGroup":
+                blocks.append(f"({side_of(node)}:)")
             if kind == "table" and attrs.get("caption"):
                 blocks.append(f"(table: {attrs['caption']})")
             continue
