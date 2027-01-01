@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { client, type ConnectedPassage } from "@/lib/api";
 import { pageLocator } from "@/lib/citation";
@@ -9,16 +9,13 @@ import { useCitePrefs } from "@/lib/cite-prefs";
 import { isComposing } from "@/lib/composing";
 import { laterComponent } from "@/lib/later";
 import { claimAt, insertCitation, type NoteClaim } from "@/lib/note-sources";
-import { usePaperTitles } from "@/lib/paper-titles";
+import { NotedIn, usePaperTitles } from "@/lib/paper-titles";
 import { openWikiQuery, wikiCitation } from "@/lib/wikilinks";
 
 import { ListIcon, QuoteIcon } from "./icons";
 
 const EquationBuilder = laterComponent(() => import("./equation-builder").then((code) => code.EquationBuilder));
 const SourceFinder = laterComponent(() => import("./source-finder").then((code) => code.SourceFinder));
-
-/** The folder of what is being noted on, whose research a source is looked for in. */
-export const NotedIn = createContext<string | null>(null);
 
 interface NoteEditorProps {
   value: string;
@@ -45,8 +42,8 @@ export function NoteEditor({
   label,
   sources = true,
 }: NoteEditorProps) {
-  const papers = usePaperTitles();
   const folderId = useContext(NotedIn);
+  const papers = usePaperTitles(folderId);
   const prefs = useCitePrefs();
   const ref = useRef<HTMLTextAreaElement>(null);
   const [caret, setCaret] = useState(0);

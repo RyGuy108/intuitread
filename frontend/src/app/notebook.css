@@ -32,6 +32,17 @@
   overflow-x: auto;
   scrollbar-width: none;
 }
+/* Over the list of a folder, the tabs are on the page itself */
+.folderTabs > .tabRow {
+  height: 44px;
+  padding: 0 20px;
+  background: none;
+}
+@media (max-width: 760px) {
+  .folderTabs > .tabRow {
+    padding: 0 12px;
+  }
+}
 /* A tab, or the two of a pair */
 .tabTile {
   display: flex;
@@ -294,8 +305,23 @@
 /* The quick switcher */
 .tabSwitcher {
   align-self: start;
-  width: min(560px, 100%);
-  margin-top: 8vh;
+  width: min(760px, 100%);
+  margin-top: 6vh;
+}
+.tabSwitcher .openList > input {
+  height: 42px;
+  font-size: 15px;
+}
+.tabSwitcher .openList ul {
+  max-height: 62vh;
+}
+.tabSwitcher .openList [role="option"] {
+  padding: 9px 12px;
+  font-size: 15px;
+}
+.tabSwitcher .openList .openListAbout,
+.tabSwitcher .openList :is(.nbFolderHead, .openListPart) {
+  font-size: 13px;
 }
 /* What can be opened, folder by folder */
 .openList {
@@ -316,7 +342,7 @@
 }
 .openList [role="option"] {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   gap: 10px;
   padding: 7px 10px;
   border-radius: var(--radius);
@@ -327,18 +353,21 @@
 }
 .openList [role="option"] > svg {
   flex: none;
-  align-self: center;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  /* In the middle of the first line of the name */
+  height: 1.45em;
   color: var(--fg-faint);
+}
+.openListName {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.45;
 }
 .openList [role="option"] > .ofNotebook {
   color: var(--book);
 }
 .openList .openListAbout {
-  flex: none;
-  max-width: 45%;
-  margin-left: auto;
+  display: block;
   color: var(--fg-muted);
   font-size: 12px;
 }
@@ -347,6 +376,22 @@
 }
 .openList .openListMore {
   color: var(--fg-muted);
+}
+/* Stays in sight under the list, however long that is */
+.openList .openListNew {
+  position: sticky;
+  bottom: 0;
+  margin-top: 6px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--bg-elevated);
+  font-weight: 500;
+}
+.openList .openListNew > svg {
+  color: var(--book);
+}
+.openList .openListNew .openListAbout {
+  font-weight: 400;
 }
 .openListNone {
   padding: 10px;
@@ -519,6 +564,29 @@
   margin: 0;
 }
 
+/* Beside a paper: the parts of the notebook, and what can be done with it */
+.nbPartsRow {
+  position: relative;
+  z-index: 19;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+}
+.nbPartsRow > .nbParts {
+  border-bottom: 0;
+}
+.nbTools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding-right: 6px;
+}
+.nbTools .nbTool {
+  height: 28px;
+  padding: 0 8px;
+}
 /* Tabs, the same as the reading companion's */
 .nbParts,
 .nbTabs {

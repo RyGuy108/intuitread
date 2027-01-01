@@ -4,13 +4,16 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import type { Folder, NotebookSummary, Paper } from "@/lib/api";
 import { pauseDrawing } from "@/lib/draw-order";
+import { researchOf } from "@/lib/folder-path";
 import { laterComponent } from "@/lib/later";
 import { rememberNotebook } from "@/lib/notebook-beside";
 import { keepPlace } from "@/lib/notebook-place";
 import { folders as folderStore, libraryPapers, notebooks, startNotebook } from "@/lib/notebook-store";
-import { arriveAt, CHOOSE, closeSide, closeTab, goToTab, inView, keepReady, keepTabs, moveTab, NOTHING, openBeside, openHere, openOn, openTabs, paperIn, paperTab, separate, showAlone, withoutTab, type OnScreen, type Side } from "@/lib/notebook-tabs";
+import { arriveAt, CHOOSE, closeSide, closeTab, goToTab, inView, keepReady, keepTabs, moveTab, NOTHING, openBeside, openHere, openOn, openTabs, paperIn, paperTab, separate, showAlone, tabsOf, withoutTab, type OnScreen, type Side } from "@/lib/notebook-tabs";
 import { readPassageTarget, screenHref, screenIn, type PassageTarget } from "@/lib/passage-link";
+import { NotedIn } from "@/lib/paper-titles";
 import { useWindowTitle } from "@/lib/use-window-title";
 import { returnToTabs } from "@/lib/workspace";
 import { beWindow, BLOCKED, canOpenWindows, forgetWindow, hasWindow, isAlone, linkTarget, notebookWindow, openNotebookWindow, showPaper } from "@/lib/windows";
@@ -18,7 +21,6 @@ import { beWindow, BLOCKED, canOpenWindows, forgetWindow, hasWindow, isAlone, li
 import { FolderTrail } from "./folder-trail";
 import { ChevronLeft, Close, Columns, ListIcon, PopOut, Stack } from "./icons";
 import { NotebookChoice } from "./notebook-choice";
-import { NotedIn } from "./note-editor";
 import type { BarAction, EditorProps } from "./notebook-editor";
 import { NotebookExplorer } from "./notebook-explorer";
 import type { Place } from "./notebook-nodes";
@@ -80,6 +82,14 @@ export function Screen() {
   );
 }
 
+function useResearch(books: NotebookSummary[] | null, papers: Paper[] | null, folders: Folder[] | null): Map<string, string | null> | null {
+  return useMemo(() => {
+    if (!books || !papers || !folders) return null;
+    const placed = [...books.map((each) => [each.id, each.folder_id] as const), ...papers.map((each) => [paperTab(each.id), each.folder_id] as const)];
+    return new Map(placed.map(([id, folderId]) => [id, researchOf(folders, folderId)]));
+  }, [books, papers, folders]);
+}
+
 function Sides({ at, asked, address }: { at: { first: string; second: string | null }; asked: string; address: URLSearchParams }) {
   const router = useRouter();
   // The window is for this one alone. It has no tabs, and another opens in a window of its own.
@@ -122,6 +132,13 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
   };
   const folderOf = (id: string | undefined) => (id ? ((paperIn(id) ? papers?.find((each) => each.id === paperIn(id)) : allNotebooks?.find((each) => each.id === id))?.folder_id ?? null) : null);
   const folderId = folderOf(active === CHOOSE ? paper : active);
+
+  /** Which research each notebook and paper is of, once that is known. */
+  const research = useResearch(allNotebooks, papers, folders);
+  // Each research has tabs of its own. Of two beside each other, the left one says which are shown.
+  const here = research?.get((first === CHOOSE ? second : first) ?? "") ?? null;
+  const near = (id: string) => !research || view.includes(id) || research.get(id) === here;
+  const row = tabsOf(open, near);
 
   const [error, setError] = useState<string | null>(null);
   const report = useCallback((caught: unknown) => setError((caught as Error).message), []);
@@ -194,7 +211,7 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
   const home = known ? back : folderId ? `/?folder=${folderId}` : "/?view=notebooks";
   const homeLabel = alone ? "Show the library" : known ? backLabel : folderId ? "Back to its folder" : "Back to your notebooks";
   const close = (id: string) => {
-    const next = closeTab(open, id);
+    const next = closeTab(open, id, near);
     if (next) return view.includes(id) ? go(next, { instead: true }) : setOpen(next);
     keepTabs(withoutTab(open, id));
     if (alone) window.close();
@@ -276,10 +293,10 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
   const allBeside: BarAction = { short: "Notebooks", label: "Show the list of notebooks", icon: <ListIcon />, checked: listed, onSelect: () => list(!listed) };
 
   return (
-    <div className={`screen ${alone ? "alone" : ""} ${open.tabs.length < 2 ? "single" : ""}`}>
+    <div className={`screen ${alone ? "alone" : ""} ${row.tabs.length < 2 ? "single" : ""}`}>
       {!alone && (
         <OpenTabsRow
-          open={open}
+          open={row}
           shown={view}
           active={active}
           folderId={folderId}

@@ -12,6 +12,9 @@ export function folderPath(folders: Folder[], id: string | null): Folder[] {
   return path;
 }
 
+/** The outermost folder around one, which names the research it is of. Null for what is in no folder. */
+export const researchOf = (folders: Folder[], id: string | null): string | null => folderPath(folders, id)[0]?.id ?? null;
+
 /** The folders of the same research: the outermost one around a folder, then all within it, as the
  * tree has them. Empty when there is no such folder. */
 export function folderFamily(folders: Folder[], id: string | null): Folder[] {

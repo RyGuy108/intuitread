@@ -50,7 +50,9 @@ vi.mock("./notebook-editor", () => ({
   },
 }));
 
-const PAPERS = ["p1", "p2"].map((id) => ({ id, title: `Paper ${id}`, authors: [], year: null, folder_id: "f" }));
+const paperAt = (id: string, folder_id: string) => ({ id, title: `Paper ${id}`, authors: [], year: null, folder_id });
+const PAPERS = [paperAt("p1", "f"), paperAt("p2", "f"), paperAt("q1", "g"), paperAt("q2", "inside g")];
+const FOLDERS = [["f", null], ["g", null], ["inside g", "g"]].map(([id, parent_id]) => ({ id, name: `Folder ${id}`, parent_id, topic: null }));
 const NOTEBOOKS = ["n1", "n2", "n3"].map((id) => ({ id, title: `Notebook ${id}`, folder_id: "f" }));
 const paper = () => seen.paper as ReaderProps;
 const paperOf = (id: string) => seen.papers.get(id) as ReaderProps;
@@ -100,7 +102,7 @@ beforeEach(() => {
   window.addEventListener("popstate", tell);
   vi.stubGlobal("fetch", async (url: string) => {
     const path = new URL(url, "http://localhost").pathname;
-    return new Response(JSON.stringify(path.endsWith("/folders") ? [{ id: "f", name: "Islam", parent_id: null, topic: null }] : path.endsWith("/notebooks") ? NOTEBOOKS : PAPERS), { status: 200, headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify(path.endsWith("/folders") ? FOLDERS : path.endsWith("/notebooks") ? NOTEBOOKS : PAPERS), { status: 200, headers: { "Content-Type": "application/json" } });
   });
   seen.mounted = [];
   seen.notebooks.clear();
@@ -322,4 +324,18 @@ it("shows and hides the list of notebooks from the menu of a notebook, and not b
   expect(page.querySelector(".nbExplorer")).toBeNull();
   await visit("/papers/p1?notebook=n1", [paperTab("p1"), "n1"]);
   expect(listed()).toBeUndefined();
+});
+
+it("has the tabs of one research at a time, and those of the other again on the way back", async () => {
+  const names = () => [...page.querySelectorAll(".openTab > button:first-child")].map((each) => each.textContent);
+  await visit("/papers/p1", [paperTab("p1"), paperTab("q1"), "n1", paperTab("q2")]);
+  expect(names()).toEqual(["Paper p1", "Notebook n1"]);
+  await act(async () => window.history.pushState(null, "", "/papers/q1"));
+  expect(names()).toEqual(["Paper q1", "Paper q2"]);
+  // Closing one goes to another of the same research, not to what was used last elsewhere.
+  await click(page.querySelector(`[aria-label="Close Paper q1"]`));
+  expect(sides()).toEqual(["q2"]);
+  await act(async () => window.history.pushState(null, "", "/papers/p1"));
+  expect(names()).toEqual(["Paper p1", "Notebook n1"]);
+  expect(openTabs().tabs).toContain(paperTab("q2"));
 });

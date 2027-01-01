@@ -1,14 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 
 import { markBareMath } from "@/lib/math-text";
-import { usePaperTitles } from "@/lib/paper-titles";
+import { NotedIn, usePaperTitles } from "@/lib/paper-titles";
 import { linkTerms, TERM_SCHEME } from "@/lib/terms";
 import { resolveWikiTarget, WIKI_SCHEME, wikilinksToMarkdown, wikiPage } from "@/lib/wikilinks";
 
@@ -30,7 +30,7 @@ function urlTransform(url: string): string {
 }
 
 export function MarkdownBody({ text, className, renderPaper, renderNotebook, renderCitation, renderQuote, terms, renderTerm }: MarkdownProps) {
-  const papers = usePaperTitles();
+  const papers = usePaperTitles(useContext(NotedIn));
   const plugins = useMemo(() => (terms?.length ? [...remarkPlugins, linkTerms(terms)] : remarkPlugins), [terms]);
   const source = wikilinksToMarkdown(markBareMath(text));
   return (

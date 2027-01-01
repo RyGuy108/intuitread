@@ -187,7 +187,7 @@ function OpenRow({
       <li
         id={id}
         role="option"
-        className={row.kind === "entry" ? undefined : "openListMore"}
+        className={row.kind === "entry" ? undefined : row.kind === "new" ? "openListNew" : "openListMore"}
         aria-selected={chosen}
         onMouseMove={onOver}
         // The keyboard stays with the box above.
@@ -197,22 +197,26 @@ function OpenRow({
         {row.kind === "entry" ? (
           <>
             {paperIn(row.entry.id) ? <DocIcon /> : <NotebookIcon className="ofNotebook" />}
-            <span>
+            <span className="openListName">
               <MathText text={row.entry.title} />
+              <span className="openListAbout">{[row.entry.by, row.place].filter(Boolean).join(" · ")}</span>
             </span>
-            <span className="openListAbout">{[row.entry.by, row.place].filter(Boolean).join(" · ")}</span>
           </>
         ) : row.kind === "all" ? (
           <>
             <ChevronDown />
-            <span>All folders</span>
-            <span className="openListAbout">{row.more.toLocaleString("en-US")} more</span>
+            <span className="openListName">
+              All folders
+              <span className="openListAbout">{row.more.toLocaleString("en-US")} more</span>
+            </span>
           </>
         ) : (
           <>
             <Plus />
-            <span>{row.title ? `New notebook “${row.title}”` : "New notebook"}</span>
-            <span className="openListAbout">in {folder ?? "no folder"}</span>
+            <span className="openListName">
+              {row.title ? `New notebook “${row.title}”` : "New notebook"}
+              <span className="openListAbout">in {folder ?? "no folder"}</span>
+            </span>
           </>
         )}
       </li>

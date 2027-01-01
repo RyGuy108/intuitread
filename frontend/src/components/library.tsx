@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { openFeedback } from "@/lib/feedback";
 import { forgetHandedDraft, handedDraft } from "@/lib/notebook-draft";
-import { changeNotebook, notebooks, startNotebook } from "@/lib/notebook-store";
+import { changeNotebook, folders as folderStore, libraryPapers, notebooks, startNotebook } from "@/lib/notebook-store";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -18,6 +18,7 @@ import {
   type DuplicateGroup,
   type Folder,
   type NotebookSummary,
+  type Paper,
   type PaperSummary,
   type ReviewRequest,
   type ReadingStatus,
@@ -26,17 +27,18 @@ import {
   type WebLink,
 } from "@/lib/api";
 import { useAccount } from "@/lib/account";
-import { folderPath } from "@/lib/folder-path";
+import { folderPath, researchOf } from "@/lib/folder-path";
 import { relativeDay } from "@/lib/format";
 import { keepSame, rowsToReach, useGrowingList } from "@/lib/growing-list";
 import { laterComponent, loadTheRest } from "@/lib/later";
+import { libraryItems, type SortKey } from "@/lib/library-items";
 import { setLibraryLayout, useLibraryLayout, type LibraryLayout } from "@/lib/library-layout";
 import { refreshPaperTitles } from "@/lib/paper-titles";
 import { tourSeen } from "@/lib/tour";
 import { useOnReturn } from "@/lib/use-on-return";
 import { leftPlace, scrollWhenReady, takeLibraryScroll } from "@/lib/workspace";
 import { BLOCKED, openPaperWindow } from "@/lib/windows";
-import { matchesWebLink, websiteCount } from "@/lib/web-links";
+import { matchesWebLink } from "@/lib/web-links";
 import {
   ArrowRight,
   BookIcon,
@@ -71,6 +73,7 @@ import { DuplicatePapers } from "./duplicate-papers";
 import { LibraryColumns } from "./library-columns";
 import { LibraryCode } from "./library-code";
 import { OftenCitedPapers } from "./often-cited";
+import { FolderTabs } from "./open-tabs";
 import { FeatureLink } from "./feature-link";
 import { FolderNotebooks, NOTEBOOK_DRAG, notebooksIn } from "./folder-notebooks";
 import { InsidePapers, useInsideSearch } from "./inside-papers";
@@ -90,7 +93,7 @@ import { AskButton, ListChat, WithListChat } from "./list-chat";
 import { PastChanges } from "./past-changes";
 import { LIBRARY_TOUR, Tour } from "./tour";
 import { WhySavedForm } from "./why-saved";
-import { WebLinkDialog, WebLinkList, type WebLinkDraft } from "./web-links";
+import { LINK_DRAG, WebLinkDialog, WebsiteCard, WebsiteRow, type LinkActions, type WebLinkDraft } from "./web-links";
 
 // Not on screen when the page opens, so the page doesn't wait for their code.
 const TeamReviewDetail = laterComponent(() => import("./team-lists").then((code) => code.TeamReviewDetail));
@@ -105,7 +108,6 @@ const ReferencesDialog = laterComponent(() => import("./references-dialog").then
 const ConnectionsDialog = laterComponent(() => import("./connections-dialog").then((code) => code.ConnectionsDialog));
 const ModelSettingsDialog = laterComponent(() => import("./model-settings").then((code) => code.ModelSettingsDialog));
 
-type SortKey = "opened" | "added" | "title" | "year";
 const SORTS: Record<SortKey, string> = {
   opened: "Last opened",
   added: "Date added",
@@ -113,23 +115,17 @@ const SORTS: Record<SortKey, string> = {
   year: "Year",
 };
 
-function compareBy(key: SortKey, a: PaperSummary, b: PaperSummary): number {
-  if (key === "title") return a.title.localeCompare(b.title);
-  if (key === "year") return (b.year ?? 0) - (a.year ?? 0);
-  if (key === "opened") {
-    // Never-opened papers go last, newest first among them.
-    const left = a.last_opened_at ?? "";
-    const right = b.last_opened_at ?? "";
-    if (left !== right) return right.localeCompare(left);
-  }
-  return b.created_at.localeCompare(a.created_at);
-}
-
 const LAYOUTS: Array<[LibraryLayout, string, React.ReactNode]> = [
   ["list", "List", <ListIcon key="list" />],
   ["grid", "Grid", <GridIcon key="grid" />],
   ["columns", "Columns", <ColumnsIcon key="columns" />],
 ];
+
+/** A paper that was not added as the library has it, and how to add it all the same: with a copy of its own where it is for another research. */
+function owned(paper: PaperSummary, folderId: string | null, folders: Folder[], addAgain: () => Promise<unknown>) {
+  const apart = !!folderId && !!paper.folder_id && researchOf(folders, paper.folder_id) !== researchOf(folders, folderId);
+  return { paper, apart, addAnyway: apart ? () => client.copyPaper(paper.id, folderId) : addAgain };
+}
 
 const FOLDER_STARTERS = [
   "What do these papers agree on, and where do they disagree?",
@@ -145,7 +141,6 @@ export type View =
   | { kind: "folder"; id: string }
   | { kind: "teamFolder"; id: string; lists?: boolean; notes?: string }
   | { kind: "teamReview"; id: string }
-  | { kind: "websites" }
   | { kind: "notebooks" }
   | { kind: "reviews" }
   | { kind: "review"; id: string }
@@ -167,7 +162,6 @@ function viewFromParams(params: URLSearchParams): View {
   if (view === "drafts") return { kind: "drafts" };
   if (view === "reviews") return { kind: "reviews" };
   if (view === "unfiled") return { kind: "unfiled" };
-  if (view === "websites") return { kind: "websites" };
   if (view === "notebooks") return { kind: "notebooks" };
   return { kind: "all" };
 }
@@ -177,7 +171,6 @@ function viewToQuery(view: View): string {
   if (view.kind === "teamFolder") return `?team-folder=${view.id}${view.lists ? "&show=lists" : ""}`;
   if (view.kind === "teamReview") return `?team-review=${view.id}`;
   if (view.kind === "unfiled") return "?view=unfiled";
-  if (view.kind === "websites") return "?view=websites";
   if (view.kind === "notebooks") return "?view=notebooks";
   if (view.kind === "reviews") return "?view=reviews";
   if (view.kind === "review") return `?review=${view.id}`;
@@ -267,7 +260,9 @@ export function Library() {
   const [adding, setAdding] = useState<"link" | "zotero" | null>(null);
   const [link, setLink] = useState("");
   // Papers just added that the library already had, and how to add each again all the same.
-  const [duplicates, setDuplicates] = useState<Array<{ paper: PaperSummary; addAnyway: () => Promise<unknown> }>>([]);
+  const [duplicates, setDuplicates] = useState<Array<{ paper: PaperSummary; addAnyway: () => Promise<unknown>; apart: boolean }>>([]);
+  // A paper that was just put in another folder too, or was there already.
+  const [copied, setCopied] = useState<{ paper: PaperSummary; there: boolean } | null>(null);
   // Papers just added, to ask why while the reader still knows.
   const [justAdded, setJustAdded] = useState<PaperSummary[]>([]);
   // An earlier literature search, opened to change and run again.
@@ -348,6 +343,9 @@ export function Library() {
     // Mostly nothing changed since they were last read, and then nothing is drawn again.
     setFolders((now) => keepSame(now, folderList));
     setPapers((now) => keepSame(now, paperList));
+    // The tabs over a folder go by the same lists.
+    folderStore.set(() => folderList);
+    libraryPapers.set(() => paperList as Paper[]);
     setLinks((now) => keepSame(now, linkList));
   }, []);
 
@@ -464,7 +462,7 @@ export function Library() {
   const within = useMemo((): View => (wider ? { kind: "folder", id: wider } : view), [wider, view]);
 
   // Search matches titles, authors, venue and why a paper was saved as you type; no round trip needed.
-  const visible = useMemo(() => {
+  const matching = useMemo(() => {
     let list = papers;
     if (within.kind === "unfiled") list = papers.filter((p) => !p.folder_id);
     if (within.kind === "folder") {
@@ -479,8 +477,8 @@ export function Library() {
         return words.every((word) => haystack.includes(word));
       });
     }
-    return [...list].sort((a, b) => compareBy(sort, a, b));
-  }, [folders, papers, within, sort, statusFilter, query]);
+    return list;
+  }, [folders, papers, within, statusFilter, query]);
 
   /** The AI has changed the library from a chat. */
   const reload = () => {
@@ -507,8 +505,8 @@ export function Library() {
   if (wider) libraryQuery.set("in", wider);
 
   // Websites have no reading status, so picking one leaves them out.
-  const visibleLinks = useMemo(() => {
-    if (statusFilter && view.kind !== "websites") return [];
+  const linksHere = useMemo(() => {
+    if (statusFilter) return [];
     let list = links;
     if (within.kind === "unfiled") list = links.filter((l) => !l.folder_id);
     if (within.kind === "folder") {
@@ -516,9 +514,9 @@ export function Library() {
       list = links.filter((l) => l.folder_id && inside.has(l.folder_id));
     }
     return query.trim() ? list.filter((l) => matchesWebLink(l, query)) : list;
-  }, [links, folders, view, within, statusFilter, query]);
-  // All papers lists websites only when a search finds them; they have a page of their own.
-  const linksHere = view.kind === "all" && !query.trim() ? [] : visibleLinks;
+  }, [links, folders, within, statusFilter, query]);
+  const items = useMemo(() => libraryItems(matching, linksHere, sort), [matching, linksHere, sort]);
+  const visible = useMemo(() => items.flatMap((item) => (item.kind === "paper" ? [item.paper] : [])), [items]);
 
   // Like websites, notebooks have no reading status.
   const notebooksHere = useMemo(() => {
@@ -531,10 +529,10 @@ export function Library() {
   const visibleIds = useMemo(() => visible.map((p) => p.id), [visible]);
   const listScope = JSON.stringify([viewToQuery(view), query, statusFilter, wider]);
   // What a search finds is a list: it is from many folders.
-  const inColumns = layout === "columns" && !query.trim() && !folderGone && papers.length + folders.length > 0;
-  const columnPapers = useMemo(
-    () => (inColumns ? papers.filter((p) => !statusFilter || p.reading_status === statusFilter).sort((a, b) => compareBy(sort, a, b)) : []),
-    [inColumns, papers, statusFilter, sort],
+  const inColumns = layout === "columns" && !query.trim() && !folderGone && papers.length + links.length + folders.length > 0;
+  const columnItems = useMemo(
+    () => (inColumns ? libraryItems(papers.filter((p) => !statusFilter || p.reading_status === statusFilter), statusFilter ? [] : links, sort) : []),
+    [inColumns, papers, links, statusFilter, sort],
   );
   const innerFolders = useMemo(
     () => folders.filter((f) => f.parent_id === (view.kind === "folder" ? view.id : null)).sort((a, b) => a.name.localeCompare(b.name)),
@@ -550,7 +548,7 @@ export function Library() {
   });
   useEffect(() => (loaded ? scrollWhenReady(returnScroll) : undefined), [loaded, returnScroll]);
   useEffect(() => leftPlace, []);
-  const rowsDrawn = useGrowingList(loaded ? visible.length : 0, listScope, firstRows);
+  const rowsDrawn = useGrowingList(loaded ? items.length : 0, listScope, firstRows);
 
   const showsTour =
     view.kind === "all" && loaded && !loadFailed && (tour === "open" || (tour === "auto" && !tourSeen("library")));
@@ -580,6 +578,7 @@ export function Library() {
   async function run(label: string, action: () => Promise<unknown>) {
     setBusy(label);
     setDuplicates([]);
+    setCopied(null);
     setError(null);
     try {
       await action();
@@ -631,6 +630,7 @@ export function Library() {
   const filedIn = (folderId: string | null): Drops => ({
     [PAPER_DRAG]: (ids) => void movePapers(ids, folderId),
     [NOTEBOOK_DRAG]: ([id]) => moveNotebook(id, folderId),
+    [LINK_DRAG]: ([id]) => void run("Moving…", () => client.updateWebLink(id, folderId ? { folder_id: folderId } : { move_to_root: true })),
   });
 
   const newFolder = (parent: string | null = null, paperIds: string[] = []) => setCreatingFolder({ parent, paperIds });
@@ -660,30 +660,23 @@ export function Library() {
     }
     await load();
     // Show where it went, unless it is on screen already.
-    if (!draft.id && view.kind !== "websites" && (view.kind === "all" || folderId !== targetFolder)) {
-      go(folderId ? { kind: "folder", id: folderId } : { kind: "websites" });
-    }
+    if (!draft.id && folderId !== targetFolder) go(folderId ? { kind: "folder", id: folderId } : { kind: "unfiled" });
   }
 
   const addWebsite = (url = "") => setLinkDraft({ id: null, url, title: "", note: "", folderId: targetFolder });
 
-  const linkList = (
-    <WebLinkList
-      links={linksHere}
-      papers={papers}
-      folderName={view.kind === "folder" ? null : folderName}
-      onEdit={(l) => setLinkDraft({ id: l.id, url: l.url, title: l.title ?? "", note: l.note, folderId: l.folder_id })}
-      onRead={(l) => void readLink(l.id)}
-      onDelete={(l) => void run("Deleting…", () => client.deleteWebLink(l.id))}
-      onAddPaper={async (l, paper) => {
-        const added = await client.importLink(paper.link, l.folder_id);
-        if (added.details_pending) awaitDetails(added.id);
-        await load();
-        void refreshPaperTitles();
-        return added.id;
-      }}
-    />
-  );
+  const linkActions: LinkActions = {
+    edit: (l) => setLinkDraft({ id: l.id, url: l.url, title: l.title ?? "", note: l.note, folderId: l.folder_id }),
+    read: (l) => void readLink(l.id),
+    remove: (l) => void run("Deleting…", () => client.deleteWebLink(l.id)),
+    addPaper: async (l, paper) => {
+      const added = await client.importLink(paper.link, l.folder_id);
+      if (added.details_pending) awaitDetails(added.id);
+      await load();
+      void refreshPaperTitles();
+      return added.id;
+    },
+  };
 
   async function uploadFiles(files: FileList | File[]) {
     const pdfs = Array.from(files).filter(
@@ -702,7 +695,7 @@ export function Library() {
           const added = await client.upload(file, targetFolder);
           fetchPdfAhead(added.id);
           if (added.details_pending) awaitDetails(added.id);
-          if (added.already_in_library) known.push({ paper: added, addAnyway: () => client.upload(file, targetFolder, { allow_duplicate: true }) });
+          if (added.already_in_library) known.push(owned(added, targetFolder, folders, () => client.upload(file, targetFolder, { allow_duplicate: true })));
           else setJustAdded((all) => [...all, added]);
         } catch (caught) {
           // One file that can't be read must not keep the others out.
@@ -725,6 +718,11 @@ export function Library() {
       move: (id, folderId) =>
         void run("Moving…", () => client.updatePaper(id, folderId ? { folder_id: folderId } : { move_to_root: true })),
       moveToNew: (id) => newFolder(null, [id]),
+      copy: (id, folderId) =>
+        void run("Adding…", async () => {
+          const { already_in_library: there, ...paper } = await client.copyPaper(id, folderId);
+          setCopied({ paper, there });
+        }),
       window: (id) => void (openPaperWindow(id) || setError(BLOCKED)),
       why: (id, note) => saveWhy([id], note),
       share: (id) => shareWithTeam([id]),
@@ -788,14 +786,7 @@ export function Library() {
             takes={filedIn(null)}
             icon={<Tray />}
             label="Unfiled"
-            count={known ? papers.filter((p) => !p.folder_id).length : undefined}
-          />
-          <NavButton
-            active={view.kind === "websites"}
-            onClick={() => go({ kind: "websites" })}
-            icon={<GlobeIcon />}
-            label="Websites"
-            count={links.length || undefined}
+            count={known ? [...papers, ...links].filter((each) => !each.folder_id).length : undefined}
           />
         </ul>
 
@@ -958,70 +949,6 @@ export function Library() {
           />
         </section>
       )}
-      {view.kind === "websites" && (
-        <section className="libraryMain" aria-labelledby="library-heading">
-          <header className="pageHeader">
-            <h1 id="library-heading">
-              Websites {known && <span className="headingCount">{linksHere.length}</span>}
-            </h1>
-            <span className="headerSpacer" />
-            <button className="button primary" onClick={() => addWebsite()}>
-              <Plus /> Add website
-            </button>
-          </header>
-          {links.length > 0 && (
-            <div className="listToolbar">
-              <label className="searchField">
-                <Search />
-                <span className="visuallyHidden">Search websites</span>
-                <input
-                  type="search"
-                  placeholder="Search titles, notes or linked papers"
-                  value={query}
-                  onChange={(event) => typeQuery(event.target.value)}
-                />
-              </label>
-              {busy && (
-                <span className="status" role="status">
-                  {busy}
-                </span>
-              )}
-              {error && (
-                <span className="error" role="alert">
-                  {error}
-                </span>
-              )}
-            </div>
-          )}
-          {linksHere.length > 0 ? (
-            linkList
-          ) : !loaded ? (
-            <p className="emptyState small" role="status">
-              Loading your websites…
-            </p>
-          ) : loadFailed ? (
-            <p className="emptyState small" role="alert">
-              Couldn’t reach the IntuitRead server. Check your connection, then reload the page.
-            </p>
-          ) : links.length ? (
-            <p className="emptyState small" role="status">
-              No website matches “{query}”.
-            </p>
-          ) : (
-            <div className="emptyState">
-              <h2>No websites yet</h2>
-              <p>
-                Save a blog post, course or project page to the folder for its topic. IntuitRead fills in the title and lists the
-                papers the page links to, so you can add them too.
-              </p>
-              <button className="button" onClick={() => addWebsite()}>
-                <GlobeIcon /> Add website
-              </button>
-            </div>
-          )}
-        </section>
-      )}
-
       {view.kind === "notebooks" && (
         <section className="libraryMain" aria-labelledby="library-heading">
           <NotebooksHome
@@ -1169,7 +1096,7 @@ export function Library() {
                   </nav>
                 )}
                 <h1 id="library-heading">
-                  {heading} {known && <span className="headingCount">{visible.length}</span>}
+                  {heading} {known && <span className="headingCount">{view.kind === "all" ? visible.length : items.length}</span>}
                 </h1>
               </div>
             )}
@@ -1318,6 +1245,7 @@ export function Library() {
               }}
             />
           </header>
+          {(folderView || view.kind === "unfiled") && <FolderTabs folderId={targetFolder} onError={setError} />}
 
           {adding === "link" && (
             <form
@@ -1333,7 +1261,7 @@ export function Library() {
                   if (added.details_pending) awaitDetails(added.id);
                   setDuplicates(
                     added.already_in_library
-                      ? [{ paper: added, addAnyway: () => client.importLink(wanted, targetFolder, { allow_duplicate: true }) }]
+                      ? [owned(added, targetFolder, folders, () => client.importLink(wanted, targetFolder, { allow_duplicate: true }))]
                       : [],
                   );
                   setJustAdded(added.already_in_library ? [] : [added]);
@@ -1416,7 +1344,26 @@ export function Library() {
             </section>
           )}
 
-          {duplicates.map(({ paper, addAnyway }) => (
+          {copied && (
+            <p className="duplicateNote" role="status">
+              <span>
+                <strong>
+                  <MathText text={copied.paper.title} />
+                </strong>{" "}
+                {copied.there
+                  ? `is already there, in ${folderName(copied.paper.folder_id)}.`
+                  : `is now in ${folderName(copied.paper.folder_id)} too. Notes you make there stay there.`}
+              </span>
+              <Link className="button small" href={`/papers/${copied.paper.id}`}>
+                Open it there
+              </Link>
+              <button className="iconButton small" aria-label="Dismiss" onClick={() => setCopied(null)}>
+                <Close />
+              </button>
+            </p>
+          )}
+
+          {duplicates.map(({ paper, addAnyway, apart }) => (
             <p key={paper.id} className="duplicateNote" role="status">
               <span>
                 <strong>
@@ -1437,7 +1384,7 @@ export function Library() {
                   })
                 }
               >
-                Add a second copy
+                {apart ? `Add it to ${heading} too, with its own notes` : "Add a second copy"}
               </button>
               <button
                 className="iconButton small"
@@ -1518,15 +1465,6 @@ export function Library() {
                 Found inside {paperCount(insideCount)}
               </button>
             )}
-            {visible.length > 0 && linksHere.length > 0 && (
-              // Below the papers, so say that they are there.
-              <button
-                className="textButton"
-                onClick={() => document.getElementById("web-links")?.scrollIntoView({ behavior: "smooth", block: "start" })}
-              >
-                {websiteCount(linksHere.length)}
-              </button>
-            )}
             {busy && (
               <span className="status" role="status">
                 {busy}
@@ -1599,7 +1537,7 @@ export function Library() {
                   <FolderTile
                     key={folder.id}
                     name={folder.name}
-                    papers={papers.filter((p) => p.folder_id && inside.includes(p.folder_id)).length}
+                    count={[...papers, ...links].filter((each) => each.folder_id && inside.includes(each.folder_id)).length}
                     takes={filedIn(folder.id)}
                     onOpen={() => go({ kind: "folder", id: folder.id })}
                   />
@@ -1635,7 +1573,8 @@ export function Library() {
           ) : inColumns ? (
             <LibraryColumns
               folders={folders}
-              papers={columnPapers}
+              items={columnItems}
+              papers={papers}
               notebooks={writing ?? NO_NOTEBOOKS}
               folderId={targetFolder}
               onFolder={(id) => go(id ? { kind: "folder", id } : { kind: "all" })}
@@ -1644,9 +1583,10 @@ export function Library() {
               options={options}
               canShare={canShare}
               actions={rowActions}
+              linkActions={linkActions}
             />
-          ) : visible.length === 0 ? (
-            papers.length === 0 && !linksHere.length ? (
+          ) : items.length === 0 ? (
+            papers.length + links.length === 0 ? (
               <div className="emptyState">
                 <h2>No papers yet</h2>
                 <p>Add one you want to understand. You can also drop PDFs on this page.</p>
@@ -1675,7 +1615,7 @@ export function Library() {
                   onClick={openReviews}
                 />
               </div>
-            ) : query && (insideCount > 0 || inside.error || linksHere.length > 0 || notebooksHere.length > 0) ? null : (
+            ) : query && (insideCount > 0 || inside.error || notebooksHere.length > 0) ? null : (
               <p className="emptyState small" role="status">
                 {query
                   ? inside.current || query.trim().length < 2
@@ -1692,26 +1632,30 @@ export function Library() {
             )
           ) : layout === "grid" ? (
             <ul className="paperGrid" aria-label="Papers">
-              {visible.slice(0, rowsDrawn).map((paper) => (
-                <PaperCard
-                  key={paper.id}
-                  paper={paper}
-                  selected={selection.ids.has(paper.id)}
-                  folderName={folderName(paper.folder_id)}
-                  options={options}
-                  canShare={canShare}
-                  actions={rowActions}
-                />
-              ))}
+              {items.slice(0, rowsDrawn).map((item) =>
+                item.kind === "website" ? (
+                  <WebsiteCard key={item.id} link={item.link} papers={papers} folderName={folderName(item.link.folder_id)} actions={linkActions} />
+                ) : (
+                  <PaperCard
+                    key={item.id}
+                    paper={item.paper}
+                    selected={selection.ids.has(item.id)}
+                    folderName={folderName(item.paper.folder_id)}
+                    options={options}
+                    canShare={canShare}
+                    actions={rowActions}
+                  />
+                )
+              )}
             </ul>
           ) : (
             <table className="paperTable">
               <thead>
                 <tr>
                   <th scope="col" className="selectCol">
-                    <SelectAll selection={selection} total={visible.length} />
+                    {visible.length > 0 && <SelectAll selection={selection} total={visible.length} />}
                   </th>
-                  <th scope="col">Paper</th>
+                  <th scope="col">Title</th>
                   <th scope="col" className="folderCol">
                     Folder
                   </th>
@@ -1730,25 +1674,23 @@ export function Library() {
                 </tr>
               </thead>
               <tbody>
-                {visible.slice(0, rowsDrawn).map((paper) => (
-                  <PaperRow
-                    key={paper.id}
-                    paper={paper}
-                    selected={selection.ids.has(paper.id)}
-                    folderName={folderName(paper.folder_id)}
-                    options={options}
-                    canShare={canShare}
-                    actions={rowActions}
-                  />
-                ))}
+                {items.slice(0, rowsDrawn).map((item) =>
+                  item.kind === "website" ? (
+                    <WebsiteRow key={item.id} link={item.link} papers={papers} folderName={folderName(item.link.folder_id)} actions={linkActions} />
+                  ) : (
+                    <PaperRow
+                      key={item.id}
+                      paper={item.paper}
+                      selected={selection.ids.has(item.id)}
+                      folderName={folderName(item.paper.folder_id)}
+                      options={options}
+                      canShare={canShare}
+                      actions={rowActions}
+                    />
+                  )
+                )}
               </tbody>
             </table>
-          )}
-          {linksHere.length > 0 && (
-            <section id="web-links" className="webLinksSection" aria-labelledby="web-links-heading">
-              <h2 id="web-links-heading">Websites</h2>
-              {linkList}
-            </section>
           )}
           <InsidePapers search={inside} query={query} scope={scope} papers={papers} libraryQuery={libraryQuery.toString()} />
           {selection.box && <div className="selectionBox" style={selection.box} aria-hidden />}
@@ -1860,14 +1802,14 @@ function NavButton({
 }
 
 /** A folder in the open one, or on the first page of the grid. */
-function FolderTile({ name, papers, takes, onOpen }: { name: string; papers: number; takes: Drops; onOpen: () => void }) {
+function FolderTile({ name, count, takes, onOpen }: { name: string; count: number; takes: Drops; onOpen: () => void }) {
   const drop = useDrop(takes);
   return (
     <li>
       <button type="button" className={drop.over ? "dropTarget" : ""} onClick={onOpen} {...drop.handlers}>
         <FolderIcon />
         <span>{name}</span>
-        <span className="count">{papers}</span>
+        <span className="count">{count}</span>
       </button>
     </li>
   );

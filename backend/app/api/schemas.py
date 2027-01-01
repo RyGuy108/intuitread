@@ -269,6 +269,10 @@ class AddedPaperOut(PaperOut):
     details_pending: bool = False
 
 
+class PaperCopyIn(BaseModel):
+    folder_id: str
+
+
 class DuplicateCopyOut(BaseModel):
     """One copy of a paper the library has more than once, with how much work is in it."""
 

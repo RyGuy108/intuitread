@@ -1657,6 +1657,8 @@ export const client = {
   disconnect: (app: Connection["app"]) => request<Connection[]>(`/connections/${app}`, { method: "DELETE" }),
   importLink: (link: string, folder_id: string | null, options: AddOptions = {}) =>
     request<AddedPaper>("/papers/import", json("POST", { link, folder_id, ...options })),
+  /** Puts a paper in another research too, as a copy without notes. One that is there already is returned. */
+  copyPaper: (id: string, folder_id: string) => request<AddedPaper>(`/papers/${id}/copies`, json("POST", { folder_id })),
   updatePaper: (
     id: string,
     patch: Partial<Pick<Paper, "summary" | "saved_note" | "folder_id" | "reading_status" | "cite_key" | "details_source"> & PaperDetails> & {

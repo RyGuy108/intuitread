@@ -36,6 +36,7 @@ from app.api.schemas import (
     FolderOut,
     FolderUpdate,
     PageTextOut,
+    PaperCopyIn,
     PaperDetailsOut,
     PaperImport,
     PaperOpened,
@@ -52,12 +53,13 @@ from app.providers.base import (
     ProviderResponseError,
 )
 from app.services.add_paper import add_from_link
-from app.services.duplicates import find_copy
+from app.services.duplicates import find_copy, research_of
 from app.services.folder_export import NotesApp, folder_zip
-from app.services.folders import descendants
+from app.services.folders import descendants, outermost
 from app.services.link_parser import UnsupportedLinkError
 from app.services.markdown_export import paper_markdown
-from app.services.paper_service import create_paper
+from app.services.merge_papers import same_paper
+from app.services.paper_service import copy_paper, create_paper
 from app.services.pdf_fetcher import PdfDownloadError
 from app.services.pdf_text import InvalidPdfError, clean_pages, printed_details, read_pdf
 from app.services.research_topic import load_topic
@@ -247,7 +249,8 @@ async def upload_paper(
     try:
         extracted = await read_pdf(data)
         if not allow_duplicate:
-            owned = await find_copy(session, storage, data, printed_details(extracted))
+            near = await research_of(session, folder_id)
+            owned = await find_copy(session, storage, data, printed_details(extracted), near)
             if owned is not None:
                 return _already_in_library(owned, response)
         paper = await create_paper(
@@ -296,6 +299,29 @@ async def import_paper(
         return _already_in_library(added.paper, response)
     return AddedPaperOut.model_validate(added.paper).model_copy(
         update={"details_pending": added.details_pending}
+    )
+
+
+@router.post(
+    "/papers/{paper_id}/copies", response_model=AddedPaperOut, status_code=status.HTTP_201_CREATED
+)
+async def copy_to_folder(
+    paper_id: str,
+    payload: PaperCopyIn,
+    response: Response,
+    session: SessionDep,
+    storage: StorageDep,
+) -> AddedPaperOut:
+    """Put a paper in another research too. The copy starts without notes and keeps its own. A
+    research that has the paper already gets no second one: that one is returned."""
+    paper = await load_paper(session, paper_id)
+    await _check_folder(session, payload.folder_id)
+    near = await research_of(session, payload.folder_id)
+    for other in await session.scalars(select(Paper).where(Paper.folder_id.in_(near))):
+        if other.id == paper.id or same_paper(paper, other):
+            return _already_in_library(other, response)
+    return AddedPaperOut.model_validate(
+        await copy_paper(session, storage, paper, payload.folder_id)
     )
 
 
@@ -431,12 +457,27 @@ async def get_pdf(paper_id: str, session: SessionDep, storage: StorageDep) -> Fi
 @router.get("/papers/{paper_id}/backlinks", response_model=list[BacklinkOut])
 async def backlinks(paper_id: str, session: SessionDep) -> list[BacklinkOut]:
     await load_paper(session, paper_id)
-    papers = list((await session.execute(select(Paper.id, Paper.title, Paper.summary))).all())
-    resolver = LinkResolver((row.id, row.title) for row in papers)
+    query = select(Paper.id, Paper.title, Paper.summary, Paper.folder_id)
+    papers = list((await session.execute(query)).all())
+    folders = list((await session.scalars(select(Folder))).all())
+    research = {row.id: row.folder_id and outermost(folders, row.folder_id) for row in papers}
+    resolvers: dict[str | None, LinkResolver] = {}
+
+    def resolver_in(source: str) -> LinkResolver:
+        """A title leads to the copy in the same research as the note, if there are several."""
+        own = research.get(source)
+        if own not in resolvers:
+            near = sorted(papers, key=lambda row: research[row.id] != own)
+            resolvers[own] = LinkResolver((row.id, row.title) for row in near)
+        return resolvers[own]
+
     titles = {row.id: row.title for row in papers}
     found: list[BacklinkOut] = []
     for row in papers:
-        if row.id != paper_id and "[[" in row.summary and resolver.links_to(row.summary, paper_id):
+        if row.id == paper_id or "[[" not in row.summary:
+            continue
+        resolver = resolver_in(row.id)
+        if resolver.links_to(row.summary, paper_id):
             found.append(
                 BacklinkOut(
                     source_paper_id=row.id,
@@ -449,6 +490,7 @@ async def backlinks(paper_id: str, session: SessionDep) -> list[BacklinkOut]:
             )
     highlights = await session.scalars(select(Highlight).where(Highlight.note.contains("[[")))
     for highlight in highlights:
+        resolver = resolver_in(highlight.paper_id)
         if resolver.links_to(highlight.note, paper_id):
             found.append(
                 BacklinkOut(
@@ -462,6 +504,7 @@ async def backlinks(paper_id: str, session: SessionDep) -> list[BacklinkOut]:
             )
     notes = await session.scalars(select(MarginNote).where(MarginNote.text.contains("[[")))
     for note in notes:
+        resolver = resolver_in(note.paper_id)
         if resolver.links_to(note.text, paper_id):
             found.append(
                 BacklinkOut(

@@ -164,11 +164,11 @@ export function NotebookEditor({ id, ...rest }: EditorProps) {
 
 /** What has a button in the bar while there is room for it, and is in the menu otherwise. */
 export type BarAction = MenuItem & {
-  /** A word for it, for a wide bar. */
+  /** The word on the button. */
   short: string;
 };
 
-/** How many of those fit in the bar, and whether their names do. */
+/** How many of those fit, always by name: beside a paper in the row of tabs, and else in the bar. */
 function useBarRoom(layout: "page" | "pane") {
   const [width, setWidth] = useState(0);
   const bar = useCallback((element: HTMLElement | null) => {
@@ -177,9 +177,10 @@ function useBarRoom(layout: "page" | "pane") {
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const named = layout === "page" && width >= 1320;
-  // What else is in the bar, with a name of the notebook that can still be read.
-  return { bar, named, fits: named ? Infinity : Math.max(0, Math.floor((width - (layout === "page" ? 600 : 300)) / 34)) };
+  const icons = layout === "page" && width >= 1320;
+  // What else is there: the tabs and Export, or the name of the notebook, its state and Export.
+  const room = width - (layout === "page" ? 640 : 375);
+  return { bar, icons, exportNamed: layout === "page" || width >= 380, fits: icons ? Infinity : Math.max(0, Math.floor(room / 66)) };
 }
 
 export interface EditorProps {
@@ -799,7 +800,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   }
   const inserting = { onPicture: () => picker.current?.click(), onMath: () => setMath({ latex: "", at: null, block: false }), onSource: findSource };
   const keys = `${commandKey()}${commandKey() === "⌘" ? "" : "+"}`;
-  const { bar, named: wide, fits } = useBarRoom(layout);
+  const { bar, icons, exportNamed, fits } = useBarRoom(layout);
   // Those used most first: they are the last to go into the menu.
   const inBar: BarAction[] = [
     { short: "Find", label: "Find and replace", hint: `${keys}F in the writing`, icon: <FindIcon />, onSelect: () => (setPart("write"), setFinding(true)) },
@@ -832,6 +833,41 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
     { label: "Delete notebook", icon: <Trash />, danger: true, onSelect: () => setEnding(true) },
   ];
 
+  const tools = (
+    <>
+      {inBar.slice(0, fits).map((action) => (
+        <button
+          key={action.short}
+          type="button"
+          className={`barButton nbTool ${action.checked ? "on" : ""}`}
+          aria-label={action.label}
+          aria-pressed={action.checked}
+          title={action.hint ? `${action.label}. ${action.hint}` : action.label}
+          onClick={action.onSelect}
+        >
+          {icons && action.icon}
+          <span>{action.short}</span>
+        </button>
+      ))}
+      <Menu
+        label="Export this notebook"
+        buttonClassName={layout === "page" ? "button small" : exportNamed ? "barButton nbTool" : "iconButton"}
+        title="Export"
+        button={
+          exportNamed ? (
+            <>
+              {layout === "page" && <Download />} Export <ChevronDown />
+            </>
+          ) : (
+            <Download />
+          )
+        }
+        align="end"
+        disabled={!!busy}
+        items={exports}
+      />
+    </>
+  );
   const parts = (
     <div className="nbParts" role="tablist" aria-label="Notebook">
       {(
@@ -956,37 +992,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
             </button>
           )}
           <span className="nbWords">{words.toLocaleString("en-US")} words</span>
-          {inBar.slice(0, fits).map((action) => (
-            <button
-              key={action.short}
-              type="button"
-              className={`${wide ? "barButton" : "iconButton"} nbTool ${action.checked ? "on" : ""}`}
-              aria-label={action.label}
-              aria-pressed={action.checked}
-              title={action.hint ? `${action.label}. ${action.hint}` : action.label}
-              onClick={action.onSelect}
-            >
-              {action.icon}
-              {wide && <span>{action.short}</span>}
-            </button>
-          ))}
-          <Menu
-            label="Export this notebook"
-            buttonClassName={layout === "page" ? "button small" : "iconButton"}
-            title="Export"
-            button={
-              layout === "page" ? (
-                <>
-                  <Download /> Export <ChevronDown />
-                </>
-              ) : (
-                <Download />
-              )
-            }
-            align="end"
-            disabled={!!busy}
-            items={exports}
-          />
+          {(layout === "page" || !exportNamed) && tools}
           {layout === "page" && (
             <button
               type="button"
@@ -1002,7 +1008,12 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
           <Menu label="Notebook options" buttonClassName="iconButton" button={<More />} align="end" items={items} />
           {end}
         </header>
-        {layout === "pane" && parts}
+        {layout === "pane" && (
+          <div className="nbPartsRow">
+            {parts}
+            {exportNamed && <div className="nbTools">{tools}</div>}
+          </div>
+        )}
         {error && (
           <p className="error nbError" role="alert">
             {error}{" "}

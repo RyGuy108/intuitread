@@ -105,6 +105,8 @@ export function usePaperSelection(order: string[], scope: string, enabled: boole
     if (event.ctrlKey && /mac/i.test(navigator.platform)) return;
     const area = event.currentTarget;
     const target = event.target as HTMLElement;
+    // A website among the papers is not selected, and a press on it can carry it to a folder.
+    if (target.closest("[data-link-id]")) return;
     const onCheckbox = !!target.closest(".selectCol");
     if (!onCheckbox) {
       // A finger on the list scrolls it; only the checkboxes select by touch.

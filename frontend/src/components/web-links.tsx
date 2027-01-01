@@ -4,11 +4,12 @@ import Link from "next/link";
 import { useState } from "react";
 
 import type { Folder, LinkedPaper, PaperSummary, WebLink } from "@/lib/api";
-import { ownedPaper, shortAddress, siteName } from "@/lib/web-links";
+import { linkTitle, ownedPaper, shortAddress, siteName } from "@/lib/web-links";
 import { Adding } from "./adding";
 import { Dialog } from "./dialog";
-import { More } from "./icons";
+import { FolderIcon, GlobeIcon, More } from "./icons";
 import { Menu } from "./menu";
+import { AddedAt } from "./why-saved";
 
 /** Papers listed under a website until the reader asks for the rest. */
 const FIRST_PAPERS = 8;
@@ -24,118 +25,168 @@ export interface WebLinkDraft {
   folderId: string | null;
 }
 
-/** Websites, each with why it was kept and the papers it links to. */
-export function WebLinkList({
-  links,
-  papers,
-  folderName,
-  onEdit,
-  onRead,
-  onDelete,
-  onAddPaper,
-}: {
-  links: WebLink[];
-  papers: PaperSummary[];
-  /** Names the folder of each; null when they are all in the open one. */
-  folderName: ((id: string | null) => string) | null;
-  onEdit: (link: WebLink) => void;
-  onRead: (link: WebLink) => void;
-  onDelete: (link: WebLink) => void;
+/** Dragged onto a folder, a website moves there. */
+export const LINK_DRAG = "text/x-weblink";
+
+/** What can be done to a saved website. */
+export interface LinkActions {
+  edit: (link: WebLink) => void;
+  read: (link: WebLink) => void;
+  remove: (link: WebLink) => void;
   /** Adds the paper to the website's folder and resolves to its ID. */
-  onAddPaper: (link: WebLink, paper: LinkedPaper) => Promise<string>;
-}) {
+  addPaper: (link: WebLink, paper: LinkedPaper) => Promise<string>;
+}
+
+interface WebsiteProps {
+  link: WebLink;
+  papers: PaperSummary[];
+  folderName: string;
+  actions: LinkActions;
+}
+
+const WebsiteBadge = () => (
+  <span className="statusBadge websiteBadge">
+    <GlobeIcon /> Website
+  </span>
+);
+
+const startLinkDrag = (event: React.DragEvent, link: WebLink) => event.dataTransfer.setData(LINK_DRAG, link.id);
+
+/** Its title, its site, why it was kept and the papers it links to. */
+function WebsiteText({ link, papers, actions }: Omit<WebsiteProps, "folderName">) {
+  const [open, setOpen] = useState(false);
+  const count = link.papers.length;
   return (
-    <ul className="webLinks">
-      {links.map((link) => (
-        <WebLinkRow
-          key={link.id}
-          link={link}
-          papers={papers}
-          folder={folderName?.(link.folder_id)}
-          onEdit={() => onEdit(link)}
-          onRead={() => onRead(link)}
-          onDelete={() => onDelete(link)}
-          onAddPaper={(paper) => onAddPaper(link, paper)}
-        />
-      ))}
-    </ul>
+    <>
+      <a className="paperTitle" href={link.url} target="_blank" rel="noopener noreferrer" title={link.url}>
+        {linkTitle(link)}
+      </a>
+      <span className="authors">
+        {siteName(link)}
+        {link.status === "pending" && (
+          <span className="venue" role="status">
+            Reading the page…
+          </span>
+        )}
+      </span>
+      {link.note && (
+        <span className="savedNote" title={link.note}>
+          {link.note}
+        </span>
+      )}
+      {link.status === "failed" && (
+        <span className="websiteUnread" title="Some sites don’t allow it. The link still opens in your browser.">
+          Couldn’t read this page for its papers.{" "}
+          <button className="textButton" onClick={() => actions.read(link)}>
+            Try again
+          </button>
+        </span>
+      )}
+      {count > 0 && (
+        <button className="textButton" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Hide" : "Show"} {count === 1 ? "the paper" : `the ${count} papers`} on this page
+        </button>
+      )}
+      {open && <LinkedPapers linked={link.papers} papers={papers} onAdd={(paper) => actions.addPaper(link, paper)} />}
+    </>
   );
 }
 
-function WebLinkRow({
-  link,
-  papers,
-  folder,
-  onEdit,
-  onRead,
-  onDelete,
-  onAddPaper,
-}: {
-  link: WebLink;
-  papers: PaperSummary[];
-  folder?: string;
-  onEdit: () => void;
-  onRead: () => void;
-  onDelete: () => void;
-  onAddPaper: (paper: LinkedPaper) => Promise<string>;
-}) {
+function WebsiteMenu({ link, actions }: Pick<WebsiteProps, "link" | "actions">) {
   const [deleting, setDeleting] = useState(false);
-  const [open, setOpen] = useState(false);
-  const title = link.title ?? shortAddress(link.url);
-  const count = link.papers.length;
+  if (deleting) {
+    return (
+      <span className="confirm" role="group" aria-label="Delete this website?">
+        <span>Delete this link?</span>
+        <button className="button small danger" autoFocus onClick={() => actions.remove(link)}>
+          Delete
+        </button>
+        <button className="button small" onClick={() => setDeleting(false)}>
+          Cancel
+        </button>
+      </span>
+    );
+  }
   return (
-    <li>
-      <div className="webLinkMain">
-        <a className="webLinkTitle" href={link.url} target="_blank" rel="noopener noreferrer" title={link.url}>
-          {title}
-        </a>
-        <span className="recordByline">
-          <span>{siteName(link)}</span>
-          {folder && <span>{folder}</span>}
-          {link.status === "pending" && <span role="status">Reading the page…</span>}
+    <Menu
+      label={`Actions for ${linkTitle(link)}`}
+      buttonClassName="iconButton small"
+      button={<More />}
+      align="end"
+      items={[
+        { label: "Edit or move…", hint: "Title, note and folder", onSelect: () => actions.edit(link) },
+        { label: "Read the page again", hint: "Updates the papers it links to", onSelect: () => actions.read(link) },
+        "divider",
+        { label: "Delete website", danger: true, onSelect: () => setDeleting(true) },
+      ]}
+    />
+  );
+}
+
+/** A website in the table of papers. It has no reading status; what it is stands there instead. */
+export function WebsiteRow({ link, papers, folderName, actions }: WebsiteProps) {
+  return (
+    <tr data-link-id={link.id} draggable onDragStart={(event) => startLinkDrag(event, link)}>
+      <td />
+      <td className="titleCell">
+        <WebsiteText link={link} papers={papers} actions={actions} />
+      </td>
+      <td className="folderCol">
+        <span className={link.folder_id ? "" : "muted"}>{folderName}</span>
+      </td>
+      <td className="statusCol">
+        <WebsiteBadge />
+      </td>
+      <td className="date">
+        <AddedAt at={link.created_at} />
+      </td>
+      <td className="date openedCol">—</td>
+      <td className="actionsCol">
+        <WebsiteMenu link={link} actions={actions} />
+      </td>
+    </tr>
+  );
+}
+
+/** The same website as a card, for the grid. */
+export function WebsiteCard({ link, papers, folderName, actions }: WebsiteProps) {
+  return (
+    <li data-link-id={link.id} className="paperCard" draggable onDragStart={(event) => startLinkDrag(event, link)}>
+      <header>
+        <WebsiteBadge />
+      </header>
+      <WebsiteText link={link} papers={papers} actions={actions} />
+      <footer>
+        <span className="cardFolder">
+          <FolderIcon /> <span>{folderName}</span>
         </span>
-        {link.note && <p className="webLinkNote">{link.note}</p>}
-        {!link.note && link.description && <p className="webLinkAbout">{link.description}</p>}
-        {link.status === "failed" && (
-          <p className="webLinkAbout">
-            IntuitRead couldn’t read this page, so its papers aren’t listed. Some sites don’t allow it. The link still opens in your browser.{" "}
-            <button className="textButton" onClick={onRead}>
-              Try again
-            </button>
-          </p>
-        )}
-        {count > 0 && (
-          <button className="textButton" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open ? "Hide" : "Show"} {count === 1 ? "the paper" : `the ${count} papers`} on this page
-          </button>
-        )}
-        {open && <LinkedPapers linked={link.papers} papers={papers} onAdd={onAddPaper} />}
-      </div>
-      {deleting ? (
-        <span className="confirm" role="group" aria-label="Delete this website?">
-          <span>Delete this link?</span>
-          <button className="button small danger" autoFocus onClick={onDelete}>
-            Delete
-          </button>
-          <button className="button small" onClick={() => setDeleting(false)}>
-            Cancel
-          </button>
-        </span>
-      ) : (
-        <Menu
-          label={`Actions for ${title}`}
-          buttonClassName="iconButton small"
-          button={<More />}
-          align="end"
-          items={[
-            { label: "Edit or move…", hint: "Title, note and folder", onSelect: onEdit },
-            { label: "Read the page again", hint: "Updates the papers it links to", onSelect: onRead },
-            "divider",
-            { label: "Delete website", danger: true, onSelect: () => setDeleting(true) },
-          ]}
-        />
-      )}
+        <WebsiteMenu link={link} actions={actions} />
+      </footer>
     </li>
+  );
+}
+
+/** All about one website, beside the columns. */
+export function WebsitePreview({ link, papers, folderName, actions }: WebsiteProps) {
+  return (
+    <div className="columnPreview">
+      <WebsiteText link={link} papers={papers} actions={actions} />
+      {link.description && <p>{link.description}</p>}
+      <dl>
+        <dt>Folder</dt>
+        <dd>{folderName}</dd>
+        <dt>Added</dt>
+        <dd>
+          <AddedAt at={link.created_at} />
+        </dd>
+      </dl>
+      <div className="previewActions">
+        <a className="button primary" href={link.url} target="_blank" rel="noopener noreferrer">
+          Open website
+        </a>
+        <WebsiteMenu link={link} actions={actions} />
+      </div>
+    </div>
   );
 }
 
