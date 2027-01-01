@@ -276,6 +276,35 @@ def test_notes_are_pinned_to_one_notebook(client: TestClient, paper_id: str) -> 
     assert left == {"note_ids": [ids[0]]}
 
 
+def test_tags_are_set_up_before_any_note_has_them(client: TestClient) -> None:
+    address = f"{API}/note-tags"
+    assert client.get(address).json() == {"tags": []}
+    sent = {"tags": ["critiques", "#Critiques", " to  cite ", "observations"]}
+    assert client.put(address, json=sent).json() == {
+        "tags": ["critiques", "to cite", "observations"]
+    }
+    assert client.get(address).json() == {"tags": ["critiques", "to cite", "observations"]}
+    assert client.put(address, json={"tags": ["x" * 41]}).status_code == 422
+    assert client.put(address, json={"tags": []}).json() == {"tags": []}
+
+
+def test_every_notebook_s_pins_are_listed_at_once(client: TestClient, paper_id: str) -> None:
+    note = client.post(
+        f"{API}/papers/{paper_id}/highlights", json={"page_number": 1, "quote": QUOTE}
+    ).json()["id"]
+    first, second, _ = (_new(client, title=title)["id"] for title in ("One", "Two", "Three"))
+    for notebook in (first, second):
+        assert client.put(f"{API}/notebooks/{notebook}/pins/{note}").status_code == 200
+    listed = client.get(f"{API}/notebook-pins").json()
+    assert sorted((pin["notebook_id"], pin["note_id"]) for pin in listed) == sorted(
+        [(first, note), (second, note)]
+    )
+    client.delete(f"{API}/notebooks/{first}/pins/{note}")
+    assert client.get(f"{API}/notebook-pins").json() == [{"notebook_id": second, "note_id": note}]
+    client.delete(f"{API}/highlights/{note}")
+    assert client.get(f"{API}/notebook-pins").json() == []
+
+
 def _line(*parts: str | dict[str, Any]) -> dict[str, Any]:
     nodes = [
         {"type": "text", "text": part}

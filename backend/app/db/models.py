@@ -58,6 +58,8 @@ class User(Base):
     trial_used: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Credits on top of the plan's, used once those are gone.
     extra_credits: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
+    # The tags they set up for their notes, offered before any note has them.
+    note_tags: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

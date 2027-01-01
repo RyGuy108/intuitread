@@ -317,6 +317,15 @@ export function countTags(notes: ReadonlyArray<{ tags: string[] }>): Array<[stri
   return [...counts.values()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }
 
+/** A tag as it is kept: single spaces, no # before it, and not too long. */
+export const tidyTag = (text: string) => text.trim().replace(/^#+/, "").trim().replace(/\s+/g, " ").slice(0, 40).trim();
+
+/** The tags to offer: those set up in Settings in their order, then the others in use. */
+export function offeredTags(setUp: string[], notes: ReadonlyArray<{ tags: string[] }>): string[] {
+  const used = countTags(notes).map(([tag]) => tag);
+  return [...setUp, ...used.filter((tag) => !setUp.some((own) => sameTag(own, tag)))];
+}
+
 const key = (notebookId: string) => `intuitread.notebook.filter.${notebookId}`;
 
 /** A notebook keeps the filter it was left with. */

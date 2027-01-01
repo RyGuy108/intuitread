@@ -170,7 +170,7 @@ export function ReviewsHome({
           {ai?.provider === "demo" && (
             <p className="reviewNote">
               Demo mode: no AI is set up. The searches are real, but they use your question&apos;s own words and
-              the ratings only count shared words. For real screening, choose Claude or ChatGPT under AI model in the library.
+              the ratings only count shared words. For real screening, choose Claude or ChatGPT under AI model in Settings.
             </p>
           )}
           <label className="reviewField">

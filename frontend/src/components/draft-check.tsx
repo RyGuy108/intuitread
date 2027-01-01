@@ -137,7 +137,7 @@ export function DraftChecksHome({
           {ai?.provider === "demo" && (
             <p className="reviewNote">
               Demo mode: no AI is set up, so claims are only matched to sentences that share their words. For a real check,
-              choose Claude or ChatGPT under AI model in the library.
+              choose Claude or ChatGPT under AI model in Settings.
             </p>
           )}
           <label className="reviewField">

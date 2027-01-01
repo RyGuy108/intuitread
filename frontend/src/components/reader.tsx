@@ -667,7 +667,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
       notebookId: notebook?.id ?? null,
       notebookTitle: notebook?.title ?? "",
       onError: reportError,
-      onChoose: whichNotebook,
+      folderId,
       onTags: ({ id, kind }, tags) => {
         if (kind === "margin") setNotes((all) => all.map((note) => (note.id === id ? { ...note, tags } : note)));
         else setHighlights((all) => all.map((each) => (each.id === id ? { ...each, tags } : each)));
@@ -686,7 +686,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
         void addToNotebook(clipOf(found));
       },
     }),
-    [notebook, highlights, notes, paperId, uses, onNotebook, addToNotebook, clipOf, whichNotebook, reportError],
+    [notebook, highlights, notes, paperId, uses, onNotebook, addToNotebook, clipOf, folderId, reportError],
   );
   /** Several notes at once, in the order of the pages. Those the notebook has already are left out. */
   const addNotes = (chosen: Array<Highlight | MarginNote>) => {
@@ -2127,7 +2127,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
             setChoosing(null);
           }}
         >
-          <p className="hint">What you add or pin from this paper goes there.</p>
+          <p className="hint">What you add from this paper goes there.</p>
           <NotebookChoice
             folderId={folderId}
             onChoose={(id) => {

@@ -31,6 +31,11 @@ export const LIBRARY_TOUR: TourStep[] = [
     title: "Add a paper",
     body: "Already have one? Upload a PDF, paste an arXiv ID, DOI or link, or import from Zotero. Open a paper to see the reading tools.",
   },
+  {
+    target: "settings",
+    title: "Set up your note tags",
+    body: "In Settings, name the tags you want for your notes, such as critiques or observations. They are then one click away on every highlight and margin note.",
+  },
 ];
 
 export const READER_TOUR: TourStep[] = [

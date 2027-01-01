@@ -46,7 +46,6 @@ import {
   BookIcon,
   ChevronDown,
   ChevronRight,
-  ChipIcon,
   ColumnsIcon,
   Close,
   DocIcon,
@@ -64,6 +63,7 @@ import {
   Plus,
   QuoteIcon,
   Search,
+  SettingsIcon,
   Stack,
   SyncIcon,
   Tray,
@@ -81,6 +81,7 @@ import { FeatureLink } from "./feature-link";
 import { choicesFrom } from "./folder-choices";
 import { FolderNotebooks, NOTEBOOK_DRAG, notebooksIn } from "./folder-notebooks";
 import { InsidePapers, useInsideSearch } from "./inside-papers";
+import { SettingsDialog } from "./settings-dialog";
 import { ThemePicker } from "./theme-picker";
 import { InlineInput } from "./inline-controls";
 import type { ReferencesOf } from "./references-dialog";
@@ -247,6 +248,8 @@ export function Library() {
   const [connections, setConnections] = useState<Connection[]>([]);
   const [connectOpen, setConnectOpen] = useState(false);
   const canConnect = connections.some((each) => each.available);
+  const connectProblem = connections.some((each) => each.problem);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
     // Without an answer there is only no button for it.
     client.connections().then(setConnections, () => {});
@@ -425,7 +428,7 @@ export function Library() {
 
   // The tour points at a tool in the sidebar, which may be closed.
   const showForTour = useCallback(
-    (target: string | undefined) => setDrawer(target === "literature-review" || target === "workspaces" ? "tour" : null),
+    (target: string | undefined) => setDrawer(target && target !== "add-paper" ? "tour" : null),
     [],
   );
 
@@ -958,32 +961,18 @@ export function Library() {
             <FeedbackIcon />
             Send feedback
           </button>
-          {account?.owner !== false && (
-            <button
-              className="navLink"
-              onClick={() => {
-                setDrawer(null);
-                setModelOpen(true);
-              }}
-            >
-              <ChipIcon />
-              AI model
-            </button>
-          )}
-          {canConnect && (
-            <button
-              className="navLink"
-              onClick={() => {
-                setDrawer(null);
-                setConnectOpen(true);
-              }}
-            >
-              <SyncIcon />
-              Obsidian and Notion
-              {connections.some((each) => each.problem) && <span className="navProblem">Needs attention</span>}
-            </button>
-          )}
-          <ThemePicker />
+          <button
+            className="navLink"
+            data-tour="settings"
+            onClick={() => {
+              setDrawer(null);
+              setSettingsOpen(true);
+            }}
+          >
+            <SettingsIcon />
+            Settings
+            {connectProblem && <span className="navProblem">Needs attention</span>}
+          </button>
           <AccountButton />
         </div>
       </aside>
@@ -1837,6 +1826,28 @@ export function Library() {
         />
       )}
       {references && <ReferencesDialog of={references} onChanged={() => void load()} onClose={() => setReferences(null)} />}
+      {settingsOpen && (
+        <SettingsDialog
+          onModel={
+            account?.owner === false
+              ? undefined
+              : () => {
+                  setSettingsOpen(false);
+                  setModelOpen(true);
+                }
+          }
+          onConnect={
+            canConnect
+              ? () => {
+                  setSettingsOpen(false);
+                  setConnectOpen(true);
+                }
+              : undefined
+          }
+          connectProblem={connectProblem}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
       {connectOpen && <ConnectionsDialog connections={connections} onChanged={setConnections} onClose={() => setConnectOpen(false)} />}
       {modelOpen && <ModelSettingsDialog onClose={() => setModelOpen(false)} />}
       {showsTour && (
