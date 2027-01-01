@@ -28,7 +28,7 @@ import {
 } from "@/lib/api";
 import { noticeRead, useAccount } from "@/lib/account";
 import { folderPath, researchOf } from "@/lib/folder-path";
-import { holds, homeOf, isPlace, lastWorkspace, leftLibraryAt, viewFromParams, viewToQuery, workspaceOf, type LibraryTab, type Place, type Reach, type View } from "@/lib/library-view";
+import { folderNamed, holds, homeOf, isPlace, lastWorkspace, leftLibraryAt, viewFromParams, viewToQuery, workspaceOf, type LibraryTab, type Place, type Reach, type View } from "@/lib/library-view";
 import { keepSame, rowsToReach, useGrowingList } from "@/lib/growing-list";
 import { laterComponent, loadTheRest } from "@/lib/later";
 import { libraryItems, type SortKey } from "@/lib/library-items";
@@ -558,7 +558,9 @@ export function Library() {
     !!place && loaded && !loadFailed && (tour === "open" || (tour === "auto" && !tourSeen("library")));
 
   const options = useMemo(() => folderOptions(folders), [folders]);
-  const folderName = (id: string | null) => (id ? (folders.find((f) => f.id === id)?.name ?? "—") : "—");
+  /** Where something is, which may be the workspace itself. */
+  const placeName = (id: string | null) => folders.find((f) => f.id === id)?.name ?? "—";
+  const folderName = (id: string | null) => folderNamed(folders, id);
 
   const resume = useMemo(() => {
     const here = holds(folders, place ?? { kind: "all" });
@@ -1395,8 +1397,8 @@ export function Library() {
                   <MathText text={copied.paper.title} />
                 </strong>{" "}
                 {copied.there
-                  ? `is already there, in ${folderName(copied.paper.folder_id)}.`
-                  : `is now in ${folderName(copied.paper.folder_id)} too. Notes you make there stay there.`}
+                  ? `is already there, in ${placeName(copied.paper.folder_id)}.`
+                  : `is now in ${placeName(copied.paper.folder_id)} too. Notes you make there stay there.`}
               </span>
               <Link className="button small" href={`/papers/${copied.paper.id}`}>
                 Open it there
@@ -1413,7 +1415,7 @@ export function Library() {
                 <strong>
                   <MathText text={paper.title} />
                 </strong>{" "}
-                is already in your library, in {folderName(paper.folder_id)}, so it was not added again.
+                is already in your library, in {placeName(paper.folder_id)}, so it was not added again.
               </span>
               <Link className="button small" href={`/papers/${paper.id}`}>
                 Open it
@@ -1503,7 +1505,7 @@ export function Library() {
           {isHub && !query && !adding && (
             <DuplicatePapers
               groups={copies.filter(({ copies: [first] }) => inWorkspace(first.paper.folder_id))}
-              folderName={folderName}
+              folderName={placeName}
               onMerged={async () => {
                 await load();
                 void refreshPaperTitles();
@@ -1629,7 +1631,7 @@ export function Library() {
               key={viewToQuery(view)}
               list={notebooksHere}
               folderId={view.kind === "folder" ? view.id : null}
-              folderName={folderName}
+              folderName={placeName}
               searching={!!query.trim()}
               onNew={() => newNotebook(targetFolder)}
               onMove={moveNotebook}

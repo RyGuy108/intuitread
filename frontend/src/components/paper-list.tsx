@@ -101,8 +101,9 @@ export interface PaperProps {
 
 /** The folder that a paper is in, and the way to another one. */
 function Place({ paper, folderName, actions, icon = false }: Pick<PaperProps, "paper" | "folderName" | "actions"> & { icon?: boolean }) {
+  const filed = folderName !== "—";
   return (
-    <button type="button" className={`folderButton ${paper.folder_id ? "" : "muted"}`} title={`In ${folderName}. Click to move it`} onClick={() => actions.current?.move(paper.id)}>
+    <button type="button" className={`folderButton ${filed ? "" : "muted"}`} title={`${filed ? `In ${folderName}` : "Not in a folder"}. Click to move it`} onClick={() => actions.current?.move(paper.id)}>
       {icon && <FolderIcon />}
       <span>{folderName}</span>
     </button>

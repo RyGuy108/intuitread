@@ -86,7 +86,7 @@ export function LibraryColumns({ folders, items, papers, notebooks, folderId, on
         const books = notebooks.filter((each) => each.folder_id === inside);
         const own = items.filter((each) => (each.kind === "paper" ? each.paper : each.link).folder_id === inside);
         return (
-          <div className="column" key={inside ?? "top"} role="group" aria-label={folderName(inside)}>
+          <div className="column" key={inside ?? "top"} role="group" aria-label={folders.find((folder) => folder.id === inside)?.name ?? "—"}>
             {inner.map((folder) => (
               <FolderItem key={folder.id} folder={folder} open={path[depth + 1]?.id === folder.id} takes={takesIn(folder.id)} onOpen={() => (setChosen(null), onFolder(folder.id))} />
             ))}

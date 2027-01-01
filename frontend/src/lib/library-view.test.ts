@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import type { Folder, Team } from "./api";
-import { holds, homeOf, lastWorkspace, leftLibraryAt, libraryAddress, viewFromParams, viewToQuery, workspaceOf, type View } from "./library-view";
+import { folderNamed, holds, homeOf, lastWorkspace, leftLibraryAt, libraryAddress, viewFromParams, viewToQuery, workspaceOf, type View } from "./library-view";
 
 const folder = (id: string, parent_id: string | null = null) => ({ id, name: id, parent_id }) as Folder;
 const FOLDERS = [folder("llm"), folder("verify", "llm"), folder("quantum")];
@@ -70,4 +70,9 @@ it("opens with the workspace that was open last, or the one that was read in las
   expect(homeOf(FOLDERS, [], "deleted")).toEqual({ kind: "folder", id: "llm" });
   expect(homeOf([], papers, undefined)).toEqual({ kind: "unfiled" });
   expect(lastWorkspace()).toBeUndefined();
+});
+
+it("names the folder something is in, and never the workspace", () => {
+  expect(folderNamed(FOLDERS, "verify")).toBe("verify");
+  for (const id of ["llm", "deleted", null]) expect(folderNamed(FOLDERS, id)).toBe("—");
 });
