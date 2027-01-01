@@ -107,7 +107,7 @@ it("pins a note to a new notebook", async () => {
 });
 
 it("offers the tags that were set up before any note has them", async () => {
-  await act(async () => root.render(createElement(SettingsDialog, { connectProblem: false, onClose: nothing })));
+  await act(async () => root.render(createElement(SettingsDialog, { account: null, connections: [], onConnections: nothing, page: "tags", onPage: nothing, onClose: nothing })));
   await type("observations, #to  cite, Critiques");
   await press(button("Add"));
   expect(tags).toEqual(["critiques", "observations", "to cite"]);

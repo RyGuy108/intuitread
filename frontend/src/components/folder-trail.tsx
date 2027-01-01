@@ -14,7 +14,8 @@ interface Level {
   team?: boolean;
 }
 
-const UNFILED: Level = { name: "Unfiled", href: "/?view=unfiled" };
+/** For something opened before the library had put it in a workspace. */
+const LIBRARY: Level = { name: "Library", href: "/" };
 const NO_PLACES: PaperInTeam[] = [];
 
 /** Where a paper is kept: the path to its folder, and one for each team folder it is in. */
@@ -28,7 +29,7 @@ export function pathsOf(folders: Folder[], folderId: string | null, places: Pape
       return [{ name: place.team_name, href, team: true }, { name: place.folder_name, href }];
     }),
   ];
-  return folderId || paths.length ? paths : [[UNFILED]];
+  return folderId || paths.length ? paths : [[LIBRARY]];
 }
 
 /** The path bar over a paper's title or in a notebook's bar, as in the Finder. The levels in the middle give way first. */

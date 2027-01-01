@@ -65,7 +65,7 @@ from app.providers.base import (
 from app.services.add_paper import add_from_link
 from app.services.duplicates import find_copy, is_elsewhere, research_of
 from app.services.folder_export import NotesApp, folder_zip
-from app.services.folders import descendants, outermost
+from app.services.folders import descendants, outermost, settled_folders
 from app.services.link_parser import UnsupportedLinkError
 from app.services.markdown_export import paper_markdown
 from app.services.merge_papers import same_paper
@@ -88,7 +88,7 @@ router = APIRouter(tags=["library"])
 
 @router.get("/folders", response_model=list[FolderOut])
 async def list_folders(session: SessionDep) -> list[Folder]:
-    return list((await session.scalars(select(Folder).order_by(Folder.name))).all())
+    return await settled_folders(session)
 
 
 @router.post("/folders", response_model=FolderOut, status_code=status.HTTP_201_CREATED)
@@ -130,7 +130,9 @@ async def update_folder(folder_id: str, payload: FolderUpdate, session: SessionD
 
 
 @router.delete("/folders/{folder_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_folder(folder_id: str, session: SessionDep) -> Response:
+async def delete_folder(
+    folder_id: str, session: SessionDep, move_to: str | None = None
+) -> Response:
     folder = await session.get(Folder, folder_id)
     if folder is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
@@ -138,20 +140,23 @@ async def delete_folder(folder_id: str, session: SessionDep) -> Response:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "This workspace is there while you are in its team."
         )
-    # What is in a folder is never deleted with it: it moves to the parent (or the root).
+    # What is in a folder is never deleted with it: it moves to the parent, or where it is told to.
     folders = list((await session.scalars(select(Folder))).all())
     doomed = descendants(folders, folder_id) | {folder_id}
+    if move_to and (move_to in doomed or all(f.id != move_to for f in folders)):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "the folder to move things to is not there")
+    place = move_to or folder.parent_id
     papers = await session.scalars(select(Paper).where(Paper.folder_id.in_(doomed)))
     for paper in papers:
-        paper.folder_id = folder.parent_id
+        paper.folder_id = place
     for link in await session.scalars(select(WebLink).where(WebLink.folder_id.in_(doomed))):
-        link.folder_id = folder.parent_id
+        link.folder_id = place
     notebooks = select(Notebook).where(Notebook.folder_id.in_(doomed))
     for notebook in await session.scalars(notebooks, execution_options=WITH_TRASH):
-        notebook.folder_id = folder.parent_id
+        notebook.folder_id = place
     reviews = select(LiteratureReview).where(LiteratureReview.folder_id.in_(doomed))
     for review in await session.scalars(reviews):
-        review.folder_id = folder.parent_id
+        review.folder_id = place
     for child in sorted(
         (f for f in folders if f.id in doomed), key=lambda f: -_depth(folders, f.id)
     ):

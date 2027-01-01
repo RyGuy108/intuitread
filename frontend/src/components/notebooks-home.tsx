@@ -11,7 +11,7 @@ import { notebooks } from "@/lib/notebook-store";
 import { useOnReturn } from "@/lib/use-on-return";
 
 import { NOTEBOOK_DRAG, notebooksIn, useNotebookMenu } from "./folder-notebooks";
-import { ArrowRight, FolderIcon, NotebookIcon, Plus } from "./icons";
+import { FolderIcon, NotebookIcon, Plus } from "./icons";
 import { PlaceIcon } from "./move-dialog";
 import { useDrop, type Drops } from "./paper-list";
 
@@ -59,7 +59,7 @@ export function NotebooksHome({
   onNew: (folderId: string | null) => void;
   onFolder: (id: string) => void;
   onMove: (id: string, folderId: string | null) => void;
-  takesIn: (folderId: string | null) => Drops;
+  takesIn: (folderId: string) => Drops;
 }) {
   const every = notebooks.use();
   const open = place.kind === "folder" ? place.id : null;
@@ -138,18 +138,11 @@ export function NotebooksHome({
       ) : (
         <>
           {latest && (
-            <Link className="resumeCard ofNotebook" href={`/notebooks/${latest.id}${back}`}>
-              <span className="resumeIcon" aria-hidden>
-                <NotebookIcon />
-              </span>
-              <span className="resumeText">
-                <span className="resumeLabel">Continue writing</span>
-                <span className="resumeTitle">{latest.title || "Untitled notebook"}</span>
-                <span className="resumeMeta">{[...(pathOf(latest.folder_id).length ? [pathOf(latest.folder_id).join(" / ")] : []), `changed ${relativeDay(latest.updated_at)}`].join(" · ")}</span>
-              </span>
-              <span className="resumeAction">
-                Open <ArrowRight />
-              </span>
+            <Link className="resumeLine" href={`/notebooks/${latest.id}${back}`}>
+              <NotebookIcon />
+              <span className="resumeLabel">Continue writing</span>
+              <span className="resumeTitle">{latest.title || "Untitled notebook"}</span>
+              <span className="resumeMeta">{[...(pathOf(latest.folder_id).length ? [pathOf(latest.folder_id).join(" / ")] : []), `changed ${relativeDay(latest.updated_at)}`].join(" · ")}</span>
             </Link>
           )}
           <div className="listToolbar">
@@ -173,7 +166,7 @@ export function NotebooksHome({
           )}
           {groups.map(({ folder, list }) =>
             grouped ? (
-              <NotebookGroup key={folder?.id ?? "none"} folder={folder} count={list.length} takes={takesIn(folder?.id ?? null)} onFolder={onFolder} onNew={() => onNew(folder?.id ?? null)}>
+              <NotebookGroup key={folder?.id ?? "none"} folder={folder} count={list.length} takes={folder ? takesIn(folder.id) : {}} onFolder={onFolder} onNew={() => onNew(folder?.id ?? null)}>
                 {cards(list, folder?.id)}
               </NotebookGroup>
             ) : (

@@ -9,9 +9,8 @@ const FOLDERS = [folder("llm"), folder("verify", "llm"), folder("quantum")];
 it("finds the same page again from its address", () => {
   const views: View[] = [
     { kind: "home" },
-    { kind: "unfiled" },
-    { kind: "unfiled", tab: "recent" },
-    { kind: "unfiled", tab: "notebooks" },
+    { kind: "home", tab: "recent" },
+    { kind: "home", tab: "notebooks" },
     { kind: "folder", id: "llm" },
     { kind: "folder", id: "llm", tab: "recent" },
     { kind: "folder", id: "llm", tab: "reviews" },
@@ -25,6 +24,8 @@ it("finds the same page again from its address", () => {
 it("still opens the addresses from before there were workspaces", () => {
   expect(viewFromParams(new URLSearchParams("view=notebooks"))).toEqual({ kind: "home", tab: "notebooks" });
   expect(viewFromParams(new URLSearchParams("view=reviews"))).toEqual({ kind: "home", tab: "reviews" });
+  // What was in no workspace has been put in one.
+  expect(viewFromParams(new URLSearchParams("view=unfiled&tab=recent"))).toEqual({ kind: "home", tab: "recent" });
   expect(viewFromParams(new URLSearchParams("folder=llm"))).toEqual({ kind: "folder", id: "llm" });
 });
 
@@ -52,7 +53,7 @@ it("leads back to the library as it was left, but never into another workspace",
   leftLibraryAt("folder=verify&q=beam", "llm");
   expect(libraryAddress("llm")).toBe("/?folder=verify&q=beam");
   expect(libraryAddress("quantum")).toBe("/?folder=quantum&tab=recent");
-  expect(libraryAddress(null)).toBe("/?view=unfiled");
+  expect(libraryAddress(null)).toBe("/");
   leftLibraryAt("", undefined);
   expect(libraryAddress("quantum")).toBe("/");
 });
@@ -64,7 +65,6 @@ it("opens with the workspace that was open last, or the one that was read in las
     { folder_id: null, last_opened_at: "2026-12-03T00:00:00Z" },
   ];
   expect(homeOf(FOLDERS, papers, "llm")).toEqual({ kind: "folder", id: "llm" });
-  expect(homeOf(FOLDERS, papers, null)).toEqual({ kind: "unfiled" });
   expect(homeOf(FOLDERS, papers, undefined)).toEqual({ kind: "folder", id: "quantum" });
   // Deleted since, or never opened: it opens with one that is there.
   expect(homeOf(FOLDERS, [], "deleted")).toEqual({ kind: "folder", id: "llm" });

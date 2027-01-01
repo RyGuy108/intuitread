@@ -127,7 +127,11 @@ def test_each_member_reads_a_copy_of_their_own(client: TestClient, ask: Ask, lab
 
 
 def test_each_member_has_a_workspace_for_the_team(client: TestClient, ask: Ask, lab: Json) -> None:
-    [workspace] = ask("GET", "/folders")
+
+    def for_teams() -> list[Json]:
+        return [f for f in ask("GET", "/folders") if f["name"] != "Unnamed workspace"]
+
+    [workspace] = for_teams()
     assert (workspace["name"], workspace["team_id"]) == ("Lab", lab["team"])
     here = f"/folders/{workspace['id']}"
     ask("PATCH", here, {"name": "Mine"}, status=409)
@@ -138,23 +142,23 @@ def test_each_member_has_a_workspace_for_the_team(client: TestClient, ask: Ask, 
     assert ask("GET", f"/papers/{copy}")["folder_id"] == workspace["id"]
 
     sign_in(client, ADA)
-    [hers] = ask("GET", "/folders")
+    [hers] = for_teams()
     assert hers["id"] != workspace["id"] and hers["team_id"] == lab["team"]
     ask("PATCH", f"/teams/{lab['team']}", {"name": "Group"})
-    assert ask("GET", "/folders")[0]["name"] == "Group"
+    assert for_teams()[0]["name"] == "Group"
 
     # After leaving, it is a workspace like any other, with what was in it.
     sign_in(client, BO)
-    assert ask("GET", "/folders")[0]["name"] == "Group"
+    assert for_teams()[0]["name"] == "Group"
     ask("DELETE", f"/teams/{lab['team']}/members/{lab['bo']}")
-    [kept] = ask("GET", "/folders")
+    [kept] = for_teams()
     assert (kept["id"], kept["team_id"]) == (workspace["id"], None)
     assert ask("GET", f"/papers/{copy}")["folder_id"] == workspace["id"]
     ask("PATCH", here, {"name": "Mine"})
     sign_in(client, ADA)
-    assert ask("GET", "/folders")[0]["team_id"] == lab["team"]
+    assert for_teams()[0]["team_id"] == lab["team"]
     ask("DELETE", f"/teams/{lab['team']}")
-    assert [f["team_id"] for f in ask("GET", "/folders")] == [None]
+    assert [f["team_id"] for f in for_teams()] == [None]
 
 
 def test_a_pdf_is_only_passed_on_when_its_owner_says_so(
