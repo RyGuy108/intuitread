@@ -2264,14 +2264,11 @@ button.nbRefTitle:hover {
   right: 6px;
   opacity: 0;
 }
-.marginNote .noteTools > .textButton {
-  right: 30px;
-}
-.marginNote .noteTools > .textButton ~ .textButton {
-  right: 6px;
-}
 .marginNote .noteTools .tagPicker {
   right: 54px;
+}
+.marginNote .noteTools .pinPicker {
+  right: 30px;
 }
 .marginNote .noteTools .tagPicker > .textButton,
 .marginNote .noteTools > .textButton {
@@ -2294,7 +2291,8 @@ button.nbRefTitle:hover {
 .marginNote:hover .noteTools > .textButton,
 .marginNote:focus-within .noteTools .tagPicker,
 .marginNote:focus-within .noteTools > .textButton,
-.marginNote .noteTools > .textButton.on {
+.marginNote .noteTools .tagPicker.open,
+.marginNote .noteTools .pinPicker:has(> .on) {
   opacity: 1;
 }
 .marginNote .noteUses li span {

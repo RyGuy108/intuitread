@@ -317,7 +317,7 @@ export function NotesPanel({
                 {inTab.length
                   ? "No note matches."
                   : tab === "pinned"
-                    ? "Notes you set aside for this notebook are kept here. Pin one with the pin on any note, here or while you read."
+                    ? "Notes you pin to this notebook are kept here. Your other notebooks have pins of their own. Press the pin on any note, here or while you read."
                     : `Highlights and margin notes on the papers ${where} appear here. Open one and select some text to make the first.`}{" "}
                 {!!chips.length && !!inTab.length && (
                   <button type="button" className="textButton" onClick={() => setFilter({ ...NO_FILTER, sort: filter.sort })}>

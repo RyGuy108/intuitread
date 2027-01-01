@@ -500,6 +500,12 @@ export interface WebLink {
 }
 
 /** A highlight or a margin note, as it is listed beside a notebook. */
+/** A note set aside for a notebook. */
+export interface NotebookPin {
+  notebook_id: string;
+  note_id: string;
+}
+
 export interface ReaderNote {
   id: string;
   kind: "highlight" | "margin";
@@ -1602,7 +1608,10 @@ export const client = {
   /** The notes set aside for a notebook, the last one first. */
   /** The notes of the notebook's research, or of its own folder alone. */
   notebookNotes: (id: string, ownFolder: boolean) => request<ReaderNote[]>(`/notebooks/${id}/notes${ownFolder ? "?own_folder=true" : ""}`),
-  pins: (id: string) => request<{ note_ids: string[] }>(`/notebooks/${id}/pins`),
+  /** Of every notebook, the last one first. */
+  pins: () => request<NotebookPin[]>("/notebook-pins"),
+  noteTags: () => request<{ tags: string[] }>("/note-tags"),
+  setNoteTags: (tags: string[]) => request<{ tags: string[] }>("/note-tags", { method: "PUT", body: JSON.stringify({ tags }) }),
   setPinned: (id: string, noteId: string, pinned: boolean) =>
     request<{ note_ids: string[] }>(`/notebooks/${id}/pins/${noteId}`, { method: pinned ? "PUT" : "DELETE" }),
   addNotebookImage: (file: File) => {

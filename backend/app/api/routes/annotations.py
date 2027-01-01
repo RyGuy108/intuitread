@@ -11,10 +11,26 @@ from app.api.schemas import (
     MarginNoteCreate,
     MarginNoteOut,
     MarginNoteUpdate,
+    NoteTags,
 )
-from app.db.models import Highlight, MarginNote
+from app.core.viewer import viewer_id
+from app.db.models import Highlight, MarginNote, User
 
 router = APIRouter(tags=["annotations"])
+
+
+@router.get("/note-tags", response_model=NoteTags)
+async def list_note_tags(session: SessionDep) -> NoteTags:
+    return NoteTags(tags=(await session.get_one(User, viewer_id())).note_tags)
+
+
+@router.put("/note-tags", response_model=NoteTags)
+async def set_note_tags(payload: NoteTags, session: SessionDep) -> NoteTags:
+    """Only what is offered: the notes keep the tags they have."""
+    user = await session.get_one(User, viewer_id())
+    user.note_tags = payload.tags
+    await session.commit()
+    return payload
 
 
 @router.get("/papers/{paper_id}/highlights", response_model=list[HighlightOut])

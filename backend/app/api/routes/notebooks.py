@@ -9,7 +9,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Response, status
-from sqlalchemy import ColumnElement, String, cast, func, or_, select, update
+from sqlalchemy import ColumnElement, Select, String, cast, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.ai.base import Task
@@ -24,6 +24,7 @@ from app.api.schemas import (
     NotebookFindIn,
     NotebookOut,
     NotebookPassageOut,
+    NotebookPinOut,
     NotebookSummaryOut,
     NotebookUpdate,
     NotebookUseOut,
@@ -353,6 +354,12 @@ async def duplicate_notebook(notebook_id: str, session: SessionDep) -> Notebook:
     return copy
 
 
+@router.get("/notebook-pins", response_model=list[NotebookPinOut])
+async def list_all_pins(session: SessionDep) -> list[NotebookPin]:
+    """Of every notebook at once, for a note to say which of them it is pinned to."""
+    return list(await session.scalars(_all_pins()))
+
+
 @router.get("/notebooks/{notebook_id}/pins", response_model=PinsOut)
 async def list_pins(notebook_id: str, session: SessionDep) -> PinsOut:
     await _load(session, notebook_id)
@@ -494,18 +501,22 @@ async def _page_details(pages: WebPageReader, address: str) -> SourceDetailsOut:
 
 
 async def _pins(session: SessionDep, notebook_id: str) -> PinsOut:
-    query = (
-        select(NotebookPin.note_id)
+    query = _all_pins().where(NotebookPin.notebook_id == notebook_id)
+    return PinsOut(note_ids=[pin.note_id for pin in await session.scalars(query)])
+
+
+def _all_pins() -> Select[NotebookPin]:
+    """The last one first, without those whose note is gone."""
+    return (
+        select(NotebookPin)
         .where(
-            NotebookPin.notebook_id == notebook_id,
             or_(
                 NotebookPin.note_id.in_(select(Highlight.id)),
                 NotebookPin.note_id.in_(select(MarginNote.id)),
-            ),
+            )
         )
         .order_by(NotebookPin.created_at.desc(), NotebookPin.note_id)
     )
-    return PinsOut(note_ids=list(await session.scalars(query)))
 
 
 async def _load(session: SessionDep, notebook_id: str) -> Notebook:

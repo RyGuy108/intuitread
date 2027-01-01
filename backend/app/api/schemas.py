@@ -586,6 +586,11 @@ class NotebookAIUseOut(BaseModel):
     last_question: datetime | None
 
 
+class NotebookPinOut(ORM):
+    notebook_id: str
+    note_id: str
+
+
 class PinsOut(BaseModel):
     """The notes set aside for a notebook, the last one first."""
 
@@ -621,6 +626,12 @@ def _tidy_tags(tags: list[str] | None) -> list[str] | None:
 
 
 Tags = Annotated[list[Tag], Field(max_length=20), AfterValidator(_tidy_tags)]
+
+
+class NoteTags(BaseModel):
+    """The tags someone set up for their notes."""
+
+    tags: Annotated[list[Tag], Field(max_length=50), AfterValidator(_tidy_tags)]
 
 
 class HighlightCreate(BaseModel):

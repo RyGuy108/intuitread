@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 
-import { client, type Folder, type HighlightColor, type NotebookSummary, type NotebookUse, type OutsideSource, type Paper, type ReaderNote, type WebLink } from "./api";
+import { client, type Folder, type HighlightColor, type NotebookPin, type NotebookSummary, type NotebookUse, type OutsideSource, type Paper, type ReaderNote, type WebLink } from "./api";
 import { workKey, type CitedWork, type Works } from "./notebook-citations";
 import { useOnReturn } from "./use-on-return";
 
@@ -116,11 +116,25 @@ export async function startNotebook(title: string, folderId: string | null): Pro
 export const changeNotebook = (changed: NotebookSummary) =>
   notebooks.set((all) => all?.map((each) => (each.id === changed.id ? { ...each, ...changed } : each)) ?? null);
 
-const pins = new Map<string, Sharing<string[]>>();
-function pinsOf(id: string): Sharing<string[]> {
-  let shared = pins.get(id);
-  if (!shared) pins.set(id, (shared = share(() => (id ? client.pins(id).then((found) => found.note_ids) : Promise.resolve([])))));
-  return shared;
+const pins = share<NotebookPin[]>(client.pins);
+const NO_PINS: NotebookPin[] = [];
+
+/** The tags that were set up in Settings, which are offered before any note has them. */
+export const noteTags = share<string[]>(() => client.noteTags().then(({ tags }) => tags));
+let savingTags: Promise<unknown> = Promise.resolve();
+/** Changes them everywhere at once. They are saved in the order they were changed. */
+export async function changeNoteTags(change: (tags: string[]) => string[]): Promise<void> {
+  if (!noteTags.now()) await noteTags.refresh();
+  const next = change(noteTags.now() ?? []);
+  noteTags.set(() => next);
+  const saving = savingTags.catch(() => undefined).then(() => client.setNoteTags(next));
+  savingTags = saving;
+  try {
+    await saving;
+  } catch (caught) {
+    await noteTags.refresh().catch(() => undefined);
+    throw caught;
+  }
 }
 
 const uses = new Map<string, Sharing<NotebookUse[]>>();
@@ -146,27 +160,33 @@ export interface Pins {
 
 /** Pins a note to a notebook, or takes it off. It shows at once wherever the pins do. */
 export async function pinNote(notebookId: string, noteId: string, pinned: boolean): Promise<void> {
-  const shared = pinsOf(notebookId);
-  shared.set((now) => [...(pinned ? [noteId] : []), ...(now ?? []).filter((id) => id !== noteId)]);
+  const others = (all: NotebookPin[] | null) => (all ?? []).filter((pin) => pin.notebook_id !== notebookId || pin.note_id !== noteId);
+  pins.set((all) => [...(pinned ? [{ notebook_id: notebookId, note_id: noteId }] : []), ...others(all)]);
   try {
     const after = await client.setPinned(notebookId, noteId, pinned);
-    shared.set(() => after.note_ids);
+    pins.set((all) => [
+      ...after.note_ids.map((id) => ({ notebook_id: notebookId, note_id: id })),
+      ...(all ?? []).filter((pin) => pin.notebook_id !== notebookId),
+    ]);
   } catch (caught) {
-    await shared.refresh().catch(() => undefined);
+    await pins.refresh().catch(() => undefined);
     throw caught;
   }
 }
 
-export function usePins(notebookId: string | null): Pins {
-  const shared = pinsOf(notebookId ?? "");
-  const ids = shared.use();
-  const toggle = useCallback(
-    async (noteId: string) => {
-      if (notebookId) await pinNote(notebookId, noteId, !shared.now()?.includes(noteId));
-    },
-    [shared, notebookId],
-  );
-  return useMemo(() => ({ ids: ids ?? [], has: (noteId) => !!ids?.includes(noteId), toggle }), [ids, toggle]);
+/** The notes pinned to one notebook. */
+export function usePins(notebookId: string): Pins {
+  const all = pins.use() ?? NO_PINS;
+  return useMemo(() => {
+    const ids = all.filter((pin) => pin.notebook_id === notebookId).map((pin) => pin.note_id);
+    return { ids, has: (noteId) => ids.includes(noteId), toggle: (noteId) => pinNote(notebookId, noteId, !ids.includes(noteId)) };
+  }, [all, notebookId]);
+}
+
+/** The notebooks that one note is pinned to. */
+export function usePinnedTo(noteId: string): string[] {
+  const all = pins.use() ?? NO_PINS;
+  return useMemo(() => all.filter((pin) => pin.note_id === noteId).map((pin) => pin.notebook_id), [all, noteId]);
 }
 
 /** Give a note its tags, everywhere it is listed. */

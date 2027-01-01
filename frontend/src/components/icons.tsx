@@ -332,6 +332,16 @@ export const CoinIcon = (p: IconProps) => (
   </Icon>
 );
 
+/** Three sliders: settings. */
+export const SettingsIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M2.25 4h6.5M12 4h1.75M2.25 8H4M7.25 8h6.5M2.25 12h5.5M11 12h2.75" />
+    <circle cx="10.4" cy="4" r="1.6" />
+    <circle cx="5.6" cy="8" r="1.6" />
+    <circle cx="9.4" cy="12" r="1.6" />
+  </Icon>
+);
+
 /** A processor: which AI model answers. */
 export const ChipIcon = (p: IconProps) => (
   <Icon {...p}>

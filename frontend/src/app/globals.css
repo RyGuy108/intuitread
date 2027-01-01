@@ -4937,6 +4937,100 @@ code.citeValue {
   color: var(--danger-text);
 }
 
+/* Settings */
+.settingsDialog {
+  width: min(520px, calc(100vw - 32px));
+}
+.settingsDialog > section {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.settingsDialog > section:first-of-type {
+  padding-top: 4px;
+  border-top: 0;
+}
+.settingsDialog h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.settingsDialog .hint {
+  margin: 4px 0 10px;
+}
+.settingsDialog .themePicker {
+  padding: 0;
+}
+.settingsDialog .themePicker .toolbarLabel {
+  display: inline;
+}
+.settingsTags form {
+  display: flex;
+  gap: 8px;
+}
+.settingsTags input {
+  flex: 1;
+  min-width: 0;
+}
+.settingsTagList,
+.settingsSuggested {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.settingsTagList .noteTag {
+  min-height: 26px;
+  padding: 0 8px;
+  color: var(--fg);
+  font-size: 13px;
+}
+.settingsTagList .noteTag:has(button) {
+  padding-right: 3px;
+}
+.settingsTagList + .hint {
+  margin-bottom: 0;
+}
+.settingsSuggested > span {
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.settingsSuggested .nbPill {
+  gap: 4px;
+  border-style: dashed;
+}
+.settingsSuggested svg {
+  width: 11px;
+  height: 11px;
+}
+.settingsRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.settingsRow:hover {
+  background: var(--bg-hover);
+}
+.settingsRow > span:first-child {
+  flex: 1;
+}
+.settingsRow small {
+  display: block;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
 /* AI model settings */
 .modelDialog:focus {
   outline: none;
