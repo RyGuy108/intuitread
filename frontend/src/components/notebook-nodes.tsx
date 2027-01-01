@@ -67,7 +67,7 @@ export const NotebookProvider = NotebookContext.Provider;
 
 type AnyCited = Pick<CitationAttrs, "paperId" | "sourceId" | "page" | "quote" | "work"> & Partial<CitationAttrs>;
 
-function useCitation(cited: AnyCited): { html: string | null; text: string; work: CitedWork | null; open: (() => void) | null } {
+export function useCitation(cited: AnyCited): { html: string | null; text: string; work: CitedWork | null; open: (() => void) | null } {
   const { cites, works, onOpen } = useContext(NotebookContext);
   const work = workFor(cited, works);
   const { paperId, page, quote } = cited;
@@ -81,7 +81,7 @@ function useCitation(cited: AnyCited): { html: string | null; text: string; work
 }
 
 /** The words of a citation, which lead to the passage. */
-function CitationLink({ cited, className = "" }: { cited: AnyCited; className?: string }) {
+function CitationLink({ cited, className = "", pageOnly = false }: { cited: AnyCited; className?: string; /** What is beside it names the work. */ pageOnly?: boolean }) {
   const { html, text, open } = useCitation(cited);
   const retraction = useContext(NotebookContext).retractions?.get(workKey(cited));
   const shared = {
@@ -99,7 +99,7 @@ function CitationLink({ cited, className = "" }: { cited: AnyCited; className?: 
   // The HTML is from safeReferenceHtml, which keeps only italics, bold and raised text.
   return (
     <>
-      {html ? <span {...shared} dangerouslySetInnerHTML={{ __html: html.replace(/\b(pp?\.) (?=\d)/g, "$1&nbsp;") }} /> : <span {...shared}>{text}</span>}
+      {pageOnly ? <span {...shared}>{cited.pageEnd && cited.pageEnd !== cited.page ? `pp.\u00a0${cited.page}–${cited.pageEnd}` : `p.\u00a0${cited.page}`}</span> : html ? <span {...shared} dangerouslySetInnerHTML={{ __html: html.replace(/\b(pp?\.) (?=\d)/g, "$1&nbsp;") }} /> : <span {...shared}>{text}</span>}
       {retraction?.retracted && (
         <span className="nbRetracted" role="img" aria-label="Retracted" title={retractionText(retraction)}>
           <Warning />
@@ -114,7 +114,7 @@ const CARD = 360;
 const PAGE_ZOOM = 1.15;
 
 /** A citation that shows where it leads when the pointer rests on it. */
-function Cited({ cited, always = false, children }: { cited: AnyCited; /** Selected with the keyboard, which has no pointer. */ always?: boolean; children?: (open: (() => void) | null) => React.ReactNode }) {
+function Cited({ cited, always = false, pageOnly, children }: { cited: AnyCited; pageOnly?: boolean; /** Selected with the keyboard, which has no pointer. */ always?: boolean; children?: (open: (() => void) | null) => React.ReactNode }) {
   const { open } = useCitation(cited);
   const anchor = useRef<HTMLSpanElement>(null);
   const [hovered, setHovered] = useState(false);
@@ -131,7 +131,7 @@ function Cited({ cited, always = false, children }: { cited: AnyCited; /** Selec
   return (
     <>
       <span ref={anchor} onMouseEnter={() => hover(true)} onMouseLeave={() => hover(false)}>
-        <CitationLink cited={cited} />
+        <CitationLink cited={cited} pageOnly={pageOnly} />
       </span>
       {(hovered || always) && (
         <Card anchor={anchor} cited={cited} onEnter={() => hover(true)} onLeave={() => hover(false)} onHide={hide}>
@@ -142,7 +142,7 @@ function Cited({ cited, always = false, children }: { cited: AnyCited; /** Selec
   );
 }
 
-function OpenButton({ cited, open }: { cited: AnyCited; open: (() => void) | null }) {
+export function OpenButton({ cited, open }: { cited: AnyCited; open: (() => void) | null }) {
   if (!open) return null;
   return (
     <button type="button" className="textButton" onClick={open}>
@@ -170,13 +170,13 @@ function TrailButton({ getPos }: Pick<NodeViewProps, "getPos">) {
   );
 }
 
-function CitationView({ node, editor, getPos, selected, updateAttributes, deleteNode }: NodeViewProps) {
+function CitationView({ node, editor, getPos, selected, decorations, updateAttributes, deleteNode }: NodeViewProps) {
   const cited = node.attrs as CitationAttrs;
   const { readOnly } = useContext(NotebookContext);
   const single = selected && editor.state.selection.to - editor.state.selection.from === 1;
   return (
     <NodeViewWrapper as="span" className={`nbCitation ${selected ? "selected" : ""}`} data-drag-handle="">
-      <Cited cited={cited} always={single}>
+      <Cited cited={cited} always={single} pageOnly={decorations.some(({ spec }) => (spec as { pageOnly?: boolean }).pageOnly)}>
         {(open) => (
           <>
             <OpenButton cited={cited} open={open} />
@@ -219,8 +219,28 @@ function usePeek({ paperId, page, quote, object }: AnyCited): Peek | null | unde
   return found;
 }
 
+/** A card below the element it is about, or above it where there is more room. */
+export function CardBox({ anchor, width, redrawn, children, ...rest }: { anchor: React.RefObject<HTMLElement | null>; width: number; /** Placed again when this changes. */ redrawn?: unknown } & React.HTMLAttributes<HTMLDivElement>) {
+  const card = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<React.CSSProperties>({ visibility: "hidden" });
+  useLayoutEffect(() => {
+    const box = anchor.current?.getBoundingClientRect();
+    const height = card.current?.offsetHeight ?? 0;
+    if (!box) return;
+    const left = Math.max(8, Math.min(box.left, window.innerWidth - width - 8));
+    const above = box.bottom + height + 14 > window.innerHeight && box.top > window.innerHeight - box.bottom;
+    setPlace(above ? { left, bottom: window.innerHeight - box.top + 6 } : { left, top: box.bottom + 6 });
+  }, [anchor, width, redrawn]);
+  return createPortal(
+    <div ref={card} className="nbCard" style={{ width, ...place }} {...rest}>
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
 /** What a citation leads to: the paper, and the sentence on its page or the figure itself. */
-function Card({
+export function Card({
   anchor,
   cited,
   onEnter,
@@ -230,8 +250,8 @@ function Card({
 }: {
   anchor: React.RefObject<HTMLElement | null>;
   cited: AnyCited;
-  onEnter: () => void;
-  onLeave: () => void;
+  onEnter?: () => void;
+  onLeave?: () => void;
   onHide: () => void;
   children: React.ReactNode;
 }) {
@@ -244,19 +264,9 @@ function Card({
   const width = Math.min(window.innerWidth - 16, picture ? Math.max(CARD, Math.min(600, Math.round(picture.width * PAGE_ZOOM) + 30)) : CARD);
   // A tall figure fits the window, whatever its shape.
   const shown = picture && Math.min(width - 30, (picture.width / picture.height) * Math.min(380, window.innerHeight * 0.45), picture.width * 2);
-  const card = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState<React.CSSProperties>({ visibility: "hidden" });
-  useLayoutEffect(() => {
-    const box = anchor.current?.getBoundingClientRect();
-    const height = card.current?.offsetHeight ?? 0;
-    if (!box) return;
-    const left = Math.max(8, Math.min(box.left, window.innerWidth - width - 8));
-    const above = box.bottom + height + 14 > window.innerHeight && box.top > window.innerHeight - box.bottom;
-    setPlace(above ? { left, bottom: window.innerHeight - box.top + 6 } : { left, top: box.bottom + 6 });
-  }, [anchor, width, picture]);
   const where = [cited.object, cited.page && `page ${cited.page}`].filter(Boolean).join(", ");
-  return createPortal(
-    <div ref={card} className="nbCard" style={{ width, ...place }} onMouseEnter={onEnter} onMouseLeave={onLeave} onMouseDown={(event) => event.preventDefault()}>
+  return (
+    <CardBox anchor={anchor} width={width} redrawn={picture} onMouseEnter={onEnter} onMouseLeave={onLeave} onMouseDown={(event) => event.preventDefault()}>
       <p className="nbCardTitle">{work ? <MathText text={work.title} /> : "This source is no longer in your library"}</p>
       {work && <p className="nbCardBy">{authorsAndYear(work.authors, work.year)}</p>}
       {retraction && (
@@ -296,8 +306,7 @@ function Card({
       <div className="nbCardActions" onClick={(event) => (event.target as Element).closest("[data-leads-away]") && onHide()}>
         {children}
       </div>
-    </div>,
-    document.body,
+    </CardBox>
   );
 }
 

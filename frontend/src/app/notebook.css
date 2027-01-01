@@ -3129,3 +3129,88 @@ div.nbRemoved {
   color: inherit;
   text-decoration: underline;
 }
+
+/* Evidence tables: each question has room for an answer, and a wide one scrolls in its own box. */
+.nbWriting .nbEvidence th,
+.nbWriting .nbEvidence td {
+  min-width: 160px;
+}
+.nbWriting .nbEvidence th:first-child,
+.nbWriting .nbEvidence td:first-child {
+  min-width: 120px;
+}
+.nbWriting .nbAnswer {
+  cursor: text;
+}
+.nbWriting .nbAnswer:hover {
+  background: var(--bg-hover);
+}
+.nbWriting .nbUnanswered {
+  color: var(--fg-muted);
+  font-style: italic;
+}
+.nbCard .nbFillFrom {
+  margin-top: 0;
+}
+.nbAnswerCard .nbCardActions:first-child {
+  margin-top: 0;
+}
+.nbFill {
+  max-height: 220px;
+  margin: 6px -6px 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.nbFill button {
+  display: grid;
+  width: 100%;
+  gap: 2px;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.nbFill button:hover,
+.nbFill button:focus-visible {
+  background: var(--bg-hover);
+}
+.nbFill span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.nbFill small {
+  color: var(--fg-muted);
+}
+.nbEvidenceDialog fieldset {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.nbEvidenceDialog legend {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.nbEvidenceDialog .pickPapers {
+  max-height: min(260px, 32vh);
+  margin-bottom: 0;
+}
+.nbEvidenceDialog .pickPapers label {
+  display: flex;
+  color: var(--fg);
+  font-size: 13px;
+}
+.nbEvidenceDialog .pickPapers input {
+  width: auto;
+}

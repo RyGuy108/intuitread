@@ -37,6 +37,9 @@ from app.ai.base import (
     ConnectDraft,
     ConnectRequest,
     DigestRequest,
+    EvidenceAnswer,
+    EvidenceDraft,
+    EvidenceRequest,
     ExplainDraft,
     ExplainRequest,
     FindClaimsRequest,
@@ -108,6 +111,7 @@ from app.ai.prompts import (
     concept_instruction,
     connect_instruction,
     digest_instruction,
+    evidence_instruction,
     explain_instruction,
     folder_block,
     folder_instruction,
@@ -245,6 +249,24 @@ class CustomExplainer:
         # The best of every part first: each part's quotes are in order of relevance.
         ranked = chain.from_iterable(zip_longest(*(out.quotes for out in found)))
         return CiteDraft(quotes=[quote for quote in ranked if quote][:CITE_LIMIT])
+
+    async def find_evidence(self, paper: PaperContext, request: EvidenceRequest) -> EvidenceDraft:
+        """Part by part as in ``cite``, as "not reported" has to hold for the whole paper."""
+        instruction = evidence_instruction(request)
+        room = self._room - len(SYSTEM_PROMPT) - len(instruction) - 1_000
+        answers: dict[int, EvidenceAnswer] = {}
+        for part in in_parts(paper.pages, room):
+            out = await self._on_paper(
+                replace(paper, pages=part), instruction, _fields("comparison")
+            )
+            for answer in EvidenceDraft.read(out.comparison).answers:
+                earlier = answers.get(answer.question)
+                if earlier is None or (answer.reported and not earlier.reported):
+                    answers[answer.question] = answer
+        return EvidenceDraft(answers=list(answers.values()))
+
+    def evidence_cost(self, paper: PaperContext, request: EvidenceRequest) -> float | None:
+        return 0.0  # the reader's own model is not billed here
 
     async def structured_summary(
         self, paper: PaperContext, request: SummaryRequest

@@ -31,6 +31,8 @@ from app.ai.base import (
     ConnectDraft,
     ConnectRequest,
     DigestRequest,
+    EvidenceDraft,
+    EvidenceRequest,
     ExplainDraft,
     Explainer,
     ExplainRequest,
@@ -176,6 +178,12 @@ class ModelChoice:
 
     async def cite(self, paper: PaperContext, request: CiteRequest) -> CiteDraft:
         return await self.current.cite(paper, request)
+
+    async def find_evidence(self, paper: PaperContext, request: EvidenceRequest) -> EvidenceDraft:
+        return await self.current.find_evidence(paper, request)
+
+    def evidence_cost(self, paper: PaperContext, request: EvidenceRequest) -> float | None:
+        return self.current.evidence_cost(paper, request)
 
     async def structured_summary(
         self, paper: PaperContext, request: SummaryRequest

@@ -523,6 +523,16 @@ export interface ReaderNote {
   updated_at: string;
 }
 
+/** What a paper says on one question of an evidence table. */
+export interface EvidenceCell {
+  /** "not_found": the quote of its answer is not in the paper, so neither is given. */
+  state: "found" | "not_reported" | "not_found" | "failed";
+  answer: string;
+  quote: string | null;
+  page_number: number | null;
+  page_end: number | null;
+}
+
 export interface NotebookSummary {
   id: string;
   title: string;
@@ -1705,6 +1715,9 @@ export const client = {
   duplicateNotebook: (id: string) => request<NotebookSummary>(`/notebooks/${id}/duplicate`, { method: "POST" }),
   /** The notes set aside for a notebook, the last one first. */
   /** The notes of the notebook's research, or of its own folder alone. */
+  findEvidence: (paperId: string, questions: string[]) => request<EvidenceCell[]>(`/papers/${paperId}/evidence`, json("POST", { questions })),
+  /** About how many credits that takes: 0 where nobody is billed, null where it is not known. */
+  estimateEvidence: (rows: Array<{ paper_id: string; questions: string[] }>) => request<{ credits: number | null }>("/evidence/estimate", json("POST", { rows })),
   notebookNotes: (id: string, ownFolder: boolean) => request<ReaderNote[]>(`/notebooks/${id}/notes${ownFolder ? "?own_folder=true" : ""}`),
   /** Of every notebook, the last one first. */
   pins: () => request<NotebookPin[]>("/notebook-pins"),

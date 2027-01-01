@@ -5,13 +5,14 @@
  * it came from, so that a click leads back to the very sentence. The server reads `paperId`,
  * `quote` and `imageId` (backend/app/services/notebooks.py). A `notebookLink` leads to another
  * notebook, or to a heading (lib/notebook-links.ts). A `footnote` holds its words, and an `ownRef`
- * refers to a figure, table or equation of the notebook (lib/notebook-numbers.ts).
+ * refers to a figure, table or equation of the notebook (lib/notebook-numbers.ts). A table with
+ * `evidence` has papers down its side and questions along its top (lib/notebook-evidence.ts).
  */
 import { Extension, mergeAttributes, Node, type Editor, type Extensions, type JSONContent } from "@tiptap/core";
 import { BlockMath, InlineMath } from "@tiptap/extension-mathematics";
 import { Subscript } from "@tiptap/extension-subscript";
 import { Superscript } from "@tiptap/extension-superscript";
-import { Table, TableKit } from "@tiptap/extension-table";
+import { Table, TableCell, TableKit } from "@tiptap/extension-table";
 import StarterKit from "@tiptap/starter-kit";
 import { InputRule } from "@tiptap/core";
 import type { Node as DocNode } from "@tiptap/pm/model";
@@ -19,6 +20,7 @@ import { NodeSelection, Plugin } from "@tiptap/pm/state";
 
 import type { HighlightColor } from "./api";
 import type { Box } from "./geometry";
+import { Evidence } from "./notebook-evidence";
 import { Numbering, type OwnRefAttrs } from "./notebook-numbers";
 
 /** Enough of a work to cite it, kept with the citation in case the paper leaves the library. */
@@ -311,10 +313,17 @@ const Anchors = Extension.create({
 /** A table that can have a caption: null for none, "" for one that is still to be written. */
 export const CaptionedTable = Table.extend({
   addAttributes() {
-    return { ...this.parent?.(), caption: kept("caption") };
+    return { ...this.parent?.(), caption: kept("caption"), evidence: kept("evidence") };
   },
   // A caption from elsewhere would otherwise become a cell.
   parseHTML: () => [{ tag: "table" }, { tag: "caption", ignore: true }],
+});
+
+/** A cell of an evidence table says in `state` why it has no answer. */
+const AnswerCell = TableCell.extend({
+  addAttributes() {
+    return { ...this.parent?.(), state: kept("state") };
+  },
 });
 
 const surname = (name: string) => name.replace(/[{}]/g, "").split(",")[0].trim().split(" ").at(-1) ?? name;
@@ -364,12 +373,14 @@ export interface SchemaParts {
   /** A footnote, or a reference to something in this notebook, was clicked. */
   onFootnote?: (at: number) => void;
   onOwnRef?: (anchor: string) => void;
+  /** The cell of an evidence table at this place was clicked, or asked about with a key. */
+  onAnswer?: (pos: number, byKey: boolean) => void;
   /** Whether figures, tables and equations show their numbers at first. */
   numbered?: boolean;
 }
 
 /** The editor's extensions. The app gives the paper nodes that draw themselves. */
-export function notebookSchema({ citation = Citation, passage = PassageNode, figure = FigureNode, image = ImageNode, table = CaptionedTable, link = NotebookLink, onMath, onFootnote, onOwnRef, numbered = false }: SchemaParts = {}): Extensions {
+export function notebookSchema({ citation = Citation, passage = PassageNode, figure = FigureNode, image = ImageNode, table = CaptionedTable, link = NotebookLink, onMath, onFootnote, onOwnRef, onAnswer, numbered = false }: SchemaParts = {}): Extensions {
   const katexOptions = { throwOnError: false };
   return [
     StarterKit.configure({
@@ -380,7 +391,8 @@ export function notebookSchema({ citation = Citation, passage = PassageNode, fig
     }),
     Superscript,
     Subscript,
-    TableKit.configure({ table: false }),
+    TableKit.configure({ table: false, tableCell: false }),
+    AnswerCell,
     table.configure({ resizable: false }),
     MathInline.configure({ katexOptions, onClick: (node, at) => onMath?.(node.attrs.latex as string, at, false) }),
     BlockMath.configure({ katexOptions, onClick: (node, at) => onMath?.(node.attrs.latex as string, at, true) }),
@@ -393,6 +405,7 @@ export function notebookSchema({ citation = Citation, passage = PassageNode, fig
     OwnRef.configure({ onOpen: (anchor) => onOwnRef?.(anchor) }),
     Anchors,
     Numbering.configure({ numbered }),
+    Evidence.configure({ onAnswer: (pos, byKey) => onAnswer?.(pos, byKey) }),
   ];
 }
 

@@ -16,6 +16,7 @@ export interface InsertTools {
   /** Looks for a source for the sentence at the caret. */
   onSource: () => void;
   onFootnote: () => void;
+  onEvidence: () => void;
 }
 
 export interface Insert {
@@ -50,6 +51,7 @@ export const STYLES: Insert[] = [
 export const INSERTS: Insert[] = [
   { key: "equation", label: "Equation", hint: "Or type $x^2$", icon: letter("∑"), words: "math formula latex", run: (_editor, { onMath }) => onMath() },
   { key: "table", label: "Table", icon: <TableIcon />, words: "grid rows columns", run: (editor) => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+  { key: "evidence", label: "Evidence table", hint: "What each paper says on your questions", icon: <TableIcon />, words: "table papers questions compare matrix synthesis", run: (_editor, { onEvidence }) => onEvidence() },
   { key: "picture", label: "Picture", hint: "Or paste one, or drag it in", icon: <PictureIcon />, words: "image photo figure upload", run: (_editor, { onPicture }) => onPicture() },
   { key: "line", label: "Dividing line", icon: <LineIcon />, words: "rule separator horizontal", run: (editor) => editor.chain().focus().setHorizontalRule().run() },
 ];

@@ -1090,6 +1090,43 @@ class CiteIn(BaseModel):
     fresh: bool = False
 
 
+EvidenceQuestions = Annotated[
+    list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]],
+    Field(min_length=1, max_length=6),
+]
+
+
+class EvidenceIn(BaseModel):
+    """One paper's row of an evidence table in a notebook."""
+
+    questions: EvidenceQuestions
+
+
+class EvidenceCellOut(BaseModel):
+    """The answer to one question. ``not_reported``: the paper does not say. ``not_found``: there
+    was an answer, but its quote is not in the paper, so neither is shown."""
+
+    state: Literal["found", "not_reported", "not_found", "failed"]
+    answer: str = ""
+    quote: str | None = None
+    page_number: int | None = None
+    page_end: int | None = None
+
+
+class EvidenceRowIn(EvidenceIn):
+    paper_id: str
+
+
+class EvidenceEstimateIn(BaseModel):
+    rows: list[EvidenceRowIn] = Field(min_length=1, max_length=200)
+
+
+class EvidenceEstimateOut(BaseModel):
+    """0 where nobody is billed, and null where the price is not known."""
+
+    credits: float | None
+
+
 class PaperPassageOut(BaseModel):
     """A passage of the open paper that shares words with a question. No AI chose it."""
 
