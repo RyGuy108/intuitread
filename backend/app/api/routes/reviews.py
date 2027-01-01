@@ -16,9 +16,10 @@ from app.api.schemas import (
     ReviewOut,
     ReviewPaperOut,
     ReviewSummaryOut,
+    ReviewUpdate,
 )
 from app.api.team_notes import TeamNotes
-from app.db.models import ListMessage, LiteratureReview, RatedPaper, ReviewPaper
+from app.db.models import Folder, ListMessage, LiteratureReview, RatedPaper, ReviewPaper
 from app.domain.paper import PaperMetadata
 from app.services.assisted_review import STOPPED, has_stopped, is_assisted
 from app.services.literature_review import RELATED, RELEVANT
@@ -88,6 +89,11 @@ async def _load(session: SessionDep, runner: ReviewRunnerDep, review_id: str) ->
     return review
 
 
+async def _check_folder(session: SessionDep, folder_id: str | None) -> None:
+    if folder_id and await session.get(Folder, folder_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "folder not found")
+
+
 def _summary(review: LiteratureReview, counts: tuple[int, int, int]) -> ReviewSummaryOut:
     status, error = review.status, review.error
     if status == "running" and is_assisted(review) and has_stopped(review):
@@ -101,6 +107,7 @@ def _summary(review: LiteratureReview, counts: tuple[int, int, int]) -> ReviewSu
         status=status,
         error=error,
         overnight=review.overnight,
+        folder_id=review.folder_id,
         stage=str(review.stats.get("stage", "planning")),
         relevant=counts[0],
         related=counts[1],
@@ -184,12 +191,14 @@ async def start_review(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "only Claude, with an API key, works overnight"
         )
+    await _check_folder(session, payload.folder_id)
     review = LiteratureReview(
         question=payload.question,
         year_from=payload.year_from,
         year_to=payload.year_to,
         depth=payload.depth,
         overnight=payload.overnight,
+        folder_id=payload.folder_id,
         status="running",
         queries=payload.queries,
         criteria=payload.criteria,
@@ -207,6 +216,18 @@ async def get_review(
     review_id: str, request: Request, session: SessionDep, runner: ReviewRunnerDep
 ) -> ReviewOut:
     return await _out(request, session, runner, await _load(session, runner, review_id))
+
+
+@router.patch("/reviews/{review_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def move_review(
+    review_id: str, payload: ReviewUpdate, session: SessionDep, runner: ReviewRunnerDep
+) -> Response:
+    """Put the review in another folder, or in none."""
+    review = await _load(session, runner, review_id)
+    await _check_folder(session, payload.folder_id)
+    review.folder_id = payload.folder_id
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.delete("/reviews/{review_id}", status_code=status.HTTP_204_NO_CONTENT)

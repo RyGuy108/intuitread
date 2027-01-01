@@ -9,7 +9,8 @@ import { researchOf } from "@/lib/folder-path";
 import { authorLine } from "@/lib/format";
 import { canOpenWindows } from "@/lib/windows";
 
-import { FolderIcon, More } from "./icons";
+import { ChevronDown, DocIcon, FolderIcon, More, Pencil } from "./icons";
+import { Markdown } from "./markdown";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
 import { paperCount } from "./paper-selection";
@@ -92,7 +93,7 @@ export interface RowActions {
 
 type Mode = "move" | "copy" | "why" | "delete" | null;
 
-interface PaperProps {
+export interface PaperProps {
   paper: PaperSummary;
   selected: boolean;
   folderName: string;
@@ -285,6 +286,51 @@ export const PaperRow = memo(function PaperRow({ paper, selected, folderName, op
         <AddedAt at={paper.created_at} />
       </td>
       <td className="date openedCol">{paper.last_opened_at ? DATE_FORMAT.format(new Date(paper.last_opened_at)) : "—"}</td>
+      <td className="actionsCol">
+        <PaperMenu paper={paper} options={options} canShare={canShare} actions={actions} mode={mode} onMode={setMode} />
+      </td>
+    </tr>
+  );
+});
+
+/** A paper among what was used last: with the start of the reader's own summary, when there is one. */
+export const RecentPaperRow = memo(function RecentPaperRow({ paper, used, folderName, options, canShare, actions }: Omit<PaperProps, "selected"> & { used: string }) {
+  const [mode, setMode] = useState<Mode>(null);
+  const [summary, setSummary] = useState(false);
+  return (
+    <tr draggable={mode === null && !summary} onDragStart={(event) => actions.current?.drag(event, paper.id)}>
+      <td className="titleCell">
+        <div className="recentName">
+          <DocIcon />
+          <div>
+            {mode === "why" ? (
+              <PaperText paper={paper} actions={actions} mode={mode} onMode={setMode} />
+            ) : (
+              <Link className="paperTitle" href={`/papers/${paper.id}`} onMouseEnter={() => readyPaper(paper.id, paper.last_page ?? 1)} onFocus={() => readyPaper(paper.id, paper.last_page ?? 1)}>
+                <MathText text={paper.title} />
+              </Link>
+            )}
+            {paper.summary_start && (
+              <button type="button" className="textButton mySummary" aria-expanded={summary} onClick={() => setSummary(!summary)}>
+                <Pencil /> My summary <ChevronDown />
+              </button>
+            )}
+            {summary && (
+              <div className="summaryStart">
+                <Markdown text={paper.summary_start} />
+                <Link href={`/papers/${paper.id}?summary=1`}>Open my summary</Link>
+              </div>
+            )}
+          </div>
+        </div>
+      </td>
+      <td className="typeCol">Paper</td>
+      <td className="folderCol">
+        <Place paper={paper} options={options} actions={actions} mode={mode} onMode={setMode}>
+          <span className={paper.folder_id ? "" : "muted"}>{folderName}</span>
+        </Place>
+      </td>
+      <td className="date usedCol">{used}</td>
       <td className="actionsCol">
         <PaperMenu paper={paper} options={options} canShare={canShare} actions={actions} mode={mode} onMode={setMode} />
       </td>

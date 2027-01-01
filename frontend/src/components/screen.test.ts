@@ -289,7 +289,7 @@ it("closes a side and keeps its tab, and closes a tab with its side", async () =
   await click(page.querySelector("[aria-label='Close Notebook n1']"));
   expect([sides(), at()]).toEqual([["p1"], "/papers/p1"]);
   await click(page.querySelector("[aria-label='Close Paper p1']"));
-  expect(router.push).toHaveBeenCalledWith("/");
+  expect(router.push).toHaveBeenCalledWith("/?folder=f&tab=recent"); // its workspace
 });
 
 it("opens the paper alone when the notebook that was beside it is gone", async () => {

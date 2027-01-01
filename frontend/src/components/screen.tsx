@@ -8,6 +8,7 @@ import type { Folder, NotebookSummary, Paper } from "@/lib/api";
 import { pauseDrawing } from "@/lib/draw-order";
 import { researchOf } from "@/lib/folder-path";
 import { laterComponent } from "@/lib/later";
+import { libraryAddress } from "@/lib/library-view";
 import { rememberNotebook } from "@/lib/notebook-beside";
 import { keepPlace } from "@/lib/notebook-place";
 import { folders as folderStore, libraryPapers, notebooks, startNotebook } from "@/lib/notebook-store";
@@ -24,7 +25,7 @@ import { NotebookChoice } from "./notebook-choice";
 import type { BarAction, EditorProps } from "./notebook-editor";
 import { NotebookExplorer } from "./notebook-explorer";
 import type { Place } from "./notebook-nodes";
-import { DropSides, OpenTabsRow, type Arrangement, type Switching } from "./open-tabs";
+import { DropSides, LibraryTab, OpenTabsRow, type Arrangement, type Switching } from "./open-tabs";
 import type { ReaderProps } from "./reader";
 import { SplitDivider, useSplit } from "./split-divider";
 
@@ -206,10 +207,11 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
   };
   const start = (title: string, beside: boolean) => void startNotebook(title, folderId).then((made) => openOne(made.id, beside), report);
   const { back, backLabel } = useMemo(() => readPassageTarget(address.toString()), [address]);
-  // A notebook leads back to where it was opened from, or else to its folder.
-  const known = !!paper || address.has("back");
-  const home = known ? back : folderId ? `/?folder=${folderId}` : "/?view=notebooks";
-  const homeLabel = alone ? "Show the library" : known ? backLabel : folderId ? "Back to its folder" : "Back to your notebooks";
+  // To where it was opened from.
+  // Or else to the library as it was left, or to its workspace.
+  const known = address.has("back");
+  const home = useMemo(() => (known ? back : libraryAddress(here)), [known, back, here]);
+  const homeLabel = alone ? "Show the library" : known ? backLabel : "Back to library";
   const close = (id: string) => {
     const next = closeTab(open, id, near);
     if (next) return view.includes(id) ? go(next, { instead: true }) : setOpen(next);
@@ -301,7 +303,7 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
           active={active}
           folderId={folderId}
           named={named}
-          lead={lead}
+          lead={<LibraryTab href={home} title={homeLabel} />}
           dragged={dragged}
           onDrag={setDragged}
           onOpen={openOne}

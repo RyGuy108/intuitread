@@ -1095,6 +1095,8 @@ export interface ReviewSummary {
   relevant: number;
   related: number;
   kept: number;
+  /** What it is for: it is listed in this folder's workspace. */
+  folder_id: string | null;
   created_at: string;
 }
 
@@ -1166,6 +1168,7 @@ export interface ReviewRequest {
   queries: string[];
   criteria: string[];
   overnight?: boolean;
+  folder_id?: string | null;
 }
 
 /** What became of a claim in the reader's draft. */
@@ -1794,6 +1797,7 @@ export const client = {
   reviews: () => request<ReviewSummary[]>("/reviews"),
   review: (id: string) => request<Review>(`/reviews/${id}`),
   startReview: (body: ReviewRequest) => request<Review>("/reviews", json("POST", body)),
+  moveReview: (id: string, folder_id: string | null) => request<void>(`/reviews/${id}`, json("PATCH", { folder_id })),
   deleteReview: (id: string) => request<void>(`/reviews/${id}`, { method: "DELETE" }),
   /** Have the best model rate up to 20 papers that only have a first rating. */
   checkReviewPapers: (reviewId: string, paper_ids: string[]) =>

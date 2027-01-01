@@ -20,7 +20,7 @@ html[data-app] body::before {
   pointer-events: none;
   -webkit-app-region: drag;
 }
-html[data-app] :is(.readerBar, .nbBar, .screen > .tabRow, .pageHeader, .topBar, .listChatHead, .libSidebar > .brand) {
+html[data-app] :is(.readerBar, .nbBar, .screen > .tabRow, .workspaceTabs > .tabRow, .topBar, .listChatHead, .libSidebar > .brand) {
   -webkit-app-region: drag;
 }
 /* What can be clicked can't move the window, and neither can what lies over a bar. */
@@ -49,15 +49,11 @@ html[data-app]
 }
 
 /* One height for every bar, with the window's buttons in the middle of it. */
-html[data-app] :is(.screen > .tabRow, .listChatHead) {
+html[data-app] :is(.screen > .tabRow, .workspaceTabs > .tabRow, .listChatHead) {
   height: 48px;
 }
-@media (min-width: 721px) {
-  html[data-app] .pageHeader {
-    min-height: 48px;
-    height: auto;
-    padding-block: 0;
-  }
+html[data-app] .library {
+  --lib-top: 48px;
 }
 /* With less room in the reader's bar, a paper's title counts for more than the names of the tools. */
 html[data-app] :where(.upTo1500) :is(.barButton, .modeSwitch button) span {
@@ -65,22 +61,17 @@ html[data-app] :where(.upTo1500) :is(.barButton, .modeSwitch button) span {
 }
 
 /* Room for the buttons at the right. */
-html[data-app] :is(.readerBar, .nbBar, .screen > .tabRow) {
+html[data-app] :is(.readerBar, .nbBar, .screen > .tabRow, .workspaceTabs > .tabRow) {
   padding-right: calc(10px + var(--app-right));
-}
-html[data-app] .pageHeader {
-  padding-right: calc(24px + var(--app-right));
 }
 html[data-app] .topBar {
   padding-right: calc(12px + var(--app-right));
 }
-html[data-app] .listChatHead {
-  padding-right: calc(12px + var(--app-right));
-}
-/* The chat beside a list is under them, then, and not the page. */
-@media (min-width: 961px) {
-  html[data-app] .withChat.chatOpen .pageHeader {
-    padding-right: 24px;
+
+/* There the chat beside a list covers the top of the window. */
+@media (max-width: 960px) {
+  html[data-app] .listChatHead {
+    padding-right: calc(12px + var(--app-right));
   }
 }
 
@@ -121,34 +112,18 @@ html[data-app] .screen:not(.alone, .single) > .tabRow ~ * {
   }
 }
 
-/* The buttons stay where they are, so what scrolls goes under the bar and not under them. */
-html[data-app] .pageHeader {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  background: var(--bg);
-}
-html[data-app] .paperTable th {
-  top: 48px;
-}
-html[data-app] .reviewRail {
-  top: 72px;
-}
-html[data-app] .library {
-  scroll-padding-top: 64px;
-}
+/* On a narrow window the row of tabs is under the bar with the menu, which stays in place. */
 @media (max-width: 720px) {
-  html[data-app] .pageHeader {
-    position: static;
-    padding-right: 16px;
+  html[data-app] .library {
+    --lib-top: 48px;
   }
   html[data-app] .topBar {
     position: sticky;
     top: 0;
-    z-index: 11;
+    z-index: 13;
   }
-  html[data-app] .paperTable th {
-    top: 48px;
+  html[data-app] .workspaceTabs > .tabRow {
+    padding-right: 10px;
   }
 }
 

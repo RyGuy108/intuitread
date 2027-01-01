@@ -47,7 +47,16 @@ from app.api.schemas import (
     PaperUpdate,
 )
 from app.core.config import Settings
-from app.db.models import Folder, Highlight, MarginNote, Notebook, Paper, PaperPage, WebLink
+from app.db.models import (
+    Folder,
+    Highlight,
+    LiteratureReview,
+    MarginNote,
+    Notebook,
+    Paper,
+    PaperPage,
+    WebLink,
+)
 from app.providers.base import (
     PaperNotFoundError,
     ProviderResponseError,
@@ -125,6 +134,9 @@ async def delete_folder(folder_id: str, session: SessionDep) -> Response:
         link.folder_id = folder.parent_id
     for notebook in await session.scalars(select(Notebook).where(Notebook.folder_id.in_(doomed))):
         notebook.folder_id = folder.parent_id
+    reviews = select(LiteratureReview).where(LiteratureReview.folder_id.in_(doomed))
+    for review in await session.scalars(reviews):
+        review.folder_id = folder.parent_id
     for child in sorted(
         (f for f in folders if f.id in doomed), key=lambda f: -_depth(folders, f.id)
     ):

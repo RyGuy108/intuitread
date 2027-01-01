@@ -1,10 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { pauseDrawing } from "@/lib/draw-order";
 import { folderPath, researchOf } from "@/lib/folder-path";
 import { authorsAndYear } from "@/lib/format";
+import type { Workspace } from "@/lib/library-view";
 import { folders as folderStore, libraryPapers, notebooks, startNotebook } from "@/lib/notebook-store";
 import { inOrderOfUse, keepTabs, moveTab, openTabs, pairOf, paperIn, paperTab, tabGroups, tabsOf, withoutTab, type OpenTabs, type Side } from "@/lib/notebook-tabs";
 import type { Entry } from "@/lib/open-list";
@@ -266,8 +269,27 @@ export function OpenTabsRow({
   );
 }
 
-/** The tabs of a folder's research over its list in the library, as they were left. */
-export function FolderTabs({ folderId, onError }: { folderId: string | null; onError: (message: string) => void }) {
+/** The first tab, which leads to the library. */
+export const LibraryTab = ({ href, title, current = false }: { href: string; title?: string; current?: boolean }) => (
+  <Link href={href} className="libraryTab" title={title} aria-current={current ? "page" : undefined} onNavigate={current ? undefined : pauseDrawing}>
+    Library
+  </Link>
+);
+
+/** The row over the library: what is open in the workspace that is shown, as it was left. */
+export function WorkspaceTabs({
+  workspace,
+  folderId,
+  address,
+  onError,
+}: {
+  workspace: Workspace;
+  /** The open folder, where a new notebook goes. */
+  folderId: string | null;
+  /** The library's own address, to come back to. */
+  address: string;
+  onError: (message: string) => void;
+}) {
   const router = useRouter();
   const entries = useEntries();
   const folders = folderStore.use();
@@ -275,11 +297,9 @@ export function FolderTabs({ folderId, onError }: { folderId: string | null; onE
   const [dragged, setDragged] = useState<string | null>(null);
   const [switching, setSwitching] = useState<Switching>(null);
   const here = useMemo(() => {
-    const own = researchOf(folders ?? [], folderId);
-    const near = new Set(entries.filter((each) => researchOf(folders ?? [], each.folderId) === own).map(({ id }) => id));
+    const near = new Set(workspace === undefined || !folders ? [] : entries.filter((each) => researchOf(folders, each.folderId) === workspace).map(({ id }) => id));
     return tabsOf(open, (id) => near.has(id));
-  }, [open, entries, folders, folderId]);
-  if (!folders || !here.tabs.length) return null;
+  }, [open, entries, folders, workspace]);
 
   const change = (next: OpenTabs) => {
     keepTabs(next);
@@ -287,16 +307,17 @@ export function FolderTabs({ folderId, onError }: { folderId: string | null; onE
   };
   const go = (id: string, [first, second]: string[] = [id]) => {
     keepTabs({ ...open, recent: [...open.recent.filter((each) => each !== id), id] });
-    router.push(screenHref(first, second, new URLSearchParams({ back: folderId ? `folder=${folderId}` : "view=unfiled" })));
+    router.push(screenHref(first, second, address ? new URLSearchParams({ back: address }) : ""));
   };
   return (
-    <nav className="folderTabs" aria-label="Open in this folder">
+    <nav className="workspaceTabs" aria-label="Open in this workspace">
       <OpenTabsRow
         open={here}
         shown={NONE}
         active=""
         folderId={folderId}
         named={null}
+        lead={<LibraryTab href={address ? `/?${address}` : "/"} current />}
         onOpen={(id) => go(id, pairOf(open, id))}
         onNew={(title) => void startNotebook(title, folderId).then((made) => go(made.id), (caught: Error) => onError(caught.message))}
         onClose={(id) => change(withoutTab(open, id))}

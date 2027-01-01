@@ -1349,6 +1349,8 @@ class ReviewCreate(BaseModel):
     # The searches to run and the rules for what belongs. Left empty, the AI writes them.
     queries: list[Line] = Field(default_factory=list, max_length=8)
     criteria: list[Line] = Field(default_factory=list, max_length=6)
+    # The folder it is for, or null for none.
+    folder_id: str | None = None
 
     @model_validator(mode="after")
     def years_in_order(self) -> "ReviewCreate":
@@ -1505,6 +1507,10 @@ class MapCandidatesOut(BaseModel):
     failed: list[str] = []
 
 
+class ReviewUpdate(BaseModel):
+    folder_id: str | None
+
+
 class ReviewDecision(BaseModel):
     decision: Literal["keep", "skip"] | None
 
@@ -1558,6 +1564,7 @@ class ReviewSummaryOut(BaseModel):
     # While running: planning, searching, screening, citations or themes.
     stage: str
     overnight: bool
+    folder_id: str | None
     relevant: int
     related: int
     kept: int
