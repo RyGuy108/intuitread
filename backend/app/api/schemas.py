@@ -517,6 +517,7 @@ class NotebookUpdate(BaseModel):
     # Null takes it out of its folder; left out, it stays where it is.
     folder_id: str | None = None
     pin_question: bool | None = None
+    numbered: bool | None = None
 
 
 class NotebookContent(BaseModel):
@@ -532,6 +533,7 @@ class NotebookSummaryOut(ORM):
     title: str
     folder_id: str | None
     pin_question: bool
+    numbered: bool
     excerpt: str
     words: int
     revision: int

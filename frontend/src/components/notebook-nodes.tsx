@@ -57,6 +57,8 @@ export interface NotebookView {
   retractions?: Retractions;
   /** The notebook this is. */
   ownId?: string;
+  /** Its figures, tables and equations have numbers. */
+  numbered?: boolean;
   /** It is only shown, as an earlier version is: nothing in it can be changed. */
   readOnly?: boolean;
 }

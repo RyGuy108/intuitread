@@ -30,6 +30,10 @@ pre { white-space: pre-wrap; font: 9.5pt/1.4 ui-monospace, Menlo, Consolas, mono
 code { font: 0.9em ui-monospace, Menlo, Consolas, monospace; }
 hr { border: 0; border-top: 0.5pt solid #888; margin: 12pt 0; }
 .references p { padding-left: 18pt; text-indent: -18pt; font-size: 10pt; }
+.footnote { margin-bottom: 3pt; font-size: 9.5pt; }
+sup { font-size: 0.7em; line-height: 0; }
+.numbered { position: relative; }
+.numbered > span:last-child { position: absolute; top: 50%; right: 0; transform: translateY(-50%); }
 .katex-display { margin: 8pt 0; break-inside: avoid; }
 `;
 

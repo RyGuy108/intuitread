@@ -64,6 +64,18 @@ def test_the_sentences_that_link_to_a_notebook() -> None:
     assert plain_text(doc).startswith("Other It holds. See Methods › Sampling. Then")
 
 
+def test_footnotes_and_references_are_read_with_the_writing(client: TestClient) -> None:
+    note = {"type": "footnote", "attrs": {"text": "But see Lee"}}
+    ref = {"type": "ownRef", "attrs": {"to": "f1", "kind": "Figure", "label": "Figure 1"}}
+    doc = _doc(_line(_text("As "), ref, _text(" shows"), note, _text(".")))
+    assert plain_text(doc) == "As Figure 1 shows (But see Lee) ."
+    made = _make(client, "Draft", *doc["content"])
+    assert client.get(f"{API}/notebooks/{made}").json()["numbered"] is False
+    changed = client.patch(f"{API}/notebooks/{made}", json={"numbered": True}).json()
+    assert changed["numbered"] is True
+    assert client.post(f"{API}/notebooks/{made}/duplicate").json()["numbered"] is True
+
+
 def test_linked_from_follows_renames_and_the_trash(client: TestClient) -> None:
     target = _make(client, "Methods", _heading("Sampling", "h1"), _line(_text("Ten people.")))
     assert _linked_from(client, target) == []

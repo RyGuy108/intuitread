@@ -9,7 +9,7 @@ import { client, type NotebookPlace, type NotebookSummary } from "./api";
 import type { OpenCite } from "./notebook-edit";
 import { fold } from "./notebook-notes";
 import { lastSave, unsavedWriting } from "./notebook-saver";
-import { linkWords, type NotebookLinkAttrs } from "./notebook-schema";
+import { linkWords, wordsInLine, type NotebookLinkAttrs } from "./notebook-schema";
 import { announceWriting } from "./notebook-windows";
 
 type Titles = ReadonlyArray<Pick<NotebookSummary, "id" | "title">>;
@@ -44,7 +44,7 @@ export const headingOf = <T extends Pick<Heading, "anchor" | "text">>({ headingI
 /** The words of a line, as the server reads them (`plain_text`). */
 export function wordsIn(node: JSONContent): string {
   const read = (each: JSONContent): string =>
-    each.type === "text" ? (each.text ?? "") : each.type === "hardBreak" ? " " : each.type === "notebookLink" ? linkWords(each.attrs as NotebookLinkAttrs) : (each.content ?? []).map(read).join("");
+    each.type === "text" ? (each.text ?? "") : each.type === "hardBreak" ? " " : (wordsInLine(each) ?? (each.content ?? []).map(read).join(""));
   return read(node).split(/\s+/).filter(Boolean).join(" ");
 }
 

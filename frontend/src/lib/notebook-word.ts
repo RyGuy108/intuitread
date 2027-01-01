@@ -2,8 +2,10 @@
 import type { JSONContent } from "@tiptap/core";
 import {
   AlignmentType,
+  Bookmark,
   Document,
   ExternalHyperlink,
+  FootnoteReferenceRun,
   HeadingLevel,
   ImageRun,
   ImportedXmlComponent,
@@ -11,9 +13,12 @@ import {
   LineRuleType,
   Packer,
   Paragraph,
+  SimpleField,
+  Tab,
   Table,
   TableCell,
   TableRow,
+  TabStopType,
   TextRun,
   WidthType,
   type IRunOptions,
@@ -22,8 +27,9 @@ import {
 
 import { latexToOmml } from "./math-omml";
 import { captionOf, quoted } from "./copy";
-import { addressOf, citedHtml, FIGURE_SCALE, figureCite, figureKey, imageKey, passageCite, pictureWidth, tableCaption, tableGrid, type NotebookExport } from "./notebook-export";
+import { addressOf, citedHtml, FIGURE_SCALE, figureCite, figureKey, footnoteText, imageKey, passageCite, pictureWidth, refLabel, tableCaption, tableGrid, type NotebookExport } from "./notebook-export";
 import { textOf } from "./notebook-citations";
+import { numbersOf, type Numbered, type OwnRefAttrs } from "./notebook-numbers";
 import type { CitationAttrs, FigureAttrs, ImageAttrs, PassageAttrs } from "./notebook-schema";
 import { pictureBytes } from "./save-file";
 
@@ -36,6 +42,8 @@ const INDENT = 720;
 /** Followed by the number that a list starts at. */
 const NUMBERS = "numbers";
 const BULLETS = "bullets";
+/** The width of the writing on a page, in twentieths of a point. */
+const PAGE = 9026;
 const WIDEST = 600;
 const TALLEST = 800;
 
@@ -67,10 +75,30 @@ export async function toWord(source: NotebookExport): Promise<Blob> {
     const link = addressOf(source, cited);
     return link ? [new ExternalHyperlink({ link, children: runs })] : runs;
   };
+  const { items, byAnchor, footnotes } = numbersOf(source);
+  const bookmark = (anchor: string) => `_Ref${anchor.replace(/[^A-Za-z0-9]/g, "")}`;
+  /** A number that Word counts, and counts again when something is moved there. */
+  const counted = ({ kind, number, anchor }: Numbered): ParagraphChild => {
+    const field = new SimpleField(`SEQ ${kind} \\* ARABIC`, String(number));
+    return anchor && byAnchor.has(anchor) ? new Bookmark({ id: bookmark(anchor), children: [field as unknown as ParagraphChild] }) : (field as unknown as ParagraphChild);
+  };
+  const captioned = (node: JSONContent, caption: string): ParagraphChild[] => {
+    const item = items.get(node);
+    const words = caption ? [new TextRun({ text: caption, italics: true })] : [];
+    return item ? [new TextRun(`${item.kind} `), counted(item), ...(caption ? [new TextRun(". "), ...words] : [])] : words;
+  };
+  const referred = (ref: JSONContent, style: Style): ParagraphChild[] => {
+    const { to } = ref.attrs as OwnRefAttrs;
+    const item = byAnchor.get(to);
+    if (!item) return [new TextRun({ ...style, text: refLabel(ref) })];
+    return [new TextRun({ ...style, text: `${item.kind} ` }), new SimpleField(`REF ${bookmark(to)} \\h`, String(item.number)) as unknown as ParagraphChild];
+  };
   const inline = (node: JSONContent, base: Style = {}): ParagraphChild[] =>
     (node.content ?? []).flatMap((child): ParagraphChild[] => {
       if (child.type === "citation") return cite(child.attrs as CitationAttrs);
       if (child.type === "inlineMath") return [equation(child.attrs?.latex as string, false)];
+      if (child.type === "footnote") return [new FootnoteReferenceRun(footnotes.get(child)!)];
+      if (child.type === "ownRef") return referred(child, base);
       if (child.type === "hardBreak") return [new TextRun({ break: 1 })];
       if (child.type !== "text") return inline(child, base);
       const style: Mutable = { ...base };
@@ -141,16 +169,16 @@ export async function toWord(source: NotebookExport): Promise<Blob> {
         const picture = source.pictures.get(figureKey(attrs));
         return [
           ...(picture ? [pictured(picture, picture.width * FIGURE_SCALE, attrs.size, attrs.label || "Figure", attrs.caption, true)] : []),
-          new Paragraph({ alignment: AlignmentType.CENTER, spacing, children: [new TextRun({ text: `${captionOf(attrs)} `, italics: true }), ...cite(figureCite(attrs))] }),
+          new Paragraph({ alignment: AlignmentType.CENTER, spacing, children: [...captioned(node, captionOf(attrs)), new TextRun(" "), ...cite(figureCite(attrs))] }),
         ];
       }
       case "image": {
         const attrs = node.attrs as ImageAttrs;
         const picture = source.pictures.get(imageKey(attrs));
-        const caption = attrs.caption.trim();
+        const caption = captioned(node, attrs.caption.trim());
         return [
-          ...(picture ? [pictured(picture, picture.width, attrs.size, "Picture", attrs.alt || caption, !!caption)] : []),
-          ...(caption ? [new Paragraph({ alignment: AlignmentType.CENTER, spacing, children: [new TextRun({ text: caption, italics: true })] })] : []),
+          ...(picture ? [pictured(picture, picture.width, attrs.size, "Picture", attrs.alt || attrs.caption.trim(), !!caption.length)] : []),
+          ...(caption.length ? [new Paragraph({ alignment: AlignmentType.CENTER, spacing, children: caption })] : []),
         ];
       }
       case "bulletList":
@@ -162,12 +190,20 @@ export async function toWord(source: NotebookExport): Promise<Blob> {
           .join("")
           .split("\n")
           .map((text) => new Paragraph({ indent, children: [new TextRun({ text, font: "Consolas", size: 20 })] }));
-      case "blockMath":
+      case "blockMath": {
+        const item = items.get(node);
+        if (item) {
+          // In the middle, with the number at the right edge.
+          const tabStops = [{ type: TabStopType.CENTER, position: PAGE / 2 }, { type: TabStopType.RIGHT, position: PAGE }];
+          const tab = () => new TextRun({ children: [new Tab()] });
+          return [new Paragraph({ tabStops, spacing, children: [tab(), equation(node.attrs?.latex as string, false), tab(), new TextRun("("), counted(item), new TextRun(")")] })];
+        }
         return [new Paragraph({ alignment: AlignmentType.CENTER, spacing, children: [equation(node.attrs?.latex as string, true)] })];
+      }
       case "horizontalRule":
         return [new Paragraph({ thematicBreak: true })];
       case "table": {
-        const caption = tableCaption(node);
+        const caption = captioned(node, tableCaption(node));
         const room = widest;
         widest = room / Math.max(1, ...tableGrid(node).map((row) => row.length)) - 15;
         const table = new Table({
@@ -187,7 +223,7 @@ export async function toWord(source: NotebookExport): Promise<Blob> {
           ),
         });
         widest = room;
-        return [...(caption ? [new Paragraph({ keepNext: true, spacing: { after: 80 }, children: [new TextRun({ text: caption, italics: true })] })] : []), table, new Paragraph({})];
+        return [...(caption.length ? [new Paragraph({ keepNext: true, spacing: { after: 80 }, children: caption })] : []), table, new Paragraph({})];
       }
       default:
         return [new Paragraph({ indent, spacing, children: inline(node, base) })];
@@ -210,6 +246,7 @@ export async function toWord(source: NotebookExport): Promise<Blob> {
     }));
   const document = new Document({
     title: source.title,
+    footnotes: Object.fromEntries([...footnotes].map(([node, number]) => [number, { children: [new Paragraph({ children: [new TextRun(` ${footnoteText(node)}`)] })] }])),
     styles: { default: { document: { run: { font: "Calibri", size: 22 }, paragraph: { spacing: { line: 276, lineRule: LineRuleType.AUTO } } } } },
     numbering: { config: [{ reference: BULLETS, levels: levels("bullet") }, ...[...starts].map((start) => ({ reference: `${NUMBERS}${start}`, levels: levels("decimal", start) }))] },
     sections: [

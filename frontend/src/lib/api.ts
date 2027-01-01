@@ -529,6 +529,8 @@ export interface NotebookSummary {
   folder_id: string | null;
   /** Show the folder's research question above the writing. */
   pin_question: boolean;
+  /** Its figures, tables and equations have numbers. */
+  numbered: boolean;
   excerpt: string;
   words: number;
   /** Goes up with every save of the writing. */
@@ -1690,7 +1692,7 @@ export const client = {
     request<NotebookMatches[]>(`/notebooks/${id}/search?q=${encodeURIComponent(q)}&everywhere=${everywhere}`, { signal }),
   createNotebook: (title: string, folder_id: string | null) =>
     request<Notebook>("/notebooks", json("POST", { title, folder_id })),
-  updateNotebook: (id: string, patch: { title?: string; folder_id?: string | null; pin_question?: boolean }) =>
+  updateNotebook: (id: string, patch: { title?: string; folder_id?: string | null; pin_question?: boolean; numbered?: boolean }) =>
     request<NotebookSummary>(`/notebooks/${id}`, json("PATCH", patch)),
   /** Saves what was written over `revision`; 409 when it was changed elsewhere since. */
   /** `unwritten`: nothing that is read has changed, so it doesn't count as written in. */

@@ -403,6 +403,8 @@ async def update_notebook(
         notebook.folder_id = payload.folder_id
     if payload.pin_question is not None:
         notebook.pin_question = payload.pin_question
+    if payload.numbered is not None:
+        notebook.numbered = payload.numbered
     await session.commit()
     return notebook
 
@@ -458,6 +460,7 @@ async def duplicate_notebook(notebook_id: str, session: SessionDep) -> Notebook:
         title=f"{original.title or 'Untitled notebook'} (copy)"[:300],
         folder_id=original.folder_id,
         pin_question=original.pin_question,
+        numbered=original.numbered,
         content=original.content,
         excerpt=original.excerpt,
         words=original.words,

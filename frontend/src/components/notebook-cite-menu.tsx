@@ -11,6 +11,7 @@ import { insertClip, insertInline, openCite } from "@/lib/notebook-edit";
 import { figureOf, paperObjects } from "@/lib/notebook-figures";
 import { folders as folderStore, libraryPapers, outsideSources } from "@/lib/notebook-store";
 import { fold } from "@/lib/notebook-notes";
+import { itemsIn, type OwnItem, type OwnRefAttrs } from "@/lib/notebook-numbers";
 import type { PaperObject } from "@/lib/objects";
 import { related } from "@/lib/open-list";
 
@@ -22,6 +23,7 @@ type Choice =
   | { kind: "work"; key: string; work: CitedWork; paperId: string | null; sourceId: string | null }
   | { kind: "page"; key: string; pages: PageChoice }
   | { kind: "object"; key: string; object: PaperObject }
+  | { kind: "own"; key: string; item: OwnItem }
   | { kind: "add"; key: string };
 
 const MOST = 8;
@@ -41,7 +43,7 @@ export function findWorks<T extends { title: string; authors: string[]; year: nu
 }
 
 /** Opens at "@": cite a paper or an outside source, or a page, figure, table or equation of a paper. */
-export function CiteMenu({ editor, folderId, onAddSource }: { editor: Editor; /** Papers of other research are not offered. */ folderId: string | null; onAddSource: (query: string, at: { from: number; to: number }) => void }) {
+export function CiteMenu({ editor, numbered, folderId, onAddSource }: { editor: Editor; /** The figures, tables and equations of the notebook have numbers to refer to. */ numbered: boolean; /** Papers of other research are not offered. */ folderId: string | null; onAddSource: (query: string, at: { from: number; to: number }) => void }) {
   const allPapers = libraryPapers.use();
   const folders = folderStore.use();
   const papers = useMemo(() => related(allPapers ?? [], (paper) => paper.folder_id, folders ?? [], folderId), [allPapers, folders, folderId]);
@@ -80,8 +82,14 @@ export function CiteMenu({ editor, folderId, onAddSource }: { editor: Editor; /*
     const works = findWorks(all, query)
       .slice(0, MOST)
       .map((work): Choice => ({ kind: "work", key: workKey(work), work, paperId: work.paperId, sourceId: work.sourceId }));
-    return [...works, { kind: "add", key: "add" }];
-  }, [shown, inside, papers, sources, query]);
+    const words = fold(query).split(/\s+/).filter(Boolean);
+    const own = (numbered ? itemsIn(editor.state.doc) : [])
+      .filter(({ label, caption }) => words.every((word) => fold(`${label} ${caption}`).includes(word)))
+      .slice(0, MOST)
+      .map((item): Choice => ({ kind: "own", key: `own${item.pos}`, item }));
+    // With nothing typed, a few papers leave room for them.
+    return [...(own.length && !words.length ? works.slice(0, 4) : works), ...own, { kind: "add", key: "add" }];
+  }, [shown, inside, papers, sources, query, numbered, editor]);
 
   function close() {
     if (open) setDismissed(open.from);
@@ -110,6 +118,11 @@ export function CiteMenu({ editor, folderId, onAddSource }: { editor: Editor; /*
     } else if (choice.kind === "work") {
       const { paperId, sourceId, work } = choice;
       insertInline(editor, [citationNode({ paperId, sourceId, work: workOf(work) })], from, to);
+    } else if (choice.kind === "own") {
+      const { pos, kind, label } = choice.item;
+      const to = choice.item.anchor ?? crypto.randomUUID().slice(0, 8);
+      if (!choice.item.anchor) editor.view.dispatch(editor.state.tr.setNodeAttribute(pos, "anchor", to));
+      insertInline(editor, [{ type: "ownRef", attrs: { to, kind, label } satisfies OwnRefAttrs }], from, shown.to);
     } else if (inside && choice.kind === "page") {
       const { page, pageEnd } = choice.pages;
       insertInline(editor, [citationNode({ paperId: inside.paperId, page, pageEnd, work: workOf(inside.work) })], from, to);
@@ -216,6 +229,13 @@ export function CiteMenu({ editor, folderId, onAddSource }: { editor: Editor; /*
                   {authorsAndYear(choice.work.authors, choice.work.year)}
                   {choice.sourceId && ", outside source"}
                 </span>
+              </>
+            ) : choice.kind === "own" ? (
+              <>
+                <span className="nbCiteLabel">
+                  {choice.item.label} <span>in this notebook</span>
+                </span>
+                {choice.item.caption && <span className="nbCiteCaption">{choice.item.caption}</span>}
               </>
             ) : choice.kind === "page" ? (
               <span className="nbCiteLabel">

@@ -11,6 +11,7 @@ import { openFeedback } from "@/lib/feedback";
 import { client, type ConnectedPassage, type Notebook, type NotebookSummary, type NotebookVersion } from "@/lib/api";
 import { useCitePrefs } from "@/lib/cite-prefs";
 import { takeAdditions } from "@/lib/notebook-append";
+import { countsBefore, itemsIn } from "@/lib/notebook-numbers";
 import { headingsIn, resolveLink, takeAnchors, withLinksAsText } from "@/lib/notebook-links";
 import { citationsIn, citedSignature, formatCitations, NO_CITATIONS, textOf, workKey, type FormattedCitations } from "@/lib/notebook-citations";
 import { citationNode, noteClip, readClip, receiveClips, workOf, type Clip } from "@/lib/notebook-clips";
@@ -55,6 +56,7 @@ import { BlockHandle } from "./notebook-block-handle";
 import { SlashMenu } from "./notebook-insert";
 import { Toolbar } from "./notebook-toolbar";
 import { commandKey } from "./tab-switcher";
+import { FootnoteEditor, FootnoteList } from "./notebook-footnote";
 import { LinkMenu } from "./notebook-link-menu";
 import { TrailPanel } from "./notebook-trail";
 import { RecordDialog } from "./notebook-record";
@@ -256,6 +258,9 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   const [writing, setWriting] = useState<Omit<Writing, "question">>(NOTHING_WRITTEN);
   const [used, setUsed] = useState(() => usedNotes(loaded.content));
   const [switching, setSwitching] = useState(false);
+  /** Where the footnote is that is being written. */
+  const [footnote, setFootnote] = useState<number | null>(null);
+  const closeFootnote = useCallback(() => setFootnote(null), []);
   const [math, setMath] = useState<{ latex: string; at: number | null; block: boolean } | null>(null);
   const [linking, setLinking] = useState(false);
   /** The sentence a source is looked for, and where it ends, moved along with what is written meanwhile. */
@@ -358,6 +363,9 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
         table: TableWithCaption,
         link: NotebookLinkWithView,
         onMath: (latex, at, block) => setMath({ latex, at, block }),
+        onFootnote: setFootnote,
+        onOwnRef: (item) => goToUse({ notebookId: id, item }),
+        numbered: loaded.notebook.numbered,
       }),
       Find.configure({ onOpen: () => setFinding((now) => now ?? { words: "" }) }),
       Placeholder.configure({ placeholder: "Write, press / to add something, or @ to cite" }),
@@ -512,7 +520,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
     [id, notebook.title, report],
   );
 
-  const change = (patch: { folder_id?: string | null; pin_question?: boolean }) =>
+  const change = (patch: { folder_id?: string | null; pin_question?: boolean; numbered?: boolean }) =>
     client.updateNotebook(id, patch).then((saved) => {
       setNotebook(saved);
       changeNotebook(saved);
@@ -626,6 +634,10 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
       editor
         ? receiveUses(id, (wanted) => {
             const { doc } = editor.state;
+            if ("item" in wanted) {
+              const item = itemsIn(doc).find(({ anchor }) => anchor === wanted.item);
+              return item && showAt(item.pos, false);
+            }
             const at = "use" in wanted ? placeOfUse(doc, wanted.use, wanted.paperId) : "link" in wanted ? placeOfHeading(doc, wanted.link) : placeOfBlock(doc, wanted.block);
             if (at === null) setError("link" in wanted ? "That heading is no longer in this notebook." : "That passage is no longer in this notebook.");
             else showAt(at, false);
@@ -633,6 +645,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
         : undefined,
     [editor, id, showAt],
   );
+
+  useEffect(() => void editor?.commands.setNumbered(notebook.numbered), [editor, notebook.numbered]);
 
   const asking = useMemo<AskedFrom>(
     () => ({
@@ -674,7 +688,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   useEffect(() => citeCopiesAs((attrs) => textOf(citedHtml({ cites, works }, { ...attrs, sourceId: attrs.sourceId ?? null }))), [cites, works]);
   const listed = useMemo(() => cites.references.map(({ paper }) => paper), [cites]);
   const cited = useMemo(() => new Set(citationsIn(sig.doc).map(workKey)), [sig]);
-  const view = useMemo(() => ({ ownId: id, cites, works, onOpen, onTrail: (at: number) => showAt(at, true), retractions }), [id, cites, works, onOpen, showAt, retractions]);
+  const view = useMemo(() => ({ ownId: id, numbered: notebook.numbered, cites, works, onOpen, onTrail: (at: number) => showAt(at, true), retractions }), [id, notebook.numbered, cites, works, onOpen, showAt, retractions]);
   const withdrawn = useMemo(() => retractedIn(sig.doc, retractions), [sig, retractions]);
   const question = folderQuestion(folders ?? [], notebook.folder_id)?.text ?? "";
   const about = useMemo(() => ({ ...writing, question }), [writing, question]);
@@ -723,6 +737,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
       cites: selected ? { ...written, references: written.references.filter(({ key }) => used.has(key)) } : written,
       works,
       pictures: drawn,
+      numbered: notebook.numbered,
+      from: selected ? countsBefore(editor!.state.doc, editor!.state.selection.from) : undefined,
     };
   }
 
@@ -848,7 +864,12 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
     citeSentence(editor, citationNode({ paperId: paper.id, page, pageEnd, quote: passage.quote, work: workOf(paper) }), sought.end.at);
     placed.current = true;
   }
-  const inserting = { onPicture: () => picker.current?.click(), onMath: () => setMath({ latex: "", at: null, block: false }), onSource: findSource };
+  const inserting = { onPicture: () => picker.current?.click(), onMath: () => setMath({ latex: "", at: null, block: false }), onSource: findSource, onFootnote: addFootnote };
+  function addFootnote() {
+    const at = editor!.state.selection.from;
+    editor!.chain().insertContentAt(at, { type: "footnote", attrs: { text: "" } }).run();
+    if (editor!.state.doc.nodeAt(at)?.type.name === "footnote") setFootnote(at);
+  }
   const keys = `${commandKey()}${commandKey() === "⌘" ? "" : "+"}`;
   const { bar, icons, inRow, fitting } = useBarRoom(layout);
   // Those used most first: they are the last to go into the menu.
@@ -866,6 +887,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
     ...(notebook.folder_id
       ? [{ label: "Show the research question", checked: notebook.pin_question, onSelect: () => void change({ pin_question: !notebook.pin_question }) }]
       : []),
+    { label: "Number figures, tables and equations", checked: notebook.numbered, onSelect: () => void change({ numbered: !notebook.numbered }) },
     {
       label: "Duplicate",
       icon: <Copy />,
@@ -1197,6 +1219,15 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
                   }}
                 />
                 <EditorContent editor={editor} />
+                {editor && (
+                  <FootnoteList
+                    editor={editor}
+                    onOpen={(at) => {
+                      showAt(at, false);
+                      setFootnote(at);
+                    }}
+                  />
+                )}
                 {(!!cites.references.length || styleError) && (
                   <section className="nbReferences" aria-labelledby={`references-${id}`}>
                     <header>
@@ -1259,7 +1290,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
       />
       {editor && <LinkMenu editor={editor} notebookId={id} folderId={notebook.folder_id} />}
       {editor && <SlashMenu editor={editor} tools={inserting} />}
-      {editor && <CiteMenu editor={editor} folderId={notebook.folder_id} onAddSource={(query, at) => setSource({ query, at })} />}
+      {editor && <CiteMenu editor={editor} numbered={notebook.numbered} folderId={notebook.folder_id} onAddSource={(query, at) => setSource({ query, at })} />}
       {menu && (
         <SelectionMenu
           {...menu}
@@ -1280,6 +1311,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
           onClose={() => setMenu(null)}
         />
       )}
+      {footnote !== null && editor && <FootnoteEditor key={footnote} editor={editor} at={footnote} onClose={closeFootnote} />}
       {math && (
         <EquationBuilder
           key={`${math.at}`}
