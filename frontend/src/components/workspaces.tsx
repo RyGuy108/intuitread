@@ -3,56 +3,66 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { Folder } from "@/lib/api";
-import { LIBRARY_TABS, type LibraryTab, type Workspace } from "@/lib/library-view";
+import { LIBRARY_TABS, type LibraryTab } from "@/lib/library-view";
 import { folderQuestion } from "@/lib/research-topic";
 
 import { Dialog } from "./dialog";
-import { Plus, Search, Stack } from "./icons";
-import { useDrop, type Drops } from "./paper-list";
+import { ChevronDown, Pencil, Plus, Search, Stack, Trash, Tray } from "./icons";
+import { Menu } from "./menu";
 import { commandKey } from "./tab-switcher";
 
-/** The workspaces, first in the sidebar: the outermost folders. */
-export function WorkspaceList({
-  folders,
+/** The open workspace, over everything that is in it, and the way to another one. */
+export function WorkspaceSwitcher({
+  workspaces,
   current,
+  name,
+  hasUnfiled,
   onOpen,
   onNew,
-  takesIn,
+  onRename,
+  onDelete,
 }: {
-  folders: Folder[];
-  current: Workspace;
-  onOpen: (id: string) => void;
+  workspaces: Folder[];
+  /** Null for what is in none. */
+  current: string | null;
+  name: string;
+  /** Something is in no workspace. */
+  hasUnfiled: boolean;
+  onOpen: (id: string | null) => void;
   onNew: () => void;
-  takesIn: (folderId: string | null) => Drops;
+  onRename: () => void;
+  onDelete: () => void;
 }) {
-  const workspaces = folders.filter((folder) => !folder.parent_id).sort((a, b) => a.name.localeCompare(b.name));
   return (
-    <section className="workspaces" aria-labelledby="workspaces-heading">
-      <div className="sectionHead">
-        <h2 id="workspaces-heading">Workspaces</h2>
-        <button type="button" className="iconButton" onClick={onNew} aria-label="New workspace" title="New workspace">
-          <Plus />
-        </button>
-      </div>
-      <ul className="navList">
-        {workspaces.map((folder) => (
-          <WorkspaceRow key={folder.id} name={folder.name} current={current === folder.id} takes={takesIn(folder.id)} onOpen={() => onOpen(folder.id)} />
-        ))}
-      </ul>
-      {!workspaces.length && <p className="sidebarHint">Make one for each project, to keep its papers, notebooks and open tabs together.</p>}
-    </section>
-  );
-}
-
-function WorkspaceRow({ name, current, takes, onOpen }: { name: string; current: boolean; takes?: Drops; onOpen: () => void }) {
-  const drop = useDrop(takes);
-  return (
-    <li>
-      <button type="button" className={`${current ? "active" : ""} ${drop.over ? "dropTarget" : ""}`} aria-current={current ? "true" : undefined} title={name} onClick={onOpen} {...drop.handlers}>
-        <Stack />
-        <span className="navLabel">{name}</span>
-      </button>
-    </li>
+    <div className="workspaceSwitcher" data-tour="workspaces">
+      <Menu
+        label={`Workspace: ${name}. Change workspace`}
+        title={name}
+        buttonClassName="workspaceButton"
+        button={
+          <>
+            {current ? <Stack /> : <Tray />}
+            <span>
+              <small>Workspace</small>
+              <strong>{name}</strong>
+            </span>
+            <ChevronDown />
+          </>
+        }
+        items={[
+          ...workspaces.map((folder) => ({ key: folder.id, label: folder.name, checked: folder.id === current, onSelect: () => onOpen(folder.id) })),
+          ...(hasUnfiled || !current ? [{ key: "unfiled", label: current ? "Unfiled" : name, hint: "What is in no workspace", checked: !current, onSelect: () => onOpen(null) }] : []),
+          "divider",
+          { key: "new", label: "New workspace…", icon: <Plus />, onSelect: onNew },
+          ...(current
+            ? [
+                { key: "rename", label: "Rename workspace", icon: <Pencil />, onSelect: onRename },
+                { key: "delete", label: "Delete workspace…", icon: <Trash />, danger: true, onSelect: onDelete },
+              ]
+            : []),
+        ]}
+      />
+    </div>
   );
 }
 

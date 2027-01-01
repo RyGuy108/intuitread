@@ -7,6 +7,7 @@ import type { Folder, LinkedPaper, PaperSummary, WebLink } from "@/lib/api";
 import { linkTitle, ownedPaper, shortAddress, siteName } from "@/lib/web-links";
 import { Adding } from "./adding";
 import { Dialog } from "./dialog";
+import { FolderChoices } from "./folder-choices";
 import { FolderIcon, GlobeIcon, More } from "./icons";
 import { Menu } from "./menu";
 import { AddedAt } from "./why-saved";
@@ -338,19 +339,13 @@ export function WebLinkDialog({
         <label className="wide">
           Folder
           <select value={folder} onChange={(event) => setFolder(event.target.value)}>
-            <option value="">Unfiled</option>
-            {options.map(({ folder: option, depth }) => (
-              <option key={option.id} value={option.id}>
-                {"\u2003".repeat(depth)}
-                {option.name}
-              </option>
-            ))}
-            <option value={NEW_FOLDER}>New folder…</option>
+            <FolderChoices options={options} from={initial.folderId} />
+            <option value={NEW_FOLDER}>{initial.folderId ? "New folder…" : "New workspace…"}</option>
           </select>
         </label>
         {folder === NEW_FOLDER && (
           <label className="wide">
-            New folder’s name
+            {initial.folderId ? "New folder’s name" : "New workspace’s name"}
             <input
               autoFocus
               value={folderName}

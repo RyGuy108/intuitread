@@ -154,6 +154,22 @@ def test_imports_into_collection_folder(zclient: TestClient, importer: FakeImpor
     assert json.dumps(again).count(KEY) == 0
 
 
+def test_imports_into_a_workspace_apart_from_the_others(zclient: TestClient) -> None:
+    one, two = (
+        zclient.post("/api/v1/folders", json={"name": name}).json()["id"] for name in ("One", "Two")
+    )
+    body = {"user_id": "42", "api_key": KEY, "collection_name": "Reading group"}
+    for parent in (one, two):
+        result = zclient.post("/api/v1/import/zotero", json={**body, "parent_id": parent}).json()
+        assert len(result["imported"]) == 2
+        folders = {f["id"]: f for f in zclient.get("/api/v1/folders").json()}
+        assert folders[result["folder_id"]]["parent_id"] == parent
+        again = zclient.post("/api/v1/import/zotero", json={**body, "parent_id": parent}).json()
+        assert (again["folder_id"], again["imported"]) == (result["folder_id"], [])
+    missing = zclient.post("/api/v1/import/zotero", json={**body, "parent_id": "none"})
+    assert missing.status_code == 404
+
+
 def test_network_failure_is_502(settings: Settings) -> None:
     asyncio.run(_create_schema(settings.database_url))
 

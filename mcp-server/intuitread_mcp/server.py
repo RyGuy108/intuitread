@@ -58,6 +58,15 @@ def create_server(api: IntuitReadApi) -> MCPServer:
 
         return {folder_id: path(folder_id) for folder_id in by_id}
 
+    def workspace(all_folders: list[dict[str, Any]], folder_id: str | None) -> str | None:
+        """The outermost folder around one, or None for what is in no folder."""
+        parents = {f["id"]: f["parent_id"] for f in all_folders}
+        seen: set[str] = set()
+        while folder_id and parents.get(folder_id) and folder_id not in seen:
+            seen.add(folder_id)
+            folder_id = parents[folder_id]
+        return folder_id
+
     async def resolve_folder(name: str, *, create: bool) -> str:
         """Find a folder by name or path ("Thesis/Related work"), creating missing parts."""
         all_folders = await folders()
@@ -191,12 +200,24 @@ def create_server(api: IntuitReadApi) -> MCPServer:
         """Add a paper to the library from an arXiv ID or URL, a DOI, or a direct PDF link.
 
         IntuitRead downloads the PDF (DOIs need an open-access copy) and reads it in the
-        background. A paper already in the library is not added again. folder is a folder
-        name or path like "Thesis/Related work"; missing folders are created.
+        background. folder is a folder name or path like "Thesis/Related work"; missing folders
+        are created. The first part of a path is a workspace, and each workspace has papers of its
+        own: one that is in this workspace already is moved to the folder, and one that is only in
+        another workspace is added here too, with its own notes.
         """
         folder_id = await resolve_folder(folder, create=True) if folder else None
-        existing = next((p for p in await call(api.get("/papers")) if same_paper(link, p)), None)
-        paths = folder_paths(await folders())
+        all_folders = await folders()
+        here = workspace(all_folders, folder_id)
+        existing = next(
+            (
+                p
+                for p in await call(api.get("/papers"))
+                if same_paper(link, p)
+                and (not here or workspace(all_folders, p["folder_id"]) in (here, None))
+            ),
+            None,
+        )
+        paths = folder_paths(all_folders)
         if existing:
             if folder_id and existing["folder_id"] != folder_id:
                 existing = await call(

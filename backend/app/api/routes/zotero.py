@@ -9,6 +9,7 @@ from app.api.schemas import (
     ZoteroImportRequest,
     ZoteroSkipped,
 )
+from app.db.models import Folder
 from app.providers.base import ProviderResponseError
 from app.providers.zotero import ZoteroAuthError
 from app.services.zotero_import import import_zotero
@@ -38,7 +39,10 @@ async def zotero_import(
     links: ImporterDep,
 ) -> ZoteroImportOut:
     """Copy up to `limit` items into a folder named after the collection (or "Zotero").
+    With `parent_id` that folder is made inside another one, such as a workspace.
     Nothing is kept of the API key: it is used for this request only."""
+    if payload.parent_id and await session.get(Folder, payload.parent_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "parent folder not found")
     try:
         result = await import_zotero(
             session,
@@ -50,6 +54,7 @@ async def zotero_import(
             collection_key=payload.collection_key,
             collection_name=payload.collection_name,
             limit=payload.limit,
+            parent_id=payload.parent_id,
         )
     except ZoteroAuthError as error:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(error)) from error

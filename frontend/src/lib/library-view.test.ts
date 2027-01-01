@@ -1,16 +1,17 @@
 import { expect, it } from "vitest";
 
 import type { Folder } from "./api";
-import { holds, leftLibraryAt, libraryAddress, viewFromParams, viewToQuery, workspaceOf, type View } from "./library-view";
+import { holds, homeOf, lastWorkspace, leftLibraryAt, libraryAddress, viewFromParams, viewToQuery, workspaceOf, type View } from "./library-view";
 
 const folder = (id: string, parent_id: string | null = null) => ({ id, name: id, parent_id }) as Folder;
 const FOLDERS = [folder("llm"), folder("verify", "llm"), folder("quantum")];
 
 it("finds the same page again from its address", () => {
   const views: View[] = [
-    { kind: "all" },
-    { kind: "all", tab: "notebooks" },
+    { kind: "home" },
     { kind: "unfiled" },
+    { kind: "unfiled", tab: "recent" },
+    { kind: "unfiled", tab: "notebooks" },
     { kind: "folder", id: "llm" },
     { kind: "folder", id: "llm", tab: "recent" },
     { kind: "folder", id: "llm", tab: "reviews" },
@@ -22,15 +23,15 @@ it("finds the same page again from its address", () => {
 });
 
 it("still opens the addresses from before there were workspaces", () => {
-  expect(viewFromParams(new URLSearchParams("view=notebooks"))).toEqual({ kind: "all", tab: "notebooks" });
-  expect(viewFromParams(new URLSearchParams("view=reviews"))).toEqual({ kind: "all", tab: "reviews" });
+  expect(viewFromParams(new URLSearchParams("view=notebooks"))).toEqual({ kind: "home", tab: "notebooks" });
+  expect(viewFromParams(new URLSearchParams("view=reviews"))).toEqual({ kind: "home", tab: "reviews" });
   expect(viewFromParams(new URLSearchParams("folder=llm"))).toEqual({ kind: "folder", id: "llm" });
 });
 
 it("knows the workspace of a folder, and what belongs to it", () => {
   expect(workspaceOf(FOLDERS, { kind: "folder", id: "verify" })).toBe("llm");
   expect(workspaceOf(FOLDERS, { kind: "unfiled" })).toBeNull();
-  expect(workspaceOf(FOLDERS, { kind: "all" })).toBeUndefined();
+  expect(workspaceOf(FOLDERS, { kind: "drafts" })).toBeUndefined();
   expect(workspaceOf(FOLDERS, { kind: "folder", id: "deleted" })).toBeUndefined();
   const places = ["llm", "verify", "quantum", null];
   expect(places.filter(holds(FOLDERS, { kind: "folder", id: "llm" }))).toEqual(["llm", "verify"]);
@@ -46,4 +47,19 @@ it("leads back to the library as it was left, but never into another workspace",
   expect(libraryAddress(null)).toBe("/?view=unfiled");
   leftLibraryAt("", undefined);
   expect(libraryAddress("quantum")).toBe("/");
+});
+
+it("opens with the workspace that was open last, or the one that was read in last", () => {
+  const papers = [
+    { folder_id: "verify", last_opened_at: "2026-12-01T00:00:00Z" },
+    { folder_id: "quantum", last_opened_at: "2026-12-02T00:00:00Z" },
+    { folder_id: null, last_opened_at: "2026-12-03T00:00:00Z" },
+  ];
+  expect(homeOf(FOLDERS, papers, "llm")).toEqual({ kind: "folder", id: "llm" });
+  expect(homeOf(FOLDERS, papers, null)).toEqual({ kind: "unfiled" });
+  expect(homeOf(FOLDERS, papers, undefined)).toEqual({ kind: "folder", id: "quantum" });
+  // Deleted since, or never opened: it opens with one that is there.
+  expect(homeOf(FOLDERS, [], "deleted")).toEqual({ kind: "folder", id: "llm" });
+  expect(homeOf([], papers, undefined)).toEqual({ kind: "unfiled" });
+  expect(lastWorkspace()).toBeUndefined();
 });

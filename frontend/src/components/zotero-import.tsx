@@ -11,7 +11,7 @@ const USER_KEY = "intuitread.zoteroUser";
  * Copy papers from a Zotero library. The API key is sent to the IntuitRead server for this one
  * request and never stored; only the numeric user ID is remembered in this browser.
  */
-export function ZoteroImport({ onClose, onImported }: { onClose: () => void; onImported: (folderId: string) => void }) {
+export function ZoteroImport({ parentId, onClose, onImported }: { /** The workspace or folder that the collection goes in. */ parentId: string | null; onClose: () => void; onImported: (folderId: string) => void }) {
   const [userId, setUserId] = useState(() =>
     typeof window === "undefined" ? "" : (readDraft(USER_KEY) ?? ""),
   );
@@ -48,6 +48,7 @@ export function ZoteroImport({ onClose, onImported }: { onClose: () => void; onI
         api_key: apiKey.trim(),
         collection_key: chosen?.key,
         collection_name: chosen?.name,
+        parent_id: parentId ?? undefined,
         limit,
       });
       setResult(done);

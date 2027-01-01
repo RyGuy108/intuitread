@@ -29,7 +29,7 @@ import {
 import { useAccount } from "@/lib/account";
 import { folderPath, researchOf } from "@/lib/folder-path";
 import { relativeDay } from "@/lib/format";
-import { holds, isPlace, leftLibraryAt, viewFromParams, viewToQuery, workspaceOf, type LibraryTab, type Place, type View } from "@/lib/library-view";
+import { holds, homeOf, isPlace, lastWorkspace, leftLibraryAt, viewFromParams, viewToQuery, workspaceOf, type LibraryTab, type Place, type Reach, type View } from "@/lib/library-view";
 import { keepSame, rowsToReach, useGrowingList } from "@/lib/growing-list";
 import { laterComponent, loadTheRest } from "@/lib/later";
 import { libraryItems, type SortKey } from "@/lib/library-items";
@@ -78,6 +78,7 @@ import { LibraryCode } from "./library-code";
 import { OftenCitedPapers } from "./often-cited";
 import { WorkspaceTabs } from "./open-tabs";
 import { FeatureLink } from "./feature-link";
+import { choicesFrom } from "./folder-choices";
 import { FolderNotebooks, NOTEBOOK_DRAG, notebooksIn } from "./folder-notebooks";
 import { InsidePapers, useInsideSearch } from "./inside-papers";
 import { ThemePicker } from "./theme-picker";
@@ -97,7 +98,7 @@ import { PastChanges } from "./past-changes";
 import { RecentList } from "./recent-list";
 import { LIBRARY_TOUR, Tour } from "./tour";
 import { WhySavedForm } from "./why-saved";
-import { DeleteFolderDialog, PlaceTabs, QuestionBar, SearchField, WorkspaceList } from "./workspaces";
+import { DeleteFolderDialog, PlaceTabs, QuestionBar, SearchField, WorkspaceSwitcher } from "./workspaces";
 import { LINK_DRAG, WebLinkDialog, WebsiteCard, WebsiteRow, type LinkActions, type WebLinkDraft } from "./web-links";
 
 // Not on screen when the page opens, so the page doesn't wait for their code.
@@ -126,12 +127,6 @@ const LAYOUTS: Array<[LibraryLayout, string, React.ReactNode]> = [
   ["columns", "Columns", <ColumnsIcon key="columns" />],
 ];
 
-/** A paper that was not added as the library has it, and how to add it all the same: with a copy of its own where it is for another research. */
-function owned(paper: PaperSummary, folderId: string | null, folders: Folder[], addAgain: () => Promise<unknown>) {
-  const apart = !!folderId && !!paper.folder_id && researchOf(folders, paper.folder_id) !== researchOf(folders, folderId);
-  return { paper, apart, addAnyway: apart ? () => client.copyPaper(paper.id, folderId) : addAgain };
-}
-
 const FOLDER_STARTERS = [
   "What do these papers agree on, and where do they disagree?",
   "What method does each paper use, and what does it assume?",
@@ -156,13 +151,21 @@ const lastSeen = (account: Account | null) => (seen && account && seen.user === 
 export function Library() {
   const router = useRouter();
   const params = useSearchParams();
-  const view = useMemo(() => viewFromParams(params), [params]);
-  const place = useMemo(() => (isPlace(view) ? view : null), [view]);
   const account = useAccount();
   // Coming back from a paper, the lists are shown as they were while they are read again.
   const [before] = useState(() => lastSeen(account));
   const [folders, setFolders] = useState<Folder[]>(before?.folders ?? []);
   const [papers, setPapers] = useState<PaperSummary[]>(before?.papers ?? []);
+  const [loaded, setLoaded] = useState(before !== null);
+  const asked = useMemo(() => viewFromParams(params), [params]);
+  /** The workspace to go by where the address names none. Until the lists are read there is only what was open last. */
+  const last = lastWorkspace();
+  const home = useMemo(
+    (): Place => (loaded ? homeOf(folders, papers, last) : last ? { kind: "folder", id: last } : { kind: "unfiled" }),
+    [loaded, folders, papers, last],
+  );
+  const view = useMemo((): Exclude<View, { kind: "home" }> => (asked.kind === "home" ? { ...home, tab: asked.tab ?? "recent" } : asked), [asked, home]);
+  const place = useMemo(() => (isPlace(view) ? view : null), [view]);
   const [links, setLinks] = useState<WebLink[]>(before?.links ?? []);
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamPopup, setTeamPopup] = useState<TeamPopup | null>(null);
@@ -171,10 +174,10 @@ export function Library() {
   // The search is kept in the address, so that coming back from a paper finds it again.
   const [query, setQueryState] = useState(() => params.get("q") ?? "");
   const addressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** The folder around the open one that a search looks in instead. */
+  /** The folder around the open one that a search looks in instead, or "all" for every workspace. */
   const [reach, setReach] = useState(() => params.get("in"));
-  function searchIn(id: string) {
-    const next = view.kind === "folder" && view.id !== id ? id : null;
+  function searchIn(id: string | null) {
+    const next = view.kind === "folder" && view.id === id ? null : id;
     setReach(next);
     const address = new URLSearchParams(window.location.search);
     if (next) address.set("in", next);
@@ -209,21 +212,22 @@ export function Library() {
     };
   }, [setQuery]);
   const [error, setError] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState(before !== null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [sort, setSort] = useState<SortKey>("opened");
   const [statusFilter, setStatusFilter] = useState<ReadingStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   // The new-folder popup: where the folder starts out, and the papers to move into it.
-  const [creatingFolder, setCreatingFolder] = useState<{ parent: string | null; paperIds: string[]; workspace?: boolean } | null>(null);
-  const [renaming, setRenaming] = useState(false);
+  const [creatingFolder, setCreatingFolder] = useState<{ parent: string | null; paperIds: string[]; loose?: boolean } | null>(null);
+  /** The folder whose name is being changed. */
+  const [renamed, setRenaming] = useState<string | null>(null);
+  const renaming = view.kind === "folder" && renamed === view.id;
   const [topicOpen, setTopicOpen] = useState(false);
-  const [deletingFolder, setDeletingFolder] = useState(false);
+  const [deletingFolder, setDeletingFolder] = useState<Folder | null>(null);
   const [adding, setAdding] = useState<"link" | "zotero" | null>(null);
   const [link, setLink] = useState("");
   // Papers just added that the library already had, and how to add each again all the same.
-  const [duplicates, setDuplicates] = useState<Array<{ paper: PaperSummary; addAnyway: () => Promise<unknown>; apart: boolean }>>([]);
+  const [duplicates, setDuplicates] = useState<Array<{ paper: PaperSummary; addAnyway: () => Promise<unknown> }>>([]);
   // A paper that was just put in another folder too, or was there already.
   const [copied, setCopied] = useState<{ paper: PaperSummary; there: boolean } | null>(null);
   // Papers just added, to ask why while the reader still knows.
@@ -271,7 +275,7 @@ export function Library() {
 
   const go = useCallback(
     (next: View) => {
-      setRenaming(false);
+      setRenaming(null);
       setQuery("");
       setReach(null);
       setDrawer(null);
@@ -289,13 +293,9 @@ export function Library() {
   /** The reviews of the workspace that one is for. */
   const toReviews = (folderId?: string | null) => {
     const id = researchOf(folders, folderId ?? null);
-    go(id ? { kind: "folder", id, tab: "reviews" } : { kind: "all", tab: "reviews" });
+    go(id ? { kind: "folder", id, tab: "reviews" } : { kind: "unfiled", tab: "reviews" });
   };
   const shareWithTeam = (paperIds: string[], name?: string) => openTeamPopup({ kind: "share", paperIds, name });
-  function openReviews() {
-    setReviewDraft(null);
-    go({ kind: "all", tab: "reviews" });
-  }
   /** The same workspace or folder, at another tab. */
   const goTab = (tab: LibraryTab) => {
     setReviewDraft(null);
@@ -425,14 +425,14 @@ export function Library() {
 
   // The tour points at a tool in the sidebar, which may be closed.
   const showForTour = useCallback(
-    (target: string | undefined) => setDrawer(target === "literature-review" ? "tour" : null),
+    (target: string | undefined) => setDrawer(target === "literature-review" || target === "workspaces" ? "tour" : null),
     [],
   );
 
   const around = useMemo(() => (view.kind === "folder" ? folderPath(folders, view.id) : []), [folders, view]);
   // What is listed: the page that is open, or while searching a folder around it.
-  const wider = query.trim() && around.some(({ id }) => id === reach) ? reach : null;
-  const within = useMemo((): Place => (wider ? { kind: "folder", id: wider } : (place ?? { kind: "all" })), [wider, place]);
+  const wider = query.trim() && (reach === "all" || around.some(({ id }) => id === reach)) ? reach : null;
+  const within = useMemo((): Reach => (wider === "all" ? { kind: "all" } : wider ? { kind: "folder", id: wider } : (place ?? { kind: "all" })), [wider, place]);
   /** What is found is papers, notebooks and websites, whichever tab it is looked for in. */
   const tab = query.trim() && place?.tab !== "notebooks" ? "papers" : (place?.tab ?? "papers");
 
@@ -471,7 +471,12 @@ export function Library() {
   };
   const inside = useInsideSearch(query, scope);
   const insideCount = inside.results?.total_papers ?? 0;
-  const workspace = useMemo(() => workspaceOf(folders, view), [folders, view]);
+  // What is no part of a workspace, such as a team's folder, leaves the one open that was.
+  const viewed = useMemo(() => workspaceOf(folders, view), [folders, view]);
+  const workspace = viewed === undefined ? (workspaceOf(folders, home) ?? null) : viewed;
+  /** The open workspace, or what is in none. */
+  const hub = useMemo((): Place => (workspace ? { kind: "folder", id: workspace } : { kind: "unfiled" }), [workspace]);
+  const isHub = (view.kind === "folder" && view.id === workspace) || view.kind === "unfiled";
   const address = useMemo(() => {
     const params = new URLSearchParams(viewToQuery(view));
     if (query.trim()) params.set("q", query.trim());
@@ -479,8 +484,8 @@ export function Library() {
     return params.toString();
   }, [view, query, wider]);
   useEffect(() => {
-    if (loaded) leftLibraryAt(address, workspace);
-  }, [loaded, address, workspace]);
+    if (loaded) leftLibraryAt(address, viewed);
+  }, [loaded, address, viewed]);
 
   // Websites have no reading status, so picking one leaves them out.
   const linksHere = useMemo(() => {
@@ -508,16 +513,16 @@ export function Library() {
   const visibleIds = useMemo(() => visible.map((p) => p.id), [visible]);
   const listScope = JSON.stringify([viewToQuery(view), query, statusFilter, wider]);
   // What a search finds is a list: it is from many folders.
-  const inColumns = layout === "columns" && !query.trim() && !folderGone && papers.length + links.length + folders.length > 0;
+  const inColumns = layout === "columns" && !query.trim() && !folderGone && papers.length + links.length > 0;
   const columnItems = useMemo(
     () => (inColumns ? libraryItems(papers.filter((p) => !statusFilter || p.reading_status === statusFilter), statusFilter ? [] : links, sort) : []),
     [inColumns, papers, links, statusFilter, sort],
   );
   const innerFolders = useMemo(
-    () => folders.filter((f) => f.parent_id === (view.kind === "folder" ? view.id : null)).sort((a, b) => a.name.localeCompare(b.name)),
+    () => folders.filter((f) => view.kind === "folder" && f.parent_id === view.id).sort((a, b) => a.name.localeCompare(b.name)),
     [folders, view],
   );
-  const showsInner = !query.trim() && !inColumns && !folderGone && innerFolders.length > 0 && (view.kind === "folder" || (view.kind === "all" && layout === "grid"));
+  const showsInner = !query.trim() && !inColumns && !folderGone && innerFolders.length > 0;
   const selection = usePaperSelection(visibleIds, listScope, showsPapers && !inColumns);
   // Come back to after the app was closed, the page is scrolled to where it was.
   const [returnScroll] = useState(() => (typeof window === "undefined" ? 0 : takeLibraryScroll()));
@@ -530,7 +535,7 @@ export function Library() {
   const rowsDrawn = useGrowingList(loaded ? items.length : 0, listScope, firstRows);
 
   const showsTour =
-    view.kind === "all" && tab === "papers" && loaded && !loadFailed && (tour === "open" || (tour === "auto" && !tourSeen("library")));
+    !!place && loaded && !loadFailed && (tour === "open" || (tour === "auto" && !tourSeen("library")));
 
   const options = useMemo(() => folderOptions(folders), [folders]);
   const folderName = (id: string | null) => (id ? (folders.find((f) => f.id === id)?.name ?? "—") : "Unfiled");
@@ -611,24 +616,34 @@ export function Library() {
     [LINK_DRAG]: ([id]) => void run("Moving…", () => client.updateWebLink(id, folderId ? { folder_id: folderId } : { move_to_root: true })),
   });
 
-  const newFolder = (parent: string | null = null, paperIds: string[] = []) => setCreatingFolder({ parent, paperIds });
-  const newWorkspace = () => {
+  /** Without a folder that it goes in, it is a workspace. */
+  const newFolder = (parent: string | null, paperIds: string[] = []) => setCreatingFolder({ parent, paperIds });
+  const newWorkspace = (loose = false) => {
     setDrawer(null);
-    setCreatingFolder({ parent: null, paperIds: [], workspace: true });
+    setCreatingFolder({ parent: null, paperIds: [], loose });
   };
 
   /** Throws if the folder can't be made, so the popup can say why. */
   async function createFolder(name: string, parent: string | null) {
     const folder = await client.createFolder(name, parent);
     const ids = creatingFolder?.paperIds ?? [];
-    if (ids.length) await movePapers(ids, folder.id);
+    if (creatingFolder?.loose) {
+      const reviews = await client.reviews();
+      const loose = (each: { folder_id: string | null }) => !each.folder_id;
+      await Promise.all([
+        ...(writing ?? []).filter(loose).map(async ({ id }) => changeNotebook(await client.updateNotebook(id, { folder_id: folder.id }))),
+        ...links.filter(loose).map(({ id }) => client.updateWebLink(id, { folder_id: folder.id })),
+        ...reviews.filter(loose).map(({ id }) => client.moveReview(id, folder.id)),
+      ]);
+      await movePapers(papers.filter(loose).map(({ id }) => id), folder.id);
+    } else if (ids.length) await movePapers(ids, folder.id);
     else await load();
-    if (creatingFolder?.workspace) go({ kind: "folder", id: folder.id, tab: "recent" });
+    if (!parent && !ids.length) go({ kind: "folder", id: folder.id, tab: "recent" });
   }
 
   /** Throws if it can't be saved, so the popup can say why. */
   async function saveLink(draft: WebLinkDraft, newFolderName: string | null) {
-    const folderId = newFolderName ? (await client.createFolder(newFolderName, workspace ?? null)).id : draft.folderId;
+    const folderId = newFolderName ? (await client.createFolder(newFolderName, researchOf(folders, linkDraft?.folderId ?? null))).id : draft.folderId;
     if (newFolderName) {
       setFolders(await client.folders());
       // Trying again after an error must not make the folder twice.
@@ -678,7 +693,7 @@ export function Library() {
           const added = await client.upload(file, targetFolder);
           fetchPdfAhead(added.id);
           if (added.details_pending) awaitDetails(added.id);
-          if (added.already_in_library) known.push(owned(added, targetFolder, folders, () => client.upload(file, targetFolder, { allow_duplicate: true })));
+          if (added.already_in_library) known.push({ paper: added, addAnyway: () => client.upload(file, targetFolder, { allow_duplicate: true }) });
           else setJustAdded((all) => [...all, added]);
         } catch (caught) {
           // One file that can't be read must not keep the others out.
@@ -700,7 +715,7 @@ export function Library() {
       drag: (event, id) => startPaperDrag(event, selection.ids.has(id) ? [...selection.ids] : [id], papers),
       move: (id, folderId) =>
         void run("Moving…", () => client.updatePaper(id, folderId ? { folder_id: folderId } : { move_to_root: true })),
-      moveToNew: (id) => newFolder(workspace ?? null, [id]),
+      moveToNew: (id) => newFolder(workspace, [id]),
       copy: (id, folderId) =>
         void run("Adding…", async () => {
           const { already_in_library: there, ...paper } = await client.copyPaper(id, folderId);
@@ -720,7 +735,13 @@ export function Library() {
     view.kind === "folder" &&
     [view.id, ...descendants(folders, view.id)].some((id) => [...papers, ...links].some((item) => item.folder_id === id));
   const folderView = view.kind === "folder" ? folders.find((f) => f.id === view.id) : undefined;
-  const heading = view.kind === "all" ? (tab === "notebooks" ? "Notebooks" : tab === "reviews" ? "Literature review" : "All papers") : view.kind === "unfiled" ? "Unfiled" : (folderView?.name ?? "Folder");
+  const workspaces = folders.filter((folder) => !folder.parent_id);
+  // Someone without workspaces has nothing to file yet.
+  const unfiledName = workspaces.length ? "Unfiled" : "Library";
+  const heading = view.kind === "unfiled" ? unfiledName : (folderView?.name ?? "Folder");
+  const isLoose = ({ folder_id }: { folder_id: string | null }) => !folder_id;
+  const hasUnfiled = papers.some(isLoose) || links.some(isLoose) || !!writing?.some(isLoose);
+  const inWorkspace = holds(folders, hub);
   /** An outermost folder is a workspace. */
   const isWorkspace = !!folderView && !folderView.parent_id;
   const above = around.slice(0, -1);
@@ -750,7 +771,7 @@ export function Library() {
     <SearchField
       value={query}
       onChange={typeQuery}
-      label={place?.tab === "notebooks" ? "Search notebooks" : isWorkspace ? "Search workspace" : view.kind === "folder" ? "Search folder" : "Search titles, authors or inside papers"}
+      label={place?.tab === "notebooks" ? "Search notebooks" : isWorkspace ? "Search workspace" : view.kind === "folder" ? "Search folder" : `Search ${unfiledName}`}
     />
   );
   const startActions = (
@@ -811,16 +832,29 @@ export function Library() {
         >
           <MenuIcon />
         </button>
-        <WorkspaceList folders={folders} current={workspace} onOpen={(id) => go({ kind: "folder", id, tab: "recent" })} onNew={newWorkspace} takesIn={filedIn} />
+        {known && (
+          <WorkspaceSwitcher
+            workspaces={workspaces}
+            current={workspace}
+            name={workspaces.find(({ id }) => id === workspace)?.name ?? unfiledName}
+            hasUnfiled={hasUnfiled}
+            onOpen={(id) => go(id ? { kind: "folder", id, tab: "recent" } : { kind: "unfiled", tab: "recent" })}
+            onNew={() => newWorkspace()}
+            onRename={() => {
+              go(hub);
+              setRenaming(workspace);
+            }}
+            onDelete={() => setDeletingFolder(workspaces.find(({ id }) => id === workspace) ?? null)}
+          />
+        )}
         <ul className="navList">
-          <NavButton active={view.kind === "all" && tab === "papers"} onClick={() => go({ kind: "all" })} icon={<Stack />} label="All papers" count={known ? papers.length : undefined} />
           <NavButton
-            active={view.kind === "unfiled"}
-            onClick={() => go({ kind: "unfiled" })}
-            takes={filedIn(null)}
-            icon={<Tray />}
-            label="Unfiled"
-            count={known ? [...papers, ...links].filter((each) => !each.folder_id).length : undefined}
+            active={isHub && tab === "papers"}
+            onClick={() => go(hub)}
+            takes={filedIn(workspace)}
+            icon={<DocIcon />}
+            label="All papers"
+            count={known ? [...papers, ...links].filter((each) => inWorkspace(each.folder_id)).length : undefined}
           />
         </ul>
 
@@ -829,8 +863,8 @@ export function Library() {
         </div>
         <ul className="navList" aria-labelledby="find-papers-heading">
           <NavButton
-            active={(view.kind === "all" && tab === "reviews") || view.kind === "review"}
-            onClick={openReviews}
+            active={(isHub && tab === "reviews") || view.kind === "review"}
+            onClick={() => toReviews(workspace)}
             icon={<Search />}
             label="Literature review"
             hint="The papers on a question"
@@ -843,12 +877,12 @@ export function Library() {
         </div>
         <ul className="navList" aria-labelledby="write-heading">
           <NavButton
-            active={view.kind === "all" && tab === "notebooks"}
-            onClick={() => go({ kind: "all", tab: "notebooks" })}
+            active={isHub && tab === "notebooks"}
+            onClick={() => go({ ...hub, tab: "notebooks" })}
             icon={<NotebookIcon />}
             label="Notebooks"
             hint="Write beside your notes"
-            count={writing?.length || undefined}
+            count={writing?.filter((each) => inWorkspace(each.folder_id)).length || undefined}
           />
           <NavButton
             active={view.kind === "drafts" || view.kind === "draft"}
@@ -862,24 +896,34 @@ export function Library() {
           />
         </ul>
 
-        {/* Those of the open workspace or, outside of one, all of them. */}
-        <div className="sectionHead">
-          <h2>{workspace ? `Folders in ${around[0]?.name ?? "this workspace"}` : "Folders"}</h2>
-          <button className="iconButton" onClick={() => newFolder(workspace ?? null)} aria-label="New folder" title="New folder">
-            <Plus />
-          </button>
-        </div>
-        <FolderTree
-          folders={folders}
-          parentId={workspace ?? null}
-          selected={view.kind === "folder" ? view.id : null}
-          // Clicking the open folder again leaves it, for its workspace.
-          onSelect={(id) => go(workspace && view.kind === "folder" && view.id === id ? { kind: "folder", id: workspace } : { kind: "folder", id })}
-          onNewSubfolder={newFolder}
-          takesIn={filedIn}
-        />
-        {loaded && !loadFailed && !folders.some((folder) => folder.parent_id === (workspace ?? null)) && (
-          <p className="sidebarHint">{workspace ? "No folders in this workspace yet." : "No folders yet."} Make one to keep the papers on a topic together.</p>
+        {workspace ? (
+          <>
+            <div className="sectionHead">
+              <h2>Folders</h2>
+              <button className="iconButton" onClick={() => newFolder(workspace)} aria-label="New folder" title="New folder">
+                <Plus />
+              </button>
+            </div>
+            <FolderTree
+              folders={folders}
+              parentId={workspace}
+              selected={view.kind === "folder" ? view.id : null}
+              // Clicking the open folder again leaves it, for its workspace.
+              onSelect={(id) => go(view.kind === "folder" && view.id === id ? hub : { kind: "folder", id })}
+              onNewSubfolder={newFolder}
+              takesIn={filedIn}
+            />
+            {!folders.some((folder) => folder.parent_id === workspace) && <p className="sidebarHint">No folders in this workspace yet. Make one to keep the papers on a topic together.</p>}
+          </>
+        ) : (
+          known && (
+            <p className="sidebarHint unfiledHint">
+              {hasUnfiled ? "What is here is in no workspace yet. " : "A workspace keeps the folders, papers, notebooks and open tabs of one project together. "}
+              <button type="button" className="textButton" onClick={() => newWorkspace(hasUnfiled)}>
+                {hasUnfiled ? "Make it a workspace" : "Make a workspace"}
+              </button>
+            </p>
+          )
         )}
         {(account?.user || account?.available) && (
           <TeamList
@@ -896,7 +940,7 @@ export function Library() {
           <button
             className="navLink"
             onClick={() => {
-              if (view.kind !== "all") go({ kind: "all" });
+              if (!place) go(hub);
               setDrawer(null);
               setTour("open");
             }}
@@ -958,7 +1002,7 @@ export function Library() {
             onChanged={() => void loadTeams()}
             onDeleted={() => {
               void loadTeams();
-              go({ kind: "all" });
+              go(hub);
             }}
           />
         ) : (
@@ -1002,9 +1046,10 @@ export function Library() {
       {view.kind === "drafts" && (
         <section className="libraryMain">
           <DraftChecksHome
-            key={draftAgain ? "again" : "new"}
+            key={`${draftAgain ? "again" : "new"} ${loaded ? workspace : ""}`}
             prefill={draftAgain}
-            folders={options}
+            folders={choicesFrom(options, workspace).own}
+            workspace={workspace}
             paperCount={loaded ? papers.length : null}
             onOpen={(id) => {
               setDraftAgain(null);
@@ -1082,9 +1127,9 @@ export function Library() {
               <InlineInput
                 label={isWorkspace ? "Workspace name" : "Folder name"}
                 initial={heading}
-                onCancel={() => setRenaming(false)}
+                onCancel={() => setRenaming(null)}
                 onSubmit={(name) => {
-                  setRenaming(false);
+                  setRenaming(null);
                   void run("Renaming…", () => client.renameFolder(view.id, name));
                 }}
               />
@@ -1110,7 +1155,7 @@ export function Library() {
                 buttonClassName="iconButton"
                 button={<More />}
                 items={[
-                  { label: "Rename", icon: <Pencil />, onSelect: () => setRenaming(true) },
+                  { label: "Rename", icon: <Pencil />, onSelect: () => setRenaming(view.id) },
                   {
                     label: "Research question…",
                     hint: "What you want to find out with its papers",
@@ -1134,7 +1179,7 @@ export function Library() {
                     label: isWorkspace ? "Delete workspace…" : "Delete folder…",
                     hint: isWorkspace ? "What is in it moves to Unfiled" : "What is in it moves up a level",
                     danger: true,
-                    onSelect: () => setDeletingFolder(true),
+                    onSelect: () => setDeletingFolder(folderView ?? null),
                   },
                 ]}
               />
@@ -1184,7 +1229,7 @@ export function Library() {
               />
             )}
             {canAsk && <AskButton label={isWorkspace ? "Ask this workspace" : "Ask this folder"} open={asking} onToggle={() => setAsking(!asking)} />}
-            {view.kind !== "folder" && <PastChanges onUndone={reload} />}
+            {isHub && <PastChanges onUndone={reload} />}
             <span data-tour="add-paper">
               <Menu
                 label="Add a paper, website or notebook"
@@ -1246,7 +1291,7 @@ export function Library() {
             />
           </header>
           {folderView && <QuestionBar folder={folderView} folders={folders} onEdit={() => setTopicOpen(true)} />}
-          {view.kind === "folder" && <PlaceTabs tab={tab} onTab={goTab} search={search} />}
+          <PlaceTabs tab={tab} onTab={goTab} search={search} />
 
           {adding === "link" && (
             <form
@@ -1262,7 +1307,7 @@ export function Library() {
                   if (added.details_pending) awaitDetails(added.id);
                   setDuplicates(
                     added.already_in_library
-                      ? [owned(added, targetFolder, folders, () => client.importLink(wanted, targetFolder, { allow_duplicate: true }))]
+                      ? [{ paper: added, addAnyway: () => client.importLink(wanted, targetFolder, { allow_duplicate: true }) }]
                       : [],
                   );
                   setJustAdded(added.already_in_library ? [] : [added]);
@@ -1314,6 +1359,7 @@ export function Library() {
           )}
           {adding === "zotero" && (
             <ZoteroImport
+              parentId={targetFolder}
               onClose={() => setAdding(null)}
               onImported={(folderId) => {
                 void load();
@@ -1364,7 +1410,7 @@ export function Library() {
             </p>
           )}
 
-          {duplicates.map(({ paper, addAnyway, apart }) => (
+          {duplicates.map(({ paper, addAnyway }) => (
             <p key={paper.id} className="duplicateNote" role="status">
               <span>
                 <strong>
@@ -1385,7 +1431,7 @@ export function Library() {
                   })
                 }
               >
-                {apart ? `Add it to ${heading} too, with its own notes` : "Add a second copy"}
+                Add a second copy
               </button>
               <button
                 className="iconButton small"
@@ -1435,7 +1481,7 @@ export function Library() {
             ))}
 
           {tab === "notebooks" && (
-            <NotebooksHome search={view.kind !== "folder" && search} folders={folders} place={place} query={query} loaded={loaded} onError={setError} onNew={(folderId) => newNotebook(folderId, `?${new URLSearchParams({ back: address })}`)} onFolder={(id) => go({ kind: "folder", id, tab: "notebooks" })} takesIn={filedIn} />
+            <NotebooksHome folders={folders} place={place} query={query} loaded={loaded} onError={setError} onNew={(folderId) => newNotebook(folderId, `?${new URLSearchParams({ back: address })}`)} onFolder={(id) => go({ kind: "folder", id, tab: "notebooks" })} takesIn={filedIn} />
           )}
 
           {tab === "reviews" && (
@@ -1453,9 +1499,9 @@ export function Library() {
 
           {showsPapers && (
             <>
-          {view.kind === "all" && !query && !adding && (
+          {isHub && !query && !adding && (
             <DuplicatePapers
-              groups={copies}
+              groups={copies.filter(({ copies: [first] }) => inWorkspace(first.paper.folder_id))}
               folderName={folderName}
               onMerged={async () => {
                 await load();
@@ -1464,27 +1510,24 @@ export function Library() {
             />
           )}
 
-          {(view.kind === "all" || view.kind === "folder") && !query && !adding && (
+          {view.kind === "folder" && !query && !adding && (
             <OftenCitedPapers
-              key={view.kind === "folder" ? view.id : "all"}
-              folderId={view.kind === "folder" ? view.id : null}
+              key={view.id}
+              folderId={view.id}
               papers={papers}
               onAdded={() => void load()}
             />
           )}
 
-          {(view.kind === "all" || view.kind === "folder") && !query && !adding && (
+          {view.kind === "folder" && !query && !adding && (
             <LibraryCode
-              key={`code ${view.kind === "folder" ? view.id : "all"}`}
-              folderId={view.kind === "folder" ? view.id : null}
+              key={`code ${view.id}`}
+              folderId={view.id}
               papers={papers}
             />
           )}
 
-          {view.kind === "all" && !query && resumeCard}
-
           <div className="listToolbar">
-            {view.kind !== "folder" && search}
             {query.trim() && visible.length > 0 && insideCount > 0 && (
               // The passages are below the list, which may be long.
               <button
@@ -1547,19 +1590,29 @@ export function Library() {
             />
           </div>
 
-          {query.trim() && around.length > 1 && (
+          {query.trim() && (around.length > 1 || workspaces.length + Number(hasUnfiled) > 1) && (
             <div className="searchReach" role="group" aria-label="Search in">
               <span>Search in</span>
               {[...around].reverse().map((folder) => (
                 <button key={folder.id} type="button" aria-pressed={folder.id === (wider ?? targetFolder)} onClick={() => searchIn(folder.id)}>
-                  <FolderIcon /> {folder.name}
+                  {folder.parent_id ? <FolderIcon /> : <Stack />} {folder.name}
                 </button>
               ))}
+              {view.kind === "unfiled" && (
+                <button type="button" aria-pressed={!wider} onClick={() => searchIn(null)}>
+                  <Tray /> Unfiled
+                </button>
+              )}
+              {workspaces.length + Number(hasUnfiled) > 1 && (
+                <button type="button" aria-pressed={wider === "all"} onClick={() => searchIn("all")}>
+                  All workspaces
+                </button>
+              )}
             </div>
           )}
 
           {showsInner && (
-            <ul className="folderTiles" aria-label={view.kind === "folder" ? "Folders in this one" : "Folders"}>
+            <ul className="folderTiles" aria-label="Folders in this one">
               {innerFolders.map((folder) => {
                 const inside = [folder.id, ...descendants(folders, folder.id)];
                 return (
@@ -1575,7 +1628,7 @@ export function Library() {
             </ul>
           )}
 
-          {showsNotebooks && !inColumns && (!!query.trim() || !isWorkspace) && (
+          {showsNotebooks && !inColumns && (!!query.trim() || !isHub) && (
             <FolderNotebooks
               key={viewToQuery(view)}
               list={notebooksHere}
@@ -1606,7 +1659,7 @@ export function Library() {
               papers={papers}
               notebooks={writing ?? NO_NOTEBOOKS}
               folderId={targetFolder}
-              onFolder={(id) => go(id ? { kind: "folder", id } : { kind: "all" })}
+              onFolder={(id) => go(id ? { kind: "folder", id } : { kind: "unfiled" })}
               takesIn={filedIn}
               folderName={folderName}
               options={options}
@@ -1625,21 +1678,21 @@ export function Library() {
                   icon={<Search />}
                   title="Literature review"
                   text="Ask a research question and go through the papers that answer it."
-                  onClick={() => (place.kind === "unfiled" ? openReviews() : goTab("reviews"))}
+                  onClick={() => goTab("reviews")}
                 />
               </div>
             ) : query && (insideCount > 0 || inside.error || notebooksHere.length > 0) ? null : (
               <p className="emptyState small" role="status">
                 {query
                   ? inside.current || query.trim().length < 2
-                    ? `Nothing in ${view.kind === "all" ? "your library" : "these papers"} matches “${query}”.`
+                    ? `Nothing in ${within.kind === "all" ? "your library" : "these papers"} matches “${query}”.`
                     : "Searching inside your papers…"
                   : statusFilter
                     ? `No papers marked ${READING_STATUS[statusFilter].toLowerCase()} here.`
                     : folderGone
-                      ? "This folder is no longer there. Its papers are under All papers."
+                      ? "This folder is no longer there. Its papers moved up a level."
                       : view.kind === "unfiled"
-                        ? "Every paper is in a folder."
+                        ? "Every paper is in a workspace."
                         : "No papers here yet. Drag some onto the folder in the sidebar, or add them while it is open."}
               </p>
             )
@@ -1712,9 +1765,10 @@ export function Library() {
           <SelectionBar
             selection={selection}
             options={options}
+            from={targetFolder}
             disabled={busy !== null}
             onMove={(folderId) => void movePapers([...selection.ids], folderId)}
-            onMoveToNew={() => newFolder(workspace ?? null, [...selection.ids])}
+            onMoveToNew={() => newFolder(workspace, [...selection.ids])}
             onShare={canShare ? () => shareWithTeam([...selection.ids]) : undefined}
             onCite={() => setReferences({ name: paperCount(selection.ids.size), ids: [...selection.ids] })}
             onExportNotes={() => void run("Exporting notes…", () => exportNotes(papers.filter((paper) => selection.ids.has(paper.id))))}
@@ -1744,26 +1798,31 @@ export function Library() {
           onClose={() => setTopicOpen(false)}
         />
       )}
-      {deletingFolder && folderView && (
+      {deletingFolder && (
         <DeleteFolderDialog
-          folder={folderView}
-          inner={descendants(folders, folderView.id).length}
-          onClose={() => setDeletingFolder(false)}
+          folder={deletingFolder}
+          inner={descendants(folders, deletingFolder.id).length}
+          onClose={() => setDeletingFolder(null)}
           onDelete={() => {
-            setDeletingFolder(false);
+            const { id, parent_id } = deletingFolder;
+            const inside = holds(folders, { kind: "folder", id });
+            const empty = ![...papers, ...links, ...(writing ?? [])].some((each) => inside(each.folder_id));
+            setDeletingFolder(null);
             void run("Deleting…", async () => {
-              await client.deleteFolder(folderView.id);
-              go(folderView.parent_id ? { kind: "folder", id: folderView.parent_id } : { kind: "unfiled" });
+              await client.deleteFolder(id);
+              const next = workspaces.find((folder) => folder.id !== id);
+              go(parent_id ? { kind: "folder", id: parent_id } : empty && next ? { kind: "folder", id: next.id, tab: "recent" } : { kind: "unfiled" });
             });
           }}
         />
       )}
       {creatingFolder && (
         <NewFolderDialog
-          options={options}
+          options={choicesFrom(options, creatingFolder.parent).own}
           initialParent={creatingFolder.parent}
-          workspace={creatingFolder.workspace}
+          workspace={!creatingFolder.parent}
           moving={creatingFolder.paperIds.length}
+          loose={creatingFolder.loose}
           onCreate={createFolder}
           onClose={() => setCreatingFolder(null)}
         />

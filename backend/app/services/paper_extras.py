@@ -4,7 +4,7 @@
 
 from collections.abc import Callable, Sequence
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.base import (
@@ -18,6 +18,7 @@ from app.ai.base import (
     SummarySection,
 )
 from app.db.models import Paper
+from app.services.duplicates import research_of
 from app.services.paper_check import LibraryEntry, PaperChecker, mark_owned
 from app.services.paper_prep import StepWatcher, WriteStep
 from app.services.prerequisites import PrereqStore, Prerequisites
@@ -27,10 +28,15 @@ GUIDE = "guide"
 SUMMARY = "summary"
 
 
-async def library_entries(session: AsyncSession) -> list[LibraryEntry]:
-    rows = await session.execute(
-        select(Paper.id, Paper.title, Paper.doi, Paper.arxiv_id, Paper.authors, Paper.year)
-    )
+async def library_entries(
+    session: AsyncSession, folder_id: str | None = None
+) -> list[LibraryEntry]:
+    """The papers of the library or, for a folder, those a paper added there would be a duplicate
+    of: its workspace's, and those in no folder."""
+    query = select(Paper.id, Paper.title, Paper.doi, Paper.arxiv_id, Paper.authors, Paper.year)
+    if near := await research_of(session, folder_id):
+        query = query.where(or_(Paper.folder_id.in_(near), Paper.folder_id.is_(None)))
+    rows = await session.execute(query)
     return [LibraryEntry(r.id, r.title, r.doi, r.arxiv_id, r.authors or (), r.year) for r in rows]
 
 

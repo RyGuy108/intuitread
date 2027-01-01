@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { READING_STATUS, type Folder, type ReadingStatus } from "@/lib/api";
+import { READING_STATUS, type ReadingStatus } from "@/lib/api";
 import { combine, edgeScroll, rangeOf, rowsBetween, type CombineMode } from "@/lib/multi-select";
-import { ChevronDown, Close, Download, FolderIcon, Plus, QuoteIcon } from "./icons";
+import { choicesFrom, type FolderOption } from "./folder-choices";
+import { ChevronDown, Close, Download, FolderIcon, Plus, QuoteIcon, Stack, Tray } from "./icons";
 import { Menu } from "./menu";
 
 /** Mouse travel, in pixels, before a press counts as a drag rather than a click. */
@@ -257,6 +258,7 @@ export const paperCount = (count: number) => `${count} ${count === 1 ? "paper" :
 export function SelectionBar({
   selection,
   options,
+  from,
   disabled,
   onMove,
   onMoveToNew,
@@ -267,7 +269,9 @@ export function SelectionBar({
   onDelete,
 }: {
   selection: PaperSelection;
-  options: Array<{ folder: Folder; depth: number }>;
+  options: FolderOption[];
+  /** The open folder. */
+  from: string | null;
   disabled: boolean;
   onMove: (folderId: string | null) => void;
   /** Make a folder, then move the selection into it. */
@@ -281,6 +285,7 @@ export function SelectionBar({
   onStatus: (status: ReadingStatus) => void;
   onDelete: () => void;
 }) {
+  const { own, others } = choicesFrom(options, from);
   const count = selection.ids.size;
   if (!count) return null;
   return (
@@ -312,15 +317,17 @@ export function SelectionBar({
               </>
             }
             items={[
-              { key: "new", label: "New folder…", icon: <Plus />, onSelect: onMoveToNew },
+              { key: "new", label: from ? "New folder…" : "New workspace…", icon: <Plus />, onSelect: onMoveToNew },
               "divider",
-              { key: "unfiled", label: "Unfiled", onSelect: () => onMove(null) },
-              ...options.map(({ folder, depth }) => ({
+              ...own.map(({ folder, depth }) => ({
                 key: folder.id,
                 label: `${"\u2003".repeat(depth)}${folder.name}`,
-                icon: <FolderIcon />,
+                icon: depth ? <FolderIcon /> : <Stack />,
                 onSelect: () => onMove(folder.id),
               })),
+              ...(own.length ? ["divider" as const] : []),
+              ...others.map((folder) => ({ key: folder.id, label: folder.name, icon: <Stack />, onSelect: () => onMove(folder.id) })),
+              ...(from ? [{ key: "unfiled", label: "Unfiled", icon: <Tray />, onSelect: () => onMove(null) }] : []),
             ]}
           />
           <Menu

@@ -7,10 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Paper
 from app.providers.base import PaperNotFoundError, ProviderResponseError
 from app.services.details_lookup import DetailsLookup
-from app.services.duplicates import find_by_link, find_copy, research_of
+from app.services.duplicates import find_by_link, find_copy, is_elsewhere, research_of
 from app.services.importer import LinkImporter
 from app.services.link_parser import UnsupportedLinkError
-from app.services.paper_service import create_paper
+from app.services.paper_service import copy_paper, create_paper
 from app.services.pdf_fetcher import PdfDownloadError
 from app.services.pdf_text import InvalidPdfError, printed_details, read_pdf
 from app.services.storage import PdfStorage
@@ -46,18 +46,25 @@ async def add_from_link(
     *,
     allow_duplicate: bool = False,
 ) -> Added:
+    """A paper that only another workspace has is copied from there, without its notes."""
     near = await research_of(session, folder_id)
+
+    async def from_library(owned: Paper) -> Added:
+        if folder_id and is_elsewhere(owned, near):
+            return Added(await copy_paper(session, storage, owned, folder_id))
+        return Added(owned, already=True)
+
     if not allow_duplicate:
         owned = await find_by_link(session, link, near)
         if owned is not None:
-            return Added(owned, already=True)
+            return await from_library(owned)
     imported = await importer.fetch(link)
     extracted = await read_pdf(imported.data)
     if not allow_duplicate:
         known = imported.metadata or printed_details(extracted)
         owned = await find_copy(session, storage, imported.data, known, near)
         if owned is not None:
-            return Added(owned, already=True)
+            return await from_library(owned)
     paper = await create_paper(
         session,
         storage,

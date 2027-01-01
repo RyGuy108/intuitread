@@ -98,7 +98,7 @@ export function ReviewsHome({
   const [error, setError] = useState<string | null>(null);
   const [overnight, setOvernight] = useState(false);
   const [ai, setAi] = useState<AIStatus | null>(null);
-  const written = writtenQuestions(folders.filter((folder) => place.kind === "all" || here(folder.id)));
+  const written = writtenQuestions(folders.filter((folder) => here(folder.id)));
   const questionField = useRef<HTMLTextAreaElement>(null);
   // Offered while the field is empty or holds one of them, so a pick never replaces typed words.
   const offered = !question.trim() || written.some((own) => own.text === question) ? written : [];

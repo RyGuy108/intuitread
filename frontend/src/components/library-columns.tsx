@@ -36,7 +36,7 @@ interface ColumnsProps {
   linkActions: LinkActions;
 }
 
-/** Folders side by side, from the outermost to the open one, with what is in each. What is chosen is described at the end. */
+/** Folders side by side, from the workspace to the open one, with what is in each. What is chosen is described at the end. */
 export function LibraryColumns({ folders, items, papers, notebooks, folderId, onFolder, takesIn, folderName, options, canShare, actions, linkActions }: ColumnsProps) {
   const router = useRouter();
   const root = useRef<HTMLDivElement>(null);
@@ -82,14 +82,14 @@ export function LibraryColumns({ folders, items, papers, notebooks, folderId, on
 
   return (
     <div className="columns" ref={root} role="group" aria-label="Folders and papers in columns" onKeyDown={onKeyDown}>
-      {[null, ...path.map(({ id }) => id)].map((inside, depth) => {
-        const inner = folders.filter((each) => each.parent_id === inside).sort((a, b) => a.name.localeCompare(b.name));
+      {(path.length ? path.map(({ id }) => id) : [null]).map((inside, depth) => {
+        const inner = folders.filter((each) => inside && each.parent_id === inside).sort((a, b) => a.name.localeCompare(b.name));
         const books = notebooks.filter((each) => each.folder_id === inside);
         const own = items.filter((each) => (each.kind === "paper" ? each.paper : each.link).folder_id === inside);
         return (
-          <div className="column" key={inside ?? "top"} role="group" aria-label={inside ? folderName(inside) : "Library"}>
+          <div className="column" key={inside ?? "top"} role="group" aria-label={folderName(inside)}>
             {inner.map((folder) => (
-              <FolderItem key={folder.id} folder={folder} open={path[depth]?.id === folder.id} takes={takesIn(folder.id)} onOpen={() => (setChosen(null), onFolder(folder.id))} />
+              <FolderItem key={folder.id} folder={folder} open={path[depth + 1]?.id === folder.id} takes={takesIn(folder.id)} onOpen={() => (setChosen(null), onFolder(folder.id))} />
             ))}
             {books.map((each) => (
               <button
