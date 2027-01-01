@@ -13,6 +13,7 @@ from typing import Any
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.access import WITH_TRASH
 from app.db.models import (
     AICall,
     ChatMessage,
@@ -20,6 +21,7 @@ from app.db.models import (
     Highlight,
     MarginNote,
     Notebook,
+    NotebookVersion,
     NoteShare,
     Paper,
     PaperPage,
@@ -349,13 +351,21 @@ async def _update_notebooks(
         found = find_quote(pages, attrs["quote"]) if attrs.get("quote") else None
         return {**attrs, "paperId": kept_id} | ({"page": found[0]} if found else {})
 
-    for notebook in await session.scalars(select(Notebook).with_for_update()):
+    notebooks = await session.scalars(
+        select(Notebook).with_for_update(), execution_options=WITH_TRASH
+    )
+    for notebook in notebooks:
         if gone.isdisjoint(cited_papers(notebook.content)):
             continue
         notebook.content = with_attrs(
             notebook.content, lambda a: moved(a) if a.get("paperId") in gone else a
         )
         notebook.revision += 1
+    for version in await session.scalars(select(NotebookVersion)):
+        if not gone.isdisjoint(cited_papers(version.content)):
+            version.content = with_attrs(
+                version.content, lambda a: moved(a) if a.get("paperId") in gone else a
+            )
 
 
 async def _update_links(session: AsyncSession, kept: Paper, others: Sequence[Paper]) -> None:

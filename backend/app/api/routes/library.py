@@ -47,6 +47,7 @@ from app.api.schemas import (
     PaperUpdate,
 )
 from app.core.config import Settings
+from app.db.access import WITH_TRASH
 from app.db.models import (
     Folder,
     Highlight,
@@ -145,7 +146,8 @@ async def delete_folder(folder_id: str, session: SessionDep) -> Response:
         paper.folder_id = folder.parent_id
     for link in await session.scalars(select(WebLink).where(WebLink.folder_id.in_(doomed))):
         link.folder_id = folder.parent_id
-    for notebook in await session.scalars(select(Notebook).where(Notebook.folder_id.in_(doomed))):
+    notebooks = select(Notebook).where(Notebook.folder_id.in_(doomed))
+    for notebook in await session.scalars(notebooks, execution_options=WITH_TRASH):
         notebook.folder_id = folder.parent_id
     reviews = select(LiteratureReview).where(LiteratureReview.folder_id.in_(doomed))
     for review in await session.scalars(reviews):

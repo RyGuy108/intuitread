@@ -523,6 +523,27 @@ class NotebookOut(NotebookSummaryOut):
     content: dict[str, Any]
 
 
+class TrashedNotebookOut(NotebookSummaryOut):
+    deleted_at: datetime
+    # When it is deleted for good.
+    ends_at: datetime
+
+
+class NotebookVersionOut(ORM):
+    id: str
+    name: str
+    words: int
+    written_at: datetime
+
+
+class NotebookVersionContentOut(NotebookVersionOut):
+    content: dict[str, Any]
+
+
+class NotebookVersionName(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)]
+
+
 class NotebookImageOut(ORM):
     id: str
 

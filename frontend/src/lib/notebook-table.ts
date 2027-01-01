@@ -44,6 +44,7 @@ export class CaptionedTableView extends TableView {
     const field = document.createElement("textarea");
     field.className = "nbCaptionField nbTableCaption";
     field.rows = 1;
+    field.readOnly = !this.view.editable;
     field.placeholder = "Caption";
     field.setAttribute("aria-label", "Caption of the table");
     field.addEventListener("input", () => {

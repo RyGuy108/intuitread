@@ -488,6 +488,13 @@ export const UndoIcon = (p: IconProps) => (
   </Icon>
 );
 
+export const ClockIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="8" cy="8" r="5.75" />
+    <path d="M8 4.75V8l2.25 1.5" />
+  </Icon>
+);
+
 export const RedoIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="m10.5 3 2.75 2.75L10.5 8.5" />

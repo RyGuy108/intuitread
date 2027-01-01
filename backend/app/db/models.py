@@ -620,6 +620,27 @@ class Notebook(Owned, Base):
     revision: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # When it went to the trash. Until it is taken out of there, no query finds it (app.db.access).
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class NotebookVersion(Owned, Base):
+    """A notebook as it stood at one time (app.services.notebook_versions)."""
+
+    __tablename__ = "notebook_versions"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    notebook_id: Mapped[str] = mapped_column(
+        ForeignKey("notebooks.id", ondelete="CASCADE"), index=True
+    )
+    # What the writer calls it. One with a name is never thinned out.
+    name: Mapped[str] = mapped_column(String(120), default="")
+    content: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    words: Mapped[int] = mapped_column(Integer, default=0)
+    # Of the notebook at the time.
+    revision: Mapped[int] = mapped_column(Integer)
+    # When it was written, not when it was kept.
+    written_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class NotebookPin(Owned, Base):

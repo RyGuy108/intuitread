@@ -4,17 +4,14 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { client, type NotebookSummary } from "@/lib/api";
-import { laterComponent } from "@/lib/later";
 import { changeNotebook, folders as folderStore, notebooks } from "@/lib/notebook-store";
+import { trashNotebook } from "@/lib/notebook-trash";
 import { useOnReturn } from "@/lib/use-on-return";
 import { BLOCKED, canOpenWindows, openNotebookWindow } from "@/lib/windows";
 
 import { Copy, FolderIcon, More, NotebookIcon, Pencil, Plus, PopOut, Trash } from "./icons";
 import { Menu } from "./menu";
 import { MoveDialog } from "./move-dialog";
-
-// It comes with the whole editor, which the library does without.
-const DeleteNotebookDialog = laterComponent(() => import("./notebook-editor").then((code) => code.DeleteNotebookDialog));
 
 const DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 /** About a row of them, until the reader asks for the rest. */
@@ -40,7 +37,6 @@ export function useNotebookMenu(onError: (message: string) => void, onMove: (id:
   const folders = folderStore.use() ?? [];
   const [renaming, setRenaming] = useState<string | null>(null);
   const [moving, setMoving] = useState<NotebookSummary | null>(null);
-  const [removing, setRemoving] = useState<NotebookSummary | null>(null);
   const report = (caught: unknown) => onError((caught as Error).message);
 
   const menu = (each: NotebookSummary) => (
@@ -61,7 +57,7 @@ export function useNotebookMenu(onError: (message: string) => void, onMove: (id:
           onSelect: () => void client.duplicateNotebook(each.id).then((made) => notebooks.set((now) => [made, ...(now ?? [])]), report),
         },
         "divider",
-        { label: "Delete", icon: <Trash />, danger: true, onSelect: () => setRemoving(each) },
+        { label: "Delete", icon: <Trash />, danger: true, onSelect: () => void trashNotebook(each).catch(report) },
       ]}
     />
   );
@@ -90,19 +86,14 @@ export function useNotebookMenu(onError: (message: string) => void, onMove: (id:
         {each.title || "Untitled notebook"}
       </Link>
     );
-  const dialogs = (
-    <>
-      {moving && (
-        <MoveDialog
-          what={`“${moving.title || "Untitled notebook"}”`}
-          from={moving.folder_id}
-          folders={folders}
-          onClose={() => setMoving(null)}
-          onMove={(folderId) => onMove(moving.id, folderId)}
-        />
-      )}
-      {removing && <DeleteNotebookDialog notebook={removing} onClose={() => setRemoving(null)} onDeleted={() => setRemoving(null)} />}
-    </>
+  const dialogs = moving && (
+    <MoveDialog
+      what={`“${moving.title || "Untitled notebook"}”`}
+      from={moving.folder_id}
+      folders={folders}
+      onClose={() => setMoving(null)}
+      onMove={(folderId) => onMove(moving.id, folderId)}
+    />
   );
   return { menu, name, dialogs };
 }

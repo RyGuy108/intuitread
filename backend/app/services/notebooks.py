@@ -56,6 +56,10 @@ def plain_text(document: Node) -> str:
     return " ".join("".join(parts).split())
 
 
+def word_count(text: str) -> int:
+    return sum(any(c.isalnum() for c in word) for word in text.split())
+
+
 @dataclass(frozen=True)
 class Block:
     """A paragraph, quotation, table or list item, with the citations that stand in it."""

@@ -12,6 +12,7 @@ import { libraryAddress } from "@/lib/library-view";
 import { rememberNotebook } from "@/lib/notebook-beside";
 import { keepPlace } from "@/lib/notebook-place";
 import { folders as folderStore, libraryPapers, notebooks, startNotebook } from "@/lib/notebook-store";
+import { takeBack } from "@/lib/notebook-trash";
 import { arriveAt, CHOOSE, closeSide, closeTab, goToTab, inView, keepReady, keepTabs, moveTab, NOTHING, openBeside, openHere, openOn, openTabs, paperIn, paperTab, separate, showAlone, tabsOf, withoutTab, type OnScreen, type Side } from "@/lib/notebook-tabs";
 import { readPassageTarget, screenHref, screenIn, type PassageTarget } from "@/lib/passage-link";
 import { NotedIn } from "@/lib/paper-titles";
@@ -253,10 +254,16 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
     openBeside: () => setSwitching("beside"),
     name: (id, title) => setNamed({ id, title }),
   };
+  const openLatest = useRef((id: string) => openOne(id, !!paper));
+  useEffect(() => {
+    openLatest.current = (id) => openOne(id, !!paper);
+  });
   const latest = useRef(actions);
   useEffect(() => {
     latest.current = actions;
   });
+  // A notebook that was deleted here comes back to where it was: beside the paper, or in a tab.
+  useEffect(() => takeBack((id) => openLatest.current(id)), []);
   const [steady] = useState<PaperActions>(() => ({
     showNotebook: (...given) => latest.current.showNotebook(...given),
     closeBeside: (id) => latest.current.closeBeside(id),

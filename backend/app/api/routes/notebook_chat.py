@@ -114,6 +114,7 @@ async def _ask(
 
 @router.get("/notebooks/{notebook_id}/chat", response_model=list[ListMessageOut])
 async def notebook_chat(notebook_id: str, session: SessionDep) -> list[ListMessageOut]:
+    await _notebook(session, notebook_id)
     return await messages_out(session, await _messages(session, notebook_id))
 
 

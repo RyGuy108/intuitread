@@ -110,6 +110,7 @@ const DraftChecksHome = laterComponent(() => import("./draft-check").then((code)
 const ReviewDetail = laterComponent(() => import("./literature-review").then((code) => code.ReviewDetail));
 const ReviewsHome = laterComponent(() => import("./literature-review").then((code) => code.ReviewsHome));
 const NotebooksHome = laterComponent(() => import("./notebooks-home").then((code) => code.NotebooksHome));
+const NotebookTrash = laterComponent(() => import("./notebook-trash").then((code) => code.NotebookTrash));
 const ZoteroImport = laterComponent(() => import("./zotero-import").then((code) => code.ZoteroImport));
 const ReferencesDialog = laterComponent(() => import("./references-dialog").then((code) => code.ReferencesDialog));
 const ConnectionsDialog = laterComponent(() => import("./connections-dialog").then((code) => code.ConnectionsDialog));
@@ -222,6 +223,8 @@ export function Library() {
   const [creatingFolder, setCreatingFolder] = useState<{ parent: string | null; loose?: boolean } | null>(null);
   // What is to be moved, while it is asked where to, and then where it went.
   const [moving, setMoving] = useState<Moving | null>(null);
+  const [trashOpen, setTrashOpen] = useState(false);
+  const deletedNotebooks = [{ label: "Deleted notebooks", hint: "Kept for 30 days", icon: <Trash />, onSelect: () => setTrashOpen(true) }];
   const [moved, setMoved] = useState<Moved | null>(null);
   /** The folder whose name is being changed. */
   const [renamed, setRenaming] = useState<string | null>(null);
@@ -1177,6 +1180,7 @@ export function Library() {
                 </h1>
               </div>
             )}
+            {view.kind === "unfiled" && tab === "notebooks" && <Menu label="More for these notebooks" buttonClassName="iconButton" button={<More />} items={deletedNotebooks} />}
             {view.kind === "folder" && !renaming && (
               <Menu
                 label={isWorkspace ? "Workspace actions" : "Folder actions"}
@@ -1251,6 +1255,7 @@ export function Library() {
                           onSelect: () => setDeletingFolder(folderView ?? null),
                         },
                       ]),
+                  ...(tab === "notebooks" ? ["divider" as const, ...deletedNotebooks] : []),
                 ]}
               />
             )}
@@ -1869,6 +1874,7 @@ export function Library() {
           onClose={() => setCreatingFolder(null)}
         />
       )}
+      {trashOpen && <NotebookTrash onClose={() => setTrashOpen(false)} />}
       {moving && (
         <MoveDialog
           what={moving.what}

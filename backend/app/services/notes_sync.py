@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePath, PurePosixPath
 
 import httpx
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import defer
 
@@ -203,7 +203,12 @@ class NotesSync:
             connection = await _connection(session, app)
             if connection is None or not connection.on:
                 return state
-            sent = (SentNote.app == app, SentNote.home == connection.home)
+            sent = (
+                SentNote.app == app,
+                SentNote.home == connection.home,
+                # Without those of notebooks in the trash.
+                or_(SentNote.notebook_id.is_(None), SentNote.notebook_id.in_(select(Notebook.id))),
+            )
             state.notes = await _count(session, *sent, ~SentNote.gone, SentNote.fingerprint != "")
             state.gone = await _count(session, *sent, SentNote.gone)
             state.left = (
