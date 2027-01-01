@@ -5,14 +5,14 @@ import { useEffect, useState } from "react";
 import { keySetting, loadAccount, setAccount } from "@/lib/account";
 import { client, type AccessKey, type Account, type OpenBrowser, type Person } from "@/lib/api";
 
-import { Dialog } from "./dialog";
 import { CodeForm, FormFoot, PasswordField, useSubmit } from "./sign-in";
 
 const DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-export function AccountDialog({ account, user, onClose }: { account: Account; user: Person; onClose: () => void }) {
+/** The name, the ways to sign in and the keys of whoever is signed in. */
+export function AccountSettings({ account, user }: { account: Account; user: Person }) {
   return (
-    <Dialog title="Account settings" className="accountDialog" onClose={onClose}>
+    <>
       {account.notice && (
         <p className="status" role="status">
           {account.notice}
@@ -30,7 +30,7 @@ export function AccountDialog({ account, user, onClose }: { account: Account; us
           <p className="folderAbout">You set up this IntuitRead and other people have accounts on it, so yours can’t be deleted while they do.</p>
         </details>
       )}
-    </Dialog>
+    </>
   );
 }
 

@@ -93,13 +93,6 @@ export const BrandMark = () => (
   </svg>
 );
 
-export const Tray = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="M2.5 9h3l1 1.5h3l1-1.5h3" />
-    <path d="M4 3.5h8l1.5 5.5v3.5h-11V9L4 3.5Z" />
-  </Icon>
-);
-
 export const FolderIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M2.5 4.5a1 1 0 0 1 1-1h2.8l1.4 1.5h4.8a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-7.5Z" />
@@ -345,6 +338,21 @@ export const FeedbackIcon = (p: IconProps) => (
 export const BookIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M8 4.5C6.7 3.4 4.8 3 2.5 3v9c2.3 0 4.2.4 5.5 1.5 1.3-1.1 3.2-1.5 5.5-1.5V3C11.2 3 9.3 3.4 8 4.5ZM8 4.5v9" />
+  </Icon>
+);
+
+/** Where one was in a paper. */
+export const BookmarkIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 2.5h8v11l-4-3-4 3Z" />
+  </Icon>
+);
+
+/** A painter's palette: how the app looks. */
+export const PaletteIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M8 2.5a5.5 5.5 0 1 0 0 11c.9 0 1.3-.6 1.3-1.2 0-.9-.8-1.1-.8-1.9 0-.6.5-1.1 1.2-1.1h1.5c1.3 0 2.3-1 2.3-2.3C13.5 4.4 11 2.5 8 2.5Z" />
+    <path d="M5.2 8.2h.01M6.3 5.6h.01M9.3 5.1h.01" strokeWidth="1.8" />
   </Icon>
 );
 

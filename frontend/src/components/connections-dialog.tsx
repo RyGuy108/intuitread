@@ -4,22 +4,12 @@ import { useEffect, useState } from "react";
 
 import { client, type Connection } from "@/lib/api";
 
-import { Dialog } from "./dialog";
-
 const NAMES = { obsidian: "Obsidian", notion: "Notion" };
 const TIME = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const count = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
 /** Connect Obsidian or Notion once; the notes on papers and the notebooks are then kept up to date there. */
-export function ConnectionsDialog({
-  connections,
-  onChanged,
-  onClose,
-}: {
-  connections: Connection[];
-  onChanged: (connections: Connection[]) => void;
-  onClose: () => void;
-}) {
+export function ConnectionSettings({ connections, onChanged }: { connections: Connection[]; onChanged: (connections: Connection[]) => void }) {
   const [busy, setBusy] = useState<Connection["app"] | null>(null);
   const [error, setError] = useState<{ app: Connection["app"]; message: string } | null>(null);
   const syncing = connections.some((each) => each.syncing);
@@ -46,7 +36,7 @@ export function ConnectionsDialog({
   }
 
   return (
-    <Dialog title="Obsidian and Notion" className="connectDialog" onClose={onClose}>
+    <>
       <p className="folderAbout">
         Connect once, and your summaries, highlights, margin notes and notebooks stay up to date there. What you write there stays yours: it is
         never overwritten, and isn’t copied back to IntuitRead.
@@ -76,7 +66,7 @@ export function ConnectionsDialog({
             </section>
           );
         })}
-    </Dialog>
+    </>
   );
 }
 

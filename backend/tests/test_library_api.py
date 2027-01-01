@@ -59,8 +59,42 @@ def test_folders_organize_papers_and_deleting_keeps_papers(
     assert cycle.status_code == 400
 
     assert client.delete(f"/api/v1/folders/{thesis['id']}").status_code == 204
-    assert client.get("/api/v1/folders").json() == []
-    assert client.get(f"/api/v1/papers/{paper_id}").json()["folder_id"] is None
+    [left] = client.get("/api/v1/folders").json()
+    assert left["name"] == "Unnamed workspace"
+    assert client.get(f"/api/v1/papers/{paper_id}").json()["folder_id"] == left["id"]
+
+
+def test_everyone_has_a_workspace_to_name(client: TestClient) -> None:
+    [first] = client.get("/api/v1/folders").json()
+    assert (first["name"], first["parent_id"]) == ("Unnamed workspace", None)
+    renamed = client.patch(f"/api/v1/folders/{first['id']}", json={"name": "Thesis"})
+    assert renamed.status_code == 200
+    assert [f["name"] for f in client.get("/api/v1/folders").json()] == ["Thesis"]
+
+
+def test_what_was_saved_without_a_place_gets_one(client: TestClient, paper_id: str) -> None:
+    thesis = client.post("/api/v1/folders", json={"name": "Thesis"}).json()["id"]
+    notebook = client.post("/api/v1/notebooks", json={"title": "Draft"}).json()["id"]
+    filed = client.post("/api/v1/notebooks", json={"title": "Plan", "folder_id": thesis}).json()
+    places = {f["name"]: f["id"] for f in client.get("/api/v1/folders").json()}
+    assert places.keys() == {"Thesis", "Unnamed workspace"}
+    first = places["Unnamed workspace"]
+    assert client.get(f"/api/v1/papers/{paper_id}").json()["folder_id"] == first
+    assert client.get(f"/api/v1/notebooks/{notebook}").json()["folder_id"] == first
+    assert client.get(f"/api/v1/notebooks/{filed['id']}").json()["folder_id"] == thesis
+
+
+def test_deleting_a_workspace_moves_what_is_in_it(client: TestClient, paper_id: str) -> None:
+    [first] = client.get("/api/v1/folders").json()
+    thesis = client.post("/api/v1/folders", json={"name": "Thesis"}).json()["id"]
+    inner = client.post("/api/v1/folders", json={"name": "Two", "parent_id": first["id"]}).json()
+    client.patch(f"/api/v1/papers/{paper_id}", json={"folder_id": inner["id"]})
+    here = f"/api/v1/folders/{first['id']}"
+    for gone in ("nowhere", first["id"], inner["id"]):
+        assert client.delete(here, params={"move_to": gone}).status_code == 404
+    assert client.delete(here, params={"move_to": thesis}).status_code == 204
+    assert [f["id"] for f in client.get("/api/v1/folders").json()] == [thesis]
+    assert client.get(f"/api/v1/papers/{paper_id}").json()["folder_id"] == thesis
 
 
 def test_no_workspace_goes_inside_another(client: TestClient) -> None:

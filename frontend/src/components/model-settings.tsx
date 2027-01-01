@@ -64,11 +64,19 @@ interface HostedEdit {
 
 const startEdit = (hosted: Hosted): HostedEdit => ({ tuning: hosted.chosen, keys: startKeys(hosted) });
 
+export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
+  return (
+    <Dialog title="AI model" className="modelDialog" onClose={onClose}>
+      <ModelForm onSaved={onClose} onCancel={onClose} />
+    </Dialog>
+  );
+}
+
 /**
  * Which AI answers: Claude, ChatGPT or a model of the reader's own, with the model and effort of the
  * first two. Nothing changes until the reader saves.
  */
-export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
+export function ModelForm({ onSaved, onCancel }: { onSaved: () => void; /** Undefined where there is nothing to go back to. */ onCancel?: () => void }) {
   const [settings, setSettings] = useState<ModelSettings | null>(null);
   const [choice, setChoice] = useState<Choice>("anthropic");
   const [edits, setEdits] = useState<Partial<Record<HostedProvider, HostedEdit>>>({});
@@ -203,7 +211,7 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
         choice === "own" || !edit
           ? client.useOwnModel({ ...server, model: model.trim() })
           : client.useHostedModel({ provider: choice, ...edit.tuning, ...(hosted && choice !== "chatgpt" ? toKeyChange(hosted, edit.keys) : {}) }),
-      onClose,
+      onSaved,
     );
 
   const own = choice === "own";
@@ -219,7 +227,7 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
   const failed = check?.trials.filter((trial) => !trial.passed).length ?? 0;
 
   return (
-    <Dialog title="AI model" className="modelDialog" onClose={onClose}>
+    <>
       {settings && (
         <form
           onSubmit={(event) => {
@@ -432,9 +440,11 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
             </p>
           )}
           <div className="detailsActions">
-            <button type="button" className="button" onClick={onClose}>
-              Cancel
-            </button>
+            {onCancel && (
+              <button type="button" className="button" onClick={onCancel}>
+                Cancel
+              </button>
+            )}
             <button type="submit" className="button primary" disabled={busy !== null || !settings.enabled || (own ? !address.trim() || !model.trim() : !edit || !hosted || (choice === "chatgpt" ? !settings.plan.signed_in : !keysReady(hosted, edit.keys)))}>
               {busy === "save" ? (own ? "Saving…" : choice === "chatgpt" ? "Checking…" : "Checking the key…") : own ? "Use this model" : `Use ${hosted?.label ?? "it"}`}
             </button>
@@ -447,7 +457,7 @@ export function ModelSettingsDialog({ onClose }: { onClose: () => void }) {
           {error}
         </p>
       )}
-    </Dialog>
+    </>
   );
 }
 

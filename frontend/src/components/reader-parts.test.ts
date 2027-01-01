@@ -27,10 +27,10 @@ describe("the path over a paper's title", () => {
     expect(html.match(/pathArrow/g)).toHaveLength(3);
   });
 
-  it("has a path for each team folder, or Unfiled when the paper is nowhere", () => {
+  it("has a path for each team folder, or the library when the paper is nowhere yet", () => {
     expect(pathsOf(FOLDERS, "a", [PLACE]).map((path) => path.map((level) => level.name))).toEqual([["Hinduism Benchmark"], ["Lab", "Reading group"]]);
-    expect(pathsOf([], null, []).map((path) => path[0].name)).toEqual(["Unfiled"]);
-    // The folders are still on their way: not "Unfiled" for a moment.
+    expect(pathsOf([], null, []).map((path) => path[0].name)).toEqual(["Library"]);
+    // The folders are still on their way: not "Library" for a moment.
     expect(pathsOf([], "a", [])).toEqual([]);
   });
 });

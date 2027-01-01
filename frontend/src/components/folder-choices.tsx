@@ -18,7 +18,8 @@ export function FolderChoices({ options, from }: { options: FolderOption[]; from
   const { own, others } = choicesFrom(options, from);
   return (
     <>
-      {!own.length && <option value="">Unfiled</option>}
+      {/* Opened before the folders were read. */}
+      {!own.length && <option value="">Choose a workspace</option>}
       {own.length > 0 && (
         <optgroup label="In this workspace">
           {own.map(({ folder, depth }) => (
@@ -29,14 +30,13 @@ export function FolderChoices({ options, from }: { options: FolderOption[]; from
           ))}
         </optgroup>
       )}
-      {(own.length > 0 || others.length > 0) && (
+      {others.length > 0 && (
         <optgroup label={own.length ? "In another workspace" : "Workspaces"}>
           {others.map((folder) => (
             <option key={folder.id} value={folder.id}>
               {folder.name}
             </option>
           ))}
-          {own.length > 0 && <option value="">Unfiled</option>}
         </optgroup>
       )}
     </>

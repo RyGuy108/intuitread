@@ -26,7 +26,7 @@ import {
   type Team,
   type WebLink,
 } from "@/lib/api";
-import { useAccount } from "@/lib/account";
+import { noticeRead, useAccount } from "@/lib/account";
 import { folderPath, researchOf } from "@/lib/folder-path";
 import { holds, homeOf, isPlace, lastWorkspace, leftLibraryAt, viewFromParams, viewToQuery, workspaceOf, type LibraryTab, type Place, type Reach, type View } from "@/lib/library-view";
 import { keepSame, rowsToReach, useGrowingList } from "@/lib/growing-list";
@@ -42,13 +42,13 @@ import { leftPlace, scrollWhenReady, takeLibraryScroll } from "@/lib/workspace";
 import { BLOCKED, openPaperWindow } from "@/lib/windows";
 import { linkTitle, matchesWebLink } from "@/lib/web-links";
 import {
-  ArrowRight,
   BookIcon,
   BrandMark,
   ChevronDown,
   ChevronRight,
   ColumnsIcon,
   Close,
+  BookmarkIcon,
   DocIcon,
   Download,
   FeedbackIcon,
@@ -67,12 +67,10 @@ import {
   GearIcon,
   SyncIcon,
   Trash,
-  Tray,
   Upload,
   NotebookIcon,
 } from "./icons";
 import { AccountButton } from "./account-button";
-import { CreditMeter } from "./credits";
 import { DuplicatePapers } from "./duplicate-papers";
 import { LibraryColumns } from "./library-columns";
 import { LibraryCode } from "./library-code";
@@ -82,7 +80,7 @@ import { FeatureLink } from "./feature-link";
 import { choicesFrom } from "./folder-choices";
 import { FolderNotebooks, NOTEBOOK_DRAG, notebooksIn } from "./folder-notebooks";
 import { InsidePapers, useInsideSearch } from "./inside-papers";
-import { SettingsDialog } from "./settings-dialog";
+import { SettingsDialog, type SettingsPage } from "./settings-dialog";
 import { InlineInput } from "./inline-controls";
 import type { ReferencesOf } from "./references-dialog";
 import { FolderTopicDialog, questionChanged } from "./research-topic";
@@ -113,8 +111,6 @@ const NotebooksHome = laterComponent(() => import("./notebooks-home").then((code
 const NotebookTrash = laterComponent(() => import("./notebook-trash").then((code) => code.NotebookTrash));
 const ZoteroImport = laterComponent(() => import("./zotero-import").then((code) => code.ZoteroImport));
 const ReferencesDialog = laterComponent(() => import("./references-dialog").then((code) => code.ReferencesDialog));
-const ConnectionsDialog = laterComponent(() => import("./connections-dialog").then((code) => code.ConnectionsDialog));
-const ModelSettingsDialog = laterComponent(() => import("./model-settings").then((code) => code.ModelSettingsDialog));
 
 const SORTS: Record<SortKey, string> = {
   opened: "Last opened",
@@ -220,7 +216,7 @@ export function Library() {
   const [busy, setBusy] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   // The new-folder popup: where the folder starts out.
-  const [creatingFolder, setCreatingFolder] = useState<{ parent: string | null; loose?: boolean } | null>(null);
+  const [creatingFolder, setCreatingFolder] = useState<{ parent: string | null } | null>(null);
   // What is to be moved, while it is asked where to, and then where it went.
   const [moving, setMoving] = useState<Moving | null>(null);
   const [trashOpen, setTrashOpen] = useState(false);
@@ -250,12 +246,12 @@ export function Library() {
   // On a narrow window the sidebar is a drawer over the page.
   const [drawer, setDrawer] = useState<"menu" | "tour" | null>(null);
   const [references, setReferences] = useState<ReferencesOf | null>(null);
-  const [modelOpen, setModelOpen] = useState(false);
   const [connections, setConnections] = useState<Connection[]>([]);
-  const [connectOpen, setConnectOpen] = useState(false);
   const canConnect = connections.some((each) => each.available);
   const connectProblem = connections.some((each) => each.problem);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settings, setSettings] = useState<SettingsPage | "first" | null>(null);
+  // Back from Google with something to say about the account.
+  const settingsPage = settings ?? (account?.notice && account.user ? "account" : null);
   useEffect(() => {
     // Without an answer there is only no button for it.
     client.connections().then(setConnections, () => {});
@@ -301,7 +297,7 @@ export function Library() {
   /** The reviews of the workspace that one is for. */
   const toReviews = (folderId?: string | null) => {
     const id = researchOf(folders, folderId ?? null);
-    go(id ? { kind: "folder", id, tab: "reviews" } : { kind: "unfiled", tab: "reviews" });
+    go(id ? { kind: "folder", id, tab: "reviews" } : { kind: "home", tab: "reviews" });
   };
   const canShare = !!(account?.user || account?.available);
   const tourSteps = useMemo(() => libraryTour(canShare), [canShare]);
@@ -309,13 +305,18 @@ export function Library() {
   const openTeamFolder = view.kind === "teamFolder" ? openTeam?.folders.find((f) => f.id === view.id) : undefined;
 
   const fetchAll = useCallback(async () => {
-    const [folderList, paperList, linkList] = await Promise.all([
-      client.folders(),
-      client.papers(),
-      client.webLinks(),
-      // All at once, so that the list doesn't move when they come.
-      notebooks.refresh().catch(() => undefined),
-    ]);
+    const read = () =>
+      Promise.all([
+        client.folders(),
+        client.papers(),
+        client.webLinks(),
+        // All at once, so that the list doesn't move when they come.
+        notebooks.refresh().catch(() => undefined),
+      ]);
+    let lists = await read();
+    // Reading the folders puts what was saved without a place in one, which the other lists may have missed.
+    if ([...lists[1], ...lists[2], ...(notebooks.now() ?? [])].some((each) => !each.folder_id)) lists = await read();
+    const [folderList, paperList, linkList] = lists;
     // Mostly nothing changed since they were last read, and then nothing is drawn again.
     setFolders((now) => keepSame(now, folderList));
     setPapers((now) => keepSame(now, paperList));
@@ -477,7 +478,6 @@ export function Library() {
 
   const scope: SearchScope = {
     folder_id: within.kind === "folder" ? within.id : undefined,
-    unfiled: within.kind === "unfiled" || undefined,
     status: statusFilter ?? undefined,
   };
   const inside = useInsideSearch(query, scope);
@@ -485,7 +485,7 @@ export function Library() {
   // What is no part of a workspace, such as a team's folder, leaves the one open that was.
   const viewed = useMemo(() => workspaceOf(folders, view, teams), [folders, view, teams]);
   const workspace = viewed === undefined ? (workspaceOf(folders, home) ?? null) : viewed;
-  /** The open workspace, or what is in none. */
+  /** The open workspace. */
   const hub = useMemo((): Place => (workspace ? { kind: "folder", id: workspace } : { kind: "unfiled" }), [workspace]);
   /** The same workspace or folder, at another tab. */
   const goTab = (tab: LibraryTab) => {
@@ -558,7 +558,7 @@ export function Library() {
     !!place && loaded && !loadFailed && (tour === "open" || (tour === "auto" && !tourSeen("library")));
 
   const options = useMemo(() => folderOptions(folders), [folders]);
-  const folderName = (id: string | null) => (id ? (folders.find((f) => f.id === id)?.name ?? "—") : "Unfiled");
+  const folderName = (id: string | null) => (id ? (folders.find((f) => f.id === id)?.name ?? "—") : "—");
 
   const resume = useMemo(() => {
     const here = holds(folders, place ?? { kind: "all" });
@@ -678,39 +678,27 @@ export function Library() {
     void run("Starting a notebook…", async () => router.push(`/notebooks/${(await startNotebook("", folderId)).id}${back}`));
   const moveNotebook = (id: string, folderId: string | null) => moveOne(writing?.find((each) => each.id === id), notebookToMove, folderId);
 
-  /** What can be dropped on a folder, or on Unfiled. */
-  const filedIn = (folderId: string | null): Drops => ({
+  /** What can be dropped on a folder or workspace. */
+  const filedIn = (folderId: string): Drops => ({
     [PAPER_DRAG]: (ids) => void moveThings(papersToMove(ids), folderId),
     [NOTEBOOK_DRAG]: ([id]) => moveNotebook(id, folderId),
     [LINK_DRAG]: ([id]) => moveOne(links.find((each) => each.id === id), linkToMove, folderId),
-    // A folder in no workspace would be one itself, which is only done from its menu.
-    ...(folderId && {
-      [FOLDER_DRAG]: ([id]: string[]) => {
-        if (!folderPath(folders, folderId).some((folder) => folder.id === id)) moveOne(folders.find((each) => each.id === id), folderToMove, folderId);
-      },
-    }),
+    [FOLDER_DRAG]: ([id]) => {
+      if (!folderPath(folders, folderId).some((folder) => folder.id === id)) moveOne(folders.find((each) => each.id === id), folderToMove, folderId);
+    },
   });
 
   /** Without a folder that it goes in, it is a workspace. */
   const newFolder = (parent: string | null) => setCreatingFolder({ parent });
-  const newWorkspace = (loose = false) => {
+  const newWorkspace = () => {
     setDrawer(null);
-    setCreatingFolder({ parent: null, loose });
+    setCreatingFolder({ parent: null });
   };
 
   /** Throws if the folder can't be made, so the popup can say why. */
   async function createFolder(name: string, parent: string | null) {
     const folder = await client.createFolder(name, parent);
-    if (creatingFolder?.loose) {
-      const reviews = await client.reviews();
-      const loose = (each: { folder_id: string | null }) => !each.folder_id;
-      await Promise.all([
-        ...(writing ?? []).filter(loose).map(async ({ id }) => changeNotebook(await client.updateNotebook(id, { folder_id: folder.id }))),
-        ...links.filter(loose).map(({ id }) => client.updateWebLink(id, { folder_id: folder.id })),
-        ...reviews.filter(loose).map(({ id }) => client.moveReview(id, folder.id)),
-      ]);
-      await runForEach(papers.filter(loose).map(({ id }) => id), "Moving…", "moved", (id) => client.updatePaper(id, { folder_id: folder.id }));
-    } else await load();
+    await load();
     if (!parent) go({ kind: "folder", id: folder.id, tab: "recent" });
   }
 
@@ -727,11 +715,11 @@ export function Library() {
       await client.updateWebLink(draft.id, { title: draft.title.trim() || undefined, note: draft.note, ...place });
     } else {
       const saved = await client.saveWebLink(draft.url, folderId, draft.note);
-      if (saved.already_saved) throw new Error(`This page is already in ${folderId ? "that folder" : "Unfiled"}.`);
+      if (saved.already_saved) throw new Error(`This page is already in that folder.`);
     }
     await load();
     // Show where it went, unless it is on screen already.
-    if (!draft.id && folderId !== targetFolder) go(folderId ? { kind: "folder", id: folderId } : { kind: "unfiled" });
+    if (!draft.id && folderId && folderId !== targetFolder) go({ kind: "folder", id: folderId });
   }
 
   const addWebsite = (url = "") => setLinkDraft({ id: null, url, title: "", note: "", folderId: targetFolder });
@@ -809,14 +797,12 @@ export function Library() {
     [view.id, ...descendants(folders, view.id)].some((id) => [...papers, ...links].some((item) => item.folder_id === id));
   const folderView = view.kind === "folder" ? folders.find((f) => f.id === view.id) : undefined;
   const workspaces = folders.filter((folder) => !folder.parent_id);
-  // Someone without workspaces has nothing to file yet.
-  const unfiledName = workspaces.length ? "Unfiled" : "Library";
-  const heading = view.kind === "unfiled" ? unfiledName : (folderView?.name ?? "Folder");
+  const heading = view.kind === "unfiled" ? "Library" : (folderView?.name ?? "Folder");
   /** The open workspace is named at the foot of the sidebar. */
   const pageTitle = view.kind === "folder" && folderView && !folderView.parent_id ? "Library" : heading;
-  const isLoose = ({ folder_id }: { folder_id: string | null }) => !folder_id;
-  const hasUnfiled = papers.some(isLoose) || links.some(isLoose) || !!writing?.some(isLoose);
   const inWorkspace = holds(folders, hub);
+  /** There is always one of their own. */
+  const canDelete = workspaces.filter((folder) => !folder.team_id).length > 1;
   /** An outermost folder is a workspace. */
   const isWorkspace = !!folderView && !folderView.parent_id;
   const above = around.slice(0, -1);
@@ -830,31 +816,21 @@ export function Library() {
     setDrawer(null);
     setTimeout(() => document.querySelector<HTMLInputElement>(".placeBar input")?.focus(), 0);
   }
-  const resumeCard = resume && !adding && (
-    <Link className="resumeCard" href={`/papers/${resume.id}`}>
-      <span className="resumeIcon" aria-hidden>
-        <DocIcon />
+  const resumeLine = resume && !adding && (
+    <Link className="resumeLine" href={`/papers/${resume.id}`}>
+      <BookmarkIcon />
+      <span className="resumeLabel">Continue reading</span>
+      <span className="resumeTitle">
+        <MathText text={resume.title} />
       </span>
-      <span className="resumeText">
-        <span className="resumeLabel">Continue reading</span>
-        <span className="resumeTitle">
-          <MathText text={resume.title} />
-        </span>
-        <span className="resumeMeta">
-          {resume.folder_id && `${folderName(resume.folder_id)} · `}
-          {resume.last_page ? `Page ${resume.last_page} of ${resume.page_count}` : `${resume.page_count} pages`}
-        </span>
-      </span>
-      <span className="resumeAction">
-        Resume reading <ArrowRight />
-      </span>
+      <span className="resumeMeta">{resume.last_page ? `Page ${resume.last_page} of ${resume.page_count}` : `${resume.page_count} pages`}</span>
     </Link>
   );
   const search = (
     <SearchField
       value={query}
       onChange={typeQuery}
-      label={reach === "all" ? "Search all workspaces" : place?.tab === "notebooks" ? "Search notebooks" : isWorkspace ? "Search library" : view.kind === "folder" ? "Search folder" : `Search ${unfiledName}`}
+      label={reach === "all" ? "Search all workspaces" : place?.tab === "notebooks" ? "Search notebooks" : view.kind === "folder" && !isWorkspace ? "Search folder" : "Search library"}
     />
   );
   const startActions = (
@@ -887,6 +863,7 @@ export function Library() {
           <Search />
         </button>
         <AccountButton
+          onSettings={() => setSettings("account")}
           onTour={() => {
             if (!place) go(hub);
             setDrawer(null);
@@ -940,7 +917,7 @@ export function Library() {
             onPopup={openTeamPopup}
           />
         )}
-        {workspace ? (
+        {workspace && (
           <div data-tour="folders">
             <FoldersHead title={teamId ? "Your folders" : "Folders"} takes={filedIn(workspace)} onNew={() => newFolder(workspace)} />
             <FolderTree
@@ -956,15 +933,6 @@ export function Library() {
             />
             {!folders.some((folder) => folder.parent_id === workspace) && <p className="sidebarHint">{teamId ? "Folders here are only yours, for what you don’t share." : "Make a folder to keep the papers on a topic together."}</p>}
           </div>
-        ) : (
-          known && (
-            <p className="sidebarHint unfiledHint">
-              {hasUnfiled ? "What is here is in no workspace yet. " : "A workspace keeps the folders, papers, notebooks and open tabs of one project together. "}
-              <button type="button" className="textButton" onClick={() => newWorkspace(hasUnfiled)}>
-                {hasUnfiled ? "Make it a workspace" : "Make a workspace"}
-              </button>
-            </p>
-          )
         )}
         </div>
 
@@ -980,14 +948,13 @@ export function Library() {
             <FeedbackIcon />
             Report a bug or give feedback
           </button>
-          <CreditMeter />
           <div className="footRow">
             <button
               className="navLink"
               data-tour="settings"
               onClick={() => {
                 setDrawer(null);
-                setSettingsOpen(true);
+                setSettings("first");
               }}
             >
               <GearIcon />
@@ -998,19 +965,21 @@ export function Library() {
               <WorkspaceSwitcher
                 workspaces={workspaces}
                 current={workspace}
-                name={workspaces.find(({ id }) => id === workspace)?.name ?? unfiledName}
-                hasUnfiled={hasUnfiled}
+                name={workspaces.find(({ id }) => id === workspace)?.name ?? "Library"}
                 canTeam={canShare}
                 takesIn={filedIn}
-                onOpen={(id) => go(id ? { kind: "folder", id, tab: "recent" } : { kind: "unfiled", tab: "recent" })}
-                onNew={() => newWorkspace()}
+                onOpen={(id) => go({ kind: "folder", id, tab: "recent" })}
+                onNew={newWorkspace}
                 onNewTeam={() => openTeamPopup({ kind: "new" })}
                 onPeople={(id) => openTeamPopup({ kind: "team", teamId: id })}
-                onEdit={() => {
+                onEdit={(folder) => {
                   setDrawer(null);
-                  setEditing(workspaces.find(({ id }) => id === workspace) ?? null);
+                  setEditing(folder);
                 }}
-                onDelete={() => setDeletingFolder(workspaces.find(({ id }) => id === workspace) ?? null)}
+                onDelete={(folder) => {
+                  setDrawer(null);
+                  setDeletingFolder(folder);
+                }}
               />
             )}
           </div>
@@ -1239,7 +1208,7 @@ export function Library() {
                           label: "Connect Obsidian or Notion",
                           hint: "Notes stay up to date by themselves",
                           icon: <SyncIcon />,
-                          onSelect: () => setConnectOpen(true),
+                          onSelect: () => setSettings("connections"),
                         },
                       ]
                     : []),
@@ -1249,7 +1218,8 @@ export function Library() {
                         "divider" as const,
                         {
                           label: isWorkspace ? "Delete workspace…" : "Delete folder…",
-                          hint: isWorkspace ? "What is in it moves to Unfiled" : "What is in it moves up a level",
+                          hint: !isWorkspace ? "What is in it moves up a level" : canDelete ? "What is in it moves to another" : "Make another workspace first",
+                          disabled: isWorkspace && !canDelete,
                           icon: <Trash />,
                           danger: true,
                           onSelect: () => setDeletingFolder(folderView ?? null),
@@ -1404,7 +1374,7 @@ export function Library() {
                   Save it as a website instead
                 </button>
               )}
-              <p className="hint">{targetFolder ? `It goes into ${folderView?.name ?? heading}.` : "It goes to Unfiled."}</p>
+              {targetFolder && <p className="hint">It goes into {heading}.</p>}
             </form>
           )}
           {adding === "zotero" && (
@@ -1498,13 +1468,13 @@ export function Library() {
               </p>
             ) : (
               <>
-                {resumeCard}
+                {resumeLine}
                 {recent.length > 0 ? (
                   <RecentList items={recent} back={`?${new URLSearchParams({ back: address })}`} folderName={folderName} canShare={canShare} actions={rowActions} onMove={moveNotebook} onError={setError} />
                 ) : (
                   <div className="emptyState">
                     <h2>{folderGone ? "This workspace is no longer there" : "Nothing here yet"}</h2>
-                    <p>{folderGone ? "What was in it is under Unfiled." : "Add a paper, or start a notebook. You can also drop PDFs on this page."}</p>
+                    <p>{folderGone ? "Choose another one at the foot of the sidebar." : "Add a paper, or start a notebook. You can also drop PDFs on this page."}</p>
                     {!folderGone && startActions}
                   </div>
                 )}
@@ -1621,7 +1591,7 @@ export function Library() {
             />
           </div>
 
-          {query.trim() && (around.length > 1 || workspaces.length + Number(hasUnfiled) > 1) && (
+          {query.trim() && (around.length > 1 || workspaces.length > 1) && (
             <div className="searchReach" role="group" aria-label="Search in">
               <span>Search in</span>
               {[...around].reverse().map((folder) => (
@@ -1629,12 +1599,7 @@ export function Library() {
                   <PlaceIcon folder={folder} /> {folder.name}
                 </button>
               ))}
-              {view.kind === "unfiled" && (
-                <button type="button" aria-pressed={!wider} onClick={() => searchIn(null)}>
-                  <Tray /> Unfiled
-                </button>
-              )}
-              {workspaces.length + Number(hasUnfiled) > 1 && (
+              {workspaces.length > 1 && (
                 <button type="button" aria-pressed={wider === "all"} onClick={() => searchIn("all")}>
                   All workspaces
                 </button>
@@ -1691,7 +1656,7 @@ export function Library() {
               papers={papers}
               notebooks={writing ?? NO_NOTEBOOKS}
               folderId={targetFolder}
-              onFolder={(id) => go(id ? { kind: "folder", id } : { kind: "unfiled" })}
+              onFolder={(id) => go(id ? { kind: "folder", id } : hub)}
               takesIn={filedIn}
               folderName={folderName}
               canShare={canShare}
@@ -1722,9 +1687,7 @@ export function Library() {
                     ? `No papers marked ${READING_STATUS[statusFilter].toLowerCase()} here.`
                     : folderGone
                       ? "This folder is no longer there. Its papers moved up a level."
-                      : view.kind === "unfiled"
-                        ? "Every paper is in a workspace."
-                        : "No papers here yet. Drag some onto the folder in the sidebar, or add them while it is open."}
+                      : "No papers here yet. Drag some onto the folder in the sidebar, or add them while it is open."}
               </p>
             )
           ) : layout === "grid" ? (
@@ -1851,15 +1814,15 @@ export function Library() {
           folder={deletingFolder}
           inner={descendants(folders, deletingFolder.id).length}
           onClose={() => setDeletingFolder(null)}
-          onDelete={() => {
+          others={workspaces.filter(({ id }) => id !== deletingFolder.id).sort((a, b) => Number(!!a.team_id) - Number(!!b.team_id) || a.name.localeCompare(b.name))}
+          onDelete={(moveTo) => {
             const { id, parent_id } = deletingFolder;
-            const inside = holds(folders, { kind: "folder", id });
-            const empty = ![...papers, ...links, ...(writing ?? [])].some((each) => inside(each.folder_id));
             setDeletingFolder(null);
             void run("Deleting…", async () => {
-              await client.deleteFolder(id);
-              const next = workspaces.find((folder) => folder.id !== id);
-              go(parent_id ? { kind: "folder", id: parent_id } : empty && next ? { kind: "folder", id: next.id, tab: "recent" } : { kind: "unfiled" });
+              await client.deleteFolder(id, moveTo);
+              // A workspace that isn't open can be deleted too.
+              if (parent_id) go({ kind: "folder", id: parent_id });
+              else if (id === workspace && moveTo) go({ kind: "folder", id: moveTo, tab: "recent" });
             });
           }}
         />
@@ -1869,7 +1832,6 @@ export function Library() {
           options={choicesFrom(options, creatingFolder.parent).own}
           initialParent={creatingFolder.parent}
           workspace={!creatingFolder.parent}
-          loose={creatingFolder.loose}
           onCreate={createFolder}
           onClose={() => setCreatingFolder(null)}
         />
@@ -1893,7 +1855,7 @@ export function Library() {
           folders={folders}
           onOpen={() => {
             setMoved(null);
-            go(moved.to ? { kind: "folder", id: moved.to } : moved.folder ? hub : { kind: "unfiled" });
+            go(moved.to ? { kind: "folder", id: moved.to } : hub);
           }}
           onUndo={moved.folder && !moved.to ? undefined : () => void putBack(moved)}
           onClose={() => setMoved(null)}
@@ -1909,30 +1871,19 @@ export function Library() {
         />
       )}
       {references && <ReferencesDialog of={references} onChanged={() => void load()} onClose={() => setReferences(null)} />}
-      {settingsOpen && (
+      {settingsPage && (
         <SettingsDialog
-          onModel={
-            account?.owner === false
-              ? undefined
-              : () => {
-                  setSettingsOpen(false);
-                  setModelOpen(true);
-                }
-          }
-          onConnect={
-            canConnect
-              ? () => {
-                  setSettingsOpen(false);
-                  setConnectOpen(true);
-                }
-              : undefined
-          }
-          connectProblem={connectProblem}
-          onClose={() => setSettingsOpen(false)}
+          account={account}
+          connections={connections}
+          onConnections={setConnections}
+          page={settingsPage === "first" ? null : settingsPage}
+          onPage={setSettings}
+          onClose={() => {
+            setSettings(null);
+            noticeRead();
+          }}
         />
       )}
-      {connectOpen && <ConnectionsDialog connections={connections} onChanged={setConnections} onClose={() => setConnectOpen(false)} />}
-      {modelOpen && <ModelSettingsDialog onClose={() => setModelOpen(false)} />}
       {showsTour && (
         <Tour
           id="library"
@@ -1990,7 +1941,7 @@ function MovedNote({ moved, folders, onOpen, onUndo, onClose }: { moved: Moved; 
         </strong>{" "}
         moved to{" "}
         {!to ? (
-          moved.folder ? "a workspace of its own" : "Unfiled"
+          "a workspace of its own"
         ) : (
           <>
             the {to.parent_id ? "folder" : "workspace"} <strong>{to.name}</strong>
@@ -1999,7 +1950,7 @@ function MovedNote({ moved, folders, onOpen, onUndo, onClose }: { moved: Moved; 
         )}
         .
       </span>
-      {(to || !moved.folder) && (
+      {to && (
         <button type="button" className="button small" onClick={onOpen}>
           Open
         </button>

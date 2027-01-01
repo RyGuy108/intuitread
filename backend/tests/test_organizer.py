@@ -232,8 +232,8 @@ def test_sorting_papers_into_folders_and_back(
     assert "[F1] Old: P3" in state and "In no folder: P1, P2" in state
 
     assert undo(client, answer) == []
-    assert places(client) == {a: None, b: None, c: "Old"}
-    assert [f["id"] for f in client.get("/api/v1/folders").json()] == [old]
+    assert places(client) == {a: "Unnamed workspace", b: "Unnamed workspace", c: "Old"}
+    assert [f["name"] for f in client.get("/api/v1/folders").json()] == ["Old", "Unnamed workspace"]
     assert client.get("/api/v1/assistant/chat").json()[1]["extra"]["changes"]["undone"]
     assert client.post(f"/api/v1/changes/{answer['id']}/undo").status_code == 409
 
@@ -391,7 +391,7 @@ def test_the_readers_later_work_is_kept(client: TestClient, explainer: ObligingE
     theirs = next(f["id"] for f in client.get("/api/v1/folders").json() if f["name"] == "Theirs")
     folder(client, "Inside", theirs)
     kept = undo(client, answer)
-    assert places(client) == {a: "Mine", b: None}
+    assert places(client) == {a: "Mine", b: "Unnamed workspace"}
     assert len(kept) == 2 and "Theirs" in kept[1]
 
 
@@ -441,7 +441,7 @@ def test_deleting_papers_and_bringing_them_back(
     ]
     answer = tell(client)
     assert list(places(client)) == [c] and on_map(client, map_id) == [c]
-    assert client.get("/api/v1/folders").json() == []
+    assert [f["name"] for f in client.get("/api/v1/folders").json()] == ["Unnamed workspace"]
     assert client.get(f"/api/v1/papers/{a}/pdf").status_code == 404
     assert not [name for name in saved_files(client) if a in name]
     assert f"](paper:{a})" not in answer["content"] and f"](paper:{c})" in answer["content"]

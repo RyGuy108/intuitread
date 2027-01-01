@@ -9,7 +9,7 @@ import { folderPath, researchOf } from "./folder-path";
 export const LIBRARY_TABS = { recent: "Recent", papers: "All papers", notebooks: "Notebooks", reviews: "Literature review" } as const;
 export type LibraryTab = keyof typeof LIBRARY_TABS;
 
-/** A folder, or what is in no folder. Without a tab it shows the papers. */
+/** A folder, or "unfiled" while the folders are not read yet. Without a tab it shows the papers. */
 export type Place = { kind: "unfiled"; tab?: LibraryTab } | { kind: "folder"; id: string; tab?: LibraryTab };
 
 /** Where a search looks: a place, or every workspace. */
@@ -28,7 +28,7 @@ export type View =
 
 export const isPlace = (view: View): view is Place => view.kind === "unfiled" || view.kind === "folder";
 
-/** An outermost folder, null for what is in no folder, or undefined where there is neither. */
+/** An outermost folder, null while none is known, or undefined for what is no part of one. */
 export type Workspace = string | null | undefined;
 
 export function workspaceOf(folders: Folder[], view: View, teams: Team[] = []): Workspace {
@@ -57,8 +57,7 @@ export function viewFromParams(params: URLSearchParams): View {
   const named = params.get("tab") ?? view;
   const tab = named === "notebooks" || named === "reviews" ? { tab: named as LibraryTab } : {};
   if (folder) return { kind: "folder", id: folder, ...(named === "recent" ? { tab: named } : tab) };
-  if (view === "unfiled") return { kind: "unfiled", ...(named === "recent" ? { tab: named } : tab) };
-  return { kind: "home", ...tab };
+  return { kind: "home", ...(named === "recent" ? { tab: named } : tab) };
 }
 
 /** Its address without the "?". */
@@ -70,7 +69,6 @@ export function viewToQuery(view: View): string {
   if (view.kind === "draft") return `draft=${view.id}`;
   const params = new URLSearchParams();
   if (view.kind === "folder") params.set("folder", view.id);
-  if (view.kind === "unfiled") params.set("view", "unfiled");
   if (view.tab && view.tab !== "papers") params.set("tab", view.tab);
   return params.toString();
 }
@@ -84,10 +82,9 @@ export function holds(folders: Folder[], place: Reach): (folderId: string | null
 
 const LAST_KEY = "intuitread.workspace";
 /** The workspace that was open last in this browser. */
-export function lastWorkspace(): Workspace {
+export function lastWorkspace(): string | undefined {
   try {
-    const kept = window.localStorage.getItem(LAST_KEY);
-    return kept === null ? undefined : kept || null;
+    return window.localStorage.getItem(LAST_KEY) || undefined;
   } catch {
     return undefined; // storage is blocked, or there is no browser yet
   }
@@ -95,11 +92,10 @@ export function lastWorkspace(): Workspace {
 
 /**
  * What the library opens with: the workspace that was open last, or else the one with the paper that was
- * read last. With no workspaces at all it is what is in none.
+ * read last. Everyone has one (app/services/folders.py), so there is none only when they couldn't be read.
  */
-export function homeOf(folders: Folder[], papers: Array<Pick<PaperSummary, "folder_id" | "last_opened_at">>, last: Workspace): { kind: "folder"; id: string } | { kind: "unfiled" } {
+export function homeOf(folders: Folder[], papers: Array<Pick<PaperSummary, "folder_id" | "last_opened_at">>, last: string | undefined): { kind: "folder"; id: string } | { kind: "unfiled" } {
   const workspaces = folders.filter((folder) => !folder.parent_id);
-  if (last === null) return { kind: "unfiled" };
   const read = papers.filter((paper) => paper.last_opened_at && paper.folder_id).sort((a, b) => b.last_opened_at!.localeCompare(a.last_opened_at!));
   const ids = [last, ...read.map((paper) => researchOf(folders, paper.folder_id)), [...workspaces].sort((a, b) => a.name.localeCompare(b.name))[0]?.id];
   const id = ids.find((each) => workspaces.some((folder) => folder.id === each));
@@ -110,10 +106,10 @@ let left: { address: string; workspace: Workspace } | null = null;
 /** Remembers what the library showed, for the Library tab over papers and notebooks. */
 export function leftLibraryAt(query: string, workspace: Workspace): void {
   left = { address: query ? `/?${query}` : "/", workspace };
-  if (workspace !== undefined) remember(LAST_KEY, workspace ?? "");
+  if (workspace) remember(LAST_KEY, workspace);
 }
 /** Where the Library tab leads from something in this workspace: to what was shown there last, or else to what is recent in it. */
 export function libraryAddress(workspace: string | null): string {
   if (left && (left.workspace === undefined || left.workspace === workspace)) return left.address;
-  return `/?${viewToQuery(workspace ? { kind: "folder", id: workspace, tab: "recent" } : { kind: "unfiled" })}`;
+  return workspace ? `/?${viewToQuery({ kind: "folder", id: workspace, tab: "recent" })}` : "/";
 }

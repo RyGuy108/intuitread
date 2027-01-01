@@ -1411,7 +1411,6 @@ export interface LibrarySearch {
 
 export interface SearchScope {
   folder_id?: string;
-  unfiled?: boolean;
   status?: ReadingStatus;
   /** Every passage of this one paper. */
   paper_id?: string;
@@ -1616,7 +1615,8 @@ export const client = {
   /** Null goes back to the folder's name; "" is no topic. */
   setFolderTopic: (id: string, topic: string | null) => request<Folder>(`/folders/${id}`, json("PATCH", { topic })),
   paperTopic: (paperId: string) => request<{ topic: ResearchTopic | null }>(`/papers/${paperId}/topic`),
-  deleteFolder: (id: string) => request<void>(`/folders/${id}`, { method: "DELETE" }),
+  /** What is in it goes to the folder around it, or for a workspace to the one named. */
+  deleteFolder: (id: string, moveTo?: string) => request<void>(`/folders/${id}${moveTo ? `?move_to=${moveTo}` : ""}`, { method: "DELETE" }),
 
   /** The code and data that go with a paper: links in its PDF and those the reader added. */
   resources: (paperId: string) => request<PaperResource[]>(`/papers/${paperId}/resources`),

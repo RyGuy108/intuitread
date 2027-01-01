@@ -11,7 +11,6 @@ export function NewFolderDialog({
   options,
   initialParent,
   workspace = false,
-  loose = false,
   onCreate,
   onClose,
 }: {
@@ -21,8 +20,6 @@ export function NewFolderDialog({
   initialParent: string | null;
   /** A workspace is asked for: it is in no other folder. */
   workspace?: boolean;
-  /** Everything that is in no workspace goes into it. */
-  loose?: boolean;
   onCreate: (name: string, parentId: string | null) => Promise<void>;
   onClose: () => void;
 }) {
@@ -47,11 +44,9 @@ export function NewFolderDialog({
   return (
     <Dialog title={workspace ? "New workspace" : "New folder"} className="folderDialog" onClose={onClose}>
       <p className="folderAbout">
-        {loose
-          ? "Everything in Unfiled moves into it: papers, notebooks, websites and literature reviews."
-          : workspace
-            ? "A workspace is for one project. Its folders, papers, notebooks, literature reviews and open tabs stay together, apart from those of the others."
-            : "Folders sort what is in a workspace. To file a paper, select it and choose Move, or drag its title onto a folder. Papers you add while a folder is open go into it."}
+        {workspace
+          ? "A workspace is for one project. Its folders, papers, notebooks, literature reviews and open tabs stay together, apart from those of the others."
+          : "Folders sort what is in a workspace. To file a paper, select it and choose Move, or drag its title onto a folder. Papers you add while a folder is open go into it."}
       </p>
       <form
         className="detailsForm"
@@ -86,7 +81,7 @@ export function NewFolderDialog({
             Cancel
           </button>
           <button type="submit" className="button primary" disabled={saving || !name.trim()}>
-            {loose ? "Create and move" : workspace ? "Create workspace" : "Create folder"}
+            {workspace ? "Create workspace" : "Create folder"}
           </button>
         </div>
       </form>

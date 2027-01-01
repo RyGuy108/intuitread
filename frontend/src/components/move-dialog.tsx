@@ -8,7 +8,7 @@ import { moveChoices, type Spot } from "@/lib/move-choices";
 import { folders as folderStore } from "@/lib/notebook-store";
 
 import { Dialog } from "./dialog";
-import { ChevronDown, ChevronRight, FolderIcon, PeopleIcon, Plus, Search, Stack, Tray } from "./icons";
+import { ChevronDown, ChevronRight, FolderIcon, PeopleIcon, Plus, Search, Stack } from "./icons";
 
 /** A workspace of one's own, one for a team, or a folder in either. */
 export const PlaceIcon = ({ folder }: { folder: Folder }) => (folder.parent_id ? <FolderIcon /> : folder.team_id ? <PeopleIcon /> : <Stack />);
@@ -33,7 +33,7 @@ export function MoveDialog({
   /** Not all of it is right there, but in folders of that workspace. */
   mixed?: boolean;
   folders: Folder[];
-  /** A folder can't go in itself, and in no workspace it is one. A copy goes only to other workspaces. */
+  /** A folder can't go in itself, and can become a workspace. A copy goes only to other workspaces. */
   kind?: "item" | "copy" | { folder: string };
   onMove: (folderId: string | null) => void;
   onClose: () => void;
@@ -143,9 +143,7 @@ export function MoveDialog({
             <p>
               {copying
                 ? "A copy with notes of its own. This one stays as it is."
-                : workspace
-                  ? `It leaves ${workspace.name}, and takes its notes along.`
-                  : "It is in no workspace now."}
+                : workspace && `It leaves ${workspace.name}, and takes its notes along.`}
             </p>
             {elsewhere.map((spots) => {
               const [first, ...inner] = spots;
@@ -173,13 +171,10 @@ export function MoveDialog({
               );
             })}
             {!searching && !moved && maker("workspace")}
-            {!searching && !copying && from && (
+            {!searching && moved && (
               <button type="button" className="moveTo" onClick={() => go(null)}>
-                {moved ? <Stack /> : <Tray />}
-                <span>
-                  <span>{moved ? "Make it a workspace of its own" : "Unfiled"}</span>
-                  {!moved && <small>In no workspace</small>}
-                </span>
+                <Stack />
+                <span>Make it a workspace of its own</span>
               </button>
             )}
           </section>

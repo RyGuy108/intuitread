@@ -68,7 +68,7 @@ export const libraryTour = (teams: boolean): TourStep[] => [
   {
     target: "settings",
     title: "Set up your note tags",
-    body: "In Settings, name the tags you want for your notes, such as critiques or observations. They are then one click away on every highlight and margin note.",
+    body: "In Settings, under Note tags, name the tags you want for your notes, such as critiques or observations. They are then one click away on every highlight and margin note.",
   },
 ];
 

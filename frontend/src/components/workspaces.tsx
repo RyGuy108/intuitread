@@ -7,8 +7,8 @@ import { LIBRARY_TABS, type LibraryTab } from "@/lib/library-view";
 import { folderQuestion } from "@/lib/research-topic";
 
 import { Dialog } from "./dialog";
-import { ChevronUp, Pencil, PeoplePlus, Plus, Search, Trash, Tray } from "./icons";
-import { Menu } from "./menu";
+import { ChevronUp, Pencil, PeoplePlus, Plus, Search, Trash } from "./icons";
+import { Menu, type MenuItem } from "./menu";
 import { PlaceIcon } from "./move-dialog";
 import { useDrop, type Drops } from "./paper-list";
 import { commandKey } from "./tab-switcher";
@@ -18,7 +18,6 @@ export function WorkspaceSwitcher({
   workspaces,
   current,
   name,
-  hasUnfiled,
   canTeam,
   takesIn,
   onOpen,
@@ -29,36 +28,47 @@ export function WorkspaceSwitcher({
   onDelete,
 }: {
   workspaces: Folder[];
-  /** Null for what is in none. */
+  /** Null before one is known. */
   current: string | null;
   name: string;
-  /** Something is in no workspace. */
-  hasUnfiled: boolean;
   /** False where there can be no teams. */
   canTeam: boolean;
   /** What can be dropped on a workspace, to move it there. */
-  takesIn: (id: string | null) => Drops;
-  onOpen: (id: string | null) => void;
+  takesIn: (id: string) => Drops;
+  onOpen: (id: string) => void;
   onNew: () => void;
   onNewTeam: () => void;
-  /** Who is in the team of the open one. */
+  /** Who is in the team of one. */
   onPeople: (teamId: string) => void;
-  onEdit: () => void;
-  onDelete: () => void;
+  onEdit: (workspace: Folder) => void;
+  onDelete: (workspace: Folder) => void;
 }) {
   const [carrying, setCarrying] = useState(false);
   const sorted = [...workspaces].sort((a, b) => a.name.localeCompare(b.name));
   const own = sorted.filter((folder) => !folder.team_id);
   const teams = sorted.filter((folder) => folder.team_id);
   const open = workspaces.find(({ id }) => id === current);
-  const item = (folder: Folder) => ({ key: folder.id, label: folder.name, icon: <PlaceIcon folder={folder} />, checked: folder.id === current, onSelect: () => onOpen(folder.id) });
-  const loose = hasUnfiled || !current;
+  const actions = (folder: Folder): MenuItem[] =>
+    folder.team_id
+      ? [{ label: "People and settings", icon: <Pencil />, onSelect: () => onPeople(folder.team_id!) }]
+      : [
+          { label: "Edit", icon: <Pencil />, onSelect: () => onEdit(folder) },
+          { label: "Delete", hint: own.length > 1 ? undefined : "Make another workspace first", icon: <Trash />, danger: true, disabled: own.length < 2, onSelect: () => onDelete(folder) },
+        ];
+  const item = (folder: Folder) => ({
+    key: folder.id,
+    label: folder.name,
+    icon: <PlaceIcon folder={folder} />,
+    checked: folder.id === current,
+    onSelect: () => onOpen(folder.id),
+    actions: actions(folder),
+  });
   const others = [...own, ...teams].filter(({ id }) => id !== current);
   return (
     <div
       className="workspaceSwitcher"
       data-tour="workspaces"
-      onDragEnter={(event) => Object.keys(takesIn(null)).some((kind) => event.dataTransfer.types.includes(kind)) && setCarrying(true)}
+      onDragEnter={(event) => Object.keys(takesIn(current ?? "")).some((kind) => event.dataTransfer.types.includes(kind)) && setCarrying(true)}
       onDragLeave={(event) => !event.currentTarget.contains(event.relatedTarget as Node | null) && setCarrying(false)}
       onDrop={() => setCarrying(false)}
     >
@@ -79,19 +89,10 @@ export function WorkspaceSwitcher({
           // With only workspaces of one's own there is nothing to tell apart.
           ...(teams.length ? [{ heading: "Personal" }] : []),
           ...own.map(item),
-          ...(loose ? [{ key: "unfiled", label: current ? "Unfiled" : name, hint: "What is in no workspace", icon: <Tray />, checked: !current, onSelect: () => onOpen(null) }] : []),
           ...(teams.length ? ["divider" as const, { heading: "Team" }, ...teams.map(item)] : []),
           "divider",
           { key: "new", label: "New workspace", icon: <Plus />, onSelect: onNew },
           ...(canTeam ? [{ key: "newTeam", label: "New team workspace", icon: <PeoplePlus />, onSelect: onNewTeam }] : []),
-          ...(open?.team_id
-            ? [{ key: "people", label: "People and settings", icon: <Pencil />, onSelect: () => onPeople(open.team_id!) }]
-            : open
-              ? [
-                  { key: "edit", label: "Edit workspace", icon: <Pencil />, onSelect: onEdit },
-                  { key: "delete", label: "Delete workspace", icon: <Trash />, danger: true, onSelect: onDelete },
-                ]
-              : []),
         ]}
       />
       {carrying && (
@@ -100,7 +101,6 @@ export function WorkspaceSwitcher({
           {others.map((folder) => (
             <WorkspaceDrop key={folder.id} icon={<PlaceIcon folder={folder} />} name={folder.name} takes={takesIn(folder.id)} />
           ))}
-          {current && <WorkspaceDrop icon={<Tray />} name="Unfiled" takes={takesIn(null)} />}
         </ul>
       )}
     </div>
@@ -125,16 +125,14 @@ export function QuestionBar({ folder, folders, onEdit }: { folder: Folder; folde
   const own = question?.folder ?? folder;
   if (!question)
     return (
-      <button type="button" className="questionCard empty" onClick={onEdit}>
+      <button type="button" className="questionLine empty" onClick={onEdit}>
         <Plus /> Add a research question
       </button>
     );
   return (
-    <div className="questionCard" role="note" aria-label="Research question">
-      <div>
-        <span>{own.parent_id || own.id === folder.id ? "Research question" : "Workspace research question"}</span>
-        <p>{question.text}</p>
-      </div>
+    <div className="questionLine" role="note" aria-label="Research question">
+      <span>{own.parent_id || own.id === folder.id ? "Research question" : "Workspace research question"}</span>
+      <p>{question.text}</p>
       <button type="button" className="iconButton" aria-label="Change the research question" title="Change" onClick={onEdit}>
         <Pencil />
       </button>
@@ -214,7 +212,7 @@ export function EditWorkspaceDialog({ folder, onSave, onClose }: { folder: Folde
       >
         <label className="wide">
           Name
-          <input autoFocus value={name} maxLength={120} onChange={(event) => setName(event.target.value)} />
+          <input autoFocus value={name} maxLength={120} onFocus={(event) => event.target.select()} onChange={(event) => setName(event.target.value)} />
         </label>
         <label className="wide">
           Research question
@@ -239,22 +237,57 @@ export function EditWorkspaceDialog({ folder, onSave, onClose }: { folder: Folde
 }
 
 /** Asked before a workspace goes, or a folder with others in it: they can't be put back. */
-export function DeleteFolderDialog({ folder, inner, onDelete, onClose }: { folder: Folder; inner: number; onDelete: () => void; onClose: () => void }) {
+export function DeleteFolderDialog({
+  folder,
+  inner,
+  others,
+  onDelete,
+  onClose,
+}: {
+  folder: Folder;
+  /** How many folders are in it. */
+  inner: number;
+  /** The workspaces that what is in a workspace can go to. */
+  others: Folder[];
+  onDelete: (moveTo?: string) => void;
+  onClose: () => void;
+}) {
   const kind = folder.parent_id ? "folder" : "workspace";
+  const [to, setTo] = useState(others[0]?.id);
   return (
     <Dialog title={`Delete this ${kind}?`} className="folderDialog" onClose={onClose}>
       <p className="folderAbout">
-        “{folder.name}”{inner > 0 && ` and the ${inner === 1 ? "folder" : `${inner} folders`} in it`} will be gone. Nothing in {inner > 0 ? "them" : "it"} is deleted: papers, notebooks, websites and
-        reviews move {folder.parent_id ? "up a level" : "to Unfiled"}.
+        “{folder.name}”{inner > 0 && ` and the ${inner === 1 ? "folder" : `${inner} folders`} in it`} will be gone. Your papers, notebooks, websites and reviews are kept
+        {folder.parent_id ? ", and move up a level" : ""}.
       </p>
-      <div className="detailsActions wide">
-        <button type="button" className="button" onClick={onClose}>
-          Cancel
-        </button>
-        <button type="button" className="button danger" autoFocus onClick={onDelete}>
-          Delete {kind}
-        </button>
-      </div>
+      <form
+        className="detailsForm"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onDelete(folder.parent_id ? undefined : to);
+        }}
+      >
+        {!folder.parent_id && (
+          <label className="wide">
+            Move them to
+            <select value={to} onChange={(event) => setTo(event.target.value)}>
+              {others.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <div className="detailsActions wide">
+          <button type="button" className="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="button danger" autoFocus>
+            Delete {kind}
+          </button>
+        </div>
+      </form>
     </Dialog>
   );
 }

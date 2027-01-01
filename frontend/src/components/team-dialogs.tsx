@@ -494,7 +494,7 @@ function PickDialog({ folder, onClose, onPicked }: { folder: TeamFolder; onClose
               />
               <span>
                 <MathText text={paper.title} />
-                <small>{[authorLine(paper.authors, paper.year), folderPath(folders, paper.folder_id)[0]?.name ?? "Unfiled"].filter(Boolean).join(" · ")}</small>
+                <small>{[authorLine(paper.authors, paper.year), folderPath(folders, paper.folder_id)[0]?.name].filter(Boolean).join(" · ")}</small>
               </span>
             </label>
           </li>

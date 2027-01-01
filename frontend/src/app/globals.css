@@ -23,9 +23,6 @@
   --accent: #1f5fd1;
   --accent-hover: #194fae;
   --accent-tint: rgb(31 95 209 / 0.1);
-  /* Behind what the page starts with: the question, and the paper to go on with. */
-  --card: #e4ecfa;
-  --card-soft: #eef3fc;
   /* What a thing is, by its icon: a folder, a notebook. Papers have the accent. */
   --folder: #a8650a;
   --folder-tint: rgb(168 101 10 / 0.1);
@@ -117,8 +114,6 @@
   --accent-hover: #115e59;
   --accent-text: #0b5650;
   --accent-tint: rgb(15 118 110 / 0.14);
-  --card: #e9c489;
-  --card-soft: #fbe8ca;
   --folder: #8a4300;
   --folder-tint: rgb(138 67 0 / 0.13);
   --book: #6a3a78;
@@ -194,8 +189,6 @@
   --accent-hover: #2560c8;
   --accent-text: #79a8ff;
   --accent-tint: rgb(121 168 255 / 0.14);
-  --card: #1d2a42;
-  --card-soft: #1b2231;
   --folder: #e0a458;
   --folder-tint: rgb(224 164 88 / 0.14);
   --book: #b39df0;
@@ -661,7 +654,7 @@ textarea {
   line-height: 19px;
 }
 /* It opens over the folders, with its point at the name. */
-.workspaceSwitcher .menuRoot > .menuList {
+.workspaceSwitcher .menuRoot > .menuList:not(.atPoint) {
   top: auto;
   right: 0;
   bottom: calc(100% + 10px);
@@ -743,57 +736,47 @@ textarea {
   background: var(--accent-tint);
   outline: 1px solid var(--accent);
 }
-.sidebarHint.unfiledHint {
-  margin-top: 18px;
-}
 
 /* What the open workspace is to answer, over everything in it */
-.questionCard {
+.questionLine {
   display: flex;
-  align-items: center;
-  gap: 16px;
+  align-items: baseline;
+  gap: 4px 16px;
   margin: 0 24px;
-  padding: 12px 14px 13px 20px;
-  border-radius: var(--radius-lg);
-  background: var(--card);
 }
-.questionCard > div {
-  flex: 1;
+.questionLine > span {
+  flex: none;
+  color: var(--fg-muted);
+  font-size: 15px;
+}
+.questionLine p {
   min-width: 0;
-}
-.questionCard span {
-  color: var(--accent-text);
-  font-size: 13.5px;
-  font-weight: 550;
-}
-.questionCard p {
-  margin: 2px 0 0;
+  margin: 0;
   overflow-wrap: anywhere;
-  color: var(--heading);
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 620;
-  letter-spacing: -0.012em;
-  line-height: 25px;
+  letter-spacing: -0.01em;
+  line-height: 24px;
   text-wrap: pretty;
 }
-.questionCard .iconButton {
+.questionLine .iconButton {
   flex: none;
+  align-self: flex-start;
+  margin: -2px 0 -2px -8px;
   color: var(--accent-text);
 }
-.questionCard .iconButton:hover {
-  background: var(--accent-tint);
-}
-.questionCard.empty {
+.questionLine.empty {
+  align-items: center;
   gap: 8px;
-  padding: 10px 14px;
-  border: 1px dashed var(--line-strong);
+  padding: 0;
+  border: 0;
   background: none;
   color: var(--fg-muted);
-  font-size: 13.5px;
+  font-size: 15px;
+  line-height: 24px;
   cursor: pointer;
 }
-.questionCard.empty:hover {
-  border-color: var(--accent);
+.questionLine.empty:hover {
   color: var(--accent-text);
 }
 
@@ -3079,17 +3062,20 @@ body.resizing {
   }
   .placeStatus,
   .recentItems > h2,
-  .questionCard,
-  .resumeCard,
+  .questionLine,
+  .resumeLine,
   .placeBar {
     margin-inline: 16px;
   }
-  .questionCard {
-    padding-left: 16px;
+  .questionLine:not(.empty) {
+    flex-wrap: wrap;
   }
-  .questionCard p {
-    font-size: 16px;
-    line-height: 22px;
+  .questionLine > span {
+    flex-basis: 100%;
+    font-size: 13px;
+  }
+  .questionLine p {
+    flex: 1;
   }
   .placeTabs {
     gap: 0;
@@ -3523,6 +3509,8 @@ a.button {
   position: fixed;
   top: 0;
   left: 0;
+  /* Over the menu that it was opened from */
+  z-index: 42;
 }
 .menuList.opensUp {
   top: auto;
@@ -3592,6 +3580,15 @@ a.button {
 .menuHint {
   color: var(--fg-muted);
   font-size: 12px;
+}
+.menuRow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.menuRow > .menuItem {
+  flex: 1;
+  min-width: 0;
 }
 .menuCheck {
   flex: none;
@@ -3740,99 +3737,73 @@ a.button {
   font-size: 12px;
 }
 
-.resumeCard {
+/* The paper or notebook to go on with: a line of its own, between two rules */
+.resumeLine {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 16px;
+  min-height: 52px;
   margin: 24px 24px 0;
-  padding: 15px 20px 15px 24px;
-  border-radius: var(--radius-lg);
-  background: var(--card-soft);
+  padding: 0 20px;
+  border: solid var(--line);
+  border-width: 1px 0;
   color: var(--fg);
+  font-size: 15px;
 }
-.resumeCard:hover {
-  background: var(--card);
+.resumeLine:hover {
   text-decoration: none;
 }
-.resumeIcon {
-  display: grid;
-  place-items: center;
-  align-self: stretch;
-  padding-right: 22px;
-  border-right: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+.resumeLine:hover .resumeTitle {
   color: var(--accent-text);
 }
-.resumeIcon svg {
-  width: 38px;
-  height: 38px;
+.resumeLine > svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: var(--accent-text);
 }
-.resumeIcon svg path {
-  stroke-width: 1.15;
-}
-.resumeText {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  gap: 2px;
-  min-width: 0;
+.resumeLine > svg path {
+  stroke-width: 1.1;
 }
 .resumeLabel {
-  font-size: 12px;
-  font-weight: 650;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  line-height: 18px;
+  flex: none;
+  padding-left: 16px;
+  border-left: 1px solid var(--line-strong);
+  color: var(--fg-muted);
+  line-height: 24px;
 }
 .resumeTitle {
   overflow: hidden;
-  color: var(--heading);
-  font-size: 18px;
-  font-weight: 650;
-  letter-spacing: -0.015em;
-  line-height: 25px;
+  font-weight: 620;
+  letter-spacing: -0.01em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .resumeMeta {
-  font-size: 13.5px;
-  line-height: 19px;
-}
-.resumeAction {
-  display: inline-flex;
   flex: none;
-  align-items: center;
-  gap: 8px;
-  color: var(--accent-text);
-  font-size: 15px;
-  font-weight: 550;
+  color: var(--fg-muted);
 }
-.resumeAction svg {
-  transition: transform 0.15s ease-out;
-}
-.resumeCard:hover .resumeAction svg {
-  transform: translateX(3px);
+.resumeMeta::before {
+  content: "•";
+  margin-right: 16px;
 }
 @media (max-width: 720px) {
   .pageHeader .askWhat {
     display: none;
   }
-  .resumeCard {
-    margin-inline: 16px;
+  .resumeLine {
     flex-wrap: wrap;
-    gap: 10px 16px;
+    gap: 2px 12px;
     margin-top: 16px;
-    padding: 14px 16px;
-  }
-  .resumeIcon {
-    display: none;
-  }
-  .resumeText {
-    flex: 1 0 100%;
+    padding: 10px 0;
   }
   .resumeTitle {
-    font-size: 16px;
-    line-height: 22px;
+    flex: 1 0 100%;
+    order: 1;
     white-space: normal;
+  }
+  .resumeMeta::before {
+    margin-right: 12px;
   }
 }
 
@@ -5502,30 +5473,129 @@ code.citeValue {
   font-size: 12px;
 }
 
-/* Settings */
-.settingsDialog {
-  width: min(520px, calc(100vw - 32px));
+/* Settings: the pages by name, and the open one. The popup keeps its size from page to page. */
+.detailsDialog.settingsDialog {
+  display: flex;
+  flex-direction: column;
+  width: min(880px, 100%);
+  height: min(640px, calc(100vh - 48px));
+  padding: 0;
+  overflow: hidden;
 }
-.settingsDialog > section {
-  padding: 14px 0;
+.settingsDialog > .equationHead {
+  flex: none;
+  margin: 0;
+  padding: 14px 16px 14px 24px;
+  border-bottom: 1px solid var(--line);
+}
+.settingsDialog > .equationHead h2 {
+  font-size: 15px;
+}
+.settingsBody {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.settingsNav {
+  flex: none;
+  width: 220px;
+  padding: 12px;
+  overflow: auto;
+  border-right: 1px solid var(--line);
+  background: var(--bg-sidebar);
+}
+.settingsNav ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.settingsNav ul + ul {
+  margin-top: 10px;
+  padding-top: 10px;
   border-top: 1px solid var(--line);
 }
-.settingsDialog > section:first-of-type {
-  padding-top: 4px;
-  border-top: 0;
+.settingsNav button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg);
+  font-size: 14px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
 }
-.settingsDialog h3 {
-  margin: 0;
+.settingsNav button:hover {
+  background: var(--bg-hover);
+}
+.settingsNav button[aria-current] {
+  background: var(--bg-active);
+  font-weight: 550;
+}
+.settingsNav svg {
+  flex: none;
+  color: var(--fg-muted);
+}
+.settingsNav button[aria-current] svg {
+  color: inherit;
+}
+.settingsPage {
+  flex: 1;
+  min-width: 0;
+  padding: 20px 24px 24px;
+  overflow: auto;
+}
+.settingsPage > h3 {
+  margin: 0 0 14px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.settingsPage > .connectDialog {
+  width: auto;
+}
+.settingsPage .themePicker {
+  justify-content: space-between;
+  width: 100%;
+  padding: 0;
   font-size: 14px;
 }
-.settingsDialog .hint {
-  margin: 4px 0 10px;
-}
-.settingsDialog .themePicker {
-  padding: 0;
-}
-.settingsDialog .themePicker .toolbarLabel {
+.settingsPage .themePicker .toolbarLabel {
   display: inline;
+  color: var(--fg);
+}
+@media (max-width: 720px) {
+  .settingsBody {
+    flex-direction: column;
+  }
+  .settingsNav {
+    display: flex;
+    width: auto;
+    padding: 8px 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .settingsNav ul {
+    display: flex;
+  }
+  .settingsNav ul + ul {
+    margin: 0 0 0 6px;
+    padding: 0 0 0 6px;
+    border-top: 0;
+    border-left: 1px solid var(--line);
+  }
+  .settingsPage {
+    padding: 16px;
+  }
+}
+.settingsTags > .hint {
+  margin: 0 0 12px;
 }
 .settingsTags form {
   display: flex;
@@ -5569,33 +5639,6 @@ code.citeValue {
   width: 11px;
   height: 11px;
 }
-.settingsRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: calc(100% + 16px);
-  margin: 0 -8px;
-  padding: 8px;
-  border: 0;
-  border-radius: var(--radius);
-  background: none;
-  color: var(--fg);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.settingsRow:hover {
-  background: var(--bg-hover);
-}
-.settingsRow > span:first-child {
-  flex: 1;
-}
-.settingsRow small {
-  display: block;
-  color: var(--fg-muted);
-  font-size: 12px;
-}
-
 /* AI model settings */
 .modelDialog:focus {
   outline: none;
@@ -6943,8 +6986,7 @@ kbd {
   }
   .duplicateNote,
   .duplicatesPanel,
-  .addPanel,
-  .resumeCard {
+  .addPanel {
     margin-inline: 16px;
   }
   .addPanelRow {
@@ -9749,17 +9791,6 @@ section > .keyList .signInWay:last-child {
 
 /* The page of all notebooks ----------------------------------------------------- */
 
-.resumeCard.ofNotebook {
-  border-color: color-mix(in srgb, var(--book) 28%, transparent);
-  background: var(--book-tint);
-}
-.resumeCard.ofNotebook:hover {
-  border-color: var(--book);
-}
-.ofNotebook .resumeIcon {
-  border-color: color-mix(in srgb, var(--book) 28%, transparent);
-  color: var(--book);
-}
 .layoutSwitch.worded button {
   width: auto;
   padding: 0 12px;

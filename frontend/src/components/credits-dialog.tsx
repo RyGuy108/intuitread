@@ -17,8 +17,16 @@ const DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", t
 const RENEWS = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
 const PAPERS_FIRST = 5;
 
-/** The credits of this month: what is left, where they went, and what things use. */
 export function CreditsDialog({ onClose }: { onClose: () => void }) {
+  return (
+    <Dialog title="Credits" className="creditsDialog" onClose={onClose}>
+      <CreditDetails onLeave={onClose} />
+    </Dialog>
+  );
+}
+
+/** The credits of this month: what is left, where they went, and what things use. */
+export function CreditDetails({ onLeave }: { onLeave: () => void }) {
   const usage = useCredits();
   const used = usage?.used;
   const [history, setHistory] = useState<UsageHistory | null>(null);
@@ -41,7 +49,7 @@ export function CreditsDialog({ onClose }: { onClose: () => void }) {
   }, [used]);
 
   return (
-    <Dialog title="Credits" className="creditsDialog" onClose={onClose}>
+    <>
       {usage && <Balance usage={usage} />}
       {error && (
         <p className="error" role="alert">
@@ -52,7 +60,7 @@ export function CreditsDialog({ onClose }: { onClose: () => void }) {
       {history && usage && (
         <>
           {history.tasks.length > 0 && <Days history={history} />}
-          <WhereTheyWent history={history} team={usage.people > 1} onClose={onClose} />
+          <WhereTheyWent history={history} team={usage.people > 1} onClose={onLeave} />
           {usage.plan && <Plans history={history} current={usage.plan} />}
           <Months history={history} />
           <p className="hint">
@@ -64,7 +72,7 @@ export function CreditsDialog({ onClose }: { onClose: () => void }) {
           </p>
         </>
       )}
-    </Dialog>
+    </>
   );
 }
 

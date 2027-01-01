@@ -2,6 +2,8 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
+import { More } from "./icons";
+
 export interface MenuItem {
   /** Tells items with the same label apart; defaults to the label. */
   key?: string;
@@ -14,6 +16,8 @@ export interface MenuItem {
   disabled?: boolean;
   /** Shows a check at the end of the row (for pick-one menus). */
   checked?: boolean;
+  /** What can be done with the thing itself, behind three dots at the end of its row. */
+  actions?: MenuItem[];
 }
 
 /** What a menu lists. A heading names the items after it. */
@@ -43,6 +47,7 @@ export function Menu({
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [more, setMore] = useState<RowMenu | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -50,7 +55,9 @@ export function Menu({
   useEffect(() => {
     if (!open) return;
     const onDown = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
+      if (root.current?.contains(event.target as Node)) return;
+      setOpen(false);
+      setMore(null);
     };
     window.addEventListener("pointerdown", onDown);
     list.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
@@ -81,10 +88,16 @@ export function Menu({
     if (shift) element.style.transform = `translateX(${shift}px)`;
   }, [open]);
 
+  function close() {
+    setOpen(false);
+    setMore(null);
+  }
+
   function onKeyDown(event: React.KeyboardEvent) {
+    if (event.defaultPrevented) return; // the menu of one row has used it
     if (event.key === "Escape") {
       event.stopPropagation();
-      setOpen(false);
+      close();
       root.current?.querySelector<HTMLButtonElement>(":scope > button")?.focus();
       return;
     }
@@ -102,42 +115,51 @@ export function Menu({
         aria-label={button ? label : undefined}
         title={title}
         disabled={disabled}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => (open ? close() : setOpen(true))}
       >
         {button ?? label}
       </button>
       {open && (
         <div className={`menuList align-${align}`} role="menu" id={id} ref={list}>
-          <Items items={items} onChosen={() => setOpen(false)} />
+          <Items items={items} onChosen={close} onMore={setMore} />
         </div>
       )}
+      {more && <MenuAt at={more.at} label={more.label} items={more.items} onChosen={close} onClose={() => setMore(null)} />}
     </div>
   );
+}
+
+/** The menu of one row, and where it opens. */
+interface RowMenu {
+  at: { x: number; y: number };
+  label: string;
+  items: MenuItem[];
 }
 
 /** The arrow keys go from item to item, and around at the ends. */
 function moveFocus(event: React.KeyboardEvent, list: HTMLElement | null) {
   if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
   event.preventDefault();
-  const buttons = [...(list?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
+  const buttons = [...(list?.querySelectorAll<HTMLButtonElement>(".menuItem:not(:disabled)") ?? [])];
   const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
   const next = event.key === "ArrowDown" ? index + 1 : index - 1;
   buttons[(next + buttons.length) % buttons.length]?.focus();
 }
 
-function Items({ items, onChosen }: { items: MenuEntry[]; onChosen: () => void }) {
+function Items({ items, onChosen, onMore }: { items: MenuEntry[]; onChosen: () => void; onMore?: (more: RowMenu) => void }) {
   // Where some have an icon, the others leave room for one, so that all labels start at the same place.
   const icons = items.some((item) => item !== "divider" && "icon" in item && item.icon);
   return (
     <>
-      {items.map((item, index) =>
-        item === "divider" ? (
-          <div key={`d${index}`} className="menuSeparator" role="separator" />
-        ) : "heading" in item ? (
-          <div key={`h${index}`} className="menuHeading" role="presentation">
-            {item.heading}
-          </div>
-        ) : (
+      {items.map((item, index) => {
+        if (item === "divider") return <div key={`d${index}`} className="menuSeparator" role="separator" />;
+        if ("heading" in item)
+          return (
+            <div key={`h${index}`} className="menuHeading" role="presentation">
+              {item.heading}
+            </div>
+          );
+        const row = (
           <button
             key={item.key ?? item.label}
             type="button"
@@ -161,14 +183,47 @@ function Items({ items, onChosen }: { items: MenuEntry[]; onChosen: () => void }
               </span>
             )}
           </button>
-        ),
-      )}
+        );
+        if (!item.actions) return row;
+        const { actions, label } = item;
+        return (
+          <div key={item.key ?? label} className="menuRow" role="presentation">
+            {row}
+            <button
+              type="button"
+              className="iconButton small"
+              aria-haspopup="menu"
+              aria-label={`Edit or delete ${label}`}
+              title="More"
+              onClick={({ currentTarget }) => {
+                const { right, bottom } = currentTarget.getBoundingClientRect();
+                onMore?.({ at: { x: right - 24, y: bottom + 2 }, label, items: actions });
+              }}
+            >
+              <More />
+            </button>
+          </div>
+        );
+      })}
     </>
   );
 }
 
 /** The same list for a right click: where the pointer is, or as near as the window lets it. */
-export function MenuAt({ at, label, items, onClose }: { at: { x: number; y: number }; label: string; items: MenuEntry[]; onClose: () => void }) {
+export function MenuAt({
+  at,
+  label,
+  items,
+  onChosen,
+  onClose,
+}: {
+  at: { x: number; y: number };
+  label: string;
+  items: MenuEntry[];
+  /** Instead of only closing this one. */
+  onChosen?: () => void;
+  onClose: () => void;
+}) {
   const list = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   useEffect(() => {
@@ -207,7 +262,7 @@ export function MenuAt({ at, label, items, onClose }: { at: { x: number; y: numb
         onClose();
       }}
     >
-      <Items items={items} onChosen={onClose} />
+      <Items items={items} onChosen={onChosen ?? onClose} />
     </div>
   );
 }
