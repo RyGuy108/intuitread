@@ -31,14 +31,20 @@ from app.services.pdf_text import clean_pages
 
 # Words looked for: a long passage is searched by its rarest ones.
 MAX_WORDS = 24
-# Pages whose sentences are looked at, and how many of them may be of one paper.
+# The best pages say which papers to look in: this many, and no more than so many of one paper.
 MAX_PAGES = 60
 PAGES_PER_PAPER = 5
+# Pages of each such paper whose sentences are looked at. Its text is read whole in any case, and a
+# page's place says little of its best sentence: a list of references has many of the words too.
+PAGES_READ = 25
 # Pages whose words are counted exactly, after a rough count of them all.
 RECOUNTED = 400
 PASSAGES_PER_PAGE = 2
 # A passage is a matching sentence with its neighbours, up to this long.
 PASSAGE_CHARS = 700
+# How much of a sentence must be letters, or letters of whole words if it gives many numbers.
+MIN_LETTERS = 0.65
+MIN_WORD_LETTERS = 0.4
 # A longer "sentence" is a table or an equation that the page's text runs together.
 SENTENCE_CHARS = 500
 OPENING_CHARS = 900
@@ -76,6 +82,7 @@ _SUFFIXES = (
 )  # fmt: skip
 # A footnote's number may follow the full stop, but "0.96" ends a table's row.
 _ENDS = re.compile(r"[.!?:;][\"\u201d\u2019)\],\s]*$|[^\d\s][.!?]\d{1,3}$")
+_WORD = re.compile(r"[^\W\d_]{3,}")
 _ABSTRACT = re.compile(r"(?im)^[ \t]*abstract\b[\s.:\u2014-]*")
 _INTRODUCTION = re.compile(r"(?im)^[ \t]*(?:1|I)?\.?\s*introduction[^\S\n]*$")
 
@@ -185,15 +192,23 @@ class _Ranker:
             for paper_id, number, counts, length in self.pages
         ]
         scored.sort(key=lambda item: (-item[0], item[1], item[2]))
-        taken: Counter[str] = Counter()
-        best: list[tuple[str, int]] = []
+        by_paper: dict[str, list[int]] = defaultdict(list)
         for score, paper_id, number in scored:
-            if score <= 0 or len(best) == MAX_PAGES:
+            if score > 0:
+                by_paper[paper_id].append(number)
+        # Papers come in the order of their best page.
+        chosen: list[str] = []
+        left = MAX_PAGES
+        taken: Counter[str] = Counter()
+        for score, paper_id, _ in scored:
+            if score <= 0 or left == 0:
                 break
             if taken[paper_id] < PAGES_PER_PAPER:
+                if not taken[paper_id]:
+                    chosen.append(paper_id)
                 taken[paper_id] += 1
-                best.append((paper_id, number))
-        return best
+                left -= 1
+        return [(p, number) for p in chosen for number in by_paper[p][:PAGES_READ]]
 
     def sentence(self, text: str) -> float:
         words = [stem(w) for w in search_text(text).split()]
@@ -407,13 +422,20 @@ def readable_sentences(
         # Only the page's last sentence may stop halfway: it goes on over the page.
         if not _ENDS.search(text) and (start, end) != spans[-1]:
             continue
-        letters = sum(char.isalpha() for char in text)
-        if len(text.split()) < 5 or letters < 0.65 * len(text):
+        if len(text.split()) < 5 or not _is_prose(text):
             continue
         if len(text) > SENTENCE_CHARS:
             text = text[:SENTENCE_CHARS].rsplit(" ", 1)[0]
         found.append(text)
     return found
+
+
+def _is_prose(text: str) -> bool:
+    """Not a table's row or an equation. A sentence that reports results, "(F(1, 32) = 5.89,
+    p = 0.021)", has few letters but still says it in words."""
+    if sum(char.isalpha() for char in text) >= MIN_LETTERS * len(text):
+        return True
+    return sum(map(len, _WORD.findall(text))) >= MIN_WORD_LETTERS * len(text)
 
 
 def _page_passages(
