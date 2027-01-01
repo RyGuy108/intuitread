@@ -8,11 +8,23 @@ import { makePdf } from "./pdf";
 export const TITLE = "Sparse Attention for Long Documents";
 export const PAPER = makePdf([TITLE, "Transformers struggle with long inputs because attention cost grows.", "Our method reduces memory use by a factor of eight."]);
 
-/** "My summary" on a paper's page, unfolded. It is already where the paper was left like that. */
-export async function mySummary(page: Page): Promise<Locator> {
-  const fold = page.locator("summary", { hasText: "My summary" });
-  if (!(await fold.evaluate((summary) => (summary.parentElement as HTMLDetailsElement).open))) await fold.click();
-  return page.getByRole("textbox", { name: "My summary" });
+/** Where a question is typed in the reader. What was not sent is still there the next time. */
+export async function question(page: Page): Promise<Locator> {
+  const box = page.getByRole("textbox", { name: "Ask about this paper" });
+  // A narrow window has the side panel folded to a strip.
+  const way = page.getByRole("tab", { name: "Ask", exact: true }).or(page.getByRole("button", { name: "Open Ask" }));
+  await box.or(way).first().waitFor();
+  if (!(await box.isVisible())) await way.first().click();
+  return box;
+}
+
+/** From the list of notebooks, which may show its tour first. */
+export async function newNotebook(page: Page): Promise<void> {
+  const start = page.getByRole("button", { name: /^(New|Start a) notebook$/ });
+  const skip = page.getByRole("button", { name: "Skip" });
+  await start.or(skip).first().waitFor();
+  if (await skip.isVisible()) await skip.click();
+  await start.click();
 }
 
 export class Desk {

@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 
-import { Desk, mySummary, PAPER, TITLE } from "./app";
+import { Desk, PAPER, question, TITLE } from "./app";
 import { extra, open } from "./installed";
 
 const program = process.env.INTUITREAD_APP ?? "";
@@ -23,7 +23,7 @@ test("the installed app reads a PDF, keeps a note and lets Claude in", async () 
     if (process.env.SCREENSHOT) await first.page.screenshot({ path: process.env.SCREENSHOT });
     await claude(desk);
     // Closed at once, before the page saves by itself.
-    await (await mySummary(first.page)).fill("Kept by the installed app.");
+    await (await question(first.page)).fill("Kept by the installed app.");
     await first.quit();
   } finally {
     if (first.app.exitCode === null) first.app.kill("SIGKILL");
@@ -33,7 +33,7 @@ test("the installed app reads a PDF, keeps a note and lets Claude in", async () 
   const second = await open(program, desk);
   try {
     await second.page.waitForURL(/\/papers\/[0-9a-f]{32}$/); // where it was left
-    await expect(await mySummary(second.page)).toHaveValue("Kept by the installed app.");
+    await expect(await question(second.page)).toHaveValue("Kept by the installed app.");
     await second.quit();
   } finally {
     if (second.app.exitCode === null) second.app.kill("SIGKILL");
