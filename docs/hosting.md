@@ -78,6 +78,15 @@ On the other plans, an answer that has begun is finished, so someone can go a li
 for the night is only stopped before it is sent. Set a monthly spending limit with Anthropic or
 OpenAI too, as the last safeguard.
 
+## Shared notebooks
+
+A link from **Share for comments** opens one notebook to anyone who has it, without an account. Only a
+hash of it is kept, and it stands after the `#` of the address, so it is in no log. What a visitor is
+sent is made from a list of what may be seen (`app/services/notebook_sharing.py`): anything new in a
+notebook stays hidden until it is added there. From one network come at most 10 comments in 10 minutes
+and 30 wrong links, and a notebook takes 100 comments an hour from visitors. These limits are kept in
+memory too.
+
 ## Setting it up
 
 1. Make a server with Ubuntu 24.04. At Hetzner: a new project, **Add server**, a location in Germany

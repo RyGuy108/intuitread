@@ -1642,6 +1642,10 @@
   field-sizing: content;
   resize: none;
 }
+.nbCommentBox input {
+  width: 100%;
+  margin-top: 6px;
+}
 .nbCommentBox .error {
   margin: 6px 4px 0;
 }
@@ -1651,6 +1655,9 @@
   justify-content: space-between;
   min-height: 28px;
   padding: 6px 4px 0;
+}
+.nbCommentTools:empty {
+  display: none;
 }
 .nbSaid {
   display: grid;
@@ -1668,6 +1675,15 @@
   gap: 8px;
   color: var(--fg-muted);
   font-size: 12px;
+}
+.nbSaid strong {
+  margin-right: 6px;
+  color: var(--fg);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.nbSaid strong.writer {
+  color: var(--accent-text);
 }
 .nbSaid p {
   margin: 2px 0 0;
@@ -1721,6 +1737,71 @@
   font-size: 13px;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+
+/* A notebook as someone with a link to it sees it */
+.sharedNotebook {
+  min-height: 100dvh;
+  background: var(--bg);
+}
+.sharedBar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 48px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+.sharedBar .brand {
+  flex: none;
+  margin: 0;
+  padding: 0;
+}
+.sharedBar p:last-child {
+  margin: 0;
+  text-align: right;
+}
+.sharedNotebook .nbSheet {
+  min-height: 0;
+}
+.sharedNotebook .nbTitle {
+  overflow-wrap: anywhere;
+}
+.sharedNotebook .nbFigure:not(.nbOwn) {
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+.sharedComment {
+  position: fixed;
+  z-index: 50;
+  box-shadow: var(--shadow-float);
+}
+.shareDialog {
+  width: min(480px, calc(100vw - 32px));
+}
+.shareDialog .shareLink {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0 6px;
+}
+.shareDialog .shareLink input {
+  flex: 1;
+  min-width: 0;
+}
+.shareDialog .shareEnd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0;
+  font-size: 13px;
 }
 
 /* Citing while writing */

@@ -20,6 +20,8 @@ export interface NotebookComment extends CommentPlace {
   /** Of a reply: the comment it answers. */
   thread_id: string | null;
   body: string;
+  /** What a visitor called themselves. Empty when the notebook's owner wrote it. */
+  author: string;
   created_at: string;
   resolved_at: string | null;
 }

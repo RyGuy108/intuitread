@@ -29,7 +29,7 @@ function at(words: string, nth = 0) {
   return found[nth];
 }
 const place = (words: string, nth = 0) => placeAt(editor.state.doc, at(words, nth))!;
-const comment = (words: string, nth = 0, more: Partial<NotebookComment> = {}): NotebookComment => ({ id: "c1", thread_id: null, ...place(words, nth), body: "Why?", created_at: "", resolved_at: null, ...more });
+const comment = (words: string, nth = 0, more: Partial<NotebookComment> = {}): NotebookComment => ({ id: "c1", thread_id: null, ...place(words, nth), body: "Why?", author: "", created_at: "", resolved_at: null, ...more });
 const now = (id = "c1") => {
   const range = rangeOf(editor.state, id);
   return range && editor.state.doc.textBetween(range.from, range.to, "\n");

@@ -314,7 +314,7 @@ test("a notebook is saved in every format, and kept up to date in Obsidian", asy
   await desk.page.getByRole("button", { name: "Settings" }).click();
   await desk.page.getByRole("button", { name: /^Obsidian and Notion/ }).click();
   await desk.page.getByRole("textbox", { name: "Folder of the vault" }).fill(vault);
-  await desk.page.getByRole("region", { name: "Obsidian" }).getByRole("button", { name: "Connect", exact: true }).last().click();
+  await desk.page.getByRole("region", { name: "Obsidian", exact: true }).getByRole("button", { name: "Connect", exact: true }).last().click();
   const notes = () => (existsSync(join(vault, "IntuitRead")) ? (readdirSync(join(vault, "IntuitRead"), { recursive: true }) as string[]).filter((each) => each.endsWith(".md")) : []);
   await expect.poll(() => notes().map((each) => readFileSync(join(vault, "IntuitRead", each), "utf8")).join("\n")).toContain("What long inputs cost.");
 });

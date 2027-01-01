@@ -38,7 +38,7 @@ export function useOpenThread(): OpenThread {
   }, []);
   const start = useCallback((place: CommentPlace | null) => {
     if (!place) return;
-    setStarted({ id: NEW, thread_id: null, ...place, body: "", created_at: "", resolved_at: null });
+    setStarted({ id: NEW, thread_id: null, ...place, body: "", author: "", created_at: "", resolved_at: null });
     setOpen({ id: NEW, focus: true });
   }, []);
   return useMemo(() => ({ open, started, show, close, start }), [open, started, show, close, start]);
@@ -132,6 +132,8 @@ export function CommentBox({
   id,
   thread,
   focus,
+  writer = "You",
+  name,
   onSend,
   onResolve,
   onDelete,
@@ -143,6 +145,10 @@ export function CommentBox({
   thread: Thread | null;
   /** Whether the keyboard goes to it. Otherwise someone who clicked the words can go on writing. */
   focus: boolean;
+  /** What the notebook's owner is called, where visitors wrote too. */
+  writer?: string;
+  /** What a visitor calls themselves, with what they write. */
+  name?: { value: string; onChange: (name: string) => void };
   onSend: (body: string) => Promise<void>;
   onResolve?: () => Promise<void>;
   onDelete?: (id: string) => Promise<void>;
@@ -226,6 +232,7 @@ export function CommentBox({
   const send = () =>
     run(async () => {
       if (!body.trim() || busy) return;
+      if (name && !name.value.trim()) throw new Error("Write your name too, so that the writer knows who this is from.");
       await onSend(body.trim());
       type("");
       // The button that was pressed is gone, and the keyboard would be nowhere.
@@ -251,7 +258,7 @@ export function CommentBox({
         leave();
       }}
     >
-      {thread && <Said thread={thread} busy={busy} onDelete={onDelete && ((each) => void run(() => onDelete(each)))} />}
+      {thread && <Said thread={thread} writer={writer} busy={busy} onDelete={onDelete && ((each) => void run(() => onDelete(each)))} />}
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -272,6 +279,9 @@ export function CommentBox({
             void send();
           }}
         />
+        {name && (!thread || body.trim()) && (
+          <input aria-label="Your name" placeholder="Your name" maxLength={80} autoComplete="name" value={name.value} onChange={(event) => name.onChange(event.target.value)} />
+        )}
         {error && (
           <p className="error" role="alert">
             {error}
@@ -309,16 +319,21 @@ export function CommentBox({
 }
 
 /** What was said in a thread, in order. */
-function Said({ thread, busy, onDelete }: { thread: Thread; busy: boolean; onDelete?: (id: string) => void }) {
+function Said({ thread, writer = "You", busy, onDelete }: { thread: Thread; writer?: string; busy: boolean; onDelete?: (id: string) => void }) {
   const [sure, setSure] = useState<string | null>(null);
+  // Names are only needed where others write too.
+  const named = [thread.first, ...thread.replies].some(({ author }) => author);
   return (
     <ol className="nbSaid">
       {[thread.first, ...thread.replies].map((each) => (
         <li key={each.id}>
           <div>
-            <time dateTime={each.created_at} title={new Date(each.created_at).toLocaleString()}>
-              {calendarDay(each.created_at)}
-            </time>
+            <span>
+              {named && <strong className={each.author ? "" : "writer"}>{each.author || writer}</strong>}
+              <time dateTime={each.created_at} title={new Date(each.created_at).toLocaleString()}>
+                {calendarDay(each.created_at)}
+              </time>
+            </span>
             {onDelete && (
               <button
                 type="button"
