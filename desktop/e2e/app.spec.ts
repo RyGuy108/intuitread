@@ -130,17 +130,30 @@ test("links open the app where they lead, also when it was closed", async () => 
   await desk.page.waitForURL((url) => url.pathname === path);
 });
 
-test("quitting goes on when the system brings the app forward meanwhile", async () => {
-  test.skip(process.platform !== "darwin", "only a Mac says so");
+test("quitting goes on when the app is brought forward or given a link meanwhile", async () => {
   await desk.open();
   await expect(desk.page.getByRole("heading", { level: 1 }).first()).toBeVisible();
   const program = desk.app.process();
-  // As just after a link opened the app: the word that it is in front comes late.
+  // As just after a link opened the app: on a Mac the word that it is in front comes late.
   await desk.app.evaluate(({ app }) => {
-    for (const wait of [20, 50, 150, 300, 600]) setTimeout(() => app.emit("activate"), wait);
+    for (const wait of [20, 50, 150, 300, 600]) {
+      setTimeout(() => {
+        app.emit("activate");
+        app.emit("second-instance", {}, ["IntuitRead", `intuitread://open/papers/${"0".repeat(32)}`]);
+      }, wait);
+    }
     app.quit();
   });
   await expect.poll(() => program.exitCode).toBe(0);
+});
+
+test("the app can be quit while it still starts to open a link", async () => {
+  for (const wait of [0, 400, 800, 1_200]) {
+    await desk.open([`intuitread://open/papers/${"0".repeat(32)}`]);
+    const program = desk.app.process();
+    await desk.app.evaluate(({ app }, ms) => void setTimeout(() => app.quit(), ms), wait);
+    await expect.poll(() => program.exitCode, `quit after ${wait} ms`).toBe(0);
+  }
 });
 
 test("words are found in the page, and exports are saved", async () => {
