@@ -1,11 +1,12 @@
 import os
 import shutil
 from pathlib import Path
+from typing import BinaryIO
 from uuid import uuid4
 
 
 class PdfStorage:
-    """Stores PDFs, and the pictures of notebooks, on local disk. Swap for S3/R2 when
+    """Stores PDFs, and the reader's own pictures and files, on local disk. Swap for S3/R2 when
     the app is hosted."""
 
     def __init__(self, root: Path, per_person: int | None = None) -> None:
@@ -21,6 +22,18 @@ class PdfStorage:
     def save(self, data: bytes, kind: str = "pdf") -> str:
         key = f"{uuid4().hex}.{kind}"
         (self._root / key).write_bytes(data)
+        return key
+
+    def save_from(self, file: BinaryIO, kind: str) -> str:
+        """Like ``save``, a part at a time, for files that may be large."""
+        key = f"{uuid4().hex}.{kind}"
+        file.seek(0)
+        try:
+            with (self._root / key).open("wb") as kept:
+                shutil.copyfileobj(file, kept, 1024 * 1024)
+        except OSError:
+            self.delete(key)
+            raise
         return key
 
     def copy(self, key: str) -> str:

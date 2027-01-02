@@ -1,8 +1,13 @@
 {$DOMAIN} {
 	header Strict-Transport-Security "max-age=31536000"
 
-	# The largest PDF the app takes is 50 MB.
-	request_body {
+	# The largest PDF the app takes is 50 MB, and the largest file under Media 200 MB.
+	@media path /api/v1/media
+	request_body @media {
+		max_size 210MB
+	}
+	@rest not path /api/v1/media
+	request_body @rest {
 		max_size 60MB
 	}
 

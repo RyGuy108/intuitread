@@ -2,23 +2,25 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { client, type OwnFigure, type Paper } from "@/lib/api";
+import { client, type MediaFile, type Paper } from "@/lib/api";
 import { folderPath } from "@/lib/folder-path";
 import { authorsAndYear } from "@/lib/format";
 import { workKey } from "@/lib/notebook-citations";
 import { workOf, writeClip, type Clip } from "@/lib/notebook-clips";
 import { cutFigure, paperObjects } from "@/lib/notebook-figures";
-import { addPicture, notebookImage, pastedPictures, PICTURE_TYPES } from "@/lib/notebook-images";
-import { folders as folderStore, libraryPapers, ownFigures } from "@/lib/notebook-store";
+import { checkPicture, pastedPictures, PICTURE_TYPES } from "@/lib/notebook-images";
+import { folders as folderStore, libraryPapers, media } from "@/lib/notebook-store";
 import type { PaperObject } from "@/lib/objects";
 import { related } from "@/lib/open-list";
+import { useNearView } from "@/lib/use-near-view";
+import { usePicture } from "@/lib/use-picture";
 
 import { Dialog } from "./dialog";
 import { withoutLabel } from "./gallery-panel";
 import { More, Plus, Search } from "./icons";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
-import { useNearView, type Place } from "./notebook-nodes";
+import type { Place } from "./notebook-nodes";
 
 type Found = PaperObject[] | "failed";
 
@@ -41,12 +43,13 @@ export function FiguresPanel({
   onError: (caught: unknown) => void;
 }) {
   const papers = libraryPapers.use();
-  const own = ownFigures.use();
+  const every = media.use();
+  const own = useMemo(() => every && every.filter(({ kind }) => kind === "picture"), [every]);
   const folders = folderStore.use();
   const [q, setQ] = useState("");
   const [adding, setAdding] = useState(0);
   const [over, setOver] = useState(false);
-  const [removing, setRemoving] = useState<OwnFigure | null>(null);
+  const [removing, setRemoving] = useState<MediaFile | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   /** What was found in each paper so far. Only papers that come into view, or are searched, are read. */
   const [found, setFound] = useState<Readonly<Record<string, Found>>>({});
@@ -90,19 +93,19 @@ export function FiguresPanel({
     setAdding(files.length);
     const results = await Promise.allSettled(
       files.map(async (file) => {
-        const { imageId } = await addPicture(file);
-        return client.keepFigure(imageId, { folder_id: folderId });
+        await checkPicture(file);
+        return client.addMedia(file, folderId);
       }),
     );
     setAdding(0);
     const added = results.flatMap((each) => (each.status === "fulfilled" ? [each.value] : []));
-    ownFigures.set((all) => [...added, ...(all ?? [])]);
+    media.set((all) => [...added, ...(all ?? [])]);
     setQ("");
     const failed = results.find((each) => each.status === "rejected");
     if (failed) onError(failed.reason);
   }
-  const keep = (figure: OwnFigure, caption: string) =>
-    client.keepFigure(figure.id, { caption }).then((saved) => ownFigures.set((all) => (all ?? []).map((each) => (each.id === saved.id ? saved : each))), onError);
+  const keep = (figure: MediaFile, caption: string) =>
+    client.keepMedia(figure.id, { caption }).then((saved) => media.set((all) => (all ?? []).map((each) => (each.id === saved.id ? saved : each))), onError);
 
   const carriesFiles = (event: React.DragEvent) => event.dataTransfer.types.includes("Files");
   return (
@@ -180,7 +183,7 @@ export function FiguresPanel({
               type="button"
               className="button danger"
               onClick={() => {
-                client.deleteFigure(removing.id).then(() => ownFigures.set((all) => (all ?? []).filter((each) => each.id !== removing.id)), onError);
+                client.deleteMedia(removing.id).then(() => media.set((all) => (all ?? []).filter((each) => each.id !== removing.id)), onError);
                 setRemoving(null);
               }}
             >
@@ -198,26 +201,13 @@ const drag = (event: React.DragEvent, clip: Clip, text: string) => {
   event.dataTransfer.effectAllowed = "copy";
 };
 
-function OwnCard({ figure, onInsert, onCaption, onDelete }: { figure: OwnFigure; onInsert: (clip: Clip) => void; onCaption: (caption: string) => Promise<void>; onDelete: () => void }) {
+function OwnCard({ figure, onInsert, onCaption, onDelete }: { figure: MediaFile; onInsert: (clip: Clip) => void; onCaption: (caption: string) => Promise<void>; onDelete: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLImageElement>(null);
   const [near, setNear] = useState(false);
-  const [src, setSrc] = useState<string | null | undefined>(undefined);
+  const src = usePicture(figure.id, near);
   const [caption, setCaption] = useState<string | null>(null);
   useNearView(box, useCallback(() => setNear(true), []));
-  useEffect(() => {
-    if (!near) return;
-    let stopped = false;
-    let url: string | null = null;
-    notebookImage(figure.id).then(
-      (file) => !stopped && setSrc((url = URL.createObjectURL(file))),
-      () => !stopped && setSrc(null),
-    );
-    return () => {
-      stopped = true;
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [near, figure.id]);
   const clip = (): Clip => ({
     type: "image",
     imageId: figure.id,

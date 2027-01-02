@@ -72,11 +72,16 @@ async function sizeOf(file: File): Promise<{ width: number; height: number }> {
   }
 }
 
-/** Keeps a picture and gives what stands for it in the document. */
-export async function addPicture(file: File): Promise<ImageAttrs> {
+/** Throws why a file can’t be a picture, for the writer to read. */
+export async function checkPicture(file: File): Promise<{ width: number; height: number }> {
   if (!PICTURE_TYPES.includes(file.type)) throw new Error(`“${file.name}” can’t be added. Only PNG, JPEG, GIF and WebP pictures can.`);
   if (file.size > MOST_BYTES) throw new Error(`“${file.name}” is larger than 10 MB, the most a picture can be.`);
-  const { width, height } = await sizeOf(file);
+  return sizeOf(file);
+}
+
+/** Keeps a picture and gives what stands for it in the document. */
+export async function addPicture(file: File): Promise<ImageAttrs> {
+  const { width, height } = await checkPicture(file);
   const { id } = await client.addNotebookImage(file);
   void remember(id, Promise.resolve(file));
   return { imageId: id, alt: "", caption: "", width, height, size: null };

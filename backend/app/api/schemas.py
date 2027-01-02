@@ -659,13 +659,17 @@ class NotebookImageOut(ORM):
     id: str
 
 
-class OwnFigureOut(NotebookImageOut):
+class MediaOut(ORM):
+    id: str
+    kind: str
+    name: str
+    size: int
     caption: str
     folder_id: str | None
     created_at: datetime
 
 
-class OwnFigureUpdate(BaseModel):
+class MediaUpdate(BaseModel):
     """What is left out stays as it is."""
 
     caption: str | None = Field(default=None, max_length=2000)

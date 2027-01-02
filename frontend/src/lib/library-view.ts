@@ -6,7 +6,7 @@ import { remember } from "./drafts";
 import { folderPath, researchOf } from "./folder-path";
 
 /** The tabs over a workspace or folder. */
-export const LIBRARY_TABS = { recent: "Recent", papers: "Papers", notebooks: "Notebooks", reviews: "Literature review" } as const;
+export const LIBRARY_TABS = { recent: "Recent", papers: "Papers", notebooks: "Notebooks", media: "Media", reviews: "Literature review" } as const;
 export type LibraryTab = keyof typeof LIBRARY_TABS;
 
 /** A folder, or "unfiled" while the folders are not read yet. Without a tab it shows the papers. */
@@ -56,7 +56,7 @@ export function viewFromParams(params: URLSearchParams): View {
   const view = params.get("view");
   // Before there were workspaces, the notebooks and reviews of all folders were views of their own.
   const named = params.get("tab") ?? view;
-  const tab = named === "notebooks" || named === "reviews" ? { tab: named as LibraryTab } : {};
+  const tab = named === "notebooks" || named === "reviews" || named === "media" ? { tab: named as LibraryTab } : {};
   if (folder) return { kind: "folder", id: folder, ...(named === "recent" ? { tab: named } : tab) };
   return { kind: "home", ...(named === "recent" ? { tab: named } : tab) };
 }

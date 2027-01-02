@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { openFeedback } from "@/lib/feedback";
-import { changeNotebook, folders as folderStore, libraryPapers, notebooks, startNotebook } from "@/lib/notebook-store";
+import { changeNotebook, folders as folderStore, libraryPapers, media, notebooks, startNotebook } from "@/lib/notebook-store";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -22,6 +22,7 @@ import {
   type ReadingStatus,
   type SearchScope,
   type Team,
+  type MediaFile,
   type WebLink,
 } from "@/lib/api";
 import { noticeRead, useAccount } from "@/lib/account";
@@ -39,6 +40,7 @@ import { tourSeen } from "@/lib/tour";
 import { useOnReturn } from "@/lib/use-on-return";
 import { leftPlace, scrollWhenReady, takeLibraryScroll } from "@/lib/workspace";
 import { BLOCKED, openPaperWindow } from "@/lib/windows";
+import { addMedia, MEDIA_ACCEPT, nameOf } from "@/lib/media";
 import { linkTitle, matchesWebLink } from "@/lib/web-links";
 import {
   BookIcon,
@@ -63,6 +65,7 @@ import {
   Trash,
   Upload,
   NotebookIcon,
+  PictureIcon,
 } from "./icons";
 import { AccountButton } from "./account-button";
 import { FirstSteps } from "./first-steps";
@@ -95,6 +98,7 @@ import { RecentList } from "./recent-list";
 import { SidebarFoot, SidebarTop } from "./sidebar";
 import { libraryTour, Tour } from "./tour";
 import { DeleteFolderDialog, EditWorkspaceDialog, PlaceTabs, QuestionBar, SearchField, WorkspaceSwitcher } from "./workspaces";
+import { MEDIA_DRAG, MediaHome } from "./media-home";
 import { LINK_DRAG, WebLinkDialog, WebsiteCard, WebsiteRow, type LinkActions, type WebLinkDraft } from "./web-links";
 
 // Not on screen when the page opens, so the page doesn't wait for their code.
@@ -250,6 +254,7 @@ export function Library() {
   }, []);
   const menuButton = useRef<HTMLButtonElement>(null);
   const sidebar = useRef<HTMLElement>(null);
+  const mediaInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   // "auto" opens the first-time guide once; the sidebar can open it again.
   const [tour, setTour] = useState<"auto" | "open" | "closed">("auto");
@@ -442,7 +447,7 @@ export function Library() {
   const wider = query.trim() && (reach === "all" || around.some(({ id }) => id === reach)) ? reach : null;
   const within = useMemo((): Reach => (wider === "all" ? { kind: "all" } : wider ? { kind: "folder", id: wider } : (place ?? { kind: "all" })), [wider, place]);
   /** What is found is papers, notebooks and websites, whichever tab it is looked for in. */
-  const tab = query.trim() && place?.tab !== "notebooks" ? "papers" : (place?.tab ?? "papers");
+  const tab = query.trim() && place?.tab !== "notebooks" && place?.tab !== "media" ? "papers" : (place?.tab ?? "papers");
 
   // Search matches titles, authors, venue and why a paper was saved as you type; no round trip needed.
   const matching = useMemo(() => {
@@ -662,6 +667,18 @@ export function Library() {
     what: `“${title || "Untitled notebook"}”`,
     things: [{ from: folder_id, put: async (to) => changeNotebook(await client.updateNotebook(id, { folder_id: to })) }],
   });
+  const mediaToMove = (file: MediaFile): Moving => ({
+    what: `“${nameOf(file)}”`,
+    things: [
+      {
+        from: file.folder_id,
+        put: async (to) => {
+          const moved = await client.keepMedia(file.id, { folder_id: to });
+          media.set((all) => (all ?? []).map((each) => (each.id === moved.id ? moved : each)));
+        },
+      },
+    ],
+  });
   const folderToMove = ({ id, name, parent_id }: Folder): Moving => ({
     what: `“${name}”`,
     kind: { folder: id },
@@ -681,6 +698,7 @@ export function Library() {
     [PAPER_DRAG]: (ids) => void moveThings(papersToMove(ids), folderId),
     [NOTEBOOK_DRAG]: ([id]) => moveNotebook(id, folderId),
     [LINK_DRAG]: ([id]) => moveOne(links.find((each) => each.id === id), linkToMove, folderId),
+    [MEDIA_DRAG]: ([id]) => moveOne(media.now()?.find((each) => each.id === id), mediaToMove, folderId),
     [FOLDER_DRAG]: ([id]) => {
       if (!folderPath(folders, folderId).some((folder) => folder.id === id)) moveOne(folders.find((each) => each.id === id), folderToMove, folderId);
     },
@@ -736,13 +754,23 @@ export function Library() {
     },
   };
 
+  async function addFiles(files: File[]) {
+    await run(`Adding ${files.length === 1 ? files[0].name : `${files.length} files`}…`, async () => {
+      const { added, failed } = await addMedia(files, targetFolder);
+      media.set((all) => [...added, ...(all ?? [])]);
+      if (failed.length) throw new Error(failed.length === 1 ? failed[0] : `${failed.length} of ${files.length} files couldn’t be added. ${failed.slice(0, 3).join(" ")}`);
+    });
+  }
+
   async function uploadFiles(files: FileList | File[]) {
     const pdfs = Array.from(files).filter(
       (file) => file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf"),
     );
+    // What isn't a paper goes under Media.
+    const others = Array.from(files).filter((file) => !pdfs.includes(file));
     if (!pdfs.length) {
-      setError("Only PDF files can be added.");
-      return;
+      if (tab !== "media") goTab("media");
+      return addFiles(others);
     }
     await run(`Adding ${pdfs.length === 1 ? pdfs[0].name : `${pdfs.length} PDFs`}…`, async () => {
       const known: typeof duplicates = [];
@@ -763,6 +791,7 @@ export function Library() {
       if (failed.length < pdfs.length) await load();
       throw new Error(pdfs.length === 1 ? failed[0] : `${failed.length} of ${pdfs.length} PDFs couldn’t be added. ${failed.slice(0, 3).join(" · ")}`);
     });
+    if (others.length) await addFiles(others);
   }
 
   // Handed to the rows as one thing that stays the same, so that they needn't be drawn again.
@@ -809,7 +838,7 @@ export function Library() {
   const inFolders = folderContents(papers, writing ?? NO_NOTEBOOKS);
   function searchAll() {
     // Notebooks have a search of their own, which stays in the place.
-    if (!place || place.tab === "notebooks") go({ ...(place ?? hub), tab: "recent" });
+    if (!place || place.tab === "notebooks" || place.tab === "media") go({ ...(place ?? hub), tab: "recent" });
     searchIn("all");
     setDrawer(null);
     setTimeout(() => document.querySelector<HTMLInputElement>(".placeBar input")?.focus(), 0);
@@ -828,7 +857,7 @@ export function Library() {
     <SearchField
       value={query}
       onChange={typeQuery}
-      label={reach === "all" ? "Search all workspaces" : place?.tab === "notebooks" ? "Search notebooks" : view.kind === "folder" && !isWorkspace ? "Search folder" : "Search library"}
+      label={reach === "all" ? "Search all workspaces" : place?.tab === "notebooks" ? "Search notebooks" : place?.tab === "media" ? "Search media" : view.kind === "folder" && !isWorkspace ? "Search folder" : "Search library"}
     />
   );
   const startActions = (
@@ -1223,6 +1252,12 @@ export function Library() {
                     onSelect: () => addWebsite(),
                   },
                   {
+                    label: "Figure or other file",
+                    hint: "Your own pictures, recordings, slides and documents",
+                    icon: <PictureIcon />,
+                    onSelect: () => mediaInput.current?.click(),
+                  },
+                  {
                     label: "New notebook",
                     hint: "To write in, with your notes beside you",
                     icon: <NotebookIcon />,
@@ -1231,6 +1266,21 @@ export function Library() {
                 ]}
               />
             </span>
+            <input
+              ref={mediaInput}
+              type="file"
+              hidden
+              multiple
+              accept={MEDIA_ACCEPT}
+              aria-label="Choose figures or files to add"
+              onChange={(event) => {
+                const files = [...(event.target.files ?? [])];
+                event.target.value = "";
+                if (!files.length) return;
+                if (tab !== "media") goTab("media");
+                void addFiles(files);
+              }}
+            />
             <input
               ref={fileInput}
               type="file"
@@ -1419,6 +1469,10 @@ export function Library() {
 
           {tab === "notebooks" && (
             <NotebooksHome folders={folders} place={place} query={query} loaded={loaded} onError={setError} onNew={(folderId) => newNotebook(folderId, `?${new URLSearchParams({ back: address })}`)} onFolder={(id) => go({ kind: "folder", id, tab: "notebooks" })} onMove={moveNotebook} takesIn={filedIn} />
+          )}
+
+          {tab === "media" && place && (
+            <MediaHome folders={folders} place={place} query={query} onAdd={(files) => void addFiles(files)} onMove={(file) => setMoving(mediaToMove(file))} onError={setError} />
           )}
 
           {tab === "reviews" && (

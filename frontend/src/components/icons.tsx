@@ -538,6 +538,19 @@ export const OutlineIcon = (p: IconProps) => (
   </Icon>
 );
 
+export const VideoIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="2" y="3.500" width="12" height="9" rx="1.500" />
+    <path d="M6.800 6v4l3.200-2z" />
+  </Icon>
+);
+
+export const SoundIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M2.500 7v2M5.250 4.500v7M8 2.500v11M10.750 5v6M13.500 7v2" />
+  </Icon>
+);
+
 export const PictureIcon = (p: IconProps) => (
   <Icon {...p}>
     <rect x="2" y="2.75" width="12" height="10.5" rx="1.5" />

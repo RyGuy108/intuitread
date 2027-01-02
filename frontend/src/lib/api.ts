@@ -679,9 +679,14 @@ export interface NotebookAIUse {
   last_question: string | null;
 }
 
-/** A picture of the reader's own, kept to use in notebooks. */
-export interface OwnFigure {
+/** A picture, recording or file of the reader's own, kept in a folder. Pictures can go into notebooks. */
+export interface MediaFile {
   id: string;
+  kind: "picture" | "video" | "audio" | "document";
+  /** As it was called when it was added. Empty for a picture from before names were kept. */
+  name: string;
+  /** In bytes. 0 when it isn't known. */
+  size: number;
   caption: string;
   folder_id: string | null;
   created_at: string;
@@ -1340,6 +1345,9 @@ export function refusal({ type, msg, ctx }: Refused): string {
 }
 
 /** Send a request, turning a failure into an ApiError the reader can act on. */
+/** Where the browser gets a file itself, a part at a time. */
+export const mediaAddress = (id: string) => `${api}/media/${id}/file`;
+
 async function send(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
@@ -1707,11 +1715,17 @@ export const client = {
     body.set("file", file);
     return request<{ id: string }>("/notebook-images", { method: "POST", body });
   },
-  /** The reader's own figures, the last one first. */
-  ownFigures: () => request<OwnFigure[]>("/own-figures"),
-  /** Puts a picture among them, or changes what is said of it there. */
-  keepFigure: (id: string, said: { caption?: string; folder_id?: string | null }) => request<OwnFigure>(`/own-figures/${id}`, json("PUT", said)),
-  deleteFigure: (id: string) => request<void>(`/own-figures/${id}`, { method: "DELETE" }),
+  /** The reader's own pictures and files, the last one first. */
+  media: () => request<MediaFile[]>("/media"),
+  addMedia: (file: File, folderId: string | null) => {
+    const body = new FormData();
+    body.set("file", file);
+    if (folderId) body.set("folder_id", folderId);
+    return request<MediaFile>("/media", { method: "POST", body });
+  },
+  /** Puts a notebook's picture among them, or changes what is said of one there. */
+  keepMedia: (id: string, said: { caption?: string; folder_id?: string | null }) => request<MediaFile>(`/media/${id}`, json("PUT", said)),
+  deleteMedia: (id: string) => request<void>(`/media/${id}`, { method: "DELETE" }),
   notebookImage: async (id: string) => (await send(`/notebook-images/${id}`)).blob(),
   /** `checking`: some are being looked up now, so ask again in a moment. */
   retractions: () => request<{ works: Retraction[]; checking: boolean }>("/retractions"),

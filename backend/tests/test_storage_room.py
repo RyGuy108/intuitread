@@ -22,7 +22,7 @@ from tests.test_organizer import once_deleted
 from tests.test_teams import Ask, Json, ask, lab
 from tests.test_zotero import KEY, zclient
 
-FULL = "GB of space for papers and pictures, and this paper doesn’t fit."
+FULL = "GB of space for papers, pictures and files, and this paper doesn’t fit."
 
 
 @pytest.fixture(autouse=True)

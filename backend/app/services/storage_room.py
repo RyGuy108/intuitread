@@ -1,4 +1,4 @@
-"""How much of a hosted copy's disk one person can fill with papers and pictures.
+"""How much of a hosted copy's disk one person can fill with papers, pictures and files.
 
 Counted from the files themselves, so nothing has to be kept in step with them."""
 
@@ -51,8 +51,9 @@ def _check(storage: PdfStorage, viewer: str, keys: list[str], size: int, what: s
     deleted = _size(pdfs_kept(storage.root, viewer))
     if stored + deleted + size > limit:
         message = (
-            f"You have {limit / GB:g} GB of space for papers and pictures, and {what} doesn’t fit. "
-            "Delete papers you no longer need to make room."
+            f"You have {limit / GB:g} GB of space for papers, pictures and files, and {what} "
+            "doesn’t fit. "
+            "Delete what you no longer need to make room."
         )
         if deleted:
             message += (

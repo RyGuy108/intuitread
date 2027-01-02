@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import type { Folder, OwnFigure, Paper } from "@/lib/api";
+import type { Folder, MediaFile, Paper } from "@/lib/api";
 import type { PaperObject } from "@/lib/objects";
 
 const object = (kind: PaperObject["kind"], label: string, caption: string) => ({ kind, label, caption, page: 3 }) as PaperObject;
@@ -22,7 +22,7 @@ import { FiguresPanel } from "./notebook-figures";
 
 const FOLDERS = ["thesis", "other"].map((id) => ({ id, name: id, parent_id: null, topic: null, created_at: "" }) as Folder);
 const PAPERS = [["noise", "thesis"], ["runs", "thesis"], ["elsewhere", "other"]].map(([id, folder_id]) => ({ id, title: `On ${id}`, authors: [], year: 2020, folder_id }) as unknown as Paper);
-const own = (id: string, folder_id: string | null) => ({ id, caption: `Mine in ${id}`, folder_id, created_at: "2027-01-01T00:00:00Z" }) as OwnFigure;
+const own = (id: string, folder_id: string | null) => ({ id, kind: "picture", caption: `Mine in ${id}`, folder_id, created_at: "2027-01-01T00:00:00Z" }) as MediaFile;
 const OWN = [own("here", "thesis"), own("there", "other"), own("nowhere", null)];
 
 let root: Root;
@@ -34,7 +34,7 @@ beforeEach(async () => {
   vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
   vi.stubGlobal("fetch", async (url: string) => {
     const path = new URL(url, "http://localhost").pathname;
-    const answer = path.endsWith("/folders") ? FOLDERS : path.endsWith("/papers") ? PAPERS : path.endsWith("/own-figures") ? OWN : [];
+    const answer = path.endsWith("/folders") ? FOLDERS : path.endsWith("/papers") ? PAPERS : path.endsWith("/media") ? OWN : [];
     return new Response(JSON.stringify(answer), { status: 200, headers: { "Content-Type": "application/json" } });
   });
   page = document.body.appendChild(document.createElement("div"));
