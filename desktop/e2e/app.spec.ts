@@ -448,10 +448,20 @@ function photograph(name: string): void {
 test("a recording is added under Media, played from its middle and saved again", async () => {
   await desk.open();
   await desk.page.getByRole("button", { name: "Skip" }).click();
+  // A library that is slow to load, as on an old computer, must not take the message below away.
+  await desk.page.route("**/api/v1/papers", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    await route.continue();
+  });
+  const loaded = desk.page.waitForResponse("**/api/v1/papers");
   await desk.page.evaluate(() => (window.location.href = "/?view=media"));
   const sound = desk.file("Interview.wav", wav(30));
   await desk.page.getByLabel("Choose files to add").setInputFiles([sound, desk.file("Slides.pptx", "nothing")]);
-  await expect(desk.page.getByRole("alert").filter({ hasText: "Slides.pptx" })).toBeVisible(); // not what its name says
+  const refused = desk.page.getByRole("alert").filter({ hasText: "Slides.pptx" }); // not what its name says
+  await expect(refused).toBeVisible();
+  await (await loaded).finished();
+  await desk.page.waitForTimeout(500);
+  await expect(refused).toBeVisible();
   await desk.page.getByRole("button", { name: "Open Interview.wav" }).click();
   const player = desk.page.locator("audio");
   await expect
