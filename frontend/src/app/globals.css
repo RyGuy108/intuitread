@@ -1019,15 +1019,16 @@ textarea {
 
 .brandMark {
   flex: none;
+  fill: #17181c;
 }
-/* The mark is nearly black, so on a dark page it sits on a white tile. */
+.brandMark circle {
+  fill: #4b6384;
+}
 [data-theme="dark"] .brandMark {
-  box-sizing: border-box;
-  height: 28px;
-  width: 28px;
-  padding: 4px;
-  border-radius: 6px;
-  background: #ffffff;
+  fill: #f4f6fa;
+}
+[data-theme="dark"] .brandMark circle {
+  fill: #7f9cc4;
 }
 
 .navList {

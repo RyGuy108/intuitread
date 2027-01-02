@@ -25,7 +25,7 @@ module.exports = {
   },
   mac: {
     category: "public.app-category.education",
-    icon: "assets/icon-mac.png",
+    icon: "assets/icon-mac.icns",
     target: [{ target: "dmg", arch }],
     artifactName: `IntuitRead-mac-${mac}.\${ext}`,
     // Without a certificate the app is signed as nobody's. macOS then asks before the first opening,
