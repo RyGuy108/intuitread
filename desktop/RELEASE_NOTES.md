@@ -1,5 +1,9 @@
 IntuitRead as an app for Mac, Windows and Linux. It has everything in it: no Docker, no terminal and no account.
 
+**New in 0.1.5**
+
+- The new IntuitRead logo, on the app and its pages.
+
 **New in 0.1.4**
 
 - A new layout: your folders stay at the left beside what you read and write, and papers and notebooks share one row of tabs. Put any two side by side, two papers too. The app starts in dark; change that in Settings.
@@ -12,7 +16,6 @@ IntuitRead as an app for Mac, Windows and Linux. It has everything in it: no Doc
 - Cited papers that were retracted are marked.
 - Settings has pages for credits, note tags, the AI model, and Obsidian and Notion.
 - Send feedback from the app.
-- A new logo.
 - Taken out: the draft check, and writing a summary of your own on a paper. Summaries you wrote are still there to read.
 
 If you have an older version: on Windows and as an AppImage, the app gets this one by itself and installs it when you quit. On a Mac or with the .deb, download it and install it over the old one. Your papers and notes stay.
