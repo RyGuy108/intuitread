@@ -348,14 +348,18 @@ export function Library() {
     [],
   );
 
+  const loadError = useRef<string | null>(null);
   const load = useCallback(async () => {
     void loadTeams();
     try {
       await fetchAll();
-      setError(null);
+      // Only its own: a file can have been refused while the library was loading.
+      const own = loadError.current;
+      setError((shown) => (shown === own ? null : shown));
       setLoadFailed(false);
     } catch (caught) {
-      setError((caught as Error).message);
+      loadError.current = (caught as Error).message;
+      setError(loadError.current);
       setLoadFailed(true);
     } finally {
       setLoaded(true);
@@ -602,6 +606,7 @@ export function Library() {
   /** Do one thing to several papers. One that fails doesn't stop the rest, and the reader is told. */
   async function runForEach(ids: string[], label: string, failed: string, action: (id: string) => Promise<unknown>) {
     setBusy(label);
+    setError(null);
     const errors: string[] = [];
     for (const id of ids) {
       try {
