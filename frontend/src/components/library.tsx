@@ -1090,11 +1090,12 @@ export function Library() {
                 papers={folderPapers}
                 intro={
                   folderPapers.length
-                    ? `Ask one question of ${folderPapers.length === 1 ? "the paper" : `all ${folderPapers.length} papers`} in ${isWorkspace ? "this workspace" : "this folder"}, and of your notes and highlights in them. Every claim links to its passage.`
+                    ? `Ask one question of ${folderPapers.length === 1 ? "the paper" : `all ${folderPapers.length} papers`} in ${isWorkspace ? "this workspace" : "this folder"}, and of your notes and highlights in them. Every claim links to its passage. You can also ask for a way to organize what is here: you choose which changes are made.`
                     : `This ${isWorkspace ? "workspace" : "folder"} has no papers yet. Once it does, you can ask about them here.`
                 }
                 sees="Looks inside every paper here, and in your notes."
                 starters={folderPapers.length ? FOLDER_STARTERS : []}
+                organize={folderPapers.length ? `Suggest a way to organize this ${isWorkspace ? "workspace" : "folder"}` : undefined}
                 passagesBack={`folder=${view.id}&ask=1`}
                 onShowPaper={(id) => router.push(`/papers/${id}?${new URLSearchParams({ back: `folder=${view.id}&ask=1` })}`)}
                 onAdded={() => void load()}

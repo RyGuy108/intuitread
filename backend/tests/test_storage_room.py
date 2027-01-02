@@ -9,8 +9,8 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
-from app.ai.base import OrganizeDraft, PaperSuggestion
 from app.core.config import Settings
+from app.db.models import Paper
 from app.main import create_app
 from app.services import storage_room
 from app.services.storage import PdfStorage
@@ -18,16 +18,7 @@ from tests.conftest import PAPER_PAGES, FakeImporter
 from tests.pdf_factory import make_pdf
 from tests.test_accounts import ADA, API, sign_in
 from tests.test_hosting import HOSTED
-from tests.test_organizer import (
-    K,
-    ManyPapers,
-    ObligingExplainer,
-    add,
-    change,
-    reading_map,
-    tell,
-)
-from tests.test_organizer import ask as question
+from tests.test_organizer import once_deleted
 from tests.test_teams import Ask, Json, ask, lab
 from tests.test_zotero import KEY, zclient
 
@@ -120,36 +111,9 @@ def test_each_member_has_room_of_their_own(client: TestClient, ask: Ask, lab: Js
     assert _upload(client, "six").status_code == 413
 
 
-class TestTheAssistant:
-    @pytest.fixture
-    def explainer(self) -> ObligingExplainer:
-        return ObligingExplainer()
-
-    @pytest.fixture
-    def importer(self) -> ManyPapers:
-        return ManyPapers()
-
-    def test_what_it_deletes_still_counts(
-        self, client: TestClient, explainer: ObligingExplainer
-    ) -> None:
-        _room_for(client, 1.5)
-        _upload(client, "one")
-        explainer.drafts = [OrganizeDraft(changes=[change(K.DELETE, "P1")], answer="Deleted.")]
-        tell(client)
-        assert client.get(f"{API}/papers").json() == []
-        refused = _upload(client, "two")
-        assert refused.status_code == 413 and "for 30 days" in refused.json()["detail"]
-
-    def test_it_says_why_a_paper_was_not_added(
-        self, client: TestClient, explainer: ObligingExplainer
-    ) -> None:
-        [paper] = add(client, "2001.00001")
-        path = f"reading-maps/{reading_map(client, paper)}"
-        explainer.suggest = [PaperSuggestion(title="Attention Is All You Need")]
-        question(client, path, "What is missing?")
-        _room_for(client, 0.1)
-        explainer.drafts = [
-            OrganizeDraft(changes=[change(K.ADD_TO_MAP, "S1", target="M1")], answer="Added.")
-        ]
-        problems = tell(client, path)["extra"]["changes"]["problems"]
-        assert any(FULL in problem for problem in problems), problems
+def test_what_the_assistant_deleted_still_counts(client: TestClient) -> None:
+    _room_for(client, 1.5)
+    once_deleted(client, (Paper, _upload(client, "one").json()["id"]))
+    assert client.get(f"{API}/papers").json() == []
+    refused = _upload(client, "two")
+    assert refused.status_code == 413 and "for 30 days" in refused.json()["detail"]

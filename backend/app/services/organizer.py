@@ -1,21 +1,19 @@
-"""Does what a reader asks for in a chat: sorts papers into folders, puts them on a reading map,
-adds papers from outside the library.
+"""Organizes a folder when its reader asks for that in the folder's chat: new folders in it, and
+which papers, websites and notebooks go where.
 
-The model is shown the library with a number for everything in it, and answers with a list of
-changes by those numbers, so it can't touch anything that is not there. The app makes them at once,
-says what it did in its own words and not the model's, and keeps what is needed to undo them.
-What it deletes is kept for a while, so that this can be undone too.
-
-No chat reaches this for now. It was taken out of the app on Dec 30, 2026, and may come back:
-reverting the commit that added this note connects it again.
+The model is shown what is in the folder with a number for everything, and answers with changes by
+those numbers, so it can't touch anything that is not there. They are only a proposal. The app words
+each one itself and keeps them with the answer (``propose``); nothing changes until the reader has
+ticked what they want and applied it (``apply``), and app.services.undo_changes can undo that.
+It never deletes anything but a folder with nothing left in it.
 """
 
 import re
-from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.base import (
@@ -23,745 +21,250 @@ from app.ai.base import (
     Change,
     ChangeKind,
     Explainer,
-    OrganizeDraft,
     OrganizePaper,
     OrganizeRequest,
 )
-from app.db.models import Folder, ListMessage, Paper, ReadingMap, ReviewPaper, WebLink
-from app.services.add_paper import ADD_FAILURES, add_from_link
-from app.services.deleted_items import DeletedItems
-from app.services.details_lookup import DetailsLookup
+from app.db.models import Folder, ListMessage, Notebook, Paper, WebLink
+from app.services.cross_paper import conversation
 from app.services.folders import descendants
-from app.services.importer import LinkImporter
-from app.services.literature_review import clean_queries
-from app.services.literature_search import LiteratureSearch, SearchUnavailableError, Years
-from app.services.paper_check import CheckedPaper, from_record, normalize_title
-from app.services.storage import PdfStorage
+from app.services.undo_changes import ROWS, in_folder
 
-# Papers fetched from outside for one message. Each is a download, one after the other.
-MAX_ADDED = 20
-MAX_MAP_PAPERS = 50
-MAX_SEARCHES = 5
-MAX_FOUND = 40
 NAME_CHARS = 120
-TOPIC_CHARS = 300
 STATUSES = {"not_started": "not started", "in_progress": "in progress", "read": "read"}
 
 _MARKDOWN = re.compile(r"[\[\]()$*_`\\<>|]")
-_REFERENCES = re.compile(r"\[\s*([PSWFMN]\d+(?:\s*(?:,|;|and|&)\s*[PSWFMN]\d+)*)\s*\](?!\()")
-_REFERENCE = re.compile(r"[PSWFMN]\d+")
-_PAPER_LINK = re.compile(r"\[[^\]]*\]\(paper:([A-Za-z0-9_-]+)\)")
-_CITE_LINK = re.compile(r"\[([^\]]*)\]\(cite:\d+\)")
+_NUMBER = r"(?:NEW|[PWNF])\d+"
+_REFERENCES = re.compile(rf"\[\s*({_NUMBER}(?:\s*(?:,|;|and|&)\s*{_NUMBER})*)\s*\](?!\()")
+_REFERENCE = re.compile(_NUMBER)
 
-StepWatcher = Callable[[str], None]
-SearchWatcher = Callable[[list[str]], None]
-
-
-@dataclass
-class Outside:
-    """A paper that is not one of the library's own entries, but may be added to it."""
-
-    paper: CheckedPaper
-    review_paper_id: str | None = None
-    facts: list[str] = field(default_factory=list)
-
-
-@dataclass(frozen=True)
-class Here:
-    """Where the reader asks from. All empty: the whole library."""
-
-    folder_id: str | None = None
-    map_id: str | None = None
-    paper_id: str | None = None
-    review: str | None = None
-
-
-@dataclass
-class Organized:
-    answer: str
-    # What the chat message keeps (see ``Work.record``), or None when nothing was changed.
-    changes: dict[str, Any] | None
-    # Papers that were wanted but can't be fetched, for the reader to get by hand.
-    papers: list[CheckedPaper]
-    searched: list[str] = field(default_factory=list)
-    failed: list[str] = field(default_factory=list)
-
-    @property
-    def extra(self) -> dict[str, Any]:
-        extra: dict[str, Any] = {}
-        if self.changes:
-            extra["changes"] = self.changes
-        if self.searched:
-            extra |= {"searched": self.searched, "search_failed": self.failed}
-        return extra
-
-
-def plural(count: int, noun: str = "paper") -> str:
-    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+Item = Paper | WebLink | Notebook
+KINDS: dict[type[Item], str] = {Paper: "paper", WebLink: "website", Notebook: "notebook"}
 
 
 def _quoted(name: str) -> str:
-    return f"\u201c{name}\u201d"
+    return f"“{name}”"
 
 
-class Library:
-    """Everything in the library, by the number the model knows it by."""
+def _title(item: Item) -> str:
+    if isinstance(item, WebLink):
+        return item.title or item.url
+    return item.title or "Untitled"
 
-    def __init__(
-        self,
-        papers: Sequence[Paper],
-        links: Sequence[WebLink],
-        folders: Sequence[Folder],
-        maps: Sequence[ReadingMap],
-        outside: Sequence[Outside],
-    ) -> None:
-        self.papers = list(papers)
-        self.links = list(links)
-        self.folders = list(folders)
-        self.maps = list(maps)
-        self.outside = list(outside)
-        self.alive = {item.id for _, items in self._lettered() for item in items}
-        self._numbers = {
-            item.id: f"{letter}{n}"
-            for letter, items in self._lettered()
-            for n, item in enumerate(items, 1)
-        }
 
-    def _lettered(self) -> list[tuple[str, Sequence[Paper | WebLink | Folder | ReadingMap]]]:
-        return [("P", self.papers), ("W", self.links), ("F", self.folders), ("M", self.maps)]
+def _count(kinds: Sequence[str]) -> str:
+    """ "2 papers and 1 website"."""
+    parts = [
+        f"{n} {kind}{'' if n == 1 else 's'}" for kind in KINDS.values() if (n := kinds.count(kind))
+    ]
+    return " and ".join(filter(None, [", ".join(parts[:-1]), *parts[-1:]]))
 
-    async def refresh(self, session: AsyncSession) -> None:
-        """Read everything again, as the reader may have changed it while the AI worked. What is
-        deleted keeps its number, but is no longer ``alive``."""
-        fresh = {"populate_existing": True}
-        papers = await session.scalars(select(Paper).execution_options(**fresh))
-        links = await session.scalars(select(WebLink).execution_options(**fresh))
-        folders = await session.scalars(select(Folder).execution_options(**fresh))
-        maps = await session.scalars(select(ReadingMap).execution_options(**fresh))
-        self.alive = {p.id for p in papers} | {w.id for w in links}
-        self.alive |= {f.id for f in folders} | {m.id for m in maps}
+
+def _reference(text: str) -> str:
+    return text.strip().strip("[]").strip().upper()
+
+
+@dataclass
+class Shelf:
+    """A folder with everything in it and in the folders inside it."""
+
+    folder: Folder
+    # Those inside it.
+    folders: list[Folder]
+    papers: list[Paper]
+    links: list[WebLink]
+    notebooks: list[Notebook]
 
     @classmethod
-    async def load(cls, session: AsyncSession, outside: Sequence[Outside]) -> "Library":
-        papers = await session.scalars(select(Paper).order_by(Paper.created_at, Paper.id))
-        links = await session.scalars(select(WebLink).order_by(WebLink.created_at, WebLink.id))
-        folders = await session.scalars(select(Folder).order_by(Folder.created_at, Folder.id))
-        maps = await session.scalars(
-            select(ReadingMap).order_by(ReadingMap.created_at, ReadingMap.id)
+    async def load(cls, session: AsyncSession, folder: Folder) -> "Shelf":
+        every = list(await session.scalars(select(Folder).order_by(Folder.created_at, Folder.id)))
+        within = descendants(every, folder.id)
+        scope = {folder.id, *within}
+
+        async def kept[T: (Paper, WebLink, Notebook)](kind: type[T]) -> list[T]:
+            query = select(kind).where(kind.folder_id.in_(scope))
+            return list(await session.scalars(query.order_by(kind.created_at, kind.id)))
+
+        return cls(
+            folder,
+            [f for f in every if f.id in within],
+            await kept(Paper),
+            await kept(WebLink),
+            await kept(Notebook),
         )
-        library = cls(papers.all(), links.all(), folders.all(), maps.all(), [])
-        library.add_outside(outside)
-        return library
-
-    def add_outside(self, papers: Sequence[Outside]) -> None:
-        """Leaves out papers listed before, and marks those the library has. (By exact IDs and
-        titles: a review's hundreds of papers can't each be compared with every title.)"""
-        owners: dict[str, str] = {}
-        for paper in self.papers:
-            for key in _keys(paper.arxiv_id, paper.doi, paper.title):
-                owners.setdefault(key, paper.id)
-        listed = {key for o in self.outside for key in _keys_of(o.paper)}
-        for one in papers:
-            keys = _keys_of(one.paper)
-            if listed & set(keys):
-                continue
-            listed |= set(keys)
-            owner = next((owners[key] for key in keys if key in owners), None)
-            if owner and not one.review_paper_id:
-                continue  # it has a number as a paper of the library
-            one.paper = one.paper.model_copy(update={"library_paper_id": owner})
-            self.outside.append(one)
-
-    def number(self, item_id: str) -> str:
-        return self._numbers.get(item_id, "")
-
-    def _inside(self, folder_id: str | None) -> str:
-        kept: list[Paper | WebLink] = [*self.papers, *self.links]
-        items = [i for i in kept if i.folder_id == folder_id]
-        return ", ".join(self.number(i.id) for i in items) or "empty"
-
-    def state(self, here: Here) -> str:
-        """What often changes: where everything is."""
-        lines = ["Folders:"]
-
-        def tree(parent: str | None, depth: int) -> None:
-            for folder in self.folders:
-                if folder.parent_id == parent and depth < 50:
-                    number = self.number(folder.id)
-                    inside = self._inside(folder.id)
-                    lines.append(f"{'  ' * depth}[{number}] {folder.name}: {inside}")
-                    tree(folder.id, depth + 1)
-
-        tree(None, 0)
-        if not self.folders:
-            lines.append("none yet")
-        lines.append(f"In no folder: {self._inside(None)}")
-        lines.append("Reading maps, each in reading order:")
-        for reading_map in self.maps:
-            order = ", ".join(filter(None, map(self.number, map_paper_ids(reading_map))))
-            folder = self.number(reading_map.folder_id or "")
-            place = f" (goes with folder {folder})" if folder else ""
-            number = self.number(reading_map.id)
-            lines.append(f"[{number}] {reading_map.topic}{place}: {order or 'empty'}")
-        if not self.maps:
-            lines.append("none yet")
-        for status, label in (("read", "Read"), ("in_progress", "In progress")):
-            numbers = [self.number(p.id) for p in self.papers if p.reading_status == status]
-            lines.append(f"{label}: {', '.join(numbers) or 'none'}")
-        lines.append(f"The reader is {self._place(here)}.")
-        return "\n".join(lines)
-
-    def _place(self, here: Here) -> str:
-        if here.folder_id:
-            return f"in folder [{self.number(here.folder_id)}]"
-        if here.map_id:
-            return f"looking at reading map [{self.number(here.map_id)}]"
-        if here.paper_id:
-            return f"reading [{self.number(here.paper_id)}]"
-        if here.review:
-            return (
-                f"looking at a literature review on {here.review!r}. Its results are in <outside>, "
-                "best rated first"
-            )
-        return "looking at the whole library"
-
-    def for_model(self) -> list[OrganizePaper]:
-        return [OrganizePaper(p.title, p.authors, p.year, p.abstract or "") for p in self.papers]
-
-    def outside_for_model(self) -> list[OrganizePaper]:
-        listed = []
-        for one in self.outside:
-            owner = one.paper.library_paper_id
-            facts = [*one.facts]
-            if owner:
-                facts.append(f"in the library as {self.number(owner)}")
-            elif not one.paper.link:
-                facts.append("no open copy, so it can't be added")
-            if one.paper.retracted:
-                facts.append("RETRACTED by the journal")
-            listed.append(
-                OrganizePaper(one.paper.title, one.paper.authors, one.paper.year, facts=facts)
-            )
-        return listed
-
-    def plain(self, text: str) -> str:
-        """The chat so far, with its links to papers as their numbers here."""
-        reviewed = {o.review_paper_id: f"S{n}" for n, o in enumerate(self.outside, 1)}
-
-        def named(match: re.Match[str]) -> str:
-            number = self.number(match.group(1)) or reviewed.get(match.group(1))
-            return f"[{number}]" if number else "(a paper no longer here)"
-
-        return _CITE_LINK.sub(r"\1", _PAPER_LINK.sub(named, text))
-
-
-def suggested(messages: Sequence[ListMessage]) -> list[Outside]:
-    """The papers suggested in a chat, the latest first."""
-    return [
-        Outside(CheckedPaper.model_validate(paper), facts=["suggested in this conversation"])
-        for message in reversed(messages)
-        for paper in message.papers
-    ]
-
-
-def chat_so_far(messages: Sequence[ListMessage]) -> str:
-    turns = []
-    for message in messages:
-        text = message.content.strip()
-        if message.papers:
-            text += f"\n(Suggested: {'; '.join(str(p.get('title')) for p in message.papers)})"
-        changes = message.extra.get("changes")
-        if changes and changes["done"]:
-            undone = ", then undone by the reader" if changes["undone"] else ""
-            made = "; ".join(f"{d['text']}: {', '.join(d['titles'])}" for d in changes["done"])
-            text += f"\n(Changes made{undone}: {made})"
-        turns.append(f"{'Reader' if message.role == 'user' else 'You'}: {text}")
-    return "\n\n".join(turns)
-
-
-def _keys(arxiv_id: str | None, doi: str | None, title: str) -> list[str]:
-    name = normalize_title(title)
-    keys = [f"arxiv:{arxiv_id.lower()}" if arxiv_id else "", f"doi:{doi.lower()}" if doi else ""]
-    return [key for key in (*keys, f"title:{name}" if name else "") if key]
-
-
-def _keys_of(paper: CheckedPaper) -> list[str]:
-    return _keys(paper.arxiv_id, paper.doi, paper.title)
-
-
-def map_paper_ids(reading_map: ReadingMap) -> list[str]:
-    return [str(item["paper_id"]) for item in reading_map.items]
-
-
-class Work:
-    """The changes for one message, as they are made."""
-
-    def __init__(
-        self,
-        session: AsyncSession,
-        library: Library,
-        here: Here,
-        add: Callable[[str, str | None], Awaitable[tuple[Paper, bool]]],
-        delete: Callable[[Paper | WebLink | ReadingMap | Folder], Awaitable[str]],
-        on_step: StepWatcher,
-    ) -> None:
-        self._session = session
-        self._library = library
-        self._here = here
-        self._add = add
-        self._delete = delete
-        self._on_step = on_step
-        alive = library.alive
-        self._papers = {library.number(p.id): p for p in library.papers if p.id in alive}
-        self._links = {library.number(w.id): w for w in library.links if w.id in alive}
-        self._folders = {library.number(f.id): f for f in library.folders if f.id in alive}
-        self._maps = {library.number(m.id): m for m in library.maps if m.id in alive}
-        self._outside = {f"S{n}": o for n, o in enumerate(library.outside, 1)}
-        self._by_id = {p.id: p for p in self._papers.values()}
-        # What was deleted, by number, for an answer that still names it.
-        self._gone: dict[str, str] = {}
-        self._failed: set[str] = set()
-        self._added = 0
-        self._to_add = 0
-        self.done: list[dict[str, Any]] = []
-        self.problems: list[str] = []
-        self.undo: list[dict[str, Any]] = []
-        # Papers that could not be added.
-        self.unfetched: list[CheckedPaper] = []
 
     @property
-    def record(self) -> dict[str, Any] | None:
-        if not self.done and not self.problems:
-            return None
-        return {
-            "done": self.done,
-            "problems": list(dict.fromkeys(self.problems)),
-            "undo": self.undo,
-            "undone": False,
-        }
+    def items(self) -> list[Item]:
+        return [*self.papers, *self.links, *self.notebooks]
 
-    async def make(self, changes: Sequence[Change]) -> None:
-        wanted = [name for c in changes for name in map(_reference, c.items) if name[:1] == "S"]
-        self._to_add = len(
-            {
-                name
-                for name in wanted
-                if (o := self._outside.get(name)) and o.paper.link and not o.paper.library_paper_id
-            }
-        )
-        for change in changes:
-            await self._make(change)
-            await self._session.commit()
+    def numbered(self) -> dict[str, Item]:
+        kinds: list[tuple[str, Sequence[Item]]] = [
+            ("P", self.papers), ("W", self.links), ("N", self.notebooks)
+        ]  # fmt: skip
+        return {f"{letter}{n}": item for letter, kind in kinds for n, item in enumerate(kind, 1)}
 
-    async def _make(self, change: Change) -> None:
-        kind = change.kind
-        if kind is ChangeKind.CREATE_FOLDER:
-            await self._create_folder(change)
-        elif kind is ChangeKind.RENAME_FOLDER:
-            if folder := self._folder(change.target):
-                name = _name(change.name, NAME_CHARS)
-                if name and name != folder.name:
-                    self._say(f"Renamed the folder {_quoted(folder.name)} to {_quoted(name)}")
-                    self._set(folder, "folder", "name", name)
-        elif kind is ChangeKind.MOVE_FOLDER:
-            self._move_folder(change)
-        elif kind is ChangeKind.DELETE_FOLDER:
-            await self._delete_folder(change)
-        elif kind is ChangeKind.MOVE:
-            await self._move(change)
-        elif kind is ChangeKind.DELETE:
-            await self._delete_items(change)
-        elif kind is ChangeKind.CREATE_MAP:
-            await self._create_map(change)
-        elif kind is ChangeKind.RENAME_MAP:
-            if reading_map := self._map(change.target):
-                name = _name(change.name, TOPIC_CHARS)
-                if name and name != reading_map.topic:
-                    self._say(f"Renamed the map {_quoted(reading_map.topic)} to {_quoted(name)}")
-                    self._set(reading_map, "map", "topic", name)
-        elif kind in (ChangeKind.ADD_TO_MAP, ChangeKind.REMOVE_FROM_MAP, ChangeKind.REORDER_MAP):
-            await self._change_map(change)
-        elif kind is ChangeKind.SET_STATUS:
-            await self._set_status(change)
-        else:
-            await self._decide(change)
+    def numbered_folders(self) -> dict[str, Folder]:
+        """The folder itself is F1."""
+        return {f"F{n}": folder for n, folder in enumerate([self.folder, *self.folders], 1)}
 
-    # Folders
+    def state(self) -> str:
+        """Where everything is, which is what often changes."""
+        items, folders = self.numbered(), self.numbered_folders()
+        lines: list[str] = []
 
-    async def _create_folder(self, change: Change) -> None:
-        name = _name(change.name, NAME_CHARS)
-        parent = self._folder(change.into) if change.into else None
-        if not name or (change.into and parent is None):
-            return
-        parent_id = parent.id if parent else None
-        label = _reference(change.target)
-        for folder in self._folders.values():
-            if folder.parent_id == parent_id and folder.name.lower() == name.lower():
-                self._folders[label or "new"] = folder  # it is there already
-                return
-        folder = Folder(name=name, parent_id=parent_id)
-        self._session.add(folder)
-        await self._session.flush()
-        self._folders[label or f"new{len(self._folders)}"] = folder
-        where = f" in {_quoted(parent.name)}" if parent else ""
-        self._say(f"Made the folder {_quoted(name)}{where}", folder=folder)
-        self.undo.append({"op": "made", "what": "folder", "id": folder.id})
-
-    def _move_folder(self, change: Change) -> None:
-        folder = self._folder(change.target)
-        parent = self._folder(change.into) if change.into else None
-        if folder is None or (change.into and parent is None):
-            return
-        parent_id = parent.id if parent else None
-        if folder.parent_id == parent_id:
-            return
-        folders = list({f.id: f for f in self._folders.values()}.values())
-        if parent and parent.id in {folder.id, *descendants(folders, folder.id)}:
-            self.problems.append(f"{_quoted(folder.name)} can\u2019t go inside itself.")
-            return
-        where = f"into {_quoted(parent.name)}" if parent else "to the top level"
-        self._say(f"Moved the folder {_quoted(folder.name)} {where}", folder=folder)
-        self._set(folder, "folder", "parent_id", parent_id)
-
-    async def _delete_folder(self, change: Change) -> None:
-        folder = self._folder(change.target)
-        if folder is None:
-            return
-        await self._session.flush()
-        name = _quoted(folder.name)
-        if not await folder_is_empty(self._session, folder.id):
-            self.problems.append(f"{name} was not deleted, as it is not empty.")
-            return
-        if folder.id == self._here.folder_id:
-            self.problems.append(
-                f"{name} is empty now. It was not deleted, as this chat belongs to it. Ask for it "
-                "in All papers."
-            )
-            return
-        for reading_map in {m.id: m for m in self._maps.values()}.values():
-            if reading_map.folder_id == folder.id:
-                self._set(reading_map, "map", "folder_id", None)
-        await self._session.flush()
-        await self._remove(folder, folder.name)
-        self._folders = {key: f for key, f in self._folders.items() if f.id != folder.id}
-        self._say(f"Deleted the empty folder {name}")
-
-    async def _delete_items(self, change: Change) -> None:
-        papers: list[str] = []
-        websites: list[str] = []
-        for name in dict.fromkeys(map(_reference, change.items)):
-            if name in self._gone:
-                continue
-            if link := self._links.get(name):
-                title = link.title or link.url
-                websites.append(title)
-                await self._remove(link, title)
-                del self._links[name]
-            elif name[:1] in ("M", "N") and (reading_map := self._maps.get(name)):
-                title = _quoted(reading_map.topic)
-                if reading_map.id == self._here.map_id:
-                    self.problems.append(
-                        f"The map {title} was not deleted, as this chat belongs to it. Ask for it "
-                        "in All papers."
+        def tree(parent: str, depth: int) -> None:
+            for number, folder in folders.items():
+                if (folder.id == parent) if depth == 0 else (folder.parent_id == parent):
+                    inside = [n for n, item in items.items() if item.folder_id == folder.id]
+                    here = " (this folder)" if depth == 0 else ""
+                    indent = "  " * depth
+                    lines.append(
+                        f"{indent}[{number}] {folder.name}{here}: {', '.join(inside) or 'empty'}"
                     )
-                    continue
-                await self._remove(reading_map, reading_map.topic)
-                del self._maps[name]
-                self._say(f"Deleted the map {title}. Its papers stay in your library")
-            elif found := self._known([name]):
-                paper, title = found[0], found[0].title
-                if paper.id == self._here.paper_id:
-                    self.problems.append(
-                        f"{_quoted(title)} was not deleted, as it is open here and this chat "
-                        "belongs to it. Ask for it in All papers."
+                    tree(folder.id, depth + 1)
+
+        tree(self.folder.id, 0)
+        for status, label in (("read", "Read"), ("in_progress", "In progress")):
+            numbers = [
+                n
+                for n, item in items.items()
+                if isinstance(item, Paper) and item.reading_status == status
+            ]
+            lines.append(f"{label}: {', '.join(numbers) or 'none'}")
+        return "\n".join(lines)
+
+
+class Proposal:
+    """The changes the model asks for, as steps with an ID each that the reader can tick.
+
+    A step names folders by their ID, or by the step that makes them."""
+
+    def __init__(self, shelf: Shelf) -> None:
+        self._shelf = shelf
+        self._items = shelf.numbered()
+        # What a folder is named by in a step, and what it will be called.
+        self._folders = {number: f.id for number, f in shelf.numbered_folders().items()}
+        self._names = {f.id: f.name for f in shelf.numbered_folders().values()}
+        self._parents = {f.id: f.parent_id for f in shelf.folders}
+        self._placed: set[tuple[str, str]] = set()
+        self.steps: list[dict[str, Any]] = []
+        self.left_out = False
+
+    def take(self, change: Change) -> None:
+        match change.kind:
+            case ChangeKind.CREATE_FOLDER:
+                self._create(change)
+            case ChangeKind.RENAME_FOLDER:
+                name = " ".join(change.name.split())[:NAME_CHARS].strip()
+                if (folder := self._inner(change.target)) and name and name != self._names[folder]:
+                    before = self._names[folder]
+                    self._step(
+                        f"Rename the folder {_quoted(before)} to {_quoted(name)}",
+                        folder=folder, before=before, name=name,
+                    )  # fmt: skip
+                    self._names[folder] = name
+            case ChangeKind.MOVE_FOLDER:
+                self._move_folder(change)
+            case ChangeKind.DELETE_FOLDER:
+                if folder := self._inner(change.target):
+                    self._step(
+                        f"Delete the folder {_quoted(self._names[folder])}, once it is empty",
+                        folder=folder,
                     )
-                    continue
-                papers.append(title)
-                await self._remove(paper, title)
-                self._papers = {n: p for n, p in self._papers.items() if p.id != paper.id}
-                self._by_id.pop(paper.id, None)
-            else:
-                continue
-            self._gone[name] = title
-        if papers:
-            whose = "its" if len(papers) == 1 else "their"
-            self._say(f"Deleted {plural(len(papers))} with {whose} notes and highlights", papers)
-        if websites:
-            self._say(f"Deleted {plural(len(websites), 'website')}", websites)
+            case ChangeKind.MOVE:
+                into = self._folder(change.into)
+                if into:
+                    place = _quoted(self._names[into])
+                    self._on_items(change, "folder_id", into, "Move", f"to {place}")
+            case ChangeKind.SET_STATUS:
+                if change.status in STATUSES:
+                    label = STATUSES[change.status]
+                    self._on_items(change, "reading_status", change.status, "Mark", f"as {label}")
 
-    async def _remove(self, item: Paper | WebLink | ReadingMap | Folder, name: str) -> None:
-        await self._session.flush()
-        self.undo.append({"op": "deleted", "key": await self._delete(item), "name": name})
+    def _step(self, text: str, **data: Any) -> dict[str, Any]:
+        made = {step["id"] for step in self.steps}
+        needs = [ref for key in ("folder", "into", "to") if (ref := data.get(key)) in made]
+        step = {"id": str(len(self.steps) + 1), "text": text, "needs": needs, "items": []} | data
+        self.steps.append(step)
+        return step
 
-    async def _move(self, change: Change) -> None:
-        folder = self._folder(change.into) if change.into else None
-        if change.into and folder is None:
-            return
-        folder_id = folder.id if folder else None
-        place = _quoted(folder.name) if folder else "Unfiled"
-        moved, added = [], []
-        for name in dict.fromkeys(map(_reference, change.items)):
-            link = self._links.get(name)
-            if link is not None:
-                if link.folder_id != folder_id:
-                    self._set(link, "website", "folder_id", folder_id)
-                    moved.append(link.title or link.url)
-                continue
-            paper, new = await self._paper(name, folder_id)
-            if paper is None:
-                continue
-            if new:
-                added.append(paper.title)
-            elif paper.folder_id != folder_id:
-                self._set(paper, "paper", "folder_id", folder_id)
-                moved.append(paper.title)
-        if moved:
-            websites = sum(name in self._links for name in map(_reference, change.items))
-            what = plural(len(moved), "item" if websites else "paper")
-            self._say(f"Moved {what} to {place}", moved, folder=folder)
-        if added:
-            self._say(f"Added {plural(len(added))} to {place}", added, folder=folder)
-
-    # Reading maps
-
-    async def _create_map(self, change: Change) -> None:
-        topic = _name(change.name, TOPIC_CHARS)
-        folder = self._folder(change.into) if change.into else None
-        if not topic or (change.into and folder is None):
-            return
-        papers = await self._papers_of(change.items, folder.id if folder else None)
-        if not papers:
-            self.problems.append(f"The map {_quoted(topic)} was not made, as it has no papers.")
-            return
-        papers = self._that_fit(papers, 0, topic)
-        reading_map = ReadingMap(
-            topic=topic, folder_id=folder.id if folder else None, items=[_item(p) for p in papers]
-        )
-        self._session.add(reading_map)
-        await self._session.flush()
-        self._maps[_reference(change.target) or f"new{len(self._maps)}"] = reading_map
-        self._say(
-            f"Made the reading map {_quoted(topic)} with {plural(len(papers))}",
-            [p.title for p in papers],
-            reading_map=reading_map,
-        )
-        ids = [p.id for p in papers]
-        self.undo.append(
-            {"op": "made", "what": "map", "id": reading_map.id, "topic": topic, "papers": ids}
-        )
-
-    async def _change_map(self, change: Change) -> None:
-        reading_map = self._map(change.target)
-        if reading_map is None:
-            return
-        items = [dict(i) for i in reading_map.items if i["paper_id"] in self._by_id]
-        before = [i["paper_id"] for i in items]
-        name = _quoted(reading_map.topic)
-        if change.kind is ChangeKind.ADD_TO_MAP:
-            papers = await self._papers_of(change.items, reading_map.folder_id)
-            if change.position < 1:  # one that is there already stays where it is
-                papers = [p for p in papers if p.id not in before]
-            new = [p for p in papers if p.id not in before]
-            fit = {p.id for p in self._that_fit(new, len(items), reading_map.topic)} | set(before)
-            papers = [p for p in papers if p.id in fit]
-            own = {i["paper_id"]: i for i in items}
-            taken = {p.id for p in papers}
-            rest = [i for i in items if i["paper_id"] not in taken]
-            at = change.position - 1 if change.position > 0 else len(rest)
-            items = [*rest[:at], *(own.get(p.id) or _item(p) for p in papers), *rest[at:]]
-            titles = [p.title for p in new]
-            text = f"Added {plural(len(new))} to the map {name}"
-        elif change.kind is ChangeKind.REMOVE_FROM_MAP:
-            gone = {p.id for p in self._known(change.items)} & set(before)
-            items = [i for i in items if i["paper_id"] not in gone]
-            titles = [self._by_id[i].title for i in before if i in gone]
-            text = f"Took {plural(len(gone))} off the map {name}"
-        else:
-            order = {p.id: n for n, p in enumerate(self._known(change.items))}
-            items.sort(key=lambda i: order.get(i["paper_id"], len(order)))
-            titles, text = [], ""
-        after = [i["paper_id"] for i in items]
-        if after == before:
-            return
-        if not titles:
-            text = f"Changed the reading order of the map {name}"
-        self.undo.append(
-            {"op": "map_papers", "id": reading_map.id, "before": reading_map.items, "after": after}
-        )
-        reading_map.items = items
-        self._say(text, titles, reading_map=reading_map)
-
-    def _that_fit(self, papers: list[Paper], there: int, topic: str) -> list[Paper]:
-        room = max(0, MAX_MAP_PAPERS - there)
-        if len(papers) > room:
-            self.problems.append(
-                f"A map holds {MAX_MAP_PAPERS} papers, so {plural(len(papers) - room)} did not fit "
-                f"on {_quoted(topic)}."
-            )
-        return papers[:room]
-
-    # Papers
-
-    async def _set_status(self, change: Change) -> None:
-        if change.status not in STATUSES:
-            return
-        changed = []
-        for paper in self._known(change.items):
-            if paper.reading_status != change.status:
-                self._set(paper, "paper", "reading_status", change.status)
-                changed.append(paper.title)
-        if changed:
-            self._say(f"Marked {plural(len(changed))} as {STATUSES[change.status]}", changed)
-
-    async def _decide(self, change: Change) -> None:
-        changed = []
-        for name in dict.fromkeys(map(_reference, change.items)):
-            outside = self._outside.get(name)
-            if outside is None or outside.review_paper_id is None:
-                continue
-            row = await self._session.get(ReviewPaper, outside.review_paper_id)
-            if row is not None and row.decision != change.kind.value:
-                self._set(row, "review_paper", "decision", change.kind.value)
-                changed.append(outside.paper.title)
-        if changed:
-            verb = "Kept" if change.kind is ChangeKind.KEEP else "Skipped"
-            self._say(f"{verb} {plural(len(changed))} in the review", changed)
-
-    async def _papers_of(self, items: Sequence[str], folder_id: str | None) -> list[Paper]:
-        """The papers named, with those from outside added to the library."""
-        found: dict[str, Paper] = {}
-        added = []
-        for name in dict.fromkeys(map(_reference, items)):
-            paper, new = await self._paper(name, folder_id)
-            if paper is not None:
-                found.setdefault(paper.id, paper)
-                if new:
-                    added.append(paper.title)
-        if added:
-            folder = next((f for f in self._folders.values() if f.id == folder_id), None)
-            place = f", in {_quoted(folder.name)}" if folder else ""
-            self._say(f"Added {plural(len(added))} to your library{place}", added, folder=folder)
-        return list(found.values())
-
-    async def _paper(self, name: str, folder_id: str | None) -> tuple[Paper | None, bool]:
-        """A paper by its number, and whether it was only now added, in the folder."""
-        if name in self._papers:
-            return self._papers[name], False
-        outside = self._outside.get(name)
-        if name in self._failed:
-            return None, False
-        if outside is None:
-            self._unknown()
-            return None, False
-        wanted = outside.paper
-        if wanted.library_paper_id in self._by_id:
-            return self._by_id[wanted.library_paper_id], False
-        title = _quoted(wanted.title)
-        if not wanted.link:
-            self._fail(name, f"{title} was not added: it has no open copy to fetch.")
-            return None, False
-        if self._added >= MAX_ADDED:
-            self._failed.add(name)
-            self.problems.append(
-                f"Stopped after adding {MAX_ADDED} papers. Ask again to add the rest."
-            )
-            return None, False
-        self._added += 1
-        self._on_step(
-            f"Adding paper {self._added} of {min(self._to_add, MAX_ADDED)}: {wanted.title}"
-        )
-        await self._session.commit()  # hold no database connection while the PDF downloads
-        try:
-            paper, new = await self._add(wanted.link, folder_id)
-        except ADD_FAILURES as error:
-            self._fail(name, f"{title} was not added: {error}")
-            return None, False
-        self._papers[name] = paper
-        self._by_id[paper.id] = paper
-        if new:
-            self.undo.append({"op": "added", "id": paper.id})
-        return paper, new
-
-    def _fail(self, name: str, problem: str) -> None:
-        self._failed.add(name)
-        self.problems.append(problem)
-        self.unfetched.append(self._outside[name].paper)
-
-    def _known(self, items: Sequence[str]) -> list[Paper]:
-        """The papers named that are in the library already."""
-        found = []
-        for name in dict.fromkeys(map(_reference, items)):
-            outside = self._outside.get(name)
-            owner = outside.paper.library_paper_id if outside else None
-            paper = self._papers.get(name) or self._by_id.get(owner or "")
-            if paper is None:
-                self._unknown()
-            elif paper not in found:
-                found.append(paper)
+    def _folder(self, reference: str) -> str | None:
+        """ "" is the folder the chat is of."""
+        found = self._folders.get(_reference(reference) or "F1")
+        self.left_out = self.left_out or found is None
         return found
 
-    # Shared
+    def _inner(self, reference: str) -> str | None:
+        """A folder inside the one the chat is of, which itself stays as it is."""
+        found = self._folder(reference) if reference.strip() else None
+        return found if found in self._parents else None
 
-    def _folder(self, reference: str) -> Folder | None:
-        folder = self._folders.get(_reference(reference))
-        if folder is None:
-            self._unknown()
-        return folder
+    def _create(self, change: Change) -> None:
+        name = " ".join(change.name.split())[:NAME_CHARS].strip()
+        into = self._folder(change.into)
+        if not name or not into:
+            return
+        label = _reference(change.target)
+        for folder, parent in self._parents.items():
+            if parent == into and self._names[folder].lower() == name.lower():
+                self._folders[label] = folder  # it is there already
+                return
+        where = "" if into == self._shelf.folder.id else f" in {_quoted(self._names[into])}"
+        step = self._step(f"Make the folder {_quoted(name)}{where}", into=into, name=name)
+        self._folders[label], self._names[step["id"]] = step["id"], name
+        self._parents[step["id"]] = into
 
-    def _map(self, reference: str) -> ReadingMap | None:
-        reading_map = self._maps.get(_reference(reference))
-        if reading_map is None:
-            self._unknown()
-        return reading_map
+    def _move_folder(self, change: Change) -> None:
+        folder, into = self._inner(change.target), self._folder(change.into)
+        if not folder or not into or self._parents[folder] == into:
+            return
+        above: str | None = into
+        while above is not None and above != folder:
+            above = self._parents.get(above)
+        if above == folder:
+            self.left_out = True  # it can't go inside itself
+            return
+        text = f"Move the folder {_quoted(self._names[folder])} into {_quoted(self._names[into])}"
+        self._step(text, folder=folder, before=self._parents[folder], into=into)
+        self._parents[folder] = into
 
-    def _unknown(self) -> None:
-        self.problems.append(
-            "Part of this was left out: it named something that is not in your library."
-        )
-
-    def _set(
-        self, row: Folder | Paper | WebLink | ReadingMap | ReviewPaper, what: str, key: str, to: Any
-    ) -> None:
-        self.undo.append(
-            {"op": "set", "what": what, "id": row.id, "field": key,
-             "before": getattr(row, key), "after": to}
-        )  # fmt: skip
-        setattr(row, key, to)
-
-    def _say(
-        self,
-        text: str,
-        titles: Sequence[str] = (),
-        *,
-        folder: Folder | None = None,
-        reading_map: ReadingMap | None = None,
-    ) -> None:
-        self.done.append(
+    def _on_items(self, change: Change, field: str, to: str, verb: str, how: str) -> None:
+        chosen: list[Item] = []
+        for number in dict.fromkeys(map(_reference, change.items)):
+            item = self._items.get(number)
+            if item is None or not hasattr(item, field):
+                self.left_out = True
+            elif (item.id, field) not in self._placed and getattr(item, field) != to:
+                self._placed.add((item.id, field))
+                chosen.append(item)
+        if not chosen:
+            return
+        what = _count([KINDS[type(i)] for i in chosen])
+        step = self._step(f"{verb} {what} {how}", field=field, to=to)
+        step["items"] = [
             {
-                "text": text,
-                "titles": list(titles),
-                "folder_id": folder.id if folder else None,
-                "map_id": reading_map.id if reading_map else None,
+                "id": f"{step['id']}.{n}",
+                "title": _title(item),
+                "where": self._from(item) if field == "folder_id" else "",
+                "what": KINDS[type(item)],
+                "row": item.id,
+                "before": getattr(item, field),
             }
-        )
+            for n, item in enumerate(chosen, 1)
+        ]
+
+    def _from(self, item: Item) -> str:
+        """The folder it is in now, unless that is the one the chat is of."""
+        return next((f.name for f in self._shelf.folders if f.id == item.folder_id), "")
 
     def linked(self, text: str) -> str:
-        """The model's text with names for its numbers: a paper of the library as a link."""
+        """The model's text with names for its numbers: a paper as a link."""
 
         def name(number: str) -> str:
-            if paper := self._papers.get(number):
-                return f"[{_MARKDOWN.sub('', paper.title)}](paper:{paper.id})"
-            if number in self._gone:
-                return _MARKDOWN.sub("", self._gone[number])
-            if outside := self._outside.get(number):
-                return _MARKDOWN.sub("", outside.paper.title)
-            if link := self._links.get(number):
-                return _MARKDOWN.sub("", link.title or link.url)
-            if folder := self._folders.get(number):
-                return _quoted(_MARKDOWN.sub("", folder.name))
-            if reading_map := self._maps.get(number):
-                return _quoted(_MARKDOWN.sub("", reading_map.topic))
-            return ""
+            if item := self._items.get(number):
+                plain = _MARKDOWN.sub("", _title(item))
+                return f"[{plain}](paper:{item.id})" if isinstance(item, Paper) else _quoted(plain)
+            folder = self._names.get(self._folders.get(number, ""))
+            return _quoted(_MARKDOWN.sub("", folder)) if folder else ""
 
         def named(match: re.Match[str]) -> str:
             return ", ".join(filter(None, map(name, _REFERENCE.findall(match.group(1)))))
@@ -769,139 +272,207 @@ class Work:
         return _REFERENCES.sub(named, text).strip()
 
 
-def _reference(text: str) -> str:
-    return text.strip().strip("[]").strip().upper()
+def chat_so_far(messages: Sequence[ListMessage]) -> str:
+    """The chat, with what was proposed in it and what became of that."""
+    turns = []
+    for message in messages:
+        text = conversation([message])
+        if proposal := message.extra.get("proposal"):
+            steps = [
+                ": ".join(filter(None, [s["text"], ", ".join(i["title"] for i in s["items"])]))
+                for s in proposal["steps"]
+            ]
+            became = "turned down" if proposal["dismissed"] else "not applied"
+            text += f"\n(Proposed, {became}: {'; '.join(steps)})"
+        if (changes := message.extra.get("changes")) and changes["done"]:
+            undone = ", then undone by the reader" if changes["undone"] else ""
+            made = "; ".join(f"{d['text']}: {', '.join(d['titles'])}" for d in changes["done"])
+            text += f"\n(Changes made{undone}: {made})"
+        turns.append(text)
+    return "\n\n".join(turns)
 
 
-def _name(text: str, limit: int) -> str:
-    return " ".join(text.split())[:limit].strip()
+async def propose(
+    session: AsyncSession,
+    explainer: Explainer,
+    folder: Folder,
+    question: str,
+    earlier: Sequence[ListMessage],
+) -> tuple[str, dict[str, Any]]:
+    """What the reader could change, worked out with one AI call: the answer, and what its message
+    keeps."""
+    shelf = await Shelf.load(session, folder)
+    request = OrganizeRequest(
+        question=question,
+        papers=[OrganizePaper(p.title, p.authors, p.year, p.abstract or "") for p in shelf.papers],
+        websites=[_title(link) for link in shelf.links],
+        notebooks=[_title(notebook) for notebook in shelf.notebooks],
+        state=shelf.state(),
+        conversation=chat_so_far(earlier),
+    )
+    await session.commit()  # hold no database connection while the AI works
+    draft = await explainer.organize(request)
+    proposal = Proposal(shelf)
+    for change in draft.changes:
+        proposal.take(change)
+    answer = proposal.linked(draft.answer)
+    extra: dict[str, Any] = draft.credit()
+    if proposal.steps:
+        extra["proposal"] = {
+            "steps": proposal.steps,
+            "left_out": proposal.left_out,
+            "dismissed": False,
+        }
+        return answer or "Here is how it could be organized.", extra
+    if draft.changes:
+        return "There is nothing to change: everything is already that way.", extra
+    if not answer:
+        raise AIProviderError("the AI wrote no answer. Try asking again")
+    return answer, extra
 
 
-def _item(paper: Paper) -> dict[str, Any]:
-    return {"paper_id": paper.id, "reason": ""}
+class _Work:
+    """Makes the steps that the reader ticked, leaving alone what has changed since."""
 
+    def __init__(self, session: AsyncSession, shelf: Shelf, chosen: Collection[str]) -> None:
+        self._session = session
+        self._chosen = chosen
+        self._root = shelf.folder.id
+        self._folders = {f.id: f for f in [shelf.folder, *shelf.folders]}
+        self._items: dict[str, Item] = {item.id: item for item in shelf.items}
+        self._made: dict[str, str] = {}
+        self.done: list[dict[str, Any]] = []
+        self.problems: list[str] = []
+        self.undo: list[dict[str, Any]] = []
 
-async def folder_is_empty(session: AsyncSession, folder_id: str) -> bool:
-    for column in (Paper.folder_id, WebLink.folder_id, Folder.parent_id):
-        if await session.scalar(select(func.count()).where(column == folder_id)):
-            return False
-    return True
-
-
-async def has_chat(session: AsyncSession, condition: Any) -> bool:
-    return bool(await session.scalar(select(func.count(ListMessage.id)).where(condition)))
-
-
-class Organizer:
-    def __init__(
-        self,
-        explainer: Explainer,
-        search: LiteratureSearch,
-        importer: LinkImporter,
-        storage: PdfStorage,
-        details: DetailsLookup,
-        deleted: DeletedItems,
-        discard: Callable[[AsyncSession, Paper], Awaitable[None]],
-    ) -> None:
-        self._explainer = explainer
-        self._search = search
-        self._importer = importer
-        self._storage = storage
-        self._details = details
-        self._deleted = deleted
-        self._discard = discard
-
-    async def run(
-        self,
-        session: AsyncSession,
-        question: str,
-        here: Here,
-        *,
-        conversation: str = "",
-        outside: Sequence[Outside] = (),
-        years: Years = (None, None),
-        on_step: StepWatcher,
-        on_search: SearchWatcher,
-    ) -> Organized:
-        """One AI call, or two with a search of the paper databases in between when the job takes
-        papers the reader has not been shown."""
-        library = await Library.load(session, outside)
-        on_step("Working out the changes")
-        request = OrganizeRequest(
-            question=question,
-            papers=library.for_model(),
-            websites=[link.title or link.url for link in library.links],
-            state=library.state(here),
-            outside=library.outside_for_model(),
-            conversation=library.plain(conversation),
-            paper_id=here.paper_id,
-        )
-        await session.commit()  # hold no database connection while the AI works
-        draft = await self._explainer.organize(request)
-        searched: list[str] = []
-        failed: list[str] = []
-        if not draft.changes and any(q.strip() for q in draft.searches):
-            searched = clean_queries(draft.searches, "")[:MAX_SEARCHES]
-            on_search(searched)
-            found, failed = await self._find(searched, years)
-            # The reader may have changed something in the meantime, but numbers must hold.
-            library.add_outside(found)
-            on_step("Working out the changes")
-            draft = await self._explainer.organize(
-                OrganizeRequest(
-                    question=question,
-                    papers=request.papers,
-                    websites=request.websites,
-                    state=request.state,
-                    outside=library.outside_for_model(),
-                    conversation=request.conversation,
-                    searched=searched,
-                    failed=failed,
-                    paper_id=here.paper_id,
-                )
-            )
-        return await self._make(session, library, here, draft, on_step, searched, failed)
-
-    async def _find(self, queries: list[str], years: Years) -> tuple[list[Outside], list[str]]:
-        try:
-            pool, report = await self._search.search(queries, years)
-        except SearchUnavailableError:
-            return [], ["every paper database"]
-        found = [from_record(c.record, min(c.sources), "", []) for c in pool.ranked()[:MAX_FOUND]]
-        return [Outside(paper, facts=["just found"]) for paper in found], report.failed
-
-    async def _make(
-        self,
-        session: AsyncSession,
-        library: Library,
-        here: Here,
-        draft: OrganizeDraft,
-        on_step: StepWatcher,
-        searched: list[str],
-        failed: list[str],
-    ) -> Organized:
-        async def add(link: str, folder_id: str | None) -> tuple[Paper, bool]:
-            added = await add_from_link(
-                session, self._storage, self._importer, self._details, link, folder_id
-            )
-            return added.paper, not added.already
-
-        async def delete(item: Paper | WebLink | ReadingMap | Folder) -> str:
-            key = await self._deleted.keep(session, item)
-            if isinstance(item, Paper):
-                await self._discard(session, item)
+    async def make(self, step: dict[str, Any]) -> None:
+        items = [item for item in step["items"] if item["id"] in self._chosen]
+        if not items and (step["items"] or step["id"] not in self._chosen):
+            return
+        if items:
+            self._on_items(step, items)
+        elif "folder" not in step:
+            await self._create(step)
+        elif folder := self._folder(step["folder"]):
+            if "into" in step:
+                self._move_folder(step, folder)
+            elif "name" in step:
+                self._rename(step, folder)
             else:
-                await session.delete(item)
-            return key
+                await self._delete(folder)
+        await self._session.flush()
 
-        await library.refresh(session)
-        work = Work(session, library, here, add, delete, on_step)
-        if draft.changes:
-            on_step("Making the changes")
-            await work.make(draft.changes)
-        answer = work.linked(draft.answer)
-        if draft.changes and work.record is None:
-            work.problems.append("Nothing was changed: everything was already that way.")
-        if not answer and work.record is None:
-            raise AIProviderError("the AI wrote no answer. Try asking again")
-        return Organized(answer or "Done.", work.record, work.unfetched, searched, failed)
+    def _folder(self, ref: str) -> Folder | None:
+        folder = self._folders.get(self._made.get(ref, ref))
+        if folder is None:
+            self._problem("Part of this was left out, as its folder is not there.")
+        return folder
+
+    def _problem(self, text: str) -> None:
+        if text not in self.problems:
+            self.problems.append(text)
+
+    def _moved_since(self, name: str) -> None:
+        self._problem(f"{_quoted(name)} has been changed since, so it was left as it is.")
+
+    def _say(self, text: str, titles: Sequence[str] = (), folder: Folder | None = None) -> None:
+        self.done.append(
+            {"text": text, "titles": list(titles), "folder_id": folder.id if folder else None,
+             "map_id": None}
+        )  # fmt: skip
+
+    def _set(self, row: Folder | Item, what: str, field: str, to: str) -> None:
+        self.undo.append(
+            {"op": "set", "what": what, "id": row.id, "field": field,
+             "before": getattr(row, field), "after": to}
+        )  # fmt: skip
+        setattr(row, field, to)
+
+    async def _create(self, step: dict[str, Any]) -> None:
+        parent = self._folder(step["into"])
+        if parent is None:
+            return
+        name = step["name"]
+        for folder in self._folders.values():
+            if folder.parent_id == parent.id and folder.name.lower() == name.lower():
+                self._made[step["id"]] = folder.id  # made since
+                return
+        folder = Folder(name=name, parent_id=parent.id)
+        self._session.add(folder)
+        await self._session.flush()
+        self._folders[folder.id], self._made[step["id"]] = folder, folder.id
+        where = "" if parent.id == self._root else f" in {_quoted(parent.name)}"
+        self._say(f"Made the folder {_quoted(name)}{where}", folder=folder)
+        self.undo.append({"op": "made", "what": "folder", "id": folder.id})
+
+    def _rename(self, step: dict[str, Any], folder: Folder) -> None:
+        if folder.name != step["before"]:
+            return self._moved_since(folder.name)
+        self._say(f"Renamed the folder {_quoted(folder.name)} to {_quoted(step['name'])}")
+        self._set(folder, "folder", "name", step["name"])
+
+    def _move_folder(self, step: dict[str, Any], folder: Folder) -> None:
+        into = self._folder(step["into"])
+        if into is None:
+            return
+        within = descendants(list(self._folders.values()), folder.id)
+        before = self._made.get(step["before"], step["before"])
+        if folder.parent_id != before or into.id in {folder.id, *within}:
+            return self._moved_since(folder.name)
+        self._say(f"Moved the folder {_quoted(folder.name)} into {_quoted(into.name)}", folder=into)
+        self._set(folder, "folder", "parent_id", into.id)
+
+    async def _delete(self, folder: Folder) -> None:
+        if await in_folder(self._session, folder.id):
+            self._problem(
+                f"{_quoted(folder.name)} was kept, as it is not empty: a paper, notebook, figure, "
+                "literature review or conversation is still in it."
+            )
+            return
+        self.undo.append(
+            {"op": "deleted_folder", "id": folder.id, "name": folder.name,
+             "parent_id": folder.parent_id, "topic": folder.topic}
+        )  # fmt: skip
+        await self._session.delete(folder)
+        del self._folders[folder.id]
+        self._say(f"Deleted the empty folder {_quoted(folder.name)}")
+
+    def _on_items(self, step: dict[str, Any], items: Sequence[dict[str, Any]]) -> None:
+        field, to, folder = step["field"], step["to"], None
+        if field == "folder_id":
+            folder = self._folder(to)
+            if folder is None:
+                return
+            to = folder.id
+        changed = []
+        for each in items:
+            item = self._items.get(each["row"])
+            if item is None or getattr(item, field) != each["before"]:
+                self._moved_since(each["title"])
+                continue
+            self._set(item, each["what"], field, to)
+            changed.append(each)
+        if changed:
+            what = _count([each["what"] for each in changed])
+            text = (
+                f"Moved {what} to {_quoted(folder.name)}"
+                if folder
+                else f"Marked {what} as {STATUSES[to]}"
+            )
+            self._say(text, [each["title"] for each in changed], folder)
+
+
+async def apply(
+    session: AsyncSession, folder: Folder, steps: Sequence[dict[str, Any]], chosen: Collection[str]
+) -> dict[str, Any]:
+    """Make the steps, or the items of one, whose IDs were chosen. Returns what was done, for the
+    message to keep. Uses no AI."""
+    work = _Work(session, await Shelf.load(session, folder), chosen)
+    for step in steps:
+        await work.make(step)
+    if not work.done and not work.problems:
+        work.problems.append("Nothing was changed: everything was already that way.")
+    return {"done": work.done, "problems": work.problems, "undo": work.undo, "undone": False}
+
+
+assert set(KINDS.values()) <= set(ROWS)  # what is changed here can be set back

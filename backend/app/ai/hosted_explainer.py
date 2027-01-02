@@ -54,6 +54,7 @@ from app.ai.base import (
     FolderRequest,
     Kept,
     KeyTerm,
+    LibraryContext,
     ListChatDraft,
     ListChatRequest,
     ListContext,
@@ -231,12 +232,23 @@ LIST_SCHEMA: dict[str, Any] = {
 FOLDER_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
+        # First, as it decides whether there is anything to answer.
+        "organize": {"type": "boolean"},
         "look_for": {"type": "array", "items": {"type": "string"}},
         "answer": {"type": "string"},
     },
-    "required": ["look_for", "answer"],
+    "required": ["organize", "look_for", "answer"],
     "additionalProperties": False,
 }
+# Beside a notebook, which has no folder to organize.
+NOTEBOOK_SCHEMA = FOLDER_SCHEMA | {
+    "properties": {k: v for k, v in FOLDER_SCHEMA["properties"].items() if k != "organize"},
+    "required": ["look_for", "answer"],
+}
+
+
+def folder_schema(folder: FolderContext) -> dict[str, Any]:
+    return NOTEBOOK_SCHEMA if isinstance(folder, LibraryContext) else FOLDER_SCHEMA
 
 
 RIGHTED_SCHEMA: dict[str, Any] = {
@@ -248,7 +260,7 @@ RIGHTED_SCHEMA: dict[str, Any] = {
 
 
 # The fields with which a reply can put the answer off.
-PUTS_OFF = ("searches", "look_for")
+PUTS_OFF = ("organize", "searches", "look_for")
 
 
 def answer_only(schema: dict[str, Any]) -> dict[str, Any]:
@@ -262,7 +274,6 @@ def answer_only(schema: dict[str, Any]) -> dict[str, Any]:
 ORGANIZE_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "searches": {"type": "array", "items": {"type": "string"}},
         "changes": {
             "type": "array",
             "items": {
@@ -273,16 +284,15 @@ ORGANIZE_SCHEMA: dict[str, Any] = {
                     "into": {"type": "string"},
                     "name": {"type": "string"},
                     "items": {"type": "array", "items": {"type": "string"}},
-                    "position": {"type": "integer"},
                     "status": {"type": "string"},
                 },
-                "required": ["kind", "target", "into", "name", "items", "position", "status"],
+                "required": ["kind", "target", "into", "name", "items", "status"],
                 "additionalProperties": False,
             },
         },
         "answer": {"type": "string"},
     },
-    "required": ["searches", "changes", "answer"],
+    "required": ["changes", "answer"],
     "additionalProperties": False,
 }
 CONNECT_SCHEMA: dict[str, Any] = {
@@ -898,7 +908,11 @@ class HostedExplainer(ABC):
         reader has done with them, and the passages found, go with the question."""
         keep = self._everyday_keep
         if isinstance(listed, FolderContext):
-            rules, papers, schema = folder_rules(listed), folder_block(listed), FOLDER_SCHEMA
+            rules, papers, schema = (
+                folder_rules(listed),
+                folder_block(listed),
+                folder_schema(listed),
+            )
         else:
             rules, papers, schema = LIST_SYSTEM_PROMPT, list_block(listed), LIST_SCHEMA
         return [Block(rules, keep), Block(papers, keep)], schema
@@ -978,7 +992,6 @@ class HostedExplainer(ABC):
             Question(organize_instruction(request)),
             Task.ORGANIZE,
             model=self._reader_model,
-            paper_id=request.paper_id,
         )
 
     async def connect(self, paper_id: str, request: ConnectRequest) -> ConnectDraft:

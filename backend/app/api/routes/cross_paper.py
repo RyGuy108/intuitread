@@ -35,7 +35,7 @@ from app.api.schemas import (
     ConnectedPassage,
     ConnectIn,
     ConnectionOut,
-    ListChatIn,
+    FolderAskIn,
     ListMessageOut,
     NearbyOut,
     SourceSearchIn,
@@ -54,6 +54,7 @@ from app.services.cross_paper import (
 )
 from app.services.folders import family
 from app.services.library_search import PassageKind, Scope
+from app.services.organizer import propose
 from app.services.passages import Found, find_passages, query_words
 
 router = APIRouter(tags=["across papers"])
@@ -140,7 +141,8 @@ async def answered(
     on_search: SearchWatcher,
 ) -> tuple[FolderDraft, list[str]]:
     """The answer, and what was looked for again before it: one AI call, or two when the first
-    asks for other words. A reply without an answer is asked for once more."""
+    asks for other words. A reply without an answer is asked for once more, unless it says that
+    the message is no question but asks to ``organize`` the folder."""
     await session.commit()  # hold no database connection while the answer is written
     looked_for: list[str] = []
     try:
@@ -152,6 +154,8 @@ async def answered(
             await session.commit()
             ask = replace(ask, excerpts=more, looked_for=looked_for)
             draft = await explainer.ask_folder(context, ask)
+        if draft.organize:
+            return draft, looked_for
         if not draft.answer.strip():
             draft = await explainer.ask_folder(context, replace(ask, must_answer=True))
         if not draft.answer.strip():
@@ -163,15 +167,51 @@ async def answered(
     return draft, looked_for
 
 
+async def _organize(
+    session: AsyncSession,
+    folder_id: str,
+    question: str,
+    explainer: Explainer,
+    history_limit: int,
+    on_step: StepWatcher,
+) -> list[ListMessageOut]:
+    """Propose how to organize the folder. Nothing changes until the reader applies it."""
+    on_step("Working out what could go where")
+    earlier = await _messages(session, folder_id)
+    folder = await _folder(session, folder_id)
+    try:
+        answer, extra = await propose(
+            session, explainer, folder, question, latest(earlier, history_limit)
+        )
+    except AIRefusedError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    except AIProviderError as error:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
+    session.expire_all()
+    await _folder(session, folder_id)  # it may have been deleted meanwhile
+    message = ListMessage(
+        folder_id=folder_id, role="assistant", content=answer, quotes=[], papers=[], extra=extra
+    )
+    return await save_turn(session, {"folder_id": folder_id}, question, message)
+
+
 async def _ask(
     session: AsyncSession,
     folder_id: str,
-    payload: ListChatIn,
+    payload: FolderAskIn,
     explainer: Explainer,
     history_limit: int,
     on_text: AnswerWatcher,
     on_search: SearchWatcher,
+    on_step: StepWatcher,
 ) -> list[ListMessageOut]:
+    async def organized() -> list[ListMessageOut]:
+        return await _organize(
+            session, folder_id, payload.question, explainer, history_limit, on_step
+        )
+
+    if payload.organize:
+        return await organized()
     context, scope, sources, shown = await _opened(session, folder_id)
     if not sources.papers:
         raise HTTPException(
@@ -191,6 +231,8 @@ async def _ask(
         on_text=linking_watcher(on_text, sources),
     )
     draft, looked_for = await answered(session, explainer, context, ask, look, on_search)
+    if draft.organize:
+        return await organized()
     await sources.check(session, sources.cited_in(draft.answer))
     content, cited = sources.link(draft.answer)
     await _folder(session, folder_id)  # it may have been deleted meanwhile
@@ -218,7 +260,7 @@ async def folder_chat(folder_id: str, session: SessionDep) -> list[ListMessageOu
 async def ask_folder(
     request: Request,
     folder_id: str,
-    payload: ListChatIn,
+    payload: FolderAskIn,
     explainer: ExplainerDep,
     answers: AnswersDep,
 ) -> StreamingResponse:
@@ -226,10 +268,13 @@ async def ask_folder(
     ``AnswerEvent``). The papers and the reader's notes are searched first, which uses no AI, then
     there is one AI call, or two when the first asks for other words to be looked for. A reply
     without an answer is asked for once more. In the answer
-    "cite:<n>" links to the nth of its quotes, and "paper:<id>" to a paper."""
+    "cite:<n>" links to the nth of its quotes, and "paper:<id>" to a paper.
+
+    Asked to organize the folder, it proposes changes instead (``extra.proposal``), with one more AI
+    call. None is made before ``/changes/{message_id}/apply``."""
 
     async def work(
-        on_text: AnswerWatcher, on_search: SearchWatcher, _: StepWatcher
+        on_text: AnswerWatcher, on_search: SearchWatcher, on_step: StepWatcher
     ) -> list[ListMessageOut]:
         async with request.app.state.session_factory() as session:
             return await _ask(
@@ -240,6 +285,7 @@ async def ask_folder(
                 request.app.state.settings.chat_history_limit,
                 on_text,
                 on_search,
+                on_step,
             )
 
     return answers.respond(work)
