@@ -847,13 +847,6 @@ export function Library() {
 
   /** What is under each folder in the sidebar, by folder. */
   const inFolders = folderContents(papers, writing ?? NO_NOTEBOOKS);
-  function searchAll() {
-    // Notebooks have a search of their own, which stays in the place.
-    if (!place || place.tab === "notebooks" || place.tab === "media") go({ ...(place ?? hub), tab: "recent" });
-    searchIn("all");
-    setDrawer(null);
-    setTimeout(() => document.querySelector<HTMLInputElement>(".placeBar input")?.focus(), 0);
-  }
   const resumeLine = resume && !adding && (
     <Link className="resumeLine" href={`/papers/${resume.id}`}>
       <BookmarkIcon />
@@ -894,9 +887,6 @@ export function Library() {
   return (
     <div className="library">
       <div className="libTools">
-        <button type="button" className="iconButton" aria-label="Search all workspaces" title="Search all workspaces" onClick={searchAll}>
-          <Search />
-        </button>
         <AccountButton
           onSettings={() => setSettings("account")}
           onTour={() => {

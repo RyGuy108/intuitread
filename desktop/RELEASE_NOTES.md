@@ -3,6 +3,7 @@ IntuitRead as an app for Mac, Windows and Linux. It has everything in it: no Doc
 **New in 0.1.5**
 
 - The new IntuitRead logo, on the app and its pages.
+- The search button beside your profile is gone. To search everywhere, type in the search box and pick **All workspaces** under it.
 
 **New in 0.1.4**
 
