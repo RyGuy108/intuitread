@@ -197,6 +197,8 @@ export interface Account {
   can_turn_off: boolean;
   /** Whether this is the person whose computer the app runs on, who sets its AI model. */
   owner: boolean;
+  /** Whether this person can give others credits. */
+  admin?: boolean;
   /** Nobody can make an account without an invitation. */
   invited_only: boolean;
   /** A link for a forgotten password can be emailed. */
@@ -247,6 +249,26 @@ export interface Usage {
   people: number;
   /** Whether the team has API keys of its own, which pay once the plan is used up. */
   team_keys: boolean;
+}
+
+/** A first step that gives credits. */
+export interface Starter {
+  name: "paper" | "note" | "write";
+  credits: number;
+  done: boolean;
+  claimed: boolean;
+}
+
+/** An account, as those who run a hosted copy see it. */
+export interface AccountRow {
+  id: string;
+  name: string;
+  email: string | null;
+  plan: string;
+  extra: number;
+  created_at: string;
+  /** The last few times it was given credits, newest first. */
+  grants: Array<{ credits: number; by: string | null; starter: Starter["name"] | null; created_at: string }>;
 }
 
 export type TeamRole = "owner" | "member";
@@ -1495,6 +1517,13 @@ export const client = {
   usage: () => request<Usage>("/account/usage"),
   /** `offset` is this clock less UTC, in minutes. */
   usageHistory: (offset: number) => request<UsageHistory>(`/account/usage/history?offset=${offset}`),
+
+  /** None where nothing is limited. */
+  starters: () => request<Starter[]>("/account/starters"),
+  claimStarter: (name: Starter["name"]) => request<void>(`/account/starters/${name}`, { method: "POST" }),
+  findAccounts: (query: string) => request<AccountRow[]>(`/admin/accounts?${new URLSearchParams({ q: query })}`),
+  /** Below zero takes some back. */
+  giveCredits: (id: string, credits: number) => request<AccountRow>(`/admin/accounts/${id}/credits`, json("POST", { credits })),
 
   teams: () => request<Team[]>("/teams"),
   createTeam: (name: string) => request<Team>("/teams", json("POST", { name })),

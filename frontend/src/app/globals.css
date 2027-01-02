@@ -8923,6 +8923,114 @@ section > .keyList .signInWay:last-child {
   border: 1px solid var(--warn-line);
   border-radius: var(--radius);
 }
+/* The first steps on a new account, which give credits */
+.firstSteps.onHome {
+  max-width: 680px;
+  margin: 20px 24px 0;
+}
+.firstSteps > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.firstSteps.onHome h2 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.firstSteps ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.firstSteps li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.firstSteps li:first-child {
+  border-top: 0;
+}
+.firstSteps li > svg,
+.firstSteps .stepOpen {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.firstSteps li > svg {
+  color: var(--accent-text);
+}
+.firstSteps .stepOpen {
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+}
+.firstSteps li > div {
+  flex: 1;
+  min-width: 0;
+}
+.firstSteps li p {
+  margin: 0;
+  font-size: 14px;
+}
+.firstSteps li .hint {
+  font-size: 13px;
+}
+.firstSteps .stepCredits {
+  flex: none;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+
+@media (max-width: 720px) {
+  .firstSteps.onHome {
+    margin-inline: 16px;
+  }
+}
+
+/* Giving someone credits */
+.giveCredits > .error,
+.giveCredits > .hint {
+  margin: 12px 0 0;
+}
+.giveCredits > input {
+  width: 100%;
+}
+.giveCredits > ul {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.giveCredits li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.giveCredits li > div {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.giveCredits li p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.giveCredits li .hint {
+  font-size: 12.5px;
+}
+.giveCredits form {
+  display: flex;
+  gap: 6px;
+}
+.giveCredits form input {
+  width: 84px;
+}
+
 .creditBudget {
   display: flex;
   flex-wrap: wrap;

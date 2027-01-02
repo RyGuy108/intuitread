@@ -10,12 +10,13 @@ import { changeNoteTags, noteTags, readerNotes } from "@/lib/notebook-store";
 
 import { CreateAccountForm } from "./account-button";
 import { Dialog } from "./dialog";
-import { ChipIcon, Close, CoinIcon, PaletteIcon, PersonIcon, Plus, SyncIcon, TagIcon } from "./icons";
+import { ChipIcon, Close, CoinIcon, PaletteIcon, PeopleIcon, PersonIcon, Plus, SyncIcon, TagIcon } from "./icons";
 import { Notice } from "./sign-in";
 import { ThemePicker } from "./theme-picker";
 
 const AccountSettings = laterComponent(() => import("./account-dialog").then((code) => code.AccountSettings));
 const CreditDetails = laterComponent(() => import("./credits-dialog").then((code) => code.CreditDetails));
+const GiveCredits = laterComponent(() => import("./give-credits").then((code) => code.GiveCredits));
 const ModelForm = laterComponent(() => import("./model-settings").then((code) => code.ModelForm));
 const ConnectionSettings = laterComponent(() => import("./connections-dialog").then((code) => code.ConnectionSettings));
 
@@ -30,10 +31,11 @@ const PAGES = {
   tags: { name: "Note tags", icon: <TagIcon /> },
   model: { name: "AI model", icon: <ChipIcon /> },
   connections: { name: "Obsidian and Notion", icon: <SyncIcon /> },
+  give: { name: "Give credits", icon: <PeopleIcon /> },
 };
 export type SettingsPage = keyof typeof PAGES;
 /** With a line between them in the list. */
-const GROUPS: SettingsPage[][] = [["account", "credits"], ["appearance", "tags"], ["model", "connections"]];
+const GROUPS: SettingsPage[][] = [["account", "credits"], ["appearance", "tags"], ["model", "connections"], ["give"]];
 
 /** What someone sets up once: the pages by name at the left, and the open one beside them. */
 export function SettingsDialog({
@@ -61,6 +63,7 @@ export function SettingsDialog({
     // Someone else's copy of IntuitRead has its model chosen by its owner.
     model: account?.owner !== false,
     connections: connections.some((each) => each.available),
+    give: !!account?.admin,
   };
   const groups = GROUPS.map((group) => group.filter((each) => has[each])).filter((group) => group.length);
   const open = page && has[page] ? page : groups[0][0];
@@ -94,6 +97,7 @@ export function SettingsDialog({
           {open === "appearance" && <ThemePicker />}
           {open === "tags" && <NoteTagSettings />}
           {open === "model" && <ModelPage />}
+          {open === "give" && <GiveCredits />}
           {open === "connections" && (
             <div className="connectDialog">
               <ConnectionSettings connections={connections} onChanged={onConnections} />

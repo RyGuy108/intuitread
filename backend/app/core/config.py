@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     free_daily_budget_usd: float = Field(default=20.0, ge=0)
     # New accounts from one network in a day, on a hosted copy. A whole campus can share one.
     sign_ups_per_network: int = Field(default=30, ge=1)
+    # Who can give people credits in Settings, on a hosted copy: addresses with commas between them.
+    # It works for an account whose address was confirmed.
+    admin_emails: str = ""
     # Turns on Cloudflare Turnstile, a check for bots where people make an account. Both come from
     # the Cloudflare dashboard (docs/hosting.md).
     turnstile_site_key: str | None = None

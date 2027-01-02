@@ -36,6 +36,8 @@ services:
       ACCOUNTS: "on"
       SIGN_UPS: ${SIGN_UPS:-invited}
       OWN_MODEL_ENABLED: "false"
+      # Who can give people credits in Settings: addresses with commas between them.
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
       # What Free may cost for everyone together, in dollars. 0 pauses the AI on Free.
       FREE_MONTHLY_BUDGET_USD: ${FREE_MONTHLY_BUDGET_USD:-100}
       FREE_DAILY_BUDGET_USD: ${FREE_DAILY_BUDGET_USD:-20}

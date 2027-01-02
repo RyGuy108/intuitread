@@ -65,6 +65,7 @@ import {
   NotebookIcon,
 } from "./icons";
 import { AccountButton } from "./account-button";
+import { FirstSteps } from "./first-steps";
 import { DuplicatePapers } from "./duplicate-papers";
 import { LibraryColumns } from "./library-columns";
 import { LibraryCode } from "./library-code";
@@ -1402,6 +1403,7 @@ export function Library() {
               </p>
             ) : (
               <>
+                {account?.user && <FirstSteps onHome changed={papers.length} />}
                 {resumeLine}
                 {recent.length > 0 ? (
                   <RecentList items={recent} back={`?${new URLSearchParams({ back: address })}`} folderName={folderName} canShare={canShare} actions={rowActions} onMove={moveNotebook} onError={setError} />

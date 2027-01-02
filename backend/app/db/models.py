@@ -497,6 +497,33 @@ class UsedTrial(Base):
     mailbox: Mapped[str] = mapped_column(String(64), primary_key=True)
 
 
+class CreditGrant(Base):
+    """Extra credits that someone was given or that were taken back
+    (app.services.credit_grants)."""
+
+    __tablename__ = "credit_grants"
+    __table_args__ = (UniqueConstraint("user_id", "starter"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # Who gave them. None for the first steps, and when it was done on the server.
+    given_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    # The first step they are for, each of which counts once.
+    starter: Mapped[str | None] = mapped_column(String(20))
+    credits: Mapped[float] = mapped_column(Float)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class UsedStarter(Base):
+    """A deleted account had the credits for this first step, so making it again gives no more."""
+
+    __tablename__ = "used_starters"
+
+    # The same hash as User.mailbox. Nothing else about the person is kept.
+    mailbox: Mapped[str] = mapped_column(String(64), primary_key=True)
+    starter: Mapped[str] = mapped_column(String(20), primary_key=True)
+
+
 class LibraryMessage(Owned, Base):
     """A message in the library-wide chat, which sees every paper rather than one."""
 

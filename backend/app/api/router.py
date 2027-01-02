@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends
 
 from app.api.routes import (
     accounts,
+    admin,
     ai,
     ai_model,
     annotations,
@@ -43,6 +44,7 @@ from app.api.security import check_host, only_for_its_owner, require_viewer
 api_router = APIRouter(dependencies=[Depends(check_host)])
 api_router.include_router(health.router)
 api_router.include_router(accounts.router)
+api_router.include_router(admin.router)
 api_router.include_router(google.router)
 # For those who have a link to one notebook. They are nobody to the rest.
 api_router.include_router(shared_notebook.router)

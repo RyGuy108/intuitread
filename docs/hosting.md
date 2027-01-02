@@ -45,11 +45,25 @@ in dollars; one credit is one cent of what the AI costs you.
 Accounts put on Plus before it was dropped keep its 30 papers and 525 credits ($5.25).
 
 Extra credits are used once the plan's are gone, also for papers beyond the plan's, and stay until they
-are used:
+are used. To give them in the app, put your address in `.env`, and that of anyone who helps you:
+
+```bash
+ADMIN_EMAILS=you@example.org,helper@example.org
+```
+
+After `docker compose -f docker-compose.production.yml up -d`, those accounts have **Give credits** in
+Settings: find someone by email or name, then add credits or take some back. It lists who gave what. The
+address has to be confirmed, with the code that is emailed when an account is made or with Google, so
+it needs the [mail settings](#checking-email-addresses). On the server the same is done with:
 
 ```bash
 docker compose -f docker-compose.production.yml exec backend python -m app.add_credits you@example.org 100
 ```
+
+New accounts get 20 extra credits for each of three first steps: adding a paper, marking a passage and
+writing 50 words in a notebook. That is at most $0.60 for an account. Anyone can get these, so they count
+towards what Free may cost altogether when they are given; once that is reached they wait. A mailbox gets
+each only once, also after its account is deleted.
 
 On a paid plan the credits and papers start again each month on the day the account left Free, or on
 the last day of a shorter month. That is also the day to charge on, so nobody gets two months' credits
