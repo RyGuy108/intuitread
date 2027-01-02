@@ -1,5 +1,6 @@
 """Connecting Obsidian and Notion, which then keep the reader's notes (app.services.notes_sync)."""
 
+from collections.abc import AsyncIterator
 from datetime import datetime
 from typing import Annotated
 
@@ -55,10 +56,14 @@ def _sync(request: Request) -> NotesSync:
     return sync
 
 
-async def note_changes(request: Request) -> None:
-    """For every request that changes something in a library."""
-    if request.method not in READ_METHODS:
-        _sync(request).changed()
+async def note_changes(request: Request) -> AsyncIterator[None]:
+    """For every request that changes something in a library, once it has: one that takes long would
+    otherwise be looked at before anything is saved."""
+    try:
+        yield
+    finally:
+        if request.method not in READ_METHODS:
+            _sync(request).changed()
 
 
 @router.get("", response_model=list[ConnectionOut])

@@ -101,6 +101,15 @@ export function mainWindow(): BrowserWindow | undefined {
 }
 const isPopout = (window: BrowserWindow) => [...popouts.values()].includes(window);
 
+/** While a page changes its own address, another is refused at once. A moment later it is not. */
+export async function visit(window: BrowserWindow, url: string): Promise<void> {
+  for (let tried = 0; tried < 10 && !window.isDestroyed() && !isQuitting(); tried++) {
+    const refused = await window.loadURL(url).then(() => false, (error: NodeJS.ErrnoException) => error.code === "ERR_FAILED");
+    if (!refused) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
 export function raise(window: BrowserWindow): void {
   if (window.isMinimized()) window.restore();
   window.show();
@@ -222,7 +231,7 @@ function keepPlace(name: string, place: Place): void {
 /** To another page only if it is another: loading the same one again would lose the place in it. */
 function goTo(window: BrowserWindow, url: string): void {
   const [now, next] = [new URL(window.webContents.getURL() || "about:blank"), new URL(url)];
-  if (now.origin !== next.origin || now.pathname !== next.pathname || now.search !== next.search) void window.loadURL(url).catch(() => {});
+  if (now.origin !== next.origin || now.pathname !== next.pathname || now.search !== next.search) void visit(window, url);
   else if (next.hash && now.hash !== next.hash) void window.webContents.executeJavaScript(`location.hash = ${JSON.stringify(next.hash)}`).catch(() => {});
 }
 
