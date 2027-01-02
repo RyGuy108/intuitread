@@ -11,13 +11,14 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { version } from "../package.json";
-import { Desk, PAPER, TITLE } from "./app";
+import { Desk, PAPER, question } from "./app";
 import { open } from "./installed";
 
 const program = process.env.INTUITREAD_APP ?? "";
 const release = process.env.INTUITREAD_RELEASE ?? "";
 const install = process.env.INTUITREAD_INSTALL ?? "";
 const NOTE = "Written in the version before.";
+const QUESTION = "Typed in the version before, and not sent.";
 
 test.skip(!program || !release, "INTUITREAD_APP and INTUITREAD_RELEASE do not name two versions");
 
@@ -29,14 +30,15 @@ test("an update keeps papers and notes", async () => {
   rmSync(downloads, { recursive: true, force: true });
 
   const before = await open(program, desk, [desk.file("paper.pdf", PAPER), ...(install ? [] : github.args)]);
+  let left = "";
   try {
     await before.page.waitForURL(/\/papers\/[0-9a-f]{32}$/, { timeout: 120_000 });
     expect(await before.page.evaluate(() => navigator.userAgent)).not.toContain(`/${version} `);
     await before.page.getByRole("button", { name: "Skip" }).click();
-    // Versions up to 0.1.3 had a summary of one's own on a paper, which is still there to read.
-    const fold = before.page.locator("summary", { hasText: "My summary" });
-    if (!(await fold.evaluate((summary) => (summary.parentElement as HTMLDetailsElement).open))) await fold.click();
-    await before.page.getByRole("textbox", { name: "My summary" }).fill(NOTE);
+    left = new URL(before.page.url()).pathname;
+    // Saved as the page itself saves it: what the older version looks like changes with each release.
+    expect(await before.page.evaluate(writeNote, { paper: left, text: NOTE })).toBe(201);
+    await (await question(before.page)).fill(QUESTION);
     // It is there once the download is whole and is the file that the release says it is.
     if (!install) await expect.poll(() => existsSync(join(downloads, "pending/update-info.json")), { timeout: 240_000 }).toBe(true);
     await before.quit();
@@ -54,21 +56,9 @@ test("an update keeps papers and notes", async () => {
   const after = await open(program, desk);
   try {
     expect(await after.page.evaluate(() => navigator.userAgent)).toContain(`/${version} `);
-    // Versions up to 0.1.2 open the library, later ones the paper that was left.
-    const paper = after.page.locator("summary", { hasText: "Your earlier summary" });
-    const skip = after.page.getByRole("button", { name: "Skip" });
-    // On a small screen the panel beside the paper starts folded.
-    const folded = after.page.getByRole("button", { name: "Open Overview" });
-    await expect(paper.or(skip).or(folded).first()).toBeVisible();
-    if (await skip.isVisible()) {
-      await skip.click();
-      await after.page.getByText(TITLE).first().click();
-      await expect(paper.or(folded).first()).toBeVisible();
-    }
-    if (await folded.isVisible()) await folded.click();
-    const earlier = after.page.locator("details", { hasText: "Your earlier summary" }).last();
-    if (!(await earlier.evaluate((details) => (details as HTMLDetailsElement).open))) await earlier.locator("summary").click();
-    await expect(earlier).toContainText(NOTE);
+    await after.page.waitForURL((url) => url.pathname === left, { timeout: 60_000 }); // where it was left
+    expect(await after.page.evaluate(readNotes, left)).toEqual([NOTE]);
+    await expect(await question(after.page)).toHaveValue(QUESTION);
     await expect(after.page.locator("canvas").first()).toBeVisible();
     await after.quit();
   } finally {
@@ -76,6 +66,12 @@ test("an update keeps papers and notes", async () => {
     github.close();
   }
 });
+
+/** Both run in the page. */
+const writeNote = async ({ paper, text }: { paper: string; text: string }): Promise<number> =>
+  (await fetch(`/api/v1${paper}/margin-notes`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ page_number: 1, y: 0.5, text }) })).status;
+const readNotes = async (paper: string): Promise<string[]> =>
+  ((await (await fetch(`/api/v1${paper}/margin-notes`)).json()) as { text: string }[]).map((note) => note.text);
 
 /** What the new version still waits for, or "done". */
 function installing(): string {
