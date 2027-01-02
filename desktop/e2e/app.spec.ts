@@ -109,21 +109,23 @@ test("links open the app where they lead, also when it was closed", async () => 
       if (process.platform === "darwin") app.emit("open-url", { preventDefault: () => {} }, given);
       else app.emit("second-instance", {}, ["", given]);
     }, url);
+  // Both this and the link below leave the page, which must first have answered the test.
+  const toLibrary = () => desk.page.evaluate(() => void setTimeout(() => (window.location.href = "/?fresh=1")));
   const opened = await desk.watchLinks();
-  await desk.page.evaluate(() => (window.location.href = "/?fresh=1"));
+  await toLibrary();
   await desk.page.waitForURL(/fresh=1/);
   await handOver("intuitread://open/api/v1/papers");
   await handOver("intuitread://elsewhere.example/papers");
   await handOver(`intuitread://open${path}`);
   await desk.page.waitForURL((url) => url.pathname === path);
   // One in a note is not sent to the browser, which would only send it back.
-  await desk.page.evaluate(() => (window.location.href = "/?fresh=1"));
+  await toLibrary();
   await desk.page.waitForURL(/fresh=1/);
-  await desk.page.evaluate((url) => void window.open(url, "_blank"), link);
+  await desk.page.evaluate((url) => void setTimeout(() => window.open(url, "_blank")), link);
   await desk.page.waitForURL((url) => url.pathname === path);
   expect(await opened()).toEqual([]);
 
-  await desk.page.evaluate(() => (window.location.href = "/?fresh=1"));
+  await toLibrary();
   await desk.page.waitForURL(/fresh=1/);
   await desk.quit();
   await desk.open([`intuitread://open${path}`]);
