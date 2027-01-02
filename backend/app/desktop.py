@@ -42,6 +42,8 @@ SETTINGS = {
     "STORAGE_DIR": str(FILES),
     # One person uses it, on their own computer.
     "ACCOUNTS": "off",
+    # A page that opens the app, also when it is closed (desktop/src/links.ts).
+    "LINKS_URL": "https://intuitread.com/open#",
     # It can write to the vaults there.
     "OBSIDIAN_ANYWHERE": "true",
     # The Docker version reaches a model on this computer by another name, which a library brought

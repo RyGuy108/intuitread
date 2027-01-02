@@ -7,7 +7,7 @@ import { autoUpdater } from "electron-updater";
 
 import { recall, remember } from "./files";
 import { log } from "./servers";
-import { ask, openOutside } from "./window";
+import { ask, isQuitting, openOutside } from "./window";
 
 const LATEST = "https://api.github.com/repos/RyGuy108/intuitread/releases/latest";
 const AGAIN_MS = 24 * 60 * 60 * 1000;
@@ -48,7 +48,7 @@ export async function checkForUpdates(asked: boolean): Promise<void> {
       cancelId: 1,
     });
     if (response === 0) openOutside(release.html_url);
-    else remember({ skippedUpdate: version });
+    else if (!isQuitting()) remember({ skippedUpdate: version });
   } catch (error) {
     log().write(`update check failed: ${String(error)}\n`);
     if (asked) await ask({ type: "warning", message: "Could not look for a new version", detail: "Check your internet connection and try again." });

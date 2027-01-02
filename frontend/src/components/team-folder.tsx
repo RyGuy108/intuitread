@@ -9,7 +9,7 @@ import { saveMarkdown, teamNotesMarkdown } from "@/lib/teams";
 import { useOnReturn } from "@/lib/use-on-return";
 
 import { Dialog } from "./dialog";
-import { Download, FolderIcon, More, PeopleIcon, Plus, Search } from "./icons";
+import { Download, FolderIcon, LinkIcon, More, PeopleIcon, Plus, Search } from "./icons";
 import { MathText } from "./math-text";
 import { Menu } from "./menu";
 import { useDrop, type Drops } from "./paper-list";
@@ -144,6 +144,7 @@ export function TeamFolderView({
   onDeleted: () => void;
 }) {
   const router = useRouter();
+  const [linkCopied, setLinkCopied] = useState<string | null>(null);
   const [papers, setPapers] = useState<TeamPaper[] | null>(null);
   const [query, setQuery] = useState("");
   const [view, setView] = useState<FolderTab>(first);
@@ -217,6 +218,13 @@ export function TeamFolderView({
           />
         )}
         <span className="headerSpacer" />
+        <button
+          className="button"
+          title="Only people in the team can open it"
+          onClick={() => void navigator.clipboard.writeText(`${window.location.origin}/?team-folder=${folder.id}`).then(() => setLinkCopied(folder.id), () => undefined)}
+        >
+          <LinkIcon /> {linkCopied === folder.id ? "Link copied" : "Copy link"}
+        </button>
         <button className="button" disabled={!notes || !!busy} title={notes ? "All shared notes as one Markdown file" : "No notes are shared here yet"} onClick={() => void exportNotes()}>
           <Download /> Export team notes
         </button>

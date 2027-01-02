@@ -6,6 +6,7 @@ import { app, BrowserWindow, clipboard, dialog, Menu, screen, session, shell, ty
 import { recall, remember, type Place } from "./files";
 import { Finder } from "./find";
 import { TOKEN_HEADER, type Front } from "./front";
+import { pageOf } from "./links";
 
 const SIZE = { width: 1360, height: 900 };
 /** What a page may use without asking. Everything else is refused. */
@@ -30,8 +31,12 @@ const popouts = new Map<string, BrowserWindow>();
 const PLACES_KEPT = 100;
 const mac = process.platform === "darwin";
 let leaving = false;
+let stopping = false;
 app.on("before-quit", () => (leaving = true));
-app.on("activate", () => (leaving = false));
+app.on("will-quit", () => (stopping = true));
+app.on("activate", () => {
+  if (!isQuitting()) leaving = false;
+});
 
 /** A page that closes its own window would otherwise be gone before anything is saved. */
 const CLOSE = "close-this-window";
@@ -80,6 +85,8 @@ const buttons = (background: string) => {
 const finders = new WeakMap<BrowserWindow, Finder>();
 export const finderOf = (window: BrowserWindow) => finders.get(window);
 const closing = new WeakSet<BrowserWindow>();
+/** Its windows are saving, or are gone and the library is being closed. Nothing may open then, or the app stays. */
+export const isQuitting = () => stopping || (leaving && BrowserWindow.getAllWindows().some((each) => closing.has(each)));
 
 /** The window in front, or any other that is open or still loading. */
 export function currentWindow(): BrowserWindow | undefined {
@@ -107,6 +114,7 @@ export function raise(window: BrowserWindow): void {
  * app, its server too, would otherwise stand still until it is answered.
  */
 export function ask(options: Electron.MessageBoxOptions): Promise<Electron.MessageBoxReturnValue> {
+  if (isQuitting()) return Promise.resolve({ response: options.cancelId ?? 0, checkboxChecked: false });
   const window = currentWindow();
   if (!window) return dialog.showMessageBox(options);
   if (!window.isVisible()) window.show();
@@ -250,6 +258,11 @@ function makeWindow(front: Front, path: string, place: Partial<Electron.Rectangl
   finders.set(window, new Finder(window));
 
   const { webContents } = window;
+  const follow = (url: string) => {
+    const page = pageOf(url);
+    if (page) front.onLink(page);
+    else openOutside(url);
+  };
   if (!mac) {
     window.setMenuBarVisibility(false); // its shortcuts still work
     let alone = false;
@@ -287,22 +300,22 @@ function makeWindow(front: Front, path: string, place: Partial<Electron.Rectangl
     }
     // The ChatGPT sign-in opens an empty tab at the click, and gives it an address a moment later.
     else if (url === "" || url === "about:blank") return { action: "allow", overrideBrowserWindowOptions: { show: false } };
-    else openOutside(url);
+    else follow(url);
     return { action: "deny" };
   });
   webContents.on("did-create-window", (tab) => {
-    const follow = (event: { preventDefault: () => void; url: string }) => {
+    const leave = (event: { preventDefault: () => void; url: string }) => {
       event.preventDefault();
-      openOutside(event.url);
+      follow(event.url);
       setImmediate(() => !tab.isDestroyed() && tab.destroy());
     };
-    tab.webContents.on("will-navigate", follow);
+    tab.webContents.on("will-navigate", leave);
     tab.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   });
   webContents.on("will-navigate", (event) => {
     if (ours(front, event.url)) return;
     event.preventDefault();
-    openOutside(event.url);
+    follow(event.url);
   });
   webContents.on("context-menu", (_, params) => contextMenu(webContents, params)?.popup({ window }));
   webContents.on("did-change-theme-color", (_, color) => {

@@ -506,7 +506,7 @@ class NotesSync:
 
     @property
     def _url(self) -> str:
-        return self._settings.web_url
+        return self._settings.link_base
 
     def _different(
         self,

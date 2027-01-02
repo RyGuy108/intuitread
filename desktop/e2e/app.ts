@@ -1,5 +1,5 @@
 import { _electron, expect, type ElectronApplication, type Locator, type Page } from "@playwright/test";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -35,6 +35,13 @@ export async function newNotebook(page: Page): Promise<void> {
 export class Desk {
   /** With a space and a letter that is not in ASCII, as in many people's names. */
   readonly folder = mkdtempSync(join(tmpdir(), "Zoë Reader "));
+  /** The Docker version on the computer of whoever runs the tests is left alone, except where it is tested. */
+  constructor({ docker = false } = {}) {
+    if (docker) return;
+    mkdirSync(join(this.folder, "data"));
+    writeFileSync(join(this.folder, "data/app.json"), JSON.stringify({ askedAboutDocker: true }));
+  }
+
   app!: ElectronApplication;
   page!: Page;
 
@@ -49,6 +56,7 @@ export class Desk {
       env: { ...(process.env as Record<string, string>), CI: "1", LC_ALL: "C.UTF-8" },
     });
     this.page = await this.app.firstWindow();
+    this.page.setDefaultNavigationTimeout(60_000); // GitHub's Windows machines are at times very slow
     return this.page;
   }
 
