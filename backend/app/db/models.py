@@ -728,13 +728,19 @@ class NotebookPin(Owned, Base):
 
 
 class NotebookImage(Owned, Base):
-    """A picture of the reader's own. The notebooks that show it have its id in their content."""
+    """A picture of the reader's own, or another file they keep beside their papers
+    (app.services.media). The notebooks that show a picture have its id in their content."""
 
     __tablename__ = "notebook_images"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
     file_key: Mapped[str] = mapped_column(String(200))
-    # Among the reader's figures, where it stays until they delete it, in a notebook or not.
+    # "picture", "video", "audio" or "document".
+    kind: Mapped[str] = mapped_column(String(20), default="picture", server_default="picture")
+    # As it was called, and its bytes. Pictures from before these were kept have "" and 0.
+    name: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    size: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Under Media, where it stays until they delete it, in a notebook or not.
     kept: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     caption: Mapped[str] = mapped_column(Text, default="", server_default="")
     folder_id: Mapped[str | None] = mapped_column(

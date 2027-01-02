@@ -119,14 +119,14 @@ def test_an_ai_reads_the_captions() -> None:
 
 
 def _figure(client: TestClient, image_id: str, **said: object) -> dict[str, object]:
-    response = client.put(f"{API}/own-figures/{image_id}", json=said)
+    response = client.put(f"{API}/media/{image_id}", json=said)
     assert response.status_code == 200, response.text
     figure: dict[str, object] = response.json()
     return figure
 
 
 def _figures(client: TestClient) -> list[str]:
-    return [each["id"] for each in client.get(f"{API}/own-figures").json()]
+    return [each["id"] for each in client.get(f"{API}/media").json()]
 
 
 def test_only_what_the_reader_put_there_is_among_their_figures(client: TestClient) -> None:
@@ -136,8 +136,8 @@ def test_only_what_the_reader_put_there_is_among_their_figures(client: TestClien
     assert _figures(client) == [added] != [pasted]
     # What is left out stays.
     assert _figure(client, added, caption="Both runs")["folder_id"] == folder
-    assert client.put(f"{API}/own-figures/{'0' * 32}", json={}).status_code == 404
-    lost = client.put(f"{API}/own-figures/{added}", json={"folder_id": "0" * 32})
+    assert client.put(f"{API}/media/{'0' * 32}", json={}).status_code == 404
+    lost = client.put(f"{API}/media/{added}", json={"folder_id": "0" * 32})
     assert lost.status_code == 404
 
 
@@ -150,8 +150,8 @@ def test_a_figure_stays_without_a_notebook_until_it_is_deleted(client: TestClien
 
     notebook = _notebook(client, shown)
     for each in (alone, shown):
-        assert client.delete(f"{API}/own-figures/{each}").status_code == 204
-    assert client.delete(f"{API}/own-figures/{shown}").status_code == 404
+        assert client.delete(f"{API}/media/{each}").status_code == 204
+    assert client.delete(f"{API}/media/{shown}").status_code == 404
     assert _figures(client) == []
     assert not _shown(client, alone)
     # The notebook that has it keeps it, for as long as it is there.
@@ -166,4 +166,4 @@ def test_figures_of_a_deleted_folder_go_where_its_papers_go(client: TestClient) 
     image = _add(client)
     _figure(client, image, folder_id=inner)
     client.delete(f"{API}/folders/{inner}")
-    assert client.get(f"{API}/own-figures").json()[0]["folder_id"] == outer
+    assert client.get(f"{API}/media").json()[0]["folder_id"] == outer

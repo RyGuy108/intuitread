@@ -93,6 +93,8 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://intuitread:intuitread@localhost:5432/intuitread"
     storage_dir: Path = Path("storage")
     max_pdf_bytes: int = Field(default=50 * 1024 * 1024, ge=1024)
+    # Of a video, recording or document under Media. Caddyfile lets a little more through.
+    max_media_bytes: int = Field(default=200 * 1024 * 1024, ge=1024)
     # The papers one person can store on a hosted copy, in GB: about 2,500 of 2 MB each.
     storage_per_person_gb: float = Field(default=5.0, gt=0)
 
