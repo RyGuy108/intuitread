@@ -9,6 +9,55 @@
   height: 100dvh;
   background: var(--bg);
 }
+/* The library's sidebar, at the left of it all */
+.screen > .libSidebar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--sidebar);
+  height: auto;
+}
+.screen:not(.alone) {
+  padding-left: var(--sidebar);
+}
+[data-sidebar="closed"] .screen {
+  padding-left: 0;
+}
+.sidebarBackdrop {
+  display: none;
+}
+/* In a narrow window it lies over the page while it is used. */
+@media (max-width: 960px) {
+  .screen:not(.alone) {
+    padding-left: 0;
+  }
+  .screen > .libSidebar {
+    display: none;
+  }
+  .screen .sidebarShow {
+    display: inline-grid;
+  }
+  [data-sidebar="over"] .screen > .libSidebar {
+    display: flex;
+    z-index: 60;
+    width: min(300px, calc(100vw - 48px));
+    box-shadow: var(--shadow-float);
+    visibility: visible;
+    transform: none;
+  }
+  [data-sidebar="over"] .sidebarBackdrop {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 59;
+    background: var(--scrim);
+  }
+  .screen .sidebarTop {
+    padding-right: 8px;
+  }
+  .screen .sidebarHide {
+    display: inline-grid;
+  }
+}
 /* The notebooks that are open, as tabs */
 .tabRow {
   display: flex;
@@ -34,30 +83,11 @@
   overflow-x: auto;
   scrollbar-width: none;
 }
-/* The first tab, which leads to the library. It is not closed or moved. */
-.libraryTab {
-  display: flex;
-  flex: none;
-  align-items: center;
-  align-self: stretch;
-  padding: 0 24px;
-  border-right: 1px solid var(--line);
-  color: var(--fg);
-  font-size: 14px;
-}
-.libraryTab:hover {
-  background: var(--bg-hover);
-  text-decoration: none;
-}
 /* The one in view is a part of the page under it, with the accent over it. */
-.libraryTab[aria-current],
 .tabTile.shown {
   margin-bottom: -1px;
   background: var(--bg);
   box-shadow: inset 0 3px 0 var(--accent);
-}
-.libraryTab[aria-current] {
-  font-weight: 550;
 }
 /* A tab, or the two of a pair */
 .tabTile {
@@ -188,81 +218,10 @@
   font-weight: 550;
 }
 
-/* All notebooks, beside the writing */
 .screenBody {
   display: flex;
   flex: 1;
   min-height: 0;
-}
-.nbExplorer {
-  flex: none;
-  width: 220px;
-  padding: 0 8px 20px;
-  overflow: auto;
-  border-right: 1px solid var(--line);
-  background: var(--bg-sidebar);
-}
-.nbExplorer header {
-  position: sticky;
-  z-index: 1;
-  top: 0;
-  display: flex;
-  align-items: center;
-  height: var(--bar-height);
-  padding-left: 8px;
-  background: var(--bg-sidebar);
-}
-.nbExplorer h2 {
-  flex: 1;
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-}
-.nbExplorer .nbFolderHead {
-  padding: 14px 8px 4px;
-}
-.nbExplorerAll {
-  margin: 14px 8px 0;
-}
-.nbExplorer ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.nbExplorer li {
-  display: flex;
-  align-items: flex-start;
-  border-radius: var(--radius);
-}
-.nbExplorer li + li {
-  margin-top: 2px;
-}
-.nbExplorer li:hover {
-  background: var(--bg-hover);
-}
-.nbExplorer li.shown {
-  background: var(--bg-active);
-}
-.nbExplorer li > button:first-child {
-  flex: 1;
-  min-width: 0;
-  padding: 5px 4px 5px 8px;
-  border: 0;
-  background: none;
-  color: var(--fg);
-  font-size: 13px;
-  line-height: 1.4;
-  text-align: left;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-.nbExplorer li > .iconButton {
-  flex: none;
-  opacity: 0;
-}
-.nbExplorer li:hover > .iconButton,
-.nbExplorer li > .iconButton:focus-visible {
-  opacity: 1;
 }
 
 /* Where a tab that is being dragged can go */
@@ -399,8 +358,7 @@
   font-size: 13px;
 }
 .openList .nbFolderHead,
-.openListPart,
-.nbExplorer .nbFolderHead {
+.openListPart {
   position: static;
   margin: 0;
   padding: 12px 10px 4px;
@@ -486,7 +444,7 @@
   font-weight: 600;
 }
 /* The way back is over the tabs, or in the bar where there are none. */
-.screen:not(.alone) .sideLead {
+.screen:not(.alone) .side .sideLead {
   display: none;
 }
 .notebook {
@@ -3068,7 +3026,6 @@ button.nbFigureThumb {
   .nbBar .nbWords,
   .sideDivider,
   .side.inUse::before,
-  .nbExplorer li > .iconButton,
   .screen.single > .tabRow {
     display: none;
   }
@@ -3085,14 +3042,6 @@ button.nbFigureThumb {
   }
   .screen.single .reader {
     --bar-lead: calc(var(--bar-back) + var(--bar-gap));
-  }
-  .nbExplorer {
-    position: absolute;
-    z-index: 30;
-    top: 40px;
-    bottom: 0;
-    width: min(300px, 85%);
-    box-shadow: var(--shadow-float);
   }
   .notebook.page .nbBody {
     flex-direction: column;

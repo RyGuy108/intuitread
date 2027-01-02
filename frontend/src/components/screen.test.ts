@@ -322,25 +322,34 @@ it("shows the paper that a citation leads to on a phone, where one side is in vi
   expect(sides()).toEqual(["p1*", "n1"]);
 });
 
-it("has no tabs in a window of its own, and leaves those of the other windows alone", async () => {
+it("has no tabs or folders in a window of its own, and leaves those of the other windows alone", async () => {
   await visit("/papers/p1?window=1", ["n2"]);
-  expect(page.querySelector(".tabRow")).toBeNull();
+  expect(page.querySelector(".tabRow, .libSidebar")).toBeNull();
   await act(async () => paper().onNotebook("n1", false));
   expect([sides(), at()]).toEqual([["p1", "n1*"], "/papers/p1?window=1&notebook=n1"]);
   expect(openTabs().tabs).toEqual(["n2"]);
 });
 
-it("shows and hides the list of notebooks from the menu of a notebook, and not beside a paper", async () => {
-  const listed = () => notebook("n1").actions?.find((each) => each.label === "Show the list of notebooks");
-  await visit("/notebooks/n1", ["n1"]);
-  expect(page.querySelector(".nbExplorer")).toBeNull();
-  await act(async () => listed()!.onSelect?.());
-  expect(page.querySelector(".nbExplorer")).not.toBeNull();
-  expect(listed()!.checked).toBe(true);
-  await click(page.querySelector(".nbExplorer [aria-label='Hide the list']"));
-  expect(page.querySelector(".nbExplorer")).toBeNull();
-  await visit("/papers/p1?notebook=n1", [paperTab("p1"), "n1"]);
-  expect(listed()).toBeUndefined();
+it("has the folders beside what is read, where another opens as a tab", async () => {
+  const folder = (name: string) => [...page.querySelectorAll<HTMLElement>(".folderRow > button:first-child")].find((each) => each.textContent?.includes(name));
+  const item = (title: string) => [...page.querySelectorAll<HTMLElement>(".treeItems a")].find((each) => each.textContent === title);
+  await visit("/papers/q2", [paperTab("q2")]);
+  expect(item("Paper q2")?.getAttribute("aria-current")).toBe("page"); // its folder is unfolded
+  await click(item("Paper q2")!);
+  expect(sides()).toEqual(["q2"]);
+  await click(folder("Folder inside g")!);
+  expect(router.push).toHaveBeenCalledWith("/?folder=inside+g");
+  await click([...page.querySelectorAll<HTMLElement>(".homeLink button")][0]);
+  expect(router.push).toHaveBeenCalledWith("/?folder=g&tab=recent");
+});
+
+it("hides the folders and keeps them hidden", async () => {
+  await visit("/papers/p1", [paperTab("p1")]);
+  await click(page.querySelector(".sidebarHide"));
+  expect(document.documentElement.dataset.sidebar).toBe("closed");
+  expect(window.localStorage.getItem("intuitread.sidebar")).toBe("closed");
+  await click(page.querySelector(".sidebarShow"));
+  expect([document.documentElement.dataset.sidebar, window.localStorage.getItem("intuitread.sidebar")]).toEqual([undefined, null]);
 });
 
 it("has the tabs of one research at a time, and those of the other again on the way back", async () => {

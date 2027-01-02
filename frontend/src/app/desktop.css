@@ -20,13 +20,13 @@ html[data-app] body::before {
   pointer-events: none;
   -webkit-app-region: drag;
 }
-html[data-app] :is(.readerBar, .nbBar, .screen > .tabRow, .workspaceTabs > .tabRow, .topBar, .listChatHead, .libBrand) {
+html[data-app] :is(.readerBar, .nbBar, .screen > .tabRow, .workspaceTabs > .tabRow, .topBar, .listChatHead, .sidebarTop) {
   -webkit-app-region: drag;
 }
 /* What can be clicked can't move the window, and neither can what lies over a bar. */
 html[data-app]
   :is(
-    a:not(.libBrand),
+    a,
     button,
     input,
     select,
@@ -91,8 +91,23 @@ html[data-app] .skipLink {
 html[data-app] .topBar {
   padding-left: calc(8px + var(--app-left));
 }
-html[data-app="mac"] .library > .libBrand {
-  padding-left: max(16px, var(--app-left));
+/* The sidebar is at the left of the top row. While it is open, its own top has the buttons. */
+html[data-app] .sidebarTop {
+  height: 48px;
+}
+html[data-app="mac"] .sidebarTop {
+  padding-left: max(10px, var(--app-left));
+}
+html[data-app="other"] .library .sidebarTop {
+  padding-right: 48px;
+}
+html[data-app="mac"][data-sidebar="closed"] .workspaceTabs > .tabRow {
+  padding-left: var(--app-left);
+}
+@media (min-width: 961px) {
+  html[data-app]:not([data-sidebar="closed"]) .screen:not(.alone) > .tabRow {
+    padding-left: 0;
+  }
 }
 
 /* Under a row of tabs, a bar is not at the top, and needs no such room. */

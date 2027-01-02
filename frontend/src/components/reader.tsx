@@ -34,6 +34,7 @@ import { pageLocator } from "@/lib/citation";
 import { citationContext, citedEntries, type CitedPlace } from "@/lib/cited-passage";
 import { noteClip, sendClip, workOf, writeClip, type Clip } from "@/lib/notebook-clips";
 import { figureOf, shareOpenPaper } from "@/lib/notebook-figures";
+import { sidebarWidth } from "@/lib/sidebar";
 import { paperIn } from "@/lib/notebook-tabs";
 import type { Cut } from "@/lib/notebook-schema";
 import { addToEnd } from "@/lib/notebook-append";
@@ -198,7 +199,7 @@ const TEAM_REFRESH_MS = 30_000;
 
 const windowWidth = () => (typeof window === "undefined" ? 1440 : window.innerWidth);
 /** On a phone each side has the whole window. */
-const widthOf = (share: number) => (windowWidth() > 760 ? windowWidth() * share : windowWidth());
+const widthOf = (share: number) => (windowWidth() > 760 ? (windowWidth() - sidebarWidth()) * share : windowWidth());
 
 const usualScale = (spot: Spot | null) => (spot ? clampZoom(spot.scale) : 1.2);
 /** The usual size, or with little room the largest one at which a Letter page (612 pt) fits its width. */

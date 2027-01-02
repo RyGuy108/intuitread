@@ -11,6 +11,7 @@ import { loadCredits, setBudgetShown, useCredits, useBudget } from "@/lib/credit
 import { CreditBar } from "./credits";
 import { Dialog } from "./dialog";
 import { CoinIcon } from "./icons";
+import { PlanTable } from "./plans-dialog";
 
 // Days and months come as dates without a time.
 const DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -241,28 +242,7 @@ function Plans({ history, current }: { history: UsageHistory; current: string })
   return (
     <details>
       <summary>Plans</summary>
-      <table className="costTable creditPlans">
-        <thead>
-          <tr>
-            <th scope="col">Each month</th>
-            <th scope="col">Credits</th>
-            <th scope="col">New papers</th>
-          </tr>
-        </thead>
-        <tbody>
-          {history.plans.map((plan) => (
-            <tr key={plan.label} className={plan.label === current ? "current" : ""}>
-              <th scope="row">
-                {plan.label}
-                {plan.label === current && <small>Your plan</small>}
-                {plan.label === "Team" && <small>For each person who uses AI, shared by them</small>}
-              </th>
-              <td>{amount(plan.credits)}</td>
-              <td>{plan.papers}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <PlanTable plans={history.plans} current={current} />
       <p className="hint">Every plan has every feature. A paid plan’s month starts on the day you joined it, and Free’s on the 1st. On Free, the AI stops as soon as the credits run out, even partway through an answer.</p>
     </details>
   );

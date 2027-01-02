@@ -529,11 +529,15 @@ textarea {
 
 /* Library ------------------------------------------------------------------ */
 
+:root {
+  --sidebar: clamp(232px, 17.5vw, 272px);
+}
+
 .library {
   /* The top row stays; what else stays is under it. */
   --lib-top: 46px;
   display: grid;
-  grid-template-columns: clamp(264px, 19vw, 304px) minmax(0, 1fr) auto;
+  grid-template-columns: var(--sidebar) minmax(0, 1fr) auto;
   grid-template-rows: var(--lib-top) auto 1fr;
   min-height: 100vh;
   scroll-padding-top: calc(var(--lib-top) + 16px);
@@ -549,8 +553,8 @@ textarea {
   grid-row: 2;
   padding-top: 8px;
 }
-/* The top row: the name of the app, what is open, and what is about the app */
-.library > :is(.libBrand, .workspaceTabs, .libTools) {
+/* The top row: what is open, and what is about the app */
+.library > :is(.workspaceTabs, .libTools) {
   position: sticky;
   top: 0;
   z-index: 13;
@@ -559,10 +563,6 @@ textarea {
   height: var(--lib-top);
   border-bottom: 1px solid var(--line);
   background: var(--bg-sidebar);
-}
-.library > .libBrand {
-  grid-column: 1;
-  padding: 0 16px;
 }
 .library > .workspaceTabs {
   grid-column: 2;
@@ -613,24 +613,29 @@ textarea {
 .workspaceButton {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
   width: 100%;
-  min-height: 44px;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: var(--radius);
-  background: none;
+  min-height: 50px;
+  padding: 5px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
   color: var(--fg);
   text-align: left;
   cursor: pointer;
 }
 .workspaceButton:hover,
 .workspaceButton[aria-expanded="true"] {
-  background: var(--bg-hover);
+  border-color: var(--accent);
 }
 .workspaceButton > svg {
   flex: none;
   color: var(--fg-muted);
+}
+.workspaceButton > svg:first-child {
+  width: 18px;
+  height: 18px;
+  color: var(--accent-text);
 }
 .workspaceButton > span {
   flex: 1;
@@ -945,23 +950,58 @@ textarea {
 }
 
 .library > .libSidebar {
-  grid-row: 2 / -1;
+  grid-row: 1 / -1;
   grid-column: 1;
 }
 .libSidebar {
   position: sticky;
-  top: var(--lib-top);
-  z-index: 11;
-  height: calc(100vh - var(--lib-top));
+  top: 0;
+  z-index: 14;
+  height: 100vh;
   display: flex;
   flex-direction: column;
   background: var(--bg-sidebar);
   border-right: 1px solid var(--line);
 }
+/* Level with the row of tabs beside it */
+.sidebarTop {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 46px;
+  padding: 0 8px 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+.sidebarTop > .homeLink {
+  flex: 1;
+  min-width: 0;
+}
+.sidebarHide {
+  margin-left: auto;
+}
+:is(.sidebarHide, .sidebarShow) svg {
+  width: 17px;
+  height: 17px;
+}
+.sidebarShow {
+  display: none;
+}
+@media (min-width: 721px) {
+  [data-sidebar="closed"] .library {
+    grid-template-columns: 0 minmax(0, 1fr) auto;
+  }
+  [data-sidebar="closed"] .libSidebar {
+    display: none;
+  }
+  [data-sidebar="closed"] .sidebarShow {
+    display: inline-grid;
+  }
+}
 .sidebarBody {
   flex: 1;
   min-height: 0;
-  padding: 2px 10px 16px;
+  padding: 0 10px 16px;
   overflow-y: auto;
 }
 
@@ -1068,10 +1108,6 @@ textarea {
   border-left: 1px solid var(--line);
 }
 
-.homeLink {
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--line);
-}
 .homeLink svg {
   width: 17px;
   height: 17px;
@@ -1123,32 +1159,16 @@ textarea {
   padding: 8px 0 10px;
   border-top: 1px solid var(--line-strong);
 }
-.footRow {
-  display: flex;
-  align-items: center;
+/* The one blue button of the sidebar */
+.upgradeButton {
+  justify-content: center;
+  width: 100%;
+  margin-bottom: 6px;
 }
-.footRow > .navLink {
-  flex: none;
-  width: auto;
-  height: 44px;
-  margin-right: 8px;
-  color: var(--fg);
-  font-weight: 550;
+.sidebarFoot > .workspaceSwitcher {
+  margin-top: 8px;
 }
-.footRow > .navLink svg {
-  color: var(--fg);
-}
-.footRow > .workspaceSwitcher {
-  padding-left: 8px;
-}
-.footRow > .workspaceSwitcher::before {
-  content: "";
-  position: absolute;
-  inset: 8px auto 8px 0;
-  width: 1px;
-  background: var(--line-strong);
-}
-.footRow .navProblem {
+.sidebarFoot .navProblem {
   width: 8px;
   height: 8px;
   padding: 0;
@@ -3031,9 +3051,6 @@ body.resizing {
   .library > * {
     grid-column: 1;
   }
-  .library > .libBrand {
-    display: none;
-  }
   .library > .topBar {
     grid-row: 1;
   }
@@ -3115,12 +3132,12 @@ body.resizing {
     width: 36px;
     height: 36px;
   }
-  .topBar .brand {
-    margin-right: auto;
-    padding: 0 4px;
+  .sidebarTop {
+    height: 52px;
+    padding-right: 52px;
   }
-  .libSidebar .sidebarBody {
-    padding-top: 40px;
+  .sidebarHide {
+    display: none;
   }
   .libSidebar {
     position: fixed;
@@ -3700,6 +3717,10 @@ a.button {
   background: var(--bg-hover);
   color: var(--fg);
   text-decoration: none;
+}
+.treeItems a[aria-current] {
+  background: var(--accent-tint);
+  color: var(--accent-text);
 }
 .treeItems svg {
   flex: none;

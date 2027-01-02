@@ -33,7 +33,7 @@ export const libraryTour = (teams: boolean): TourStep[] => [
   {
     target: "folders",
     title: "Folders sort a workspace",
-    body: "Make one for each topic, with folders inside it if you like. The arrow beside a folder shows what is in it. Drag papers, notebooks, websites and folders onto a folder to file them.",
+    body: "Make one for each topic, with folders inside it if you like. The arrow beside a folder shows what is in it. Drag papers, notebooks, websites and folders onto a folder to file them. The folders stay beside what you read, and the button over them hides them.",
   },
   {
     target: "list",

@@ -34,26 +34,28 @@ interface SharedProps {
 }
 
 /** The folders that a team shares, in the sidebar of its workspace. */
-export function TeamFolders({ team, selected, paperDrag, onSelect, onPopup }: SharedProps & { selected: string | null }) {
+export function TeamFolders({ team, selected, paperDrag, onSelect, onPopup }: Pick<SharedProps, "team" | "onSelect"> & Partial<SharedProps> & { selected: string | null }) {
   return (
     <>
       <div className="sectionHead">
         <h2>Shared with the team</h2>
-        <button className="iconButton" onClick={() => onPopup({ kind: "folder", teamId: team.id })} aria-label="New shared folder" title="New shared folder">
-          <Plus />
-        </button>
+        {onPopup && (
+          <button className="iconButton" onClick={() => onPopup({ kind: "folder", teamId: team.id })} aria-label="New shared folder" title="New shared folder">
+            <Plus />
+          </button>
+        )}
       </div>
       <ul className="navList" aria-label={`Folders of ${team.name}`}>
         {team.folders.map((folder) => (
-          <TeamFolderRow key={folder.id} folder={folder} open={selected === folder.id} takes={sharedIn(folder, paperDrag, onPopup)} onSelect={() => onSelect(folder.id)} />
+          <TeamFolderRow key={folder.id} folder={folder} open={selected === folder.id} takes={paperDrag && onPopup ? sharedIn(folder, paperDrag, onPopup) : undefined} onSelect={() => onSelect(folder.id)} />
         ))}
-        <li>
+        {onPopup && (<li>
           <button onClick={() => onPopup({ kind: "team", teamId: team.id })}>
             <PeopleIcon />
             <span className="navLabel">People and settings</span>
             <span className="count">{team.members.length}</span>
           </button>
-        </li>
+        </li>)}
       </ul>
     </>
   );
