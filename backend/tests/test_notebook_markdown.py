@@ -80,6 +80,20 @@ def test_writing_keeps_its_looks_and_its_own_signs() -> None:
     ]
 
 
+def test_lists_to_tick_and_what_is_only_layout() -> None:
+    items = written(
+        block("contents"),
+        block(
+            "taskList",
+            block("taskItem", para("read it"), checked=True),
+            block("taskItem", para("write"), block("bulletList", block("listItem", para("in")))),
+        ),
+        block("pageBreak"),
+        para(text("red", {"type": "ink", "attrs": {"name": "red"}})),
+    )
+    assert items[2:] == ["- [x] read it\n- [ ] write\n  - in", "red"]
+
+
 def test_what_came_from_a_paper_leads_back_to_it() -> None:
     cited = {"paperId": PAPER, "page": 3, "quote": "the words", "showPage": True}
     page = f"http://app/papers/{PAPER}?page=3&quote=the%20words"

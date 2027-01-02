@@ -1,6 +1,6 @@
 "use client";
 
-import { EditorContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type NodeViewProps } from "@tiptap/react";
+import { NodeViewWrapper, ReactNodeViewRenderer, useEditor, type NodeViewProps } from "@tiptap/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useCitePrefs } from "@/lib/cite-prefs";
@@ -15,6 +15,7 @@ import { withoutLabel } from "./gallery-panel";
 import { ArgumentWithView } from "./notebook-argument";
 import { CommentBox, useOpenThread } from "./notebook-comments";
 import { FootnoteList } from "./notebook-footnote";
+import { PagedWriting } from "./notebook-layout";
 import { CitationLink, ImageWithView, NotebookProvider, TableWithCaption, type NotebookView } from "./notebook-nodes";
 
 const LONG = new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", year: "numeric" });
@@ -217,7 +218,7 @@ function Shared({ token, notebook }: { token: string; notebook: SharedNotebook }
         </header>
         <article className="nbSheet">
           <h1 className="nbTitle">{notebook.title}</h1>
-          <EditorContent editor={editor} />
+          {editor && <PagedWriting editor={editor} />}
           {editor && <FootnoteList editor={editor} onOpen={(at) => (editor.view.nodeDOM(at) as HTMLElement | null)?.scrollIntoView({ block: "center" })} />}
           {!!cites.references.length && (
             <section className="nbReferences" aria-labelledby="references">

@@ -1,5 +1,6 @@
 "use client";
 
+import { closeHistory } from "@tiptap/pm/history";
 import { NodeSelection } from "@tiptap/pm/state";
 import type { Editor, NodeViewProps } from "@tiptap/react";
 import { NodeViewWrapper, ReactNodeViewRenderer } from "@tiptap/react";
@@ -11,6 +12,7 @@ import { authorsAndYear } from "@/lib/format";
 import { NO_CITATIONS, signature, workFor, workKey, type CitedWork, type FormattedCitations, type Works } from "@/lib/notebook-citations";
 import { drawFigure } from "@/lib/notebook-figures";
 import { citationNode } from "@/lib/notebook-clips";
+import { isWrapped, standOf, STANDS, WRAPPED_SIZE, wrappedSize, type Stand } from "@/lib/notebook-format";
 import { LEAST_SIZE, notebookImage, sizeWithin } from "@/lib/notebook-images";
 import {
   CaptionedTable,
@@ -36,9 +38,10 @@ import { CaptionedTableView } from "@/lib/notebook-table";
 import { NO_CHECK, retractionText, type Retractions } from "@/lib/retractions";
 
 import { withoutLabel } from "./gallery-panel";
-import { ArrowRight, Grip, Trash, Warning } from "./icons";
+import { ArrowRight, Grip, Trash, Warning, WrapIcon } from "./icons";
 import { Markdown } from "./markdown";
 import { MathText } from "./math-text";
+import { Menu } from "./menu";
 
 export interface Place {
   paperId: string;
@@ -376,18 +379,22 @@ function PassageView({ node, editor, getPos, selected, deleteNode }: NodeViewPro
 }
 
 /** A picture that can be made wider or narrower by its edge. `own` is how wide it is by itself. */
-function Sized({ size, own, onSize, children }: { size: number | null | undefined; own: number | null; onSize: (size: number | null) => void; children: React.ReactNode }) {
+function Sized({ size: given, own, stand, onSize, children }: { size: number | null | undefined; own: number | null; stand: Stand | null; onSize: (size: number | null) => void; children: React.ReactNode }) {
   const { readOnly } = useContext(NotebookContext);
   const box = useRef<HTMLDivElement>(null);
   const [dragged, setDragged] = useState<number | null>(null);
   const start = useRef({ x: 0, width: 0, full: 1 });
-  const shown = dragged ?? size;
+  const wrapped = isWrapped(stand);
+  const size = wrapped ? wrappedSize(given) : given;
+  const shown = dragged === null ? size : wrapped ? wrappedSize(dragged) : dragged;
+  /** The width of the writing that it stands in. */
+  const room = () => (wrapped ? box.current?.closest<HTMLElement>(".nbWriting") : box.current?.parentElement)?.clientWidth || 1;
   const now = () => {
     const width = box.current?.offsetWidth ?? 0;
-    return sizeWithin((width / (box.current?.parentElement?.clientWidth || 1)) * 100);
+    return sizeWithin((width / room()) * 100);
   };
   return (
-    <div ref={box} className="nbSized" style={{ width: shown ? `${shown}%` : (own ?? undefined) }}>
+    <div ref={box} className="nbSized" style={{ width: shown ? `${shown}${wrapped ? "cqw" : "%"}` : (own ?? undefined) }}>
       {children}
       {!readOnly && (
         <span
@@ -405,14 +412,14 @@ function Sized({ size, own, onSize, children }: { size: number | null | undefine
             event.preventDefault();
             event.stopPropagation();
             event.currentTarget.setPointerCapture(event.pointerId);
-            start.current = { x: event.clientX, width: box.current!.offsetWidth, full: box.current!.parentElement!.clientWidth || 1 };
+            start.current = { x: event.clientX, width: box.current!.offsetWidth, full: room() };
             setDragged(now());
           }}
           onPointerMove={(event) => {
             if (dragged === null) return;
-            // It stands in the middle, so both edges move.
+            // In the middle both edges move. At the right it is the left edge that is dragged.
             const { x, width, full } = start.current;
-            setDragged(sizeWithin(((width + 2 * (event.clientX - x)) / full) * 100));
+            setDragged(sizeWithin(((width + (stand === null ? 2 : stand === "right" || stand === "wrapRight" ? -1 : 1) * (event.clientX - x)) / full) * 100));
           }}
           onPointerUp={(event) => {
             if (dragged !== null && Math.abs(event.clientX - start.current.x) > 2) onSize(dragged);
@@ -429,6 +436,25 @@ function Sized({ size, own, onSize, children }: { size: number | null | undefine
         />
       )}
     </div>
+  );
+}
+
+/** Where a picture stands in the writing, as in other editors. */
+function StandMenu({ stand, size, onStand }: { stand: Stand | null; size: number | null | undefined; onStand: (attrs: { stand: Stand | null; size?: number }) => void }) {
+  return (
+    <Menu
+      label="Where it stands"
+      title="Where it stands, and whether the text goes around it"
+      buttonClassName="iconButton small"
+      button={<WrapIcon />}
+      align="end"
+      items={STANDS.map(({ value, label }) => ({
+        label,
+        checked: value === stand,
+        // Across the whole width there would be no room for words.
+        onSelect: () => onStand({ stand: value, ...(isWrapped(value) && (!size || size > wrappedSize(size)) ? { size: WRAPPED_SIZE } : {}) }),
+      }))}
+    />
   );
 }
 
@@ -496,8 +522,10 @@ export function useNearView(box: React.RefObject<HTMLElement | null>, onNear: ()
   }, [box, onNear]);
 }
 
-function ImageView({ node, selected, deleteNode, updateAttributes }: NodeViewProps) {
+function ImageView({ node, editor, selected, deleteNode, updateAttributes }: NodeViewProps) {
+  const change = byItself(editor, updateAttributes);
   const { imageId, alt, caption, width, height, size } = node.attrs as ImageAttrs;
+  const stand = standOf(node.attrs.stand);
   const box = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
   const [near, setNear] = useState(false);
@@ -521,7 +549,7 @@ function ImageView({ node, selected, deleteNode, updateAttributes }: NodeViewPro
   }, [near, imageId, pictureOf]);
   return (
     <NodeViewWrapper as="figure" className={`nbFigure nbOwn ${selected ? "selected" : ""}`}>
-      <Sized size={size} own={width} onSize={(next) => updateAttributes({ size: next })}>
+      <Sized size={size} own={width} stand={stand} onSize={(size) => change({ size })}>
         <div ref={box} className="nbPicture" style={width && height ? { aspectRatio: `${width} / ${height}` } : undefined}>
           {src ? (
             // eslint-disable-next-line @next/next/no-img-element -- a local blob: URL, nothing to optimize
@@ -540,14 +568,17 @@ function ImageView({ node, selected, deleteNode, updateAttributes }: NodeViewPro
       )}
       <BlockTools onDelete={deleteNode} what="picture">
         <CaptionButton text={caption} onEdit={setEditing} />
+        <StandMenu stand={stand} size={size} onStand={change} />
       </BlockTools>
     </NodeViewWrapper>
   );
 }
 
-function FigureView({ node, selected, deleteNode, updateAttributes }: NodeViewProps) {
+function FigureView({ node, editor, selected, deleteNode, updateAttributes }: NodeViewProps) {
+  const change = byItself(editor, updateAttributes);
   const attrs = node.attrs as FigureAttrs;
   const { paperId, page, cut, label, caption, width, height } = attrs;
+  const stand = standOf(attrs.stand);
   const [picture, setPicture] = useState<Crop | null | undefined>(undefined);
   const { onOpen } = useContext(NotebookContext);
   const box = useRef<HTMLButtonElement>(null);
@@ -571,7 +602,7 @@ function FigureView({ node, selected, deleteNode, updateAttributes }: NodeViewPr
   const cited = useMemo(() => ({ paperId, page, sourceId: null, quote: null, work: attrs.work, object: null }), [paperId, page, attrs.work]);
   return (
     <NodeViewWrapper as="figure" className={`nbFigure ${selected ? "selected" : ""}`}>
-      <Sized size={attrs.size} own={width && Math.round(width * 1.35)} onSize={(next) => updateAttributes({ size: next })}>
+      <Sized size={attrs.size} own={width && Math.round(width * 1.35)} stand={stand} onSize={(size) => change({ size })}>
         <button
           ref={box}
           type="button"
@@ -597,6 +628,7 @@ function FigureView({ node, selected, deleteNode, updateAttributes }: NodeViewPr
       </figcaption>
       <BlockTools onDelete={deleteNode} what="figure">
         <CaptionButton text={words} onEdit={setEditing} />
+        <StandMenu stand={stand} size={attrs.size} onStand={change} />
       </BlockTools>
     </NodeViewWrapper>
   );
@@ -651,8 +683,16 @@ export const NotebookLinkWithView = NotebookLink.extend({
 });
 export const CitationWithView = Citation.extend({ addNodeView: () => ReactNodeViewRenderer(CitationView, { as: "span" }) });
 export const PassageWithView = PassageNode.extend({ addNodeView: () => ReactNodeViewRenderer(PassageView) });
-export const FigureWithView = FigureNode.extend({ addNodeView: () => ReactNodeViewRenderer(FigureView) });
-export const ImageWithView = ImageNode.extend({ addNodeView: () => ReactNodeViewRenderer(ImageView) });
+/** Changes a picture by one step of undo, however soon after the change before. */
+const byItself = (editor: Editor, updateAttributes: NodeViewProps["updateAttributes"]) => (attrs: Record<string, unknown>) => {
+  editor.view.dispatch(closeHistory(editor.state.tr));
+  updateAttributes(attrs);
+};
+
+/** On the outermost element, which is the one that the writing goes around. */
+const STANDING = { attrs: ({ node }: { node: { attrs: Record<string, unknown> } }) => ({ "data-stand": standOf(node.attrs.stand) ?? "" }) };
+export const FigureWithView = FigureNode.extend({ addNodeView: () => ReactNodeViewRenderer(FigureView, STANDING) });
+export const ImageWithView = ImageNode.extend({ addNodeView: () => ReactNodeViewRenderer(ImageView, STANDING) });
 export const TableWithCaption = CaptionedTable.extend({
   addNodeView:
     () =>

@@ -1,6 +1,6 @@
 "use client";
 
-import { EditorContent, useEditor, type JSONContent } from "@tiptap/react";
+import { useEditor, type JSONContent } from "@tiptap/react";
 import { useEffect, useMemo, useState } from "react";
 
 import { client, type NotebookVersion } from "@/lib/api";
@@ -9,6 +9,7 @@ import { notebookSchema } from "@/lib/notebook-schema";
 
 import { Dialog } from "./dialog";
 import { ArgumentWithView } from "./notebook-argument";
+import { PagedWriting } from "./notebook-layout";
 import { CitationWithView, FigureWithView, ImageWithView, NotebookProvider, PassageWithView, TableWithCaption, type NotebookView } from "./notebook-nodes";
 
 /** The writing as it is on screen, which is in the list too. */
@@ -225,7 +226,7 @@ function Preview({ content, before, numbered }: { content: JSONContent; before: 
   return (
     <div className="versionsPage" tabIndex={0} role="region" aria-label="Preview">
       {same && <p className="hint">Nothing changed in the writing since the version before.</p>}
-      <EditorContent editor={editor} />
+      {editor && <PagedWriting editor={editor} />}
     </div>
   );
 }

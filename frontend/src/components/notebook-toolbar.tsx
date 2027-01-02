@@ -3,9 +3,10 @@
 import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
 
+import { alignOf, indentOf, INKS, MARKERS, MOST_INDENT } from "@/lib/notebook-format";
 import { evidenceAt, MOST_QUESTIONS } from "@/lib/notebook-evidence";
 
-import { ChevronDown, LinkIcon, ListIcon, NumbersIcon, QuoteIcon, RedoIcon, Search, UndoIcon } from "./icons";
+import { AlignBoth, AlignCenter, AlignLeft, AlignRight, ChecklistIcon, ChevronDown, LinkIcon, ListIcon, NumbersIcon, QuoteIcon, RedoIcon, Search, UndoIcon } from "./icons";
 import { Menu } from "./menu";
 import { INSERTS, startCiting, STYLES, type InsertTools } from "./notebook-insert";
 
@@ -37,9 +38,17 @@ const questionsAt = (editor: Editor): number | null => {
 function styleAt(editor: Editor): string {
   const level = [1, 2, 3].find((each) => editor.isActive("heading", { level: each }));
   if (level) return `h${level}`;
-  const names = { codeBlock: "code", blockquote: "quote", bulletList: "bullets", orderedList: "numbers" };
+  const names = { codeBlock: "code", taskList: "checklist", blockquote: "quote", bulletList: "bullets", orderedList: "numbers" };
   return Object.entries(names).find(([name]) => editor.isActive(name))?.[1] ?? "text";
 }
+
+const ALIGNS = [
+  { value: null, label: "Left", key: "L", icon: <AlignLeft /> },
+  { value: "center", label: "Center", key: "E", icon: <AlignCenter /> },
+  { value: "right", label: "Right", key: "R", icon: <AlignRight /> },
+  { value: "justify", label: "Justified", key: "J", icon: <AlignBoth /> },
+] as const;
+const swatch = (kind: "ink" | "marker", name: string) => <span className="nbSwatch" style={{ background: `var(--${kind}-${name})` }} aria-hidden />;
 
 /** One light row. The rest is under "/" and beside each line. */
 export function Toolbar({ editor, tools, onLink, onRelated, onAnswers }: ToolbarProps) {
@@ -54,6 +63,13 @@ export function Toolbar({ editor, tools, onLink, onRelated, onAnswers }: Toolbar
       raised: editor.isActive("superscript"),
       lowered: editor.isActive("subscript"),
       code: editor.isActive("code"),
+      align: alignOf(editor.state.selection.$from.parent.attrs.align),
+      indent: indentOf(editor.state.selection.$from.parent.attrs.indent),
+      ink: (editor.getAttributes("ink").name ?? null) as string | null,
+      marker: (editor.getAttributes("marker").name ?? null) as string | null,
+      tasks: editor.isActive("taskList"),
+      merges: editor.can().mergeCells(),
+      splits: editor.can().splitCell(),
       undo: editor.can().undo(),
       redo: editor.can().redo(),
       bullets: editor.isActive("bulletList"),
@@ -113,6 +129,8 @@ export function Toolbar({ editor, tools, onLink, onRelated, onAnswers }: Toolbar
           { label: "Subscript", checked: now.lowered, onSelect: () => chain().unsetSuperscript().toggleSubscript().run() },
           { label: "Code", checked: now.code, onSelect: () => chain().toggleCode().run() },
           "divider",
+          { label: "Clear formatting", hint: `${keys}\\`, onSelect: () => chain().clearFormat().run() },
+          "divider",
           {
             label: "Find related thoughts",
             hint: "Your notes that go with the selected words",
@@ -125,11 +143,43 @@ export function Toolbar({ editor, tools, onLink, onRelated, onAnswers }: Toolbar
           },
         ]}
       />
+      <Menu
+        label="Text color and highlight"
+        title="Text color and highlight"
+        buttonClassName="iconButton small nbColor"
+        button={
+          <span className="nbLetter" style={{ borderColor: now.ink ? `var(--ink-${now.ink})` : undefined, background: now.marker ? `var(--marker-${now.marker})` : undefined }}>
+            A
+          </span>
+        }
+        items={[
+          { heading: "Text" },
+          { key: "ink", label: "Usual color", icon: <span className="nbSwatch plain" aria-hidden />, checked: !now.ink, onSelect: () => chain().setInk(null).run() },
+          ...Object.entries(INKS).map(([name, { label }]) => ({ key: `ink ${name}`, label, icon: swatch("ink", name), checked: now.ink === name, onSelect: () => void chain().setInk(name).run() })),
+          { heading: "Highlight" },
+          { key: "marker", label: "None", icon: <span className="nbSwatch none" aria-hidden />, checked: !now.marker, onSelect: () => chain().setMarker(null).run() },
+          ...Object.entries(MARKERS).map(([name, { label }]) => ({ key: `marker ${name}`, label, icon: swatch("marker", name), checked: now.marker === name, onSelect: () => void chain().setMarker(name).run() })),
+        ]}
+      />
+      <span className="barDivider" aria-hidden />
+      <Menu
+        label="Alignment and indent"
+        title="Alignment and indent"
+        buttonClassName="iconButton small"
+        button={ALIGNS.find(({ value }) => value === now.align)!.icon}
+        items={[
+          ...ALIGNS.map(({ value, label, key, icon }) => ({ label, icon, hint: mac ? `⇧⌘${key}` : `Ctrl+Shift+${key}`, checked: value === now.align, onSelect: () => void chain().setAlign(value).run() })),
+          "divider" as const,
+          { label: "Indent more", hint: `${keys}]`, disabled: now.indent >= MOST_INDENT, onSelect: () => void chain().indentBy(1).run() },
+          { label: "Indent less", hint: `${keys}[`, disabled: !now.indent, onSelect: () => void chain().indentBy(-1).run() },
+        ]}
+      />
       <span className="barDivider" aria-hidden />
       {button("Link", <LinkIcon />, now.link, onLink)}
       <span className="barDivider" aria-hidden />
       {button("Bulleted list", <ListIcon />, now.bullets, () => chain().toggleBulletList().run())}
       {button("Numbered list", <NumbersIcon />, now.numbers, () => chain().toggleOrderedList().run())}
+      {button("Checklist", <ChecklistIcon />, now.tasks, () => chain().toggleTaskList().run())}
       <span className="barDivider" aria-hidden />
       <Menu
         label="Insert"
@@ -157,8 +207,19 @@ export function Toolbar({ editor, tools, onLink, onRelated, onAnswers }: Toolbar
             ...(now.questions === null
               ? []
               : [{ label: "Find answers…", hint: "In the papers, for the empty cells", icon: <Search />, onSelect: () => onAnswers(evidenceAt(editor.state.doc, editor.state.selection.from)!.at) }, "divider" as const]),
+            { label: "Add a row above", onSelect: () => chain().addRowBefore().run() },
             { label: "Add a row below", onSelect: () => chain().addRowAfter().run() },
             { label: "Add a column to the right", disabled: (now.questions ?? 0) >= MOST_QUESTIONS, onSelect: () => chain().addColumnAfter().run() },
+            ...(now.questions === null
+              ? [
+                  { label: "Add a column to the left", onSelect: () => void chain().addColumnBefore().run() },
+                  { label: "Merge the selected cells", disabled: !now.merges, onSelect: () => void chain().mergeCells().run() },
+                  { label: "Split the cell", disabled: !now.splits, onSelect: () => void chain().splitCell().run() },
+                  { label: "Headings in the first row", onSelect: () => void chain().toggleHeaderRow().run() },
+                  { label: "Headings in the first column", onSelect: () => void chain().toggleHeaderColumn().run() },
+                  "divider" as const,
+                ]
+              : []),
             { label: "Delete this row", onSelect: () => chain().deleteRow().run() },
             { label: "Delete this column", onSelect: () => chain().deleteColumn().run() },
             "divider",

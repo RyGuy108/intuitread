@@ -289,6 +289,50 @@ export const CodeIcon = (p: IconProps) => (
   </Icon>
 );
 /** A line across the page. */
+export const AlignLeft = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M2.5 3.5h11M2.5 6.5h7M2.5 9.5h11M2.5 12.5h7" />
+  </Icon>
+);
+
+export const AlignCenter = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M2.5 3.5h11M4.5 6.5h7M2.5 9.5h11M4.5 12.5h7" />
+  </Icon>
+);
+
+export const AlignRight = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M2.5 3.5h11M6.5 6.5h7M2.5 9.5h11M6.5 12.5h7" />
+  </Icon>
+);
+
+export const AlignBoth = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M2.5 3.5h11M2.5 6.5h11M2.5 9.5h11M2.5 12.5h11" />
+  </Icon>
+);
+
+export const ChecklistIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m2 4 1 1 2-2M8 4h5.500M2.500 10h2.500v2.500H2.500zM8 11.200h5.500" />
+  </Icon>
+);
+
+/** A picture with lines beside it, above and below. */
+export const WrapIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M2.500 2.500h11M2.500 5.500h5v5h-5zM10 6h3.500M10 8h3.500M10 10h3.500M2.500 13.500h11" />
+  </Icon>
+);
+
+export const PageIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="3.500" y="2" width="9" height="12" rx="1" />
+    <path d="M6 5h4M6 7.500h4M6 10h2.500" />
+  </Icon>
+);
+
 export const LineIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M2 8h12" />

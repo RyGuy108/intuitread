@@ -93,8 +93,12 @@ _SHOWN: dict[str, tuple[str, ...]] = {
     "doc": (),
     "text": (),
     "hardBreak": (),
-    "paragraph": (),
-    "heading": ("level", "anchor"),
+    "paragraph": ("align", "indent"),
+    "heading": ("level", "anchor", "align", "indent"),
+    "taskList": (),
+    "taskItem": ("checked",),
+    "pageBreak": (),
+    "contents": (),
     "blockquote": (),
     "bulletList": (),
     "orderedList": ("start", "type"),
@@ -111,7 +115,7 @@ _SHOWN: dict[str, tuple[str, ...]] = {
     "ownRef": ("to", "kind", "label"),
     "argument": (),
     "argumentGroup": ("side",),
-    "image": ("imageId", "alt", "caption", "width", "height", "size", "anchor"),
+    "image": ("imageId", "alt", "caption", "width", "height", "size", "stand", "anchor"),
     # The words of the link, which stand in the writing. Not where it leads.
     "notebookLink": ("title", "heading"),
     # Not the sentence that a citation leads to, which the writing doesn't show.
@@ -120,6 +124,8 @@ _SHOWN: dict[str, tuple[str, ...]] = {
     # Not how it is cut out of its page: the picture is the publisher's.
     "figure": ("page", "label", "caption", "anchor"),
 }
+# Not the authors: the writer gave them for the printed paper.
+_PAGE = ("font", "spacing", "sections")
 _MARKS = {"bold", "italic", "underline", "strike", "code", "superscript", "subscript"}
 _CITED = (
     "title",
@@ -166,6 +172,8 @@ def _shown_marks(marks: object, own_site: str) -> list[Node]:
         kind = mark.get("type") if isinstance(mark, dict) else None
         if kind in _MARKS:
             shown.append({"type": kind})
+        elif kind in ("ink", "marker"):
+            shown.append({"type": kind, "attrs": {"name": (mark.get("attrs") or {}).get("name")}})
         elif kind == "link":
             href = (mark.get("attrs") or {}).get("href")
             # A link into the writer's own library leads a visitor nowhere.
@@ -193,6 +201,8 @@ def _shown(node: Node, names: _Names, own_site: str) -> Node | None:
             attrs["sourceId"] = names.of("source", held.get("sourceId"))
         kept = held.get("work")
         attrs["work"] = _work(kept.get) if isinstance(kept, dict) else None
+    if kind == "doc" and isinstance(page := held.get("page"), dict):
+        attrs["page"] = {name: page[name] for name in _PAGE if name in page}
     if attrs:
         found["attrs"] = attrs
     return found

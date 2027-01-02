@@ -5,6 +5,7 @@ import {
   Bookmark,
   Document,
   ExternalHyperlink,
+  Footer,
   FootnoteReferenceRun,
   HeadingLevel,
   ImageRun,
@@ -12,7 +13,13 @@ import {
   LevelFormat,
   LineRuleType,
   Packer,
+  PageBreak,
+  PageNumber,
   Paragraph,
+  RelativeHorizontalPosition,
+  ShadingType,
+  TableAnchorType,
+  TableBorders,
   SimpleField,
   Tab,
   Table,
@@ -27,13 +34,14 @@ import {
 
 import { latexToOmml } from "./math-omml";
 import { captionOf, quoted } from "./copy";
-import { addressOf, citedHtml, FIGURE_SCALE, figureCite, figureKey, footnoteText, imageKey, passageCite, pictureWidth, refLabel, tableCaption, tableGrid, type NotebookExport } from "./notebook-export";
+import { addressOf, citedHtml, columnWidths, drawnSize, FIGURE_SCALE, figureCite, figureKey, footnoteText, imageKey, passageCite, pictureWidth, refLabel, tableCaption, tableGrid, type NotebookExport } from "./notebook-export";
 import { textOf } from "./notebook-citations";
+import { alignOf, contentsOf, FONTS, indentOf, INKS, isWrapped, MARGINS, MARKERS, numbersOfSections, pageOf, PAPERS, standOf, wrappedSize, type Align } from "./notebook-format";
 import { numbersOf, type Numbered, type OwnRefAttrs } from "./notebook-numbers";
 import type { CitationAttrs, FigureAttrs, ImageAttrs, PassageAttrs } from "./notebook-schema";
 import { pictureBytes } from "./save-file";
 
-type Style = Partial<Pick<IRunOptions, "bold" | "italics" | "strike" | "superScript" | "subScript" | "font" | "style">> & { underline?: Record<string, never> };
+type Style = Partial<Pick<IRunOptions, "bold" | "italics" | "strike" | "superScript" | "subScript" | "font" | "style" | "color" | "shading">> & { underline?: Record<string, never> };
 type Mutable = { -readonly [K in keyof Style]: Style[K] };
 
 const HEADINGS = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3];
@@ -42,8 +50,9 @@ const INDENT = 720;
 /** Followed by the number that a list starts at. */
 const NUMBERS = "numbers";
 const BULLETS = "bullets";
-/** The width of the writing on a page, in twentieths of a point. */
-const PAGE = 9026;
+/** Twentieths of a point in a millimetre. */
+const TWIPS = 1440 / 25.4;
+const ALIGNED: Record<Align, (typeof AlignmentType)[keyof typeof AlignmentType]> = { center: AlignmentType.CENTER, right: AlignmentType.RIGHT, justify: AlignmentType.JUSTIFIED };
 const WIDEST = 600;
 const TALLEST = 800;
 
@@ -68,6 +77,11 @@ function equation(latex: string, display: boolean): ParagraphChild {
 }
 
 export async function toWord(source: NotebookExport): Promise<Blob> {
+  const page = pageOf(source.doc.attrs?.page);
+  const paper = PAPERS[page.paper];
+  /** The width of the writing on a page, in twentieths of a point. */
+  const PAGE = Math.round((paper.width - 2 * MARGINS[page.margins]) * TWIPS);
+  const sections = numbersOfSections(source.doc);
   let lists = 0;
   const starts = new Set([1]);
   const cite = (cited: Parameters<typeof citedHtml>[1]): ParagraphChild[] => {
@@ -111,6 +125,8 @@ export async function toWord(source: NotebookExport): Promise<Blob> {
         else if (mark.type === "superscript") style.superScript = true;
         else if (mark.type === "subscript") style.subScript = true;
         else if (mark.type === "code") style.font = "Consolas";
+        else if (mark.type === "ink" && Object.hasOwn(INKS, mark.attrs?.name)) style.color = INKS[mark.attrs!.name as string].paper;
+        else if (mark.type === "marker" && Object.hasOwn(MARKERS, mark.attrs?.name)) style.shading = { type: ShadingType.CLEAR, color: "auto", fill: MARKERS[mark.attrs!.name as string].paper };
         else if (mark.type === "link") link = String(mark.attrs?.href ?? "");
       }
       const run = new TextRun({ ...style, ...(link ? { style: "Hyperlink" } : {}), text: child.text ?? "" });
@@ -135,10 +151,10 @@ export async function toWord(source: NotebookExport): Promise<Blob> {
 
   /** The room that a picture has, which is less in a table. */
   let widest = WIDEST;
-  const pictured = (picture: { src: string; width: number; height: number }, own: number, size: number | null | undefined, name: string, description: string, keepNext: boolean) => {
+  const pictured = (picture: { src: string; width: number; height: number }, own: number, size: number | null | undefined, name: string, description: string, keepNext: boolean, alignment: (typeof AlignmentType)[keyof typeof AlignmentType] = AlignmentType.CENTER) => {
     const width = Math.min(pictureWidth(size, own, widest), (TALLEST * picture.width) / picture.height);
     return new Paragraph({
-      alignment: AlignmentType.CENTER,
+      alignment,
       keepNext,
       ...(keepNext ? {} : { spacing: { after: 160 } }),
       children: [
@@ -152,12 +168,53 @@ export async function toWord(source: NotebookExport): Promise<Blob> {
     });
   };
 
+  /** Where a picture stands. One with the writing around it is in a table without lines, which Word
+   *  lets float together with the caption. */
+  const standing = (node: JSONContent, draw: (alignment: (typeof AlignmentType)[keyof typeof AlignmentType]) => Paragraph[]): Array<Paragraph | Table> => {
+    const stand = standOf(node.attrs?.stand);
+    if (!isWrapped(stand) || widest !== WIDEST) return draw(stand === "left" ? AlignmentType.LEFT : stand === "right" ? AlignmentType.RIGHT : AlignmentType.CENTER);
+    const width = Math.round((PAGE * wrappedSize(node.attrs?.size as number | null)) / 100);
+    const [before, after] = stand === "wrapLeft" ? [0, 200] : [200, 0];
+    return [
+      new Table({
+        width: { size: width, type: WidthType.DXA },
+        columnWidths: [width],
+        borders: TableBorders.NONE,
+        float: {
+          horizontalAnchor: TableAnchorType.MARGIN,
+          relativeHorizontalPosition: stand === "wrapLeft" ? RelativeHorizontalPosition.LEFT : RelativeHorizontalPosition.RIGHT,
+          verticalAnchor: TableAnchorType.TEXT,
+          absoluteVerticalPosition: 1,
+          leftFromText: before,
+          rightFromText: after,
+          bottomFromText: 100,
+        },
+        rows: [new TableRow({ children: [new TableCell({ margins: { left: 0, right: 0 }, children: draw(AlignmentType.CENTER) })] })],
+      }),
+    ];
+  };
+
   const block = (node: JSONContent, left = 0, base: Style = {}): Array<Paragraph | Table> => {
-    const indent = left ? { left } : undefined;
+    const inset = left + indentOf(node.attrs?.indent) * INDENT;
+    const indent = inset ? { left: inset } : undefined;
+    const align = alignOf(node.attrs?.align);
+    const alignment = align ? ALIGNED[align] : undefined;
     const spacing = { after: 160 };
     switch (node.type) {
       case "heading":
-        return [new Paragraph({ heading: HEADINGS[Number(node.attrs?.level ?? 1) - 1] ?? HEADINGS[2], children: inline(node) })];
+        return [new Paragraph({ heading: HEADINGS[Number(node.attrs?.level ?? 1) - 1] ?? HEADINGS[2], indent, alignment, children: [...(sections.has(node) ? [new TextRun(`${sections.get(node)}  `)] : []), ...inline(node)] })];
+      case "taskList":
+        return (node.content ?? []).flatMap((item) =>
+          (item.content ?? []).flatMap((child, index) =>
+            index || child.type !== "paragraph"
+              ? block(child, left + INDENT / 2)
+              : [new Paragraph({ indent: { left: left + INDENT / 2, hanging: INDENT / 2 }, children: [new TextRun(item.attrs?.checked ? "☑  " : "☐  "), ...inline(child)] })],
+          ),
+        );
+      case "pageBreak":
+        return [new Paragraph({ children: [new PageBreak()] })];
+      case "contents":
+        return contentsOf(source.doc).map(({ number, text, depth }) => new Paragraph({ indent: { left: depth * (INDENT / 2) }, spacing: { after: 60 }, children: [new TextRun([number, text].filter(Boolean).join("  "))] }));
       case "blockquote":
         return (node.content ?? []).flatMap((child) => block(child, left + INDENT));
       case "passage": {
@@ -167,19 +224,20 @@ export async function toWord(source: NotebookExport): Promise<Blob> {
       case "figure": {
         const attrs = node.attrs as FigureAttrs;
         const picture = source.pictures.get(figureKey(attrs));
-        return [
-          ...(picture ? [pictured(picture, picture.width * FIGURE_SCALE, attrs.size, attrs.label || "Figure", attrs.caption, true)] : []),
-          new Paragraph({ alignment: AlignmentType.CENTER, spacing, children: [...captioned(node, captionOf(attrs)), new TextRun(" "), ...cite(figureCite(attrs))] }),
-        ];
+        return standing(node, (alignment) => [
+          ...(picture ? [pictured(picture, picture.width * FIGURE_SCALE, drawnSize(node), attrs.label || "Figure", attrs.caption, true, alignment)] : []),
+          new Paragraph({ alignment, spacing, children: [...captioned(node, captionOf(attrs)), new TextRun(" "), ...cite(figureCite(attrs))] }),
+        ]);
       }
       case "image": {
         const attrs = node.attrs as ImageAttrs;
         const picture = source.pictures.get(imageKey(attrs));
         const caption = captioned(node, attrs.caption.trim());
-        return [
-          ...(picture ? [pictured(picture, picture.width, attrs.size, "Picture", attrs.alt || attrs.caption.trim(), !!caption.length)] : []),
-          ...(caption.length ? [new Paragraph({ alignment: AlignmentType.CENTER, spacing, children: caption })] : []),
-        ];
+        if (!picture && !caption.length) return [];
+        return standing(node, (alignment) => [
+          ...(picture ? [pictured(picture, picture.width, drawnSize(node), "Picture", attrs.alt || attrs.caption.trim(), !!caption.length, alignment)] : []),
+          ...(caption.length ? [new Paragraph({ alignment, spacing, children: caption })] : []),
+        ]);
       }
       case "bulletList":
       case "orderedList":
@@ -204,10 +262,12 @@ export async function toWord(source: NotebookExport): Promise<Blob> {
         return [new Paragraph({ thematicBreak: true })];
       case "table": {
         const caption = captioned(node, tableCaption(node));
+        const shares = columnWidths(node);
         const room = widest;
         widest = room / Math.max(1, ...tableGrid(node).map((row) => row.length)) - 15;
         const table = new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
+          ...(shares ? { columnWidths: shares.map((share) => Math.round(share * PAGE)) } : {}),
           rows: (node.content ?? []).map(
             (row) =>
               new TableRow({
@@ -226,7 +286,7 @@ export async function toWord(source: NotebookExport): Promise<Blob> {
         return [...(caption.length ? [new Paragraph({ keepNext: true, spacing: { after: 80 }, children: caption })] : []), table, new Paragraph({})];
       }
       default:
-        return [new Paragraph({ indent, spacing, children: inline(node, base) })];
+        return [new Paragraph({ indent, alignment, spacing, children: inline(node, base) })];
     }
   };
 
@@ -247,12 +307,20 @@ export async function toWord(source: NotebookExport): Promise<Blob> {
   const document = new Document({
     title: source.title,
     footnotes: Object.fromEntries([...footnotes].map(([node, number]) => [number, { children: [new Paragraph({ children: [new TextRun(` ${footnoteText(node)}`)] })] }])),
-    styles: { default: { document: { run: { font: "Calibri", size: 22 }, paragraph: { spacing: { line: 276, lineRule: LineRuleType.AUTO } } } } },
+    styles: { default: { document: { run: { font: FONTS[page.font].word, size: page.font === "times" ? 24 : 22 }, paragraph: { spacing: { line: page.spacing ? Math.round(page.spacing * 240) : 276, lineRule: LineRuleType.AUTO } } } } },
     numbering: { config: [{ reference: BULLETS, levels: levels("bullet") }, ...[...starts].map((start) => ({ reference: `${NUMBERS}${start}`, levels: levels("decimal", start) }))] },
     sections: [
       {
+        properties: {
+          page: {
+            size: { width: Math.round(paper.width * TWIPS), height: Math.round(paper.height * TWIPS) },
+            margin: Object.fromEntries(["top", "right", "bottom", "left"].map((side) => [side, Math.round(MARGINS[page.margins] * TWIPS)])),
+          },
+        },
+        ...(page.pageNumbers ? { footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: [PageNumber.CURRENT] })] })] }) } } : {}),
         children: [
           ...(source.title ? [new Paragraph({ heading: HeadingLevel.TITLE, spacing: { after: 240 }, children: [new TextRun(source.title)] })] : []),
+          ...(source.title && page.authors.trim() ? page.authors.trim().split("\n").map((line) => new Paragraph({ children: [new TextRun(line.trim())] })) : []),
           ...body,
           ...(references.length ? [new Paragraph({ heading: HeadingLevel.HEADING_1, children: [new TextRun("References")] }), ...references] : []),
         ],

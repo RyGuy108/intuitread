@@ -1,11 +1,11 @@
 import katex from "katex";
 
 import { escapeHtml } from "./copy";
+import { FONTS, MARGINS, PAPERS, type PageSetup } from "./notebook-format";
 import { inDesktopApp } from "./windows";
 
 /** Pages for printing or a PDF: the writing alone, in black on white, whatever the app looks like. */
 const PRINTED = `
-@page { margin: 22mm 20mm; }
 html { background: #fff; }
 body { margin: 0; color: #000; background: #fff; font: 11pt/1.5 "Source Serif 4", "Source Serif 4 Variable", Georgia, "Times New Roman", serif; }
 h1 { font-size: 20pt; line-height: 1.2; margin: 0 0 14pt; }
@@ -21,6 +21,14 @@ ul, ol { margin: 0 0 8pt; padding-left: 20pt; }
 li { margin-bottom: 3pt; }
 figure { break-inside: avoid; text-align: center; margin: 12pt 0 !important; }
 figure p { margin-bottom: 4pt; font-size: 9.5pt; }
+figure[data-stand] { text-align: inherit; }
+figure[data-stand="wrapLeft"] { margin: 2pt 14pt 8pt 0 !important; }
+figure[data-stand="wrapRight"] { margin: 2pt 0 8pt 14pt !important; }
+figure[data-stand^="wrap"] img { width: 100%; }
+table, hr, .footnote, .contents { clear: both; }
+.contents { margin: 0 0 12pt; }
+.contents p { margin: 0 0 3pt; }
+.authors { margin: -6pt 0 16pt; }
 img { max-width: 100%; max-height: 190mm; height: auto; }
 table { width: 100%; margin: 0 0 10pt; border-collapse: collapse; }
 th, td { border: 0.5pt solid #888; padding: 3pt 5pt; text-align: left; vertical-align: top; }
@@ -36,6 +44,20 @@ sup { font-size: 0.7em; line-height: 0; }
 .numbered > span:last-child { position: absolute; top: 50%; right: 0; transform: translateY(-50%); }
 .katex-display { margin: 8pt 0; break-inside: avoid; }
 `;
+
+/** What the writer chose for the pages. */
+export function pageRules({ font, spacing, paper, margins, pageNumbers }: PageSetup): string {
+  const { width, height } = PAPERS[paper];
+  const family = { app: "", serif: "", times: FONTS.times.css, arial: FONTS.arial.css }[font];
+  return [
+    `@page { size: ${width}mm ${height}mm; margin: ${MARGINS[margins]}mm;${pageNumbers ? ' @bottom-center { content: counter(page); font: 9.5pt "Times New Roman", serif; }' : ""} }`,
+    family && `body { font-family: ${family}; }`,
+    font === "times" && "body { font-size: 12pt; }",
+    spacing && `body { line-height: ${spacing * 1.15}; }`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
 
 /** The app's own rules for equations and for the fonts, which the printed page needs too. */
 function sharedRules(): string {
@@ -59,7 +81,7 @@ export const printedMath = (latex: string, display: boolean) => katex.renderToSt
  * Opens the browser's print window for a page of its own, where it can be saved as a PDF. The desktop
  * app makes the PDF itself, and asks where to put it.
  */
-export async function printDocument(title: string, body: string): Promise<void> {
+export async function printDocument(title: string, body: string, setup: PageSetup): Promise<void> {
   const frame = document.createElement("iframe");
   frame.setAttribute("aria-hidden", "true");
   frame.tabIndex = -1;
@@ -70,7 +92,7 @@ export async function printDocument(title: string, body: string): Promise<void> 
   const page = frame.contentWindow!;
   page.document.open();
   page.document.write(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>${sharedRules()}\n${PRINTED}</style></head><body>${body}</body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>${sharedRules()}\n${PRINTED}\n${pageRules(setup)}</style></head><body>${body}</body></html>`,
   );
   page.document.close();
   await Promise.all([...page.document.images].map((image) => image.decode().catch(() => undefined)));

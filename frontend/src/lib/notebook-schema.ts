@@ -23,6 +23,7 @@ import type { HighlightColor } from "./api";
 import type { Box } from "./geometry";
 import { ArgumentGroup, ArgumentNode, NotebookDocument } from "./notebook-argument";
 import { Evidence } from "./notebook-evidence";
+import { Checklist, ChecklistItem, Contents, Ink, Layout, Marker, PageBreak, type Stand } from "./notebook-format";
 import { Numbering, type OwnRefAttrs } from "./notebook-numbers";
 
 /** Enough of a work to cite it, kept with the citation in case the paper leaves the library. */
@@ -90,6 +91,7 @@ export interface FigureAttrs {
   work: Work | null;
   /** How much of the width of the writing it takes, in percent; null for its own size. */
   size?: number | null;
+  stand?: Stand | null;
 }
 
 /** A picture of the writer's own. The file is at /notebook-images/{imageId}. */
@@ -102,6 +104,7 @@ export interface ImageAttrs {
   height: number | null;
   /** How much of the width of the writing it takes, in percent; null for its own size. */
   size: number | null;
+  stand?: Stand | null;
 }
 
 export interface NotebookLinkAttrs {
@@ -179,7 +182,7 @@ export const FigureNode = Node.create({
   atom: true,
   draggable: true,
   addAttributes: () =>
-    keptAll({ paperId: "", page: 1, label: "", caption: "", cut: null, width: null, height: null, work: null, size: null }),
+    keptAll({ paperId: "", page: 1, label: "", caption: "", cut: null, width: null, height: null, work: null, size: null, stand: null }),
   parseHTML: () => [{ tag: "figure[data-paper-figure]" }],
   renderHTML: ({ node, HTMLAttributes }) => [
     "figure",
@@ -194,7 +197,7 @@ export const ImageNode = Node.create({
   group: "block",
   atom: true,
   draggable: true,
-  addAttributes: () => keptAll({ imageId: "", alt: "", caption: "", width: null, height: null, size: null }),
+  addAttributes: () => keptAll({ imageId: "", alt: "", caption: "", width: null, height: null, size: null, stand: null }),
   parseHTML: () => [{ tag: "figure[data-own-picture]" }],
   renderHTML: ({ node, HTMLAttributes }) => ["figure", mergeAttributes({ "data-own-picture": "" }, HTMLAttributes), (node.attrs as ImageAttrs).caption],
   renderText: ({ node }) => (node.attrs as ImageAttrs).caption,
@@ -398,7 +401,7 @@ export function notebookSchema({ citation = Citation, passage = PassageNode, fig
     Subscript,
     TableKit.configure({ table: false, tableCell: false }),
     AnswerCell,
-    table.configure({ resizable: false }),
+    table.configure({ resizable: true, handleWidth: 6, cellMinWidth: 48, lastColumnResizable: false }),
     MathInline.configure({ katexOptions, onClick: (node, at) => onMath?.(node.attrs.latex as string, at, false) }),
     BlockMath.configure({ katexOptions, onClick: (node, at) => onMath?.(node.attrs.latex as string, at, true) }),
     citation,
@@ -411,6 +414,13 @@ export function notebookSchema({ citation = Citation, passage = PassageNode, fig
     Footnote.configure({ onOpen: (at) => onFootnote?.(at) }),
     OwnRef.configure({ onOpen: (anchor) => onOwnRef?.(anchor) }),
     Anchors,
+    Layout,
+    Ink,
+    Marker,
+    Checklist,
+    ChecklistItem,
+    PageBreak,
+    Contents,
     Numbering.configure({ numbered }),
     Evidence.configure({ onAnswer: (pos, byKey) => onAnswer?.(pos, byKey) }),
   ];

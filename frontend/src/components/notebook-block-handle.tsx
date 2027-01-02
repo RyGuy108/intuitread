@@ -50,7 +50,7 @@ export function BlockHandle({ editor, scroller }: { editor: Editor; scroller: Re
   if (!node) return null;
   const { pos } = at;
   const end = pos + node.nodeSize;
-  const changes = node.isTextblock || ["bulletList", "orderedList", "listItem", "blockquote"].includes(node.type.name);
+  const changes = node.isTextblock || ["bulletList", "orderedList", "listItem", "taskList", "taskItem", "blockquote"].includes(node.type.name);
 
   function add() {
     if (!node) return;
@@ -95,7 +95,7 @@ export function BlockHandle({ editor, scroller }: { editor: Editor; scroller: Re
                     icon: style.icon,
                     onSelect: () => {
                       select();
-                      style.run(editor, { onMath: () => undefined, onPicture: () => undefined, onSource: () => undefined, onFootnote: () => undefined, onEvidence: () => undefined });
+                      style.run(editor, { onMath: () => undefined, onPicture: () => undefined, onSource: () => undefined, onFootnote: () => undefined, onEvidence: () => undefined, onSymbols: () => undefined, onPaperOutline: () => undefined });
                     },
                   })),
                   "divider" as const,

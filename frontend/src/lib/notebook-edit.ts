@@ -76,10 +76,13 @@ export function takeOver(editor: Editor, content: JSONContent): void {
   const next = editor.schema.nodeFromJSON(content);
   const start = doc.content.findDiffStart(next.content);
   const end = doc.content.findDiffEnd(next.content);
-  if (start === null || !end) return;
-  // Repeated words can make the two ends overlap.
-  const overlap = Math.max(0, start - Math.min(end.a, end.b));
-  tr.replace(start, end.a + overlap, next.slice(start, end.b + overlap));
+  if (start !== null && end) {
+    // Repeated words can make the two ends overlap.
+    const overlap = Math.max(0, start - Math.min(end.a, end.b));
+    tr.replace(start, end.a + overlap, next.slice(start, end.b + overlap));
+  }
+  if (JSON.stringify(doc.attrs.page) !== JSON.stringify(next.attrs.page)) tr.setDocAttribute("page", next.attrs.page);
+  if (!tr.docChanged) return;
   // Undo here is for what was written here, and nothing here needs to be saved.
   editor.view.dispatch(tr.setMeta("addToHistory", false).setMeta("preventUpdate", true));
 }

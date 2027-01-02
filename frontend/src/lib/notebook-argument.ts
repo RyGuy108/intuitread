@@ -16,7 +16,7 @@ export const SIDE_ORDER = Object.keys(SIDES) as Side[];
 const sideOf = (value: unknown): Side => (SIDE_ORDER.includes(value as Side) ? (value as Side) : "unsure");
 
 /** Argument outlines stand beside blocks, not among them, so that none gets into a list or a table. */
-export const NotebookDocument = Node.create({ name: "doc", topNode: true, content: "(block | outline)+" });
+export const NotebookDocument = Node.create({ name: "doc", topNode: true, content: "(block | outline)+", addAttributes: () => ({ page: { default: null, rendered: false } }) });
 
 export const ArgumentGroup = Node.create({
   name: "argumentGroup",
