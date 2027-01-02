@@ -55,7 +55,7 @@ test("an update keeps papers and notes", async () => {
   try {
     expect(await after.page.evaluate(() => navigator.userAgent)).toContain(`/${version} `);
     // Versions up to 0.1.2 open the library, later ones the paper that was left.
-    const paper = after.page.locator("summary", { hasText: "My summary" });
+    const paper = after.page.locator("summary", { hasText: "Your earlier summary" });
     const skip = after.page.getByRole("button", { name: "Skip" });
     await expect(paper.or(skip).first()).toBeVisible();
     if (!(await paper.isVisible())) {
