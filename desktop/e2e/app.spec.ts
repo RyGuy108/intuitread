@@ -130,6 +130,20 @@ test("links open the app where they lead, also when it was closed", async () => 
   await desk.page.waitForURL((url) => url.pathname === path);
 });
 
+test("quitting goes on when a link is opened meanwhile", async () => {
+  await desk.open();
+  await expect(desk.page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+  const program = desk.app.process();
+  // As when the app is quit while it starts, and only then gets to the link that it was opened with.
+  await desk.app.evaluate(({ app }) => {
+    const link = "intuitread://open/papers/00000000000000000000000000000000";
+    for (const wait of [20, 50, 150, 300, 600])
+      setTimeout(() => (process.platform === "darwin" ? app.emit("open-url", { preventDefault: () => {} }, link) : app.emit("second-instance", {}, ["", link])), wait);
+    app.quit();
+  });
+  await expect.poll(() => program.exitCode).toBe(0);
+});
+
 test("quitting goes on when the system brings the app forward meanwhile", async () => {
   test.skip(process.platform !== "darwin", "only a Mac says so");
   await desk.open();

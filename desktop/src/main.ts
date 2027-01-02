@@ -43,6 +43,7 @@ const isPdf = (path: string) => extname(path).toLowerCase() === ".pdf" && exists
 const api = (path: string, init: RequestInit = {}) => fetch(`${front.url}/api/v1${path}`, { ...init, headers: { ...init.headers, [TOKEN_HEADER]: token } });
 
 function showWindow(path?: string): void {
+  if (isQuitting()) return; // a new window would keep the app from closing
   if (path && showPoppedOut(front, path)) return;
   const window = mainWindow();
   if (!window) return void openWindow(front, path);
