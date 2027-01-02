@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 
 import { insertOutline, openSlash } from "@/lib/notebook-edit";
 
-import { LineIcon, CodeIcon, ListIcon, NotebookIcon, NumbersIcon, OutlineIcon, PictureIcon, QuoteIcon, TableIcon } from "./icons";
+import { ChecklistIcon, LineIcon, CodeIcon, PageIcon, ListIcon, NotebookIcon, NumbersIcon, OutlineIcon, PictureIcon, QuoteIcon, TableIcon } from "./icons";
 
 /** What takes more than the editor itself: a file to pick, or an equation to write. */
 export interface InsertTools {
@@ -17,6 +17,9 @@ export interface InsertTools {
   onSource: () => void;
   onFootnote: () => void;
   onEvidence: () => void;
+  onSymbols: () => void;
+  /** The headings of a kind of paper. */
+  onPaperOutline: () => void;
 }
 
 export interface Insert {
@@ -43,6 +46,7 @@ export const STYLES: Insert[] = [
   })),
   { key: "bullets", label: "Bulleted list", icon: <ListIcon />, words: "points unordered", run: (editor) => editor.chain().focus().clearNodes().toggleBulletList().run() },
   { key: "numbers", label: "Numbered list", icon: <NumbersIcon />, words: "ordered", run: (editor) => editor.chain().focus().clearNodes().toggleOrderedList().run() },
+  { key: "checklist", label: "Checklist", hint: "Or type [ ] and a space", icon: <ChecklistIcon />, words: "todo tasks boxes", run: (editor) => editor.chain().focus().clearNodes().toggleTaskList().run() },
   { key: "quote", label: "Quotation", icon: <QuoteIcon />, words: "blockquote", run: (editor) => editor.chain().focus().clearNodes().setBlockquote().run() },
   { key: "code", label: "Code block", icon: <CodeIcon />, words: "program", run: (editor) => editor.chain().focus().clearNodes().setCodeBlock().run() },
 ];
@@ -54,6 +58,10 @@ export const INSERTS: Insert[] = [
   { key: "evidence", label: "Evidence table", hint: "What each paper says on your questions", icon: <TableIcon />, words: "table papers questions compare matrix synthesis", run: (_editor, { onEvidence }) => onEvidence() },
   { key: "argument", label: "Argument outline", hint: "A claim, and the notes for and against it", icon: <OutlineIcon />, words: "claim supports disagrees unsure debate reasons", run: insertOutline },
   { key: "picture", label: "Picture", hint: "Or paste one, or drag it in", icon: <PictureIcon />, words: "image photo figure upload", run: (_editor, { onPicture }) => onPicture() },
+  { key: "paper", label: "Paper outline", hint: "The usual sections, to write in", icon: <OutlineIcon />, words: "template imrad sections structure thesis review proposal", run: (_editor, { onPaperOutline }) => onPaperOutline() },
+  { key: "contents", label: "Table of contents", hint: "It follows your headings", icon: <ListIcon />, words: "toc headings index", run: (editor) => editor.chain().focus().insertContent([{ type: "contents" }, { type: "paragraph" }]).run() },
+  { key: "symbol", label: "Special character", hint: "± → α ≤ and others", icon: letter("Ω"), words: "symbols greek math arrows", run: (_editor, { onSymbols }) => onSymbols() },
+  { key: "break", label: "Page break", icon: <PageIcon />, words: "new page", run: (editor) => editor.chain().focus().insertPageBreak().run() },
   { key: "line", label: "Dividing line", icon: <LineIcon />, words: "rule separator horizontal", run: (editor) => editor.chain().focus().setHorizontalRule().run() },
 ];
 

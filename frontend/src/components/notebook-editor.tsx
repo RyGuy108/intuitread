@@ -2,7 +2,7 @@
 
 import { Placeholder } from "@tiptap/extensions";
 import { TextSelection } from "@tiptap/pm/state";
-import { EditorContent, useEditor, type Editor, type JSONContent } from "@tiptap/react";
+import { useEditor, type Editor, type JSONContent } from "@tiptap/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -26,6 +26,7 @@ import { addPicture, pastedPictures, PICTURE_TYPES, pictureToExport } from "@/li
 import { NOTHING_WRITTEN, type Writing } from "@/lib/notebook-notes";
 import { listsFromWord } from "@/lib/notebook-paste";
 import { keepPlace, readPlace, scrollPlace, scrollToPlace, type NotebookPlace } from "@/lib/notebook-place";
+import { pageOf } from "@/lib/notebook-format";
 import { citeCopiesAs, countWords, eachNode, notebookSchema, usedNotes, type FigureAttrs, type ImageAttrs } from "@/lib/notebook-schema";
 import { forgetWriting, lastSave, NotebookSaver, unsavedWriting, type SaveStatus } from "@/lib/notebook-saver";
 import { rememberNotebook } from "@/lib/notebook-beside";
@@ -41,7 +42,7 @@ import { fileName, pictureBytes, saveBlob, saveFile, zipOf } from "@/lib/save-fi
 import { inDesktopApp, leaveTo } from "@/lib/windows";
 import { useFormatter, StyleSelect } from "./cite-tools";
 import { Dialog } from "./dialog";
-import { ClockIcon, CommentIcon, Copy, DocIcon, Download, FeedbackIcon, FindIcon, FolderIcon, LinkIcon, More, NotebookIcon, OutlineIcon, QuoteIcon, Search, SidebarRight, Trash, Warning } from "./icons";
+import { ClockIcon, CommentIcon, Copy, DocIcon, Download, FeedbackIcon, FindIcon, FolderIcon, LinkIcon, More, NotebookIcon, OutlineIcon, PageIcon, QuoteIcon, Search, SidebarRight, Trash, Warning } from "./icons";
 import { laterComponent } from "@/lib/later";
 import { Menu, type MenuItem } from "./menu";
 import { MoveDialog } from "./move-dialog";
@@ -54,6 +55,7 @@ import { ListChat, type AskedFrom } from "./list-chat";
 import { NotesPanel, type NotesTab } from "./notebook-notes";
 import { NotebookFind } from "./notebook-find";
 import { FindBar } from "./notebook-find-bar";
+import { LayoutDialog, PagedWriting, type LayoutKind } from "./notebook-layout";
 import { Outline } from "./notebook-outline";
 import { NotebookPicker } from "./notebook-picker";
 import { ReferencesPanel } from "./notebook-references";
@@ -767,6 +769,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
     };
   }
 
+  const [laying, setLaying] = useState<LayoutKind | null>(null);
   const [said, setSaid] = useState<string | null>(null);
   const sayUntil = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => void (sayUntil.current && clearTimeout(sayUntil.current)), []);
@@ -814,7 +817,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
     make("Laying out the pages…", async () => {
       const { printDocument, printedMath } = await import("@/lib/print");
       const what = await exported(true);
-      await printDocument(what.title || "Notebook", toHtml(what, printedMath));
+      await printDocument(what.title || "Notebook", toHtml(what, printedMath), pageOf(what.doc.attrs?.page));
     });
   const copyAs = (kind: "rich" | "latex" | "markdown", selected: boolean) =>
     make("Copying…", async () => {
@@ -877,7 +880,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
     citeSentence(editor, citationNode({ paperId: paper.id, page, pageEnd, quote: passage.quote, work: workOf(paper) }), sought.end.at);
     placed.current = true;
   }
-  const inserting = { onPicture: () => picker.current?.click(), onMath: () => setMath({ latex: "", at: null, block: false }), onSource: findSource, onFootnote: addFootnote, onEvidence: () => setTabling(true) };
+  const inserting = { onPicture: () => picker.current?.click(), onMath: () => setMath({ latex: "", at: null, block: false }), onSource: findSource, onFootnote: addFootnote, onEvidence: () => setTabling(true), onSymbols: () => setLaying("symbols"), onPaperOutline: () => setLaying("outline") };
   function addFootnote() {
     const at = editor!.state.selection.from;
     editor!.chain().insertContentAt(at, { type: "footnote", attrs: { text: "" } }).run();
@@ -915,6 +918,8 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
     ...(notebook.folder_id
       ? [{ label: "Show the research question", checked: notebook.pin_question, onSelect: () => void change({ pin_question: !notebook.pin_question }) }]
       : []),
+    { label: "Page setup", hint: "Font, line spacing, paper, section numbers, authors", icon: <PageIcon />, onSelect: () => setLaying("page") },
+    { label: "Word count", hint: "Of each section, and of what you select", onSelect: () => setLaying("count") },
     { label: "Number figures, tables and equations", checked: notebook.numbered, onSelect: () => void change({ numbered: !notebook.numbered }) },
     {
       label: "Duplicate",
@@ -1142,7 +1147,9 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
               Try now
             </button>
           )}
-          <span className="nbWords">{words.toLocaleString("en-US")} words</span>
+          <button type="button" className="nbWords" title="Words in each section" onClick={() => setLaying("count")}>
+            {words.toLocaleString("en-US")} words
+          </button>
           {!inRow && tools}
           {layout === "page" && (
             <button
@@ -1258,7 +1265,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
                     editor.view.focus(); // at once: what is typed next belongs to the writing
                   }}
                 />
-                <EditorContent editor={editor} />
+                {editor && <PagedWriting editor={editor} />}
                 {editor && (
                   <FootnoteList
                     editor={editor}
@@ -1397,6 +1404,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
           onClose={() => setMenu(null)}
         />
       )}
+      {laying && editor && <LayoutDialog kind={laying} editor={editor} onClose={() => setLaying(null)} />}
       {footnote !== null && editor && <FootnoteEditor key={footnote} editor={editor} at={footnote} onClose={closeFootnote} />}
       {answer && editor && <AnswerCard key={`${answer.pos} ${answer.byKey}`} {...answer} editor={editor} onFind={setAnswering} onClose={closeAnswer} />}
       {tabling && editor && (

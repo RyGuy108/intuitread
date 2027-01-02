@@ -481,9 +481,18 @@
 }
 .nbWords {
   flex: none;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  cursor: pointer;
   color: var(--fg-faint);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+.nbWords:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
 }
 .notebook.pane .menuList {
   max-width: min(320px, 80vw);
@@ -1451,6 +1460,377 @@
   margin-top: 18px;
   padding-top: 14px;
   border-top: 1px solid var(--line);
+}
+
+/* Layout (lib/notebook-format.ts): pictures with the writing around them, lines, colors, lists to tick, pages */
+:root {
+  --ink-gray: #6b7280;
+  --ink-red: #b42318;
+  --ink-orange: #b54708;
+  --ink-green: #067647;
+  --ink-blue: #175cd3;
+  --ink-purple: #6941c6;
+  --marker-yellow: #fff1a8;
+  --marker-green: #c9f0d0;
+  --marker-blue: #cfe4ff;
+  --marker-pink: #ffd6e5;
+}
+:root[data-theme="dark"] {
+  --ink-gray: #9aa3b2;
+  --ink-red: #f8897f;
+  --ink-orange: #f5a35c;
+  --ink-green: #63cf9a;
+  --ink-blue: #7db0ff;
+  --ink-purple: #b9a3ff;
+  --marker-yellow: #5a4b0c;
+  --marker-green: #1f4d2c;
+  --marker-blue: #1e4273;
+  --marker-pink: #66294a;
+}
+.nbWriting mark[data-marker] {
+  padding: 0.08em 0;
+  border-radius: 2px;
+  background: var(--marker-yellow);
+  color: inherit;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.nbWriting mark[data-marker="green"] {
+  background: var(--marker-green);
+}
+.nbWriting mark[data-marker="blue"] {
+  background: var(--marker-blue);
+}
+.nbWriting mark[data-marker="pink"] {
+  background: var(--marker-pink);
+}
+.nbSwatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+}
+.nbSwatch.plain {
+  background: var(--fg);
+}
+.nbColor .nbLetter {
+  border-bottom: 3px solid var(--fg-faint);
+  border-radius: 2px;
+  line-height: 1.1;
+}
+.nbWriting {
+  container: writing / inline-size;
+}
+.nbSpaced .nbWriting {
+  line-height: var(--spacing);
+}
+.nbAuthors {
+  margin: -4px 0 20px;
+  color: var(--fg-muted);
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.nbSection::before {
+  content: var(--section) "\2002";
+  color: var(--fg-muted);
+}
+.nbWriting [data-indent="1"] {
+  margin-left: 2em;
+}
+.nbWriting [data-indent="2"] {
+  margin-left: 4em;
+}
+.nbWriting [data-indent="3"] {
+  margin-left: 6em;
+}
+.nbWriting [data-indent="4"] {
+  margin-left: 8em;
+}
+.nbWriting [data-indent="5"] {
+  margin-left: 10em;
+}
+.nbWriting [data-indent="6"] {
+  margin-left: 12em;
+}
+.nbWriting [data-indent="7"] {
+  margin-left: 14em;
+}
+.nbWriting [data-indent="8"] {
+  margin-left: 16em;
+}
+.nbWriting ul[data-type="taskList"] {
+  padding-left: 0;
+  list-style: none;
+}
+.nbWriting ul[data-type="taskList"] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+.nbWriting ul[data-type="taskList"] li > label {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 1.7em;
+}
+.nbWriting ul[data-type="taskList"] li > div {
+  flex: 1;
+  min-width: 0;
+}
+.nbWriting ul[data-type="taskList"] li > div > p {
+  margin-bottom: 0.2em;
+}
+.nbWriting ul[data-type="taskList"] input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.nbWriting ul[data-type="taskList"] li[data-checked="true"] > div > p {
+  color: var(--fg-muted);
+}
+.nbPageBreak {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 1.4em 0;
+  color: var(--fg-faint);
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: default;
+  user-select: none;
+}
+.nbPageBreak::before,
+.nbPageBreak::after {
+  content: "";
+  flex: 1;
+  border-top: 1px dashed var(--line-strong);
+}
+.nbPageBreak.ProseMirror-selectednode,
+.nbContents.ProseMirror-selectednode {
+  outline: none;
+  border-radius: var(--radius);
+  background: var(--accent-tint);
+}
+.nbContents {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 1.2em;
+  padding: 4px 0;
+  line-height: 1.5;
+  white-space: normal;
+}
+.nbWriting .nbContents p {
+  margin: 0 0 4px;
+  color: var(--heading);
+  font-weight: 600;
+}
+.nbContents button {
+  padding: 3px 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  white-space: pre-wrap;
+  cursor: pointer;
+}
+.nbContents button:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+/* Columns that are dragged wider */
+.nbWriting .column-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -2px;
+  bottom: -1px;
+  z-index: 2;
+  width: 3px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.nbWriting.resize-cursor {
+  cursor: col-resize;
+}
+/* Where a picture stands */
+.react-renderer[data-stand$="eft" i] .nbSized {
+  margin-left: 0;
+}
+.react-renderer[data-stand$="ight" i] .nbSized {
+  margin-right: 0;
+}
+.react-renderer[data-stand$="ight" i] .nbSizer {
+  right: auto;
+  left: -7px;
+}
+.react-renderer[data-stand="left"] figcaption,
+.nbWriting .react-renderer[data-stand="left"] .nbOwn::after {
+  text-align: left;
+}
+.react-renderer[data-stand="right"] figcaption,
+.nbWriting .react-renderer[data-stand="right"] .nbOwn::after {
+  text-align: right;
+}
+.react-renderer[data-stand^="wrap"] {
+  position: relative;
+  z-index: 1;
+  max-width: 100%;
+  margin-bottom: 0.5em;
+}
+.react-renderer[data-stand^="wrap"] .nbFigure {
+  margin-top: 0.35em;
+  margin-bottom: 0;
+}
+.react-renderer[data-stand^="wrap"] figcaption {
+  contain: inline-size;
+  text-align: left;
+}
+.react-renderer[data-stand="wrapLeft"] {
+  float: left;
+  clear: left;
+  margin-right: 20px;
+}
+.react-renderer[data-stand="wrapRight"] {
+  float: right;
+  clear: right;
+  margin-left: 20px;
+}
+/* These go across the page, so they start below a picture. */
+.nbWriting > .tableWrapper,
+.nbWriting > hr,
+.nbWriting > pre,
+.nbWriting > .nbPageBreak,
+.nbWriting > .react-renderer:has(> .nbArgument),
+.nbWriting::after {
+  clear: both;
+}
+.nbWriting::after {
+  content: "";
+  display: block;
+}
+/* No room for words beside it */
+@container writing (max-width: 420px) {
+  .react-renderer[data-stand^="wrap"] {
+    float: none;
+    margin-right: 0;
+    margin-left: 0;
+  }
+  .react-renderer[data-stand^="wrap"] .nbSized {
+    width: auto !important;
+  }
+}
+
+/* Page setup, word count, signs and outlines (notebook-layout.tsx) */
+.nbPageFields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 14px 0;
+}
+.nbPageFields label,
+.nbAuthorsField {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+}
+.nbPageFields select,
+.nbAuthorsField textarea {
+  width: 100%;
+}
+.nbTick {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-bottom: 12px;
+}
+.nbTick input {
+  margin: 3px 0 0;
+}
+.nbTick .hint {
+  display: block;
+}
+.nbCounts {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+.nbCounts th {
+  padding: 5px 0;
+  font-weight: 400;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.nbCounts th[scope="rowgroup"] {
+  padding-top: 14px;
+  font-weight: 600;
+}
+.nbCounts td {
+  padding: 5px 0 5px 16px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.nbLayoutDialog .dialogActions {
+  margin-top: 16px;
+}
+.nbLayoutDialog input[type="search"] {
+  width: 100%;
+}
+.nbSymbols section {
+  margin-top: 14px;
+}
+.nbSymbols h3 {
+  margin: 0 0 4px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.nbSymbols section > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
+  gap: 2px;
+}
+.nbSymbols button {
+  height: 36px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg);
+  font-size: 18px;
+  cursor: pointer;
+}
+.nbSymbols button:hover,
+.nbSymbols button:focus-visible {
+  background: var(--bg-hover);
+}
+.nbOutlines {
+  margin: 12px -8px 0;
+  padding: 0;
+  list-style: none;
+}
+.nbOutlines button {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 9px 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+.nbOutlines button:hover {
+  background: var(--bg-hover);
+}
+.nbOutlines strong {
+  font-weight: 600;
 }
 
 /* Footnotes, and the numbers of figures, tables and equations (lib/notebook-numbers.ts) */

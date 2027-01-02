@@ -26,6 +26,9 @@ def soon(days: float = 14) -> str:
     return (datetime.now(UTC) + timedelta(days=days)).isoformat()
 
 
+RED = {"name": "red"}
+
+
 class Sharing:
     """Ada's library on a hosted copy, with one notebook to share, and a visitor without cookies."""
 
@@ -327,6 +330,20 @@ def test_on_ones_own_computer_there_is_no_link(client: TestClient) -> None:
     assert client.get(url).json()["available"] is False
     refused = client.post(url, json={"expires_at": soon()})
     assert refused.status_code == 409 and "others can reach" in refused.json()["detail"]
+
+
+def test_the_layout_is_shown_but_not_the_authors() -> None:
+    line = {
+        "type": "paragraph",
+        "attrs": {"align": "center", "indent": 1},
+        "content": [{"type": "text", "text": "a", "marks": [{"type": "ink", "attrs": RED}]}],
+    }
+    page = {"font": "serif", "spacing": 2, "sections": True}
+    ticked = {"type": "taskItem", "attrs": {"checked": True}, "content": [line]}
+    content = [line, {"type": "taskList", "content": [ticked]}, {"type": "pageBreak"}]
+    document = {"type": "doc", "attrs": {"page": page | {"authors": "Ada"}}, "content": content}
+    shown, _ = visitors_copy(document, "app.example.org")
+    assert shown == {"type": "doc", "attrs": {"page": page}, "content": content}
 
 
 def test_what_is_unknown_is_left_out() -> None:

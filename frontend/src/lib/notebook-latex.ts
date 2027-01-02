@@ -6,8 +6,9 @@ import { citeKey, latexCite, withUniqueKeys } from "./citation";
 import type { Formatter } from "./citation-engine";
 import { findStyle } from "./cite-styles";
 import { captionOf, quoted } from "./copy";
-import { FIGURE_SCALE, figureCite, figureFiles, figureKey, footnoteText, imageKey, passageCite, refLabel, tableCaption, tableGrid, type NotebookExport } from "./notebook-export";
+import { columnWidths, FIGURE_SCALE, figureCite, figureFiles, figureKey, footnoteText, imageKey, passageCite, refLabel, tableCaption, tableGrid, type NotebookExport } from "./notebook-export";
 import { locatorOf, workFor, workKey, type CitedWork } from "./notebook-citations";
+import { alignOf, indentOf, INKS, isWrapped, MARGINS, numbersOfSections, pageOf, standOf, takesNumber, wrappedSize } from "./notebook-format";
 import { numbersOf, type Kind, type Numbered } from "./notebook-numbers";
 import type { CitationAttrs, FigureAttrs, ImageAttrs, PassageAttrs } from "./notebook-schema";
 
@@ -150,18 +151,29 @@ export function latexBody(source: NotebookExport, style: string): LatexParts {
       ? `\\begin{${kind}}[!htbp]\n\\centering\n${drawn}\n${numbered ? `\\caption${numbered}` : `\\caption*{${caption}}`}\n\\end{${kind}}`
       : `\\begin{center}\n${[drawn, numbered ? `\\captionof{${kind}}${numbered}` : caption].filter(Boolean).join("\\par\n")}\n\\end{center}`;
   };
+  /** One with the writing around it, or at a side. */
+  const standing = (node: JSONContent, drawn: string, caption: string, floats: boolean): string => {
+    const stand = standOf(node.attrs?.stand);
+    const item = items.get(node);
+    if (!stand || !drawn || !floats) return captioned(drawn, caption, item, floats);
+    if (!isWrapped(stand)) return captioned(drawn, caption, item, false).replace(/^\\begin\{center\}/, `\\begin{flush${stand}}`).replace(/\\end\{center\}$/, `\\end{flush${stand}}`);
+    const width = (wrappedSize(node.attrs?.size as number | null) / 100).toFixed(2);
+    const kind = item?.kind === "Table" ? "wraptable" : "wrapfigure";
+    const words = item ? `\\caption{${caption}}${labelled(item)}` : caption && `\\caption*{${caption}}`;
+    return `\\begin{${kind}}{${stand === "wrapLeft" ? "l" : "r"}}{${width}\\linewidth}\n\\centering\n${drawn.replace(/\[[^\]]*\]/, "[width=\\linewidth,height=560bp,keepaspectratio]")}\n${words}\n\\end{${kind}}`;
+  };
   const image = (node: JSONContent, floats: boolean): string => {
     const attrs = node.attrs as ImageAttrs;
     const drawn = included(imageKey(attrs), attrs.size, 0.75, floats ? 460 : 380);
     const caption = attrs.caption.trim() && `\\textit{${escapeTex(attrs.caption.trim())}}`;
-    return drawn || caption || items.has(node) ? captioned(drawn, caption, items.get(node), floats) : "";
+    return drawn || caption || items.has(node) ? standing(node, drawn, caption, floats) : "";
   };
   const figure = (node: JSONContent, floats: boolean): string => {
     const attrs = node.attrs as FigureAttrs;
     const image = included(figureKey(attrs), attrs.size, FIGURE_SCALE, floats ? 460 : 380);
     // The paper's own number stays in the caption.
     const caption = [captionOf(attrs) && `\\textit{${escapeTex(captionOf(attrs))}}`, cite(figureCite(attrs))].filter(Boolean).join(" ");
-    return captioned(image, caption, items.get(node), floats);
+    return standing(node, image, caption, floats);
   };
 
   const table = (node: JSONContent): string => {
@@ -171,20 +183,21 @@ export function latexBody(source: NotebookExport, style: string): LatexParts {
       return cell.type === "tableHeader" && words ? `\\textbf{${words}}` : words;
     };
     const columns = Math.max(1, ...grid.map((row) => row.length));
-    const width = (count: number) => `p{\\dimexpr ${(count / columns).toFixed(4)}\\linewidth-2\\tabcolsep\\relax}`;
+    const shares = columnWidths(node) ?? Array.from({ length: columns }, () => 1 / columns);
+    const width = (from: number, count: number) => `p{\\dimexpr ${shares.slice(from, from + count).reduce((sum, share) => sum + share, 0).toFixed(4)}\\linewidth-2\\tabcolsep\\relax}`;
     const rows = grid.map((row) => {
-      const cells = Array.from({ length: columns }, (_, index) => row[index]).filter((place) => !place?.across);
-      const texts = cells.map((place) => {
+      const cells = Array.from({ length: columns }, (_, index) => ({ index, place: row[index] })).filter(({ place }) => !place?.across);
+      const texts = cells.map(({ index, place }) => {
         const text = place && !place.down ? written(place.cell) : "";
         const span = Number(place?.cell.attrs?.colspan ?? 1);
-        return span > 1 ? `\\multicolumn{${span}}{|${width(span)}|}{${text}}` : text || "{}";
+        return span > 1 ? `\\multicolumn{${span}}{|${width(index, span)}|}{${text}}` : text || "{}";
       });
       return `${texts.join(" & ")} \\\\ \\hline`;
     });
     const words = tableCaption(node) && `\\textit{${escapeTex(tableCaption(node))}}`;
     const item = items.get(node);
     const caption = item ? `\\caption{${words}}${labelled(item)}\\\\\n` : words && `\\caption*{${words}}\\\\\n`;
-    return `\\begin{longtable}{|${`${width(1)}|`.repeat(columns)}}\n${caption}\\hline\n${rows.join("\n")}\n\\end{longtable}`;
+    return `\\begin{longtable}{|${shares.map((_, index) => `${width(index, 1)}|`).join("")}}\n${caption}\\hline\n${rows.join("\n")}\n\\end{longtable}`;
   };
   /** Lists and quotes in a cell as lines: their environments don't fit in every column. */
   const inCell = (node: JSONContent): string => {
@@ -194,19 +207,29 @@ export function latexBody(source: NotebookExport, style: string): LatexParts {
       const drawn = images.has(imageKey(attrs)) ? `\\includegraphics[width=\\linewidth,height=300bp,keepaspectratio]{${images.get(imageKey(attrs))!.path}}` : "";
       return [drawn, escapeTex(attrs.caption.trim())].filter(Boolean).join("\\newline ");
     }
-    if (/List$|^listItem$|^blockquote$/.test(node.type ?? "")) return (node.content ?? []).map((child) => (child.type === "listItem" ? `\\textbullet{} ${inCell(child)}` : inCell(child))).join("\\newline ");
+    if (/List$|^listItem$|^taskItem$|^blockquote$/.test(node.type ?? "")) return (node.content ?? []).map((child) => (child.type === "taskItem" ? `${box(child)} ${inCell(child)}` : child.type === "listItem" ? `\\textbullet{} ${inCell(child)}` : inCell(child))).join("\\newline ");
     if (node.type === "table") return (node.content ?? []).map((row) => (row.content ?? []).map(inCell).join(" ")).join("\\newline ");
     return node.type === "codeBlock" ? `\\texttt{${inline(node)}}` : inline(node);
   };
+  const box = (item: JSONContent) => (item.attrs?.checked ? "$\\boxtimes$" : "$\\square$");
   const passage = (attrs: PassageAttrs) => `${escapeTex(quoted(attrs.quote))} ${cite(passageCite(attrs))}`.trim();
 
+  const sections = pageOf(source.doc.attrs?.page).sections ? numbersOfSections(source.doc) : null;
+  /** A paragraph that doesn't stand at the left. */
+  const stood = (words: string, { attrs }: JSONContent): string => {
+    const align = alignOf(attrs?.align);
+    const indent = indentOf(attrs?.indent);
+    if (!words.trim()) return words;
+    const placed = align === "center" ? `\\begin{center}\n${words}\n\\end{center}` : align === "right" ? `\\begin{flushright}\n${words}\n\\end{flushright}` : words;
+    return indent ? `{\\leftskip=${indent * 2}em\\relax\n${placed}\\par}` : placed;
+  };
   const block = (node: JSONContent, top: boolean): string => {
     switch (node.type) {
       case "heading": {
         const words = inline(node);
         // A footnote can't go along into the headers and bookmarks.
         const bare = words.includes("\\footnote{") ? `[${inline({ ...node, content: (node.content ?? []).filter(({ type }) => type !== "footnote") })}]` : "";
-        return words.trim() && `\\${["section", "subsection", "subsubsection"][Number(node.attrs?.level ?? 1) - 1] ?? "subsubsection"}${bare}{${words}}`;
+        return words.trim() && `\\${["section", "subsection", "subsubsection"][Number(node.attrs?.level ?? 1) - 1] ?? "subsubsection"}${sections && !sections.has(node) && !takesNumber(words) ? "*" : ""}${bare}{${words}}`;
       }
       case "blockquote":
         return `\\begin{quote}\n${blocks(node.content ?? [], false)}\n\\end{quote}`;
@@ -226,6 +249,14 @@ export function latexBody(source: NotebookExport, style: string): LatexParts {
         });
         return items.length ? `\\begin{${name}}${name === "enumerate" && start !== 1 ? `[start=${start}]` : ""}\n${items.join("\n")}\n\\end{${name}}` : "";
       }
+      case "taskList": {
+        const items = (node.content ?? []).map((item) => `\\item[${box(item)}] ${blocks(item.content ?? [], false)}`);
+        return items.length ? `\\begin{itemize}\n${items.join("\n")}\n\\end{itemize}` : "";
+      }
+      case "pageBreak":
+        return "\\clearpage";
+      case "contents":
+        return "\\tableofcontents";
       case "codeBlock": {
         const lines = (node.content ?? []).map((child) => child.text ?? "").join("").split("\n");
         return `\\begin{quote}\\ttfamily\n\\mbox{}${lines.map((line) => escapeTex(line.replace(/\t/g, "    ")).replace(/^ +| {2,}/g, (gap) => "~".repeat(gap.length)) || "~").join("\\\\\n\\mbox{}")}\n\\end{quote}`; // the box keeps the spaces that a line starts with
@@ -245,7 +276,7 @@ export function latexBody(source: NotebookExport, style: string): LatexParts {
       case "table":
         return table(node);
       default:
-        return inline(node);
+        return stood(inline(node), node);
     }
   };
   const blocks = (nodes: JSONContent[], top: boolean) => nodes.map((node) => block(node, top)).filter((text) => text.trim()).join("\n\n");
@@ -262,6 +293,8 @@ function marked({ text = "", marks = [] }: JSONContent): string {
   if (names.has("strike")) out = `\\sout{${out}}`;
   if (names.has("superscript")) out = `\\textsuperscript{${out}}`;
   if (names.has("subscript")) out = `\\textsubscript{${out}}`;
+  const ink = marks.find((mark) => mark.type === "ink")?.attrs?.name as string;
+  if (Object.hasOwn(INKS, ink ?? "")) out = `\\textcolor[HTML]{${INKS[ink].paper}}{${out}}`;
   const href = marks.find((mark) => mark.type === "link")?.attrs?.href as string | undefined;
   return href ? `\\href{${href.replace(/[\\{}\s]/g, encodeURIComponent).replace(/([%#&_~^$])/g, "\\$1").replace(/\\([_~^$&])/g, "$1")}}{${out}}` : out;
 }
@@ -283,19 +316,23 @@ export function toLatex(source: NotebookExport, format: Formatter, style: string
   const needsXeLatex = !usualLetters(words);
   const numbered = !!findStyle(style).numeric;
   const chinese = /\p{Script=Han}/u.test(words);
+  const page = pageOf(source.doc.attrs?.page);
+  const authors = page.authors.split("\n").map((line) => escapeTex(line.trim())).filter(Boolean);
   const main = [
     ...(needsXeLatex ? ["% !TeX program = xelatex", "% This has letters that pdfLaTeX can't print. In Overleaf, open Menu and set Compiler to XeLaTeX."] : []),
-    "\\documentclass[11pt]{article}",
+    `\\documentclass[${page.font === "times" ? "12pt" : "11pt"},${page.paper === "letter" ? "letterpaper" : "a4paper"}]{article}`,
     ...(needsXeLatex
       ? [
           "\\usepackage{fontspec}",
           "\\setmainfont{FreeSerif}[Extension=.otf,BoldFont=*Bold,ItalicFont=*Italic,BoldItalicFont=*BoldItalic]",
           ...(chinese ? ["\\usepackage{xeCJK}", "\\setCJKmainfont{FandolSong-Regular.otf}[BoldFont=FandolSong-Bold.otf,ItalicFont=FandolKai-Regular.otf]"] : []),
         ]
-      : ["\\usepackage[utf8]{inputenc}", "\\usepackage[T1]{fontenc}", "\\usepackage{textcomp}", "\\usepackage{lmodern}"]),
-    "\\usepackage[margin=1in]{geometry}",
+      : ["\\usepackage[utf8]{inputenc}", "\\usepackage[T1]{fontenc}", "\\usepackage{textcomp}", ...{ app: ["\\usepackage{lmodern}"], serif: ["\\usepackage{lmodern}"], times: ["\\usepackage{mathptmx}"], arial: ["\\usepackage[scaled]{helvet}", "\\renewcommand{\\familydefault}{\\sfdefault}"] }[page.font]]),
+    `\\usepackage[margin=${MARGINS[page.margins]}mm]{geometry}`,
     "\\usepackage{amsmath,amssymb}",
-    "\\usepackage{graphicx,caption,longtable}",
+    "\\usepackage{graphicx,caption,longtable,wrapfig}",
+    "\\usepackage{xcolor}",
+    ...(page.spacing ? ["\\usepackage{setspace}", `\\setstretch{${page.spacing}}`] : []),
     "\\usepackage[normalem]{ulem}",
     "\\usepackage{enumitem}",
     "\\setlistdepth{9}",
@@ -303,10 +340,10 @@ export function toLatex(source: NotebookExport, format: Formatter, style: string
     "\\renewlist{enumerate}{enumerate}{9}\\setlist[enumerate]{label=\\arabic*.}",
     `\\usepackage[${numbered ? "numbers" : "round,authoryear"}]{natbib}`,
     "\\usepackage[hidelinks]{hyperref}",
-    "\\setcounter{secnumdepth}{0} % remove this line to number the sections",
+    ...(page.sections ? [] : ["\\setcounter{secnumdepth}{0} % remove this line to number the sections"]),
     "\\emergencystretch=2em",
     "",
-    ...(title ? [`\\title{${title}}`, "\\author{}", "\\date{}"] : []),
+    ...(title ? [`\\title{${title}}`, `\\author{${authors.join(" \\\\ ")}}`, "\\date{}"] : []),
     "\\begin{document}",
     ...(title ? ["\\maketitle"] : []),
     "",

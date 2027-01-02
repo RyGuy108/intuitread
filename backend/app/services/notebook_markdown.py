@@ -167,6 +167,10 @@ def _block(node: Node, links: NotebookLinks, depth: int) -> str:
             return _list(node, links, depth, None)
         case "orderedList":
             return _list(node, links, depth, _number(attrs.get("start")) or 1)
+        case "taskList":
+            return _list(node, links, depth, None)
+        case "pageBreak" | "contents":
+            return ""
         case "codeBlock":
             code = "".join(str(child.get("text", "")) for child in children_of(node))
             fence = "`" * max([3, *(len(run) + 1 for run in re.findall(r"`{3,}", code))])
@@ -211,10 +215,13 @@ def _list(node: Node, links: NotebookLinks, depth: int, start: int | None) -> st
     items = []
     for index, item in enumerate(children_of(node)):
         mark = "- " if start is None else f"{start + index}. "
+        box = ""
+        if item.get("type") == "taskItem":
+            box = "[x] " if attrs_of(item).get("checked") is True else "[ ] "
         # A list inside follows its item without an empty line.
         text = re.sub(r"\n\n(?=(?:- |\d+\. ))", "\n", _blocks(item, links, depth + 1))
         inside = [" " * len(mark) + line if line else "" for line in text.split("\n")]
-        items.append(mark + "\n".join(inside)[len(mark) :])
+        items.append(mark + box + "\n".join(inside)[len(mark) :])
     return "\n".join(item.rstrip() for item in items)
 
 
