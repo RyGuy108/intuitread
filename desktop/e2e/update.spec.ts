@@ -11,13 +11,14 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { version } from "../package.json";
-import { Desk, PAPER } from "./app";
+import { Desk, PAPER, question } from "./app";
 import { open } from "./installed";
 
 const program = process.env.INTUITREAD_APP ?? "";
 const release = process.env.INTUITREAD_RELEASE ?? "";
 const install = process.env.INTUITREAD_INSTALL ?? "";
 const NOTE = "Written in the version before.";
+const QUESTION = "Typed in the version before, and not sent.";
 
 test.skip(!program || !release, "INTUITREAD_APP and INTUITREAD_RELEASE do not name two versions");
 
@@ -29,18 +30,15 @@ test("an update keeps papers and notes", async () => {
   rmSync(downloads, { recursive: true, force: true });
 
   const before = await open(program, desk, [desk.file("paper.pdf", PAPER), ...(install ? [] : github.args)]);
-  before.page.setDefaultTimeout(120_000); // or one wrong step takes the whole time of the test
+  let left = "";
   try {
     await before.page.waitForURL(/\/papers\/[0-9a-f]{32}$/, { timeout: 120_000 });
     expect(await before.page.evaluate(() => navigator.userAgent)).not.toContain(`/${version} `);
     await before.page.getByRole("button", { name: "Skip" }).click();
-    // In the margin, which 0.1.4 and later have.
-    await before.page.locator("canvas").first().waitFor();
-    await before.page.keyboard.press("a");
-    const note = before.page.getByRole("textbox", { name: "New margin note" });
-    await note.fill(NOTE);
-    await before.page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(note).toBeHidden();
+    left = new URL(before.page.url()).pathname;
+    // Saved as the page itself saves it: what the older version looks like changes with each release.
+    expect(await before.page.evaluate(writeNote, { paper: left, text: NOTE })).toBe(201);
+    await (await question(before.page)).fill(QUESTION);
     // It is there once the download is whole and is the file that the release says it is.
     if (!install) await expect.poll(() => existsSync(join(downloads, "pending/update-info.json")), { timeout: 240_000 }).toBe(true);
     await before.quit();
@@ -58,8 +56,9 @@ test("an update keeps papers and notes", async () => {
   const after = await open(program, desk);
   try {
     expect(await after.page.evaluate(() => navigator.userAgent)).toContain(`/${version} `);
-    // It opens the paper that was left.
-    await expect(after.page.getByText(NOTE).first()).toBeVisible({ timeout: 120_000 });
+    await after.page.waitForURL((url) => url.pathname === left, { timeout: 60_000 }); // where it was left
+    expect(await after.page.evaluate(readNotes, left)).toEqual([NOTE]);
+    await expect(await question(after.page)).toHaveValue(QUESTION);
     await expect(after.page.locator("canvas").first()).toBeVisible();
     await after.quit();
   } finally {
@@ -67,6 +66,12 @@ test("an update keeps papers and notes", async () => {
     github.close();
   }
 });
+
+/** Both run in the page. */
+const writeNote = async ({ paper, text }: { paper: string; text: string }): Promise<number> =>
+  (await fetch(`/api/v1${paper}/margin-notes`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ page_number: 1, y: 0.5, text }) })).status;
+const readNotes = async (paper: string): Promise<string[]> =>
+  ((await (await fetch(`/api/v1${paper}/margin-notes`)).json()) as { text: string }[]).map((note) => note.text);
 
 /** What the new version still waits for, or "done". */
 function installing(): string {

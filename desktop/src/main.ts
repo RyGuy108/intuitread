@@ -13,7 +13,7 @@ import { LINKS_URL, pageOf } from "./links";
 import { buildMenu } from "./menu";
 import { Backend, LibraryError, log, Website } from "./servers";
 import { checkForUpdates, keepUpToDate } from "./updates";
-import { ask, closePopouts, currentWindow, isQuitting, mainWindow, openWindow, popOutAgain, raise, setUpSession, showPoppedOut } from "./window";
+import { ask, closePopouts, currentWindow, isQuitting, mainWindow, openWindow, popOutAgain, raise, setUpSession, showPoppedOut, visit } from "./window";
 
 const token = randomBytes(32).toString("hex");
 let front: Front;
@@ -43,12 +43,12 @@ const isPdf = (path: string) => extname(path).toLowerCase() === ".pdf" && exists
 const api = (path: string, init: RequestInit = {}) => fetch(`${front.url}/api/v1${path}`, { ...init, headers: { ...init.headers, [TOKEN_HEADER]: token } });
 
 function showWindow(path?: string): void {
-  if (isQuitting()) return; // a new window would keep the app from closing
+  if (isQuitting()) return;
   if (path && showPoppedOut(front, path)) return;
   const window = mainWindow();
   if (!window) return void openWindow(front, path);
   // Loading the paper that is there would lose the place in it. The library has to show what is new.
-  if (path && (path === "/" || path === LIBRARY || window.webContents.getURL() !== front.url + path)) void window.loadURL(front.url + path).catch(() => {});
+  if (path && (path === "/" || path === LIBRARY || window.webContents.getURL() !== front.url + path)) void visit(window, front.url + path);
   raise(window);
 }
 
@@ -178,7 +178,7 @@ async function start(): Promise<void> {
   Menu.setApplicationMenu(
     buildMenu({
       openPdf: () => void choosePdfs(),
-      newWindow: () => openWindow(front, LIBRARY),
+      newWindow: () => void (isQuitting() || openWindow(front, LIBRARY)),
       fromDocker: () => void bringOverFromDocker(library).catch(report),
       showLibrary: showLibraryFolder,
       openSettings,
@@ -192,6 +192,7 @@ async function start(): Promise<void> {
   popOutAgain(front);
   writePrivate(connectionFile(), JSON.stringify({ url: front.url, token, links: LINKS_URL }));
   await backend.ready;
+  if (isQuitting()) return;
   ready = true;
   log().write(`ready after ${Date.now() - started} ms\n`);
   await addPdfs(waiting.splice(0));
