@@ -1,18 +1,19 @@
 IntuitRead as an app for Mac, Windows and Linux. It has everything in it: no Docker, no terminal and no account.
 
-**New in 0.1.3**
+**New in 0.1.4**
 
-- A new look: no title bar and no menu bar. Your papers and notebooks are tabs at the top of the window. On Windows and Linux the menu opens from the button beside "IntuitRead", or with Alt.
-- Notebooks: write beside your papers, with your highlights and notes within reach. A passage you add keeps its link to the sentence in the paper, and the reference list writes itself. Open two side by side, ask about your papers from there, and see what is behind each sentence.
-- Export a notebook to Word, LaTeX, Markdown or PDF, with its citations and figures.
-- Obsidian and Notion: connect once, and your notes and notebooks stay up to date there.
-- Separate windows: open a paper or a notebook in a window of its own, to read on one screen and write on another. Drag a passage from one window into the other. **View > Keep Window on Top** keeps one in front.
-- The app opens where you left it: every window, the page, the zoom and what you were typing.
-- Bring your highlights and notes along from Zotero.
-- One research question for each folder stays in view while you read.
-- Save several API keys. When one is out of credit, the next one is used.
-- Many fixes, and it stays quick with thousands of notes.
-- Taken out: reading maps, the AI summary on Overview, and the assistant that changed the library.
+- A new layout: your folders stay at the left beside what you read and write, and papers and notebooks share one row of tabs. Put any two side by side, two papers too. The app starts in dark; change that in Settings.
+- Workspaces keep separate projects apart. Notebooks, websites and files are in the same folders as your papers. Ask a folder for a way to organize it, and apply what you approve.
+- Media: keep your own figures, photos, videos, recordings, slides and documents beside your papers, and put pictures into a notebook.
+- Writing: suggested edits to accept or reject, comments, footnotes, checklists, theorems, colors and alignment, and numbers for figures, tables and equations. Find and replace, word limits and page setup.
+- Open a Word file as a notebook, with its tracked changes, and export it to Word with them.
+- Evidence tables and argument outlines, links between notebooks, and notes that fit what you are writing.
+- Version history for notebooks. Deleted ones stay in the trash for 30 days.
+- Cited papers that were retracted are marked.
+- Settings has pages for credits, note tags, the AI model, and Obsidian and Notion.
+- Send feedback from the app.
+- A new logo.
+- Taken out: the draft check, and writing a summary of your own on a paper. Summaries you wrote are still there to read.
 
 If you have an older version: on Windows and as an AppImage, the app gets this one by itself and installs it when you quit. On a Mac or with the .deb, download it and install it over the old one. Your papers and notes stay.
 

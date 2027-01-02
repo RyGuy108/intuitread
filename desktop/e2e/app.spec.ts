@@ -326,6 +326,25 @@ test("a notebook is saved in every format, and kept up to date in Obsidian", asy
   await expect.poll(() => notes().map((each) => readFileSync(join(vault, "IntuitRead", each), "utf8")).join("\n")).toContain("What long inputs cost.");
 });
 
+/** What can be clicked or read on a page and lies under the window's own buttons. */
+const underButtons = (page: Page) =>
+  page.evaluate(() => {
+    const { windowControlsOverlay } = navigator as unknown as { windowControlsOverlay: { visible: boolean; getTitlebarAreaRect: () => DOMRect } };
+    const free = windowControlsOverlay.getTitlebarAreaRect();
+    if (!windowControlsOverlay.visible || !free.width || free.width >= window.innerWidth) return ["the window's buttons are not on the page"];
+    return [...document.querySelectorAll("button, a:not(.skipLink), input, select, h1, h2")]
+      .filter((each) => {
+        const box = each.getBoundingClientRect();
+        const strip = each.closest(".tabStrip")?.getBoundingClientRect(); // tabs scroll out of sight at its ends
+        // What is seen of it: the space inside its edges is what leaves the room.
+        const { paddingLeft, paddingRight } = getComputedStyle(each);
+        const left = Math.max(box.left + parseFloat(paddingLeft), strip?.left ?? 0);
+        const right = Math.min(box.right - parseFloat(paddingRight), strip?.right ?? Infinity);
+        return box.width && left < right && box.bottom > 0 && box.top < free.height && (right > free.right + 1 || left < free.left - 1) && each.checkVisibility({ visibilityProperty: true });
+      })
+      .map((each) => each.outerHTML.slice(0, 120));
+  });
+
 test("the page's own bar is the top of the window, and nothing lies under the window's buttons", async () => {
   test.setTimeout(150_000);
   await desk.open([desk.file("paper.pdf", PAPER)]);
@@ -336,23 +355,7 @@ test("the page's own bar is the top of the window, and nothing lies under the wi
     await desk.page.evaluate((url) => (window.location.href = url), path);
     await desk.page.waitForLoadState();
   };
-  const under = () =>
-    desk.page.evaluate(() => {
-      const { windowControlsOverlay } = navigator as unknown as { windowControlsOverlay: { visible: boolean; getTitlebarAreaRect: () => DOMRect } };
-      const free = windowControlsOverlay.getTitlebarAreaRect();
-      if (!windowControlsOverlay.visible || !free.width || free.width >= window.innerWidth) return ["the window's buttons are not on the page"];
-      return [...document.querySelectorAll("button, a:not(.skipLink), input, select, h1, h2")]
-        .filter((each) => {
-          const box = each.getBoundingClientRect();
-          const strip = each.closest(".tabStrip")?.getBoundingClientRect(); // tabs scroll out of sight at its ends
-          // What is seen of it: the space inside its edges is what leaves the room.
-          const { paddingLeft, paddingRight } = getComputedStyle(each);
-          const left = Math.max(box.left + parseFloat(paddingLeft), strip?.left ?? 0);
-          const right = Math.min(box.right - parseFloat(paddingRight), strip?.right ?? Infinity);
-          return box.width && left < right && box.bottom > 0 && box.top < free.height && (right > free.right + 1 || left < free.left - 1) && each.checkVisibility({ visibilityProperty: true });
-        })
-        .map((each) => each.outerHTML.slice(0, 120));
-    });
+  const under = () => underButtons(desk.page);
   for (const width of [1360, 900, 640]) {
     await desk.app.evaluate(({ BrowserWindow }, wide) => BrowserWindow.getAllWindows()[0]!.setContentSize(wide, 700), width);
     await go(paper);
@@ -365,6 +368,9 @@ test("the page's own bar is the top of the window, and nothing lies under the wi
     if (width === 1360) await skip.click(); // the library has a tour of its own
     await expect.poll(under).toEqual([]);
     if (width === 1360) photograph("library");
+    await go("/?view=media");
+    await expect(desk.page.getByRole("button", { name: "Add files" })).toBeVisible();
+    await expect.poll(under).toEqual([]);
     await go("/?view=notebooks");
     await newNotebook(desk.page);
     await expect(desk.page.getByRole("textbox", { name: "Notebook", exact: true })).toBeVisible();
@@ -403,6 +409,102 @@ function photograph(name: string): void {
   } catch (error) {
     console.log(`no picture of ${name}: ${(error as Error).message.split("\n")[0]}`); // only for people to look at
   }
+}
+
+test("a recording is added under Media, played from its middle and saved again", async () => {
+  await desk.open();
+  await desk.page.getByRole("button", { name: "Skip" }).click();
+  // A library that is slow to load, as on an old computer, must not take the message below away.
+  await desk.page.route("**/api/v1/papers", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    await route.continue();
+  });
+  const loaded = desk.page.waitForResponse("**/api/v1/papers");
+  await desk.page.evaluate(() => (window.location.href = "/?view=media"));
+  const sound = desk.file("Interview.wav", wav(30));
+  await desk.page.getByLabel("Choose files to add").setInputFiles([sound, desk.file("Slides.pptx", "nothing")]);
+  const refused = desk.page.getByRole("alert").filter({ hasText: "Slides.pptx" }); // not what its name says
+  await expect(refused).toBeVisible();
+  await (await loaded).finished();
+  await desk.page.waitForTimeout(500);
+  await expect(refused).toBeVisible();
+  await desk.page.getByRole("button", { name: "Open Interview.wav" }).click();
+  const player = desk.page.locator("audio");
+  await expect
+    .poll(() =>
+      player.evaluate(async (audio: HTMLAudioElement) => {
+        if (audio.readyState < 1) return null;
+        audio.currentTime = 20; // only possible when a part of the file can be asked for
+        await new Promise((resolve) => audio.addEventListener("seeked", resolve, { once: true }));
+        return [Math.round(audio.duration), Math.round(audio.currentTime)];
+      }),
+    )
+    .toEqual([30, 20]);
+  const saved = join(desk.folder, "saved.wav");
+  await desk.app.evaluate(({ session }, path) => session.defaultSession.once("will-download", (_, item) => item.setSavePath(path)), saved);
+  await desk.page.getByRole("button", { name: "Download" }).click();
+  await expect.poll(() => existsSync(saved) && readFileSync(saved).equals(readFileSync(sound))).toBe(true);
+});
+
+test("suggested edits go to Word and back, earlier versions are kept, and sharing says what it needs", async () => {
+  test.setTimeout(120_000);
+  await desk.open();
+  await desk.page.getByRole("button", { name: "Skip" }).click();
+  await desk.page.evaluate(() => (window.location.href = "/?view=notebooks"));
+  await newNotebook(desk.page);
+  await desk.page.getByPlaceholder("Untitled notebook").fill("Review");
+  const writing = desk.page.getByRole("textbox", { name: "Notebook", exact: true });
+  await writing.click();
+  await desk.page.keyboard.type("Long inputs cost memory.");
+  const more = async (name: string) => {
+    await desk.page.getByRole("button", { name: "Notebook options" }).click();
+    await desk.page.getByRole("menu").getByText(name, { exact: true }).click();
+  };
+  await more("Suggest edits");
+  await writing.press("ControlOrMeta+End");
+  await desk.page.keyboard.type(" Sparse ones cost less.");
+  const review = desk.page.getByRole("region", { name: "Suggested edits" });
+  await expect(review).toContainText("1 change");
+
+  const word = join(desk.folder, "Review.docx");
+  await desk.app.evaluate(({ session }, path) => session.defaultSession.once("will-download", (_, item) => item.setSavePath(path)), word);
+  await desk.page.getByRole("button", { name: "Export this notebook" }).click();
+  await desk.page.getByRole("menuitem", { name: /^Word/ }).click();
+  await expect.poll(() => existsSync(word)).toBe(true);
+
+  await more("Version history");
+  await expect(desk.page.getByRole("dialog")).toContainText("Long inputs cost memory.");
+  await desk.page.keyboard.press("Escape");
+  await more("Share for comments");
+  await expect(desk.page.getByRole("dialog")).toContainText("runs on your own computer");
+  await desk.page.keyboard.press("Escape");
+
+  const first = desk.page.url();
+  await desk.page.evaluate(() => (window.location.href = "/?view=notebooks"));
+  await desk.page.getByLabel("Choose a Word file to open as a notebook").setInputFiles(word);
+  await desk.page.waitForURL((url) => url.pathname.startsWith("/notebooks/") && url.href !== first);
+  await expect(writing).toContainText("Long inputs cost memory. Sparse ones cost less.");
+  await expect(review).toContainText("1 change");
+});
+
+/** A quiet recording, which every computer can play. */
+function wav(seconds: number): Buffer {
+  const rate = 8000;
+  const head = Buffer.alloc(44);
+  const size = seconds * rate;
+  head.write("RIFF", 0);
+  head.writeUInt32LE(36 + size, 4);
+  head.write("WAVEfmt ", 8);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20); // plain samples
+  head.writeUInt16LE(1, 22); // one channel
+  head.writeUInt32LE(rate, 24);
+  head.writeUInt32LE(rate, 28);
+  head.writeUInt16LE(1, 32);
+  head.writeUInt16LE(8, 34);
+  head.write("data", 36);
+  head.writeUInt32LE(size, 40);
+  return Buffer.concat([head, Buffer.alloc(size, 128)]);
 }
 
 test("a figure is previewed, a journal's style is fetched, and a paper is matched to its code", async () => {
