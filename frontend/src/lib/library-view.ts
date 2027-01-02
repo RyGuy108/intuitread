@@ -6,7 +6,7 @@ import { remember } from "./drafts";
 import { folderPath, researchOf } from "./folder-path";
 
 /** The tabs over a workspace or folder. */
-export const LIBRARY_TABS = { recent: "Recent", papers: "All papers", notebooks: "Notebooks", reviews: "Literature review" } as const;
+export const LIBRARY_TABS = { recent: "Recent", papers: "Papers", notebooks: "Notebooks", reviews: "Literature review" } as const;
 export type LibraryTab = keyof typeof LIBRARY_TABS;
 
 /** A folder, or "unfiled" while the folders are not read yet. Without a tab it shows the papers. */

@@ -83,6 +83,12 @@ export const FolderPlus = (p: IconProps) => (
   </Icon>
 );
 
+export const HomeIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M2 7.25 8 2.25l6 5M3.5 6v7a.75.75 0 0 0 .75.75h7.5A.75.75 0 0 0 12.5 13V6M6.5 13.75v-4h3v4" />
+  </Icon>
+);
+
 /** The mark of IntuitRead. It is taller than it is wide, so only its height is set. */
 export const BrandMark = () => (
   <svg className="brandMark" height="26" viewBox="133 91 270 326" aria-hidden focusable="false">

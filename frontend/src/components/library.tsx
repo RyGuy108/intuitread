@@ -65,6 +65,7 @@ import {
   QuoteIcon,
   Search,
   GearIcon,
+  HomeIcon,
   SyncIcon,
   Trash,
   Upload,
@@ -910,6 +911,13 @@ export function Library() {
           <MenuIcon />
         </button>
         <div className="sidebarBody">
+        {workspace && (
+          <HomeLink
+            open={view.kind === "folder" && view.id === workspace}
+            takes={filedIn(workspace)}
+            onOpen={() => go({ kind: "folder", id: workspace, tab: "recent" })}
+          />
+        )}
         {workspaceTeam && (
           <TeamFolders
             team={workspaceTeam}
@@ -926,8 +934,7 @@ export function Library() {
               folders={folders}
               parentId={workspace}
               selected={view.kind === "folder" ? view.id : null}
-              // Clicking the open folder again leaves it, for its workspace.
-              onSelect={(id) => go(view.kind === "folder" && view.id === id ? hub : { kind: "folder", id })}
+              onSelect={(id) => go({ kind: "folder", id })}
               onNewSubfolder={newFolder}
               takesIn={filedIn}
               contents={inFolders}
@@ -1970,6 +1977,25 @@ function MovedNote({ moved, folders, onOpen, onUndo, onClose }: { moved: Moved; 
   );
 }
 
+/** The workspace's first page. What is dropped on it is in no folder of the workspace. */
+function HomeLink({ open, takes, onOpen }: { open: boolean; takes: Drops; onOpen: () => void }) {
+  const drop = useDrop(takes);
+  return (
+    <div className="navList homeLink">
+      <button
+        type="button"
+        className={`${open ? "active" : ""} ${drop.over ? "dropTarget" : ""}`}
+        aria-current={open ? "page" : undefined}
+        onClick={onOpen}
+        {...drop.handlers}
+      >
+        <HomeIcon />
+        <span className="navLabel">{drop.over ? "Out of its folder" : "Home"}</span>
+      </button>
+    </div>
+  );
+}
+
 /** Over the folders. What is dropped on it is in the workspace, and in no folder of it. */
 function FoldersHead({ title, takes, onNew }: { title: string; takes: Drops; onNew: () => void }) {
   const drop = useDrop(takes);
@@ -2039,7 +2065,6 @@ function FolderBranch({ folder, ...tree }: FolderTreeProps & { folder: Folder })
       <button
         className={`${open ? "active" : ""} ${drop.over ? "dropTarget" : ""}`}
         aria-current={open ? "page" : undefined}
-        title={open ? "Click again to leave this folder" : undefined}
         draggable
         onDragStart={(event) => event.dataTransfer.setData(FOLDER_DRAG, folder.id)}
         onClick={() => tree.onSelect(folder.id)}
