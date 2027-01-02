@@ -11,7 +11,9 @@ import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { Mapping } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
-export type Kind = "Figure" | "Table" | "Equation";
+import { isCounted, statementOf, STATEMENT_KINDS, type Statement } from "./notebook-statements";
+
+export type Kind = "Figure" | "Table" | "Equation" | Statement;
 
 export interface Numbered {
   kind: Kind;
@@ -27,16 +29,23 @@ function kindOf(type: string | undefined, attrs: Record<string, unknown> = {}): 
   if (type === "figure") return /^table\b/i.test(String(attrs.label ?? "")) ? "Table" : "Figure";
   if (type === "image") return "Figure";
   if (type === "table") return "Table";
+  if (type === "statement") return isCounted(statementOf(attrs.kind)) ? statementOf(attrs.kind) : null;
   if (type !== "blockMath") return null;
   const latex = String(attrs.latex ?? "");
   // One that the writer numbered with \tag keeps that.
   return latex.trim() && !latex.includes("\\tag") ? "Equation" : null;
 }
 
-export type Counts = Record<Kind, number>;
-const counter = (counts: Counts = { Figure: 0, Table: 0, Equation: 0 }) => {
+export type Counts = Partial<Record<Kind, number>>;
+const NONE: Counts = { Figure: 0, Table: 0, Equation: 0 };
+/** Theorems and the like are numbered in every notebook, the rest where the writer wants it. */
+export const isStatement = (kind: Kind): kind is Statement => (STATEMENT_KINDS as string[]).includes(kind);
+const counter = (counts: Counts = NONE) => {
   const now = { ...counts };
-  return (kind: Kind, anchor: unknown): Numbered => ({ kind, number: ++now[kind], label: `${kind} ${now[kind]}`, anchor: typeof anchor === "string" ? anchor : null });
+  return (kind: Kind, anchor: unknown): Numbered => {
+    const number = (now[kind] = (now[kind] ?? 0) + 1);
+    return { kind, number, label: `${kind} ${number}`, anchor: typeof anchor === "string" ? anchor : null };
+  };
 };
 
 export interface OwnItem extends Numbered {
@@ -50,7 +59,7 @@ export function itemsIn(doc: DocNode): OwnItem[] {
   const found: OwnItem[] = [];
   doc.descendants((node, pos) => {
     const kind = kindOf(node.type.name, node.attrs);
-    if (kind) found.push({ ...count(kind, node.attrs.anchor), pos, caption: String(node.attrs.caption ?? (kind === "Equation" ? node.attrs.latex : "") ?? "") });
+    if (kind) found.push({ ...count(kind, node.attrs.anchor), pos, caption: String((isStatement(kind) ? node.attrs.title || node.textContent.slice(0, 80) : node.attrs.caption) ?? (kind === "Equation" ? node.attrs.latex : "") ?? "") });
     return node.type.name !== "table" && !node.isTextblock;
   });
   return found;
@@ -58,7 +67,7 @@ export function itemsIn(doc: DocNode): OwnItem[] {
 
 /** How many of each stand before a place, for a part that is copied from there. */
 export const countsBefore = (doc: DocNode, pos: number): Counts =>
-  itemsIn(doc).reduce<Counts>((counts, item) => (item.pos < pos ? { ...counts, [item.kind]: item.number } : counts), { Figure: 0, Table: 0, Equation: 0 });
+  itemsIn(doc).reduce<Counts>((counts, item) => (item.pos < pos ? { ...counts, [item.kind]: item.number } : counts), NONE);
 
 export interface Numbers {
   /** Empty when the notebook doesn't number them. */
@@ -76,8 +85,8 @@ export function numbersOf({ doc, numbered, from }: { doc: JSONContent; numbered?
   const footnotes = new Map<JSONContent, number>();
   const walk = (node: JSONContent, inTable: boolean) => {
     if (node.type === "footnote") footnotes.set(node, footnotes.size + 1);
-    const kind = numbered && !inTable && kindOf(node.type, node.attrs);
-    if (kind) {
+    const kind = inTable ? null : kindOf(node.type, node.attrs);
+    if (kind && (numbered || isStatement(kind))) {
       const item = count(kind, node.attrs?.anchor);
       items.set(node, item);
       if (item.anchor && !byAnchor.has(item.anchor)) byAnchor.set(item.anchor, item);
@@ -121,7 +130,9 @@ function shownIn(doc: DocNode, numbered: boolean): DecorationSet {
   doc.descendants((node, pos) => {
     if (node.type.name === "footnote") mark(pos, node.nodeSize, String(++footnotes));
   });
-  if (numbered) for (const { pos, kind, number, label } of itemsIn(doc)) mark(pos, doc.nodeAt(pos)!.nodeSize, kind === "Equation" ? `(${number})` : `${label}. `);
+  for (const { pos, kind, number, label } of itemsIn(doc))
+    if (isStatement(kind)) mark(pos, doc.nodeAt(pos)!.nodeSize, String(number));
+    else if (numbered) mark(pos, doc.nodeAt(pos)!.nodeSize, kind === "Equation" ? `(${number})` : `${label}. `);
   return DecorationSet.create(doc, shown);
 }
 

@@ -368,3 +368,20 @@ def test_only_web_links_stay(href: object) -> None:
     assert visitors_copy({"type": "doc", "content": [text]}, "here")[0]["content"] == [
         {"type": "text", "text": "a"}
     ]
+
+
+def test_what_the_writer_suggested_to_take_out_is_not_shown() -> None:
+    gone = {"type": "suggestDelete", "attrs": {"at": "2027-01-01"}}
+    line = {
+        "type": "paragraph",
+        "content": [
+            {"type": "text", "text": "Kept"},
+            {"type": "text", "text": " secret", "marks": [gone]},
+            {"type": "footnote", "attrs": {"text": "secret too"}, "marks": [gone]},
+        ],
+    }
+    statement = {"type": "statement", "attrs": {"kind": "Theorem", "title": "Main"}}
+    document = {"type": "doc", "content": [{**statement, "content": [line]}]}
+    shown, _ = visitors_copy(document, "app.example.org")
+    assert "secret" not in str(shown)
+    assert shown["content"][0]["attrs"] == {"kind": "Theorem", "title": "Main"}

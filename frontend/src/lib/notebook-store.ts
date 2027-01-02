@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 import { client, type Folder, type HighlightColor, type LinkedFrom, type MediaFile, type NotebookPin, type NotebookSummary, type NotebookUse, type OutsideSource, type Paper, type ReaderNote, type WebLink } from "./api";
+import { addPicture } from "./notebook-images";
 import { workKey, type CitedWork, type Works } from "./notebook-citations";
 import { useOnReturn } from "./use-on-return";
 
@@ -115,6 +116,23 @@ export async function startNotebook(title: string, folderId: string | null): Pro
   notebooks.set((all) => [made, ...(all ?? [])]);
   return made;
 }
+
+/** A notebook with what a Word file has. Only once the file was read, so that none is left empty. */
+export async function notebookFromWord(file: File, folderId: string | null): Promise<string> {
+  const { fromWord } = await import("./word-import");
+  const { title, doc, comments, lost } = await fromWord(new Uint8Array(await file.arrayBuffer()), (data, type, name) => addPicture(new File([data as BlobPart], name, { type })).then((attrs) => ({ ...attrs })));
+  const made = await startNotebook(title || file.name.replace(/\.docx$/i, ""), folderId);
+  await client.saveNotebook(made.id, doc, made.revision);
+  void notebooks.refresh().catch(() => undefined);
+  const many = (count: number, what: string) => count && `${count} ${what}${count === 1 ? "" : "s"}`;
+  const left = [many(lost, "picture"), many(comments, "comment")].filter(Boolean).join(" and ");
+  if (left) notices.set(made.id, `${left} of the Word file could not be brought along.`);
+  return made.id;
+}
+/** What a notebook says when it is opened, once. */
+const notices = new Map<string, string>();
+export const noticeOf = (id: string): string | null => notices.get(id) ?? null;
+export const forgetNotice = (id: string) => void notices.delete(id);
 
 export const changeNotebook = (changed: NotebookSummary) =>
   notebooks.set((all) => all?.map((each) => (each.id === changed.id ? { ...each, ...changed } : each)) ?? null);

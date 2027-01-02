@@ -5,7 +5,7 @@ import { TextSelection } from "@tiptap/pm/state";
 import { useEditor, type Editor, type JSONContent } from "@tiptap/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { openFeedback } from "@/lib/feedback";
 import { client, type ConnectedPassage, type Notebook, type NotebookSummary, type NotebookVersion } from "@/lib/api";
@@ -27,10 +27,12 @@ import { NOTHING_WRITTEN, type Writing } from "@/lib/notebook-notes";
 import { listsFromWord } from "@/lib/notebook-paste";
 import { keepPlace, readPlace, scrollPlace, scrollToPlace, type NotebookPlace } from "@/lib/notebook-place";
 import { pageOf } from "@/lib/notebook-format";
+import { accepted } from "@/lib/notebook-suggest";
+import { curlyQuotes } from "@/lib/notebook-typing";
 import { citeCopiesAs, countWords, eachNode, notebookSchema, usedNotes, type FigureAttrs, type ImageAttrs } from "@/lib/notebook-schema";
 import { forgetWriting, lastSave, NotebookSaver, unsavedWriting, type SaveStatus } from "@/lib/notebook-saver";
 import { rememberNotebook } from "@/lib/notebook-beside";
-import { changeNotebook, folders as folderStore, libraryPapers, notebookPlaces, notebooks, outsideSources, refreshLinks, refreshUses, usePins, useWorks } from "@/lib/notebook-store";
+import { changeNotebook, folders as folderStore, forgetNotice, libraryPapers, notebookPlaces, notebooks, noticeOf, outsideSources, refreshLinks, refreshUses, usePins, useWorks } from "@/lib/notebook-store";
 import { NO_TRAIL, goToUse, placeOfBlock, placeOfHeading, placeOfUse, receiveUses, trailAt } from "@/lib/notebook-trail";
 import { trashNotebook } from "@/lib/notebook-trash";
 import { announceWriting, followWriting, showNotebook } from "@/lib/notebook-windows";
@@ -61,6 +63,7 @@ import { NotebookPicker } from "./notebook-picker";
 import { ReferencesPanel } from "./notebook-references";
 import { BlockHandle } from "./notebook-block-handle";
 import { SlashMenu } from "./notebook-insert";
+import { ReviewBar } from "./notebook-review";
 import { Toolbar } from "./notebook-toolbar";
 import { commandKey } from "./tab-switcher";
 import { AnswerCard, EvidenceDialog, FindAnswersDialog } from "./notebook-evidence";
@@ -255,6 +258,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   const [title, setTitle] = useState(loaded.notebook.title);
   const [status, setStatus] = useState<SaveStatus>("saved");
   const [words, setWords] = useState(() => countWords(loaded.content));
+  const [most, setMost] = useState(() => pageOf(loaded.content.attrs?.page).words);
   const [apart, setApart] = useState(loaded.apart);
   const [error, setError] = useState<string | null>(null);
   // Everything opens as it was left in this browser.
@@ -348,6 +352,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
     // The same set while it holds the same, so that the notes beside the writing stay as they are.
     setUsed((now) => (now.size === notes.size && [...notes].every((each) => now.has(each)) ? now : notes));
     setWords(countWords(doc));
+    setMost(pageOf(doc.attrs?.page).words);
     const text = citedSignature(doc);
     setSig((now) => (now.text === text ? now : { text, doc }));
   }, []);
@@ -737,11 +742,12 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
   }
 
   /** The writing to export, or the selected part of it, whose citations read as they do in the whole. */
-  async function exported(pictures: boolean, selected = false): Promise<NotebookExport> {
-    const whole = editor!.getJSON();
+  async function exported(pictures: boolean, selected = false, tracked = false): Promise<NotebookExport> {
+    const whole = accepted(editor!.getJSON(), { words: tracked });
     const chosen = selected ? { type: "doc", content: (editor!.state.selection.content().content.toJSON() as JSONContent[] | null) ?? [] } : whole;
-    if ([...eachNode(chosen)].some(({ type }) => type === "notebookLink")) await Promise.all([notebookPlaces.refresh(), notebooks.refresh()]).catch(() => undefined);
-    const doc = withLinksAsText(withoutOutlines(chosen), (attrs) => resolveLink(attrs, notebookPlaces.now(), notebooks.now()).words);
+    const part = selected ? accepted(chosen) : chosen;
+    if ([...eachNode(part)].some(({ type }) => type === "notebookLink")) await Promise.all([notebookPlaces.refresh(), notebooks.refresh()]).catch(() => undefined);
+    const doc = withLinksAsText(withoutOutlines(part), (attrs) => resolveLink(attrs, notebookPlaces.now(), notebooks.now()).words);
     const drawn: NotebookExport["pictures"] extends ReadonlyMap<infer K, infer V> ? Map<K, V> : never = new Map();
     if (pictures) {
       for (const node of eachNode(doc)) {
@@ -769,8 +775,23 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
     };
   }
 
+  const [suggesting, setSuggesting] = useState(() => keptSuggesting(id));
+  useEffect(() => void editor?.commands.setSuggesting(suggesting), [editor, suggesting]);
+  function suggest(on: boolean) {
+    keepSuggesting(id, on);
+    setSuggesting(on);
+    setPart("write");
+  }
+  const [focusing, setFocusing] = useState(false);
+  useEffect(() => void editor?.commands.setFocusing(focusing), [editor, focusing]);
+  const curly = useSyncExternalStore(curlyQuotes.follow, curlyQuotes.read, curlyQuotes.usual);
   const [laying, setLaying] = useState<LayoutKind | null>(null);
-  const [said, setSaid] = useState<string | null>(null);
+  const [said, setSaid] = useState<string | null>(() => noticeOf(id));
+  useEffect(() => {
+    if (!noticeOf(id)) return;
+    const timer = setTimeout(() => (forgetNotice(id), setSaid(null)), 15_000);
+    return () => clearTimeout(timer);
+  }, [id]);
   const sayUntil = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => void (sayUntil.current && clearTimeout(sayUntil.current)), []);
   function say(words: string, ms: number) {
@@ -795,7 +816,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
 
   const downloadWord = () =>
     make("Making the Word document…", async () => {
-      await saveWord(await exported(true), title.trim() || "Notebook");
+      await saveWord(await exported(true, false, true), title.trim() || "Notebook");
     });
   const downloadLatex = () =>
     make("Making the LaTeX files…", async () => {
@@ -918,8 +939,11 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
     ...(notebook.folder_id
       ? [{ label: "Show the research question", checked: notebook.pin_question, onSelect: () => void change({ pin_question: !notebook.pin_question }) }]
       : []),
-    { label: "Page setup", hint: "Font, line spacing, paper, section numbers, authors", icon: <PageIcon />, onSelect: () => setLaying("page") },
-    { label: "Word count", hint: "Of each section, and of what you select", onSelect: () => setLaying("count") },
+    { label: "Page setup", hint: "Font, paper, columns, section and line numbers, authors", icon: <PageIcon />, onSelect: () => setLaying("page") },
+    { label: "Word count", hint: "Of each section, with limits you can set", onSelect: () => setLaying("count") },
+    { label: "Suggest edits", hint: "Marks what you change, to accept or reject later", checked: suggesting, onSelect: () => suggest(!suggesting) },
+    { label: "Focus on one paragraph", hint: "The rest is dimmed while you write", checked: focusing, onSelect: () => (setFocusing(!focusing), setPart("write")) },
+    { label: "Curly quotes and dashes", hint: "As you type: “ ” ’ – …", checked: curly, onSelect: () => curlyQuotes.set(!curly) },
     { label: "Number figures, tables and equations", checked: notebook.numbered, onSelect: () => void change({ numbered: !notebook.numbered }) },
     {
       label: "Duplicate",
@@ -1147,8 +1171,9 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
               Try now
             </button>
           )}
-          <button type="button" className="nbWords" title="Words in each section" onClick={() => setLaying("count")}>
-            {words.toLocaleString("en-US")} words
+          <button type="button" className={`nbWords ${most && words > most ? "over" : ""}`} title="Words in each section" onClick={() => setLaying("count")}>
+            {words.toLocaleString("en-US")}
+            {most ? ` of ${most.toLocaleString("en-US")}` : ""} words
           </button>
           {!inRow && tools}
           {layout === "page" && (
@@ -1227,6 +1252,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
           {editor && outlined && <Outline editor={editor} scroller={scroller} hasReferences={!!cites.references.length} referencesId={`references-${id}`} onClose={() => setOutlined(false)} />}
           <div className="nbMain">
             {editor && <Toolbar editor={editor} tools={inserting} onLink={() => setLinking(true)} onRelated={related} onAnswers={setAnswering} />}
+            {editor && <ReviewBar editor={editor} onStop={() => suggest(false)} />}
             {editor && finding && <FindBar key={finding.words} editor={editor} words={finding.words} onElsewhere={findElsewhere} onClose={() => setFinding(null)} />}
             {sought && (
               <div className="nbSources" onKeyDown={(event) => event.key === "Escape" && stopSourcing()}>
@@ -1497,6 +1523,24 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
       )}
     </NotebookProvider>
   );
+}
+
+const SUGGESTING = "intuitread.notebook.suggesting";
+const suggestingIn = (): string[] => {
+  try {
+    const held: unknown = JSON.parse(window.localStorage.getItem(SUGGESTING) ?? "[]");
+    return Array.isArray(held) ? held.filter((each) => typeof each === "string") : [];
+  } catch {
+    return []; // storage is blocked, or not ours
+  }
+};
+const keptSuggesting = (id: string) => suggestingIn().includes(id);
+function keepSuggesting(id: string, on: boolean): void {
+  try {
+    window.localStorage.setItem(SUGGESTING, JSON.stringify([...suggestingIn().filter((each) => each !== id), ...(on ? [id] : [])].slice(-100)));
+  } catch {
+    // storage is blocked
+  }
 }
 
 const SAID: Record<SaveStatus, string> = {

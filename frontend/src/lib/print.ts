@@ -27,6 +27,7 @@ figure[data-stand="wrapRight"] { margin: 2pt 0 8pt 14pt !important; }
 figure[data-stand^="wrap"] img { width: 100%; }
 table, hr, .footnote, .contents { clear: both; }
 .contents { margin: 0 0 12pt; }
+.statement { margin: 0 0 10pt; }
 .contents p { margin: 0 0 3pt; }
 .authors { margin: -6pt 0 16pt; }
 img { max-width: 100%; max-height: 190mm; height: auto; }
@@ -46,13 +47,14 @@ sup { font-size: 0.7em; line-height: 0; }
 `;
 
 /** What the writer chose for the pages. */
-export function pageRules({ font, spacing, paper, margins, pageNumbers }: PageSetup): string {
+export function pageRules({ font, spacing, paper, margins, pageNumbers, columns, header }: PageSetup): string {
   const { width, height } = PAPERS[paper];
   const family = { app: "", serif: "", times: FONTS.times.css, arial: FONTS.arial.css }[font];
   return [
-    `@page { size: ${width}mm ${height}mm; margin: ${MARGINS[margins]}mm;${pageNumbers ? ' @bottom-center { content: counter(page); font: 9.5pt "Times New Roman", serif; }' : ""} }`,
+    `@page { size: ${width}mm ${height}mm; margin: ${MARGINS[margins]}mm;${header.trim() ? ` @top-right { content: "${header.trim().replace(/[\\"\n<]/g, (sign) => `\\${sign.charCodeAt(0).toString(16)} `)}"; font: 9pt "Times New Roman", serif; }` : ""}${pageNumbers ? ' @bottom-center { content: counter(page); font: 9.5pt "Times New Roman", serif; }' : ""} }`,
     family && `body { font-family: ${family}; }`,
     font === "times" && "body { font-size: 12pt; }",
+    columns === 2 && "body { columns: 2; column-gap: 7mm; } h1, .authors { column-span: all; }",
     spacing && `body { line-height: ${spacing * 1.15}; }`,
   ]
     .filter(Boolean)

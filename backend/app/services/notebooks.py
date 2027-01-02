@@ -10,7 +10,9 @@ the same ``attrs.anchor`` as the link's ``attrs.headingId``. It keeps the names 
 A "footnote" holds its words in ``attrs.text``. An "ownRef" refers to a figure, table or equation of
 the notebook by its anchor; the editor keeps what that is called now in ``attrs.label``.
 An "argument" is a claim, its first paragraph, and an "argumentGroup" for each side that has notes
-(``attrs.side``).
+(``attrs.side``). A "statement" is a theorem, a definition or the like, with its ``attrs.kind`` and
+``attrs.title``. What the writer suggested to take out has the mark "suggestDelete" and is left out
+wherever a notebook is read here.
 """
 
 import re
@@ -28,7 +30,16 @@ Node = dict[str, Any]
 def _children(node: Node) -> list[Node]:
     inside = node.get("content")
     return (
-        [child for child in inside if isinstance(child, dict)] if isinstance(inside, list) else []
+        [child for child in inside if isinstance(child, dict) and not _taken_out(child)]
+        if isinstance(inside, list)
+        else []
+    )
+
+
+def _taken_out(node: Node) -> bool:
+    marks = node.get("marks")
+    return isinstance(marks, list) and any(
+        isinstance(mark, dict) and mark.get("type") == "suggestDelete" for mark in marks
     )
 
 
@@ -221,6 +232,41 @@ def numbers_of(document: Node) -> dict[int, str]:
             found[id(node)] = f"{name} {counts[name]}"
         # What stands in the cells of a table is part of it.
         if kind != "table":
+            waiting.extend(reversed(_children(node)))
+    return found
+
+
+_COUNTED = {
+    "Theorem",
+    "Lemma",
+    "Proposition",
+    "Corollary",
+    "Definition",
+    "Assumption",
+    "Hypothesis",
+    "Example",
+}
+
+
+def statements_of(document: Node) -> dict[int, str]:
+    """What stands before each theorem, definition and proof, by the node's ``id``: "Theorem 2
+    (Central limit)." They are numbered in every notebook, each kind for itself."""
+    found: dict[int, str] = {}
+    counts: dict[str, int] = {}
+    waiting = [document]
+    while waiting:
+        node = waiting.pop()
+        if node.get("type") == "statement":
+            attrs = _attrs(node)
+            kind = str(attrs.get("kind") or "")
+            kind = kind if kind in _COUNTED or kind in ("Remark", "Proof") else "Theorem"
+            label = kind
+            if kind in _COUNTED:
+                counts[kind] = counts.get(kind, 0) + 1
+                label = f"{kind} {counts[kind]}"
+            title = " ".join(str(attrs.get("title") or "").split())
+            found[id(node)] = f"{label} ({title})." if title else f"{label}."
+        if node.get("type") != "table":
             waiting.extend(reversed(_children(node)))
     return found
 

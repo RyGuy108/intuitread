@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Notebook, NotebookShare, OutsideSource, Paper
 from app.services.accounts import Tries
 from app.services.notebook_versions import aware
+from app.services.notebooks import _children as children_of
 
 LONGEST = timedelta(days=366)
 
@@ -98,7 +99,8 @@ _SHOWN: dict[str, tuple[str, ...]] = {
     "taskList": (),
     "taskItem": ("checked",),
     "pageBreak": (),
-    "contents": (),
+    "contents": ("of",),
+    "statement": ("kind", "title", "anchor"),
     "blockquote": (),
     "bulletList": (),
     "orderedList": ("start", "type"),
@@ -228,13 +230,13 @@ def visitors_copy(document: Node, own_site: str) -> tuple[Node, dict[tuple[str, 
     waiting = [(document, root)]
     while waiting:
         node, copy = waiting.pop()
-        inside = node.get("content")
-        if not isinstance(inside, list):
+        if not isinstance(node.get("content"), list):
             continue
         pairs = [
             (child, shown)
-            for child in inside
-            if isinstance(child, dict) and (shown := _shown(child, names, own_site))
+            # Without what the writer suggested to take out.
+            for child in children_of(node)
+            if (shown := _shown(child, names, own_site))
         ]
         copy["content"] = [shown for _, shown in pairs]
         waiting.extend(pairs)

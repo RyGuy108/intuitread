@@ -11,7 +11,7 @@ import { insertClip, insertInline, openCite } from "@/lib/notebook-edit";
 import { figureOf, paperObjects } from "@/lib/notebook-figures";
 import { folders as folderStore, libraryPapers, outsideSources } from "@/lib/notebook-store";
 import { fold } from "@/lib/notebook-notes";
-import { itemsIn, type OwnItem, type OwnRefAttrs } from "@/lib/notebook-numbers";
+import { isStatement, itemsIn, type OwnItem, type OwnRefAttrs } from "@/lib/notebook-numbers";
 import type { PaperObject } from "@/lib/objects";
 import { related } from "@/lib/open-list";
 
@@ -83,7 +83,8 @@ export function CiteMenu({ editor, numbered, folderId, onAddSource }: { editor: 
       .slice(0, MOST)
       .map((work): Choice => ({ kind: "work", key: workKey(work), work, paperId: work.paperId, sourceId: work.sourceId }));
     const words = fold(query).split(/\s+/).filter(Boolean);
-    const own = (numbered ? itemsIn(editor.state.doc) : [])
+    const own = itemsIn(editor.state.doc)
+      .filter(({ kind }) => numbered || isStatement(kind))
       .filter(({ label, caption }) => words.every((word) => fold(`${label} ${caption}`).includes(word)))
       .slice(0, MOST)
       .map((item): Choice => ({ kind: "own", key: `own${item.pos}`, item }));

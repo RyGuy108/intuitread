@@ -4,11 +4,12 @@ import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
 
 import { alignOf, indentOf, INKS, MARKERS, MOST_INDENT } from "@/lib/notebook-format";
+import { copyFormat, hasCopiedFormat, pasteFormat } from "@/lib/notebook-typing";
 import { evidenceAt, MOST_QUESTIONS } from "@/lib/notebook-evidence";
 
 import { AlignBoth, AlignCenter, AlignLeft, AlignRight, ChecklistIcon, ChevronDown, LinkIcon, ListIcon, NumbersIcon, QuoteIcon, RedoIcon, Search, UndoIcon } from "./icons";
 import { Menu } from "./menu";
-import { INSERTS, startCiting, STYLES, type InsertTools } from "./notebook-insert";
+import { INSERTS, LIST_INSERTS, startCiting, STYLES, type InsertTools } from "./notebook-insert";
 
 interface ToolbarProps {
   editor: Editor;
@@ -129,6 +130,8 @@ export function Toolbar({ editor, tools, onLink, onRelated, onAnswers }: Toolbar
           { label: "Subscript", checked: now.lowered, onSelect: () => chain().unsetSuperscript().toggleSubscript().run() },
           { label: "Code", checked: now.code, onSelect: () => chain().toggleCode().run() },
           "divider",
+          { label: "Copy formatting", hint: mac ? "⌥⌘C" : "Ctrl+Alt+C", onSelect: () => void copyFormat(editor) },
+          { label: "Paste formatting", hint: mac ? "⌥⌘V" : "Ctrl+Alt+V", disabled: !hasCopiedFormat(), onSelect: () => void (pasteFormat(editor), editor.view.focus()) },
           { label: "Clear formatting", hint: `${keys}\\`, onSelect: () => chain().clearFormat().run() },
           "divider",
           {
@@ -190,7 +193,7 @@ export function Toolbar({ editor, tools, onLink, onRelated, onAnswers }: Toolbar
             <span>Insert</span> <ChevronDown />
           </>
         }
-        items={INSERTS.map((each) => ({ label: each.label, hint: each.hint, icon: each.icon, onSelect: () => each.run(editor, tools) }))}
+        items={INSERTS.flatMap((each) => (each.key === "contents" ? [each, ...LIST_INSERTS] : [each])).map((each) => ({ label: each.label, hint: each.hint, icon: each.icon, onSelect: () => each.run(editor, tools) }))}
       />
       {button("Cite a source", <b className="nbLetter">@</b>, undefined, () => startCiting(editor), "Cite a paper, figure or outside source. You can also type @.")}
       {button("Find a source", <QuoteIcon />, undefined, tools.onSource, "Find a passage in your papers to cite for the sentence you select, or the one you are in")}

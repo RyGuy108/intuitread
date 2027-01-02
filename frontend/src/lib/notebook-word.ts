@@ -3,14 +3,18 @@ import type { JSONContent } from "@tiptap/core";
 import {
   AlignmentType,
   Bookmark,
+  DeletedTextRun,
   Document,
   ExternalHyperlink,
   Footer,
   FootnoteReferenceRun,
+  Header,
   HeadingLevel,
   ImageRun,
   ImportedXmlComponent,
+  InsertedTextRun,
   LevelFormat,
+  LineNumberRestartFormat,
   LineRuleType,
   Packer,
   PageBreak,
@@ -34,10 +38,12 @@ import {
 
 import { latexToOmml } from "./math-omml";
 import { captionOf, quoted } from "./copy";
-import { addressOf, citedHtml, columnWidths, drawnSize, FIGURE_SCALE, figureCite, figureKey, footnoteText, imageKey, passageCite, pictureWidth, refLabel, tableCaption, tableGrid, type NotebookExport } from "./notebook-export";
+import { addressOf, citedHtml, columnWidths, drawnSize, FIGURE_SCALE, figureCite, figureKey, footnoteText, imageKey, listed, passageCite, pictureWidth, refLabel, tableCaption, tableGrid, type NotebookExport } from "./notebook-export";
 import { textOf } from "./notebook-citations";
-import { alignOf, contentsOf, FONTS, indentOf, INKS, isWrapped, MARGINS, MARKERS, numbersOfSections, pageOf, PAPERS, standOf, wrappedSize, type Align } from "./notebook-format";
+import { alignOf, FONTS, indentOf, INKS, isWrapped, MARGINS, MARKERS, namedAuthors, numbersOfSections, pageOf, PAPERS, standOf, wrappedSize, type Align } from "./notebook-format";
 import { numbersOf, type Numbered, type OwnRefAttrs } from "./notebook-numbers";
+import { statementHead, statementOf } from "./notebook-statements";
+import { suggestionOf } from "./notebook-suggest";
 import type { CitationAttrs, FigureAttrs, ImageAttrs, PassageAttrs } from "./notebook-schema";
 import { pictureBytes } from "./save-file";
 
@@ -80,9 +86,11 @@ export async function toWord(source: NotebookExport): Promise<Blob> {
   const page = pageOf(source.doc.attrs?.page);
   const paper = PAPERS[page.paper];
   /** The width of the writing on a page, in twentieths of a point. */
-  const PAGE = Math.round((paper.width - 2 * MARGINS[page.margins]) * TWIPS);
+  const PAGE = Math.round(((paper.width - 2 * MARGINS[page.margins]) * TWIPS - (page.columns === 2 ? 400 : 0)) / page.columns);
   const sections = numbersOfSections(source.doc);
+  const authors = namedAuthors(page);
   let lists = 0;
+  let changes = 0;
   const starts = new Set([1]);
   const cite = (cited: Parameters<typeof citedHtml>[1]): ParagraphChild[] => {
     const runs = htmlRuns(citedHtml(source, cited));
@@ -92,8 +100,9 @@ export async function toWord(source: NotebookExport): Promise<Blob> {
   const { items, byAnchor, footnotes } = numbersOf(source);
   const bookmark = (anchor: string) => `_Ref${anchor.replace(/[^A-Za-z0-9]/g, "")}`;
   /** A number that Word counts, and counts again when something is moved there. */
-  const counted = ({ kind, number, anchor }: Numbered): ParagraphChild => {
-    const field = new SimpleField(`SEQ ${kind} \\* ARABIC`, String(number));
+  const counted = ({ kind, number, anchor }: Numbered, style: Style = {}): ParagraphChild => {
+    const field = new SimpleField(`SEQ ${kind} \\* ARABIC`);
+    field.addChildElement(new TextRun({ ...style, text: String(number) }));
     return anchor && byAnchor.has(anchor) ? new Bookmark({ id: bookmark(anchor), children: [field as unknown as ParagraphChild] }) : (field as unknown as ParagraphChild);
   };
   const captioned = (node: JSONContent, caption: string): ParagraphChild[] => {
@@ -129,7 +138,15 @@ export async function toWord(source: NotebookExport): Promise<Blob> {
         else if (mark.type === "marker" && Object.hasOwn(MARKERS, mark.attrs?.name)) style.shading = { type: ShadingType.CLEAR, color: "auto", fill: MARKERS[mark.attrs!.name as string].paper };
         else if (mark.type === "link") link = String(mark.attrs?.href ?? "");
       }
-      const run = new TextRun({ ...style, ...(link ? { style: "Hyperlink" } : {}), text: child.text ?? "" });
+      const written = { ...style, ...(link ? { style: "Hyperlink" } : {}), text: child.text ?? "" };
+      const suggestion = suggestionOf(child);
+      if (suggestion) {
+        // Word's own tracked changes.
+        const change = { ...written, id: ++changes, author: authors.split(/[\n,;]/)[0].trim() || "Author", date: `${suggestion.at ?? new Date().toISOString().slice(0, 10)}T00:00:00Z` };
+        const run = (suggestion.added ? new InsertedTextRun(change) : new DeletedTextRun(change)) as unknown as TextRun;
+        return [link ? new ExternalHyperlink({ link, children: [run] }) : run];
+      }
+      const run = new TextRun(written);
       return [link ? new ExternalHyperlink({ link, children: [run] }) : run];
     });
 
@@ -150,7 +167,8 @@ export async function toWord(source: NotebookExport): Promise<Blob> {
   };
 
   /** The room that a picture has, which is less in a table. */
-  let widest = WIDEST;
+  const most = WIDEST / page.columns;
+  let widest = most;
   const pictured = (picture: { src: string; width: number; height: number }, own: number, size: number | null | undefined, name: string, description: string, keepNext: boolean, alignment: (typeof AlignmentType)[keyof typeof AlignmentType] = AlignmentType.CENTER) => {
     const width = Math.min(pictureWidth(size, own, widest), (TALLEST * picture.width) / picture.height);
     return new Paragraph({
@@ -172,7 +190,7 @@ export async function toWord(source: NotebookExport): Promise<Blob> {
    *  lets float together with the caption. */
   const standing = (node: JSONContent, draw: (alignment: (typeof AlignmentType)[keyof typeof AlignmentType]) => Paragraph[]): Array<Paragraph | Table> => {
     const stand = standOf(node.attrs?.stand);
-    if (!isWrapped(stand) || widest !== WIDEST) return draw(stand === "left" ? AlignmentType.LEFT : stand === "right" ? AlignmentType.RIGHT : AlignmentType.CENTER);
+    if (!isWrapped(stand) || widest !== most) return draw(stand === "left" ? AlignmentType.LEFT : stand === "right" ? AlignmentType.RIGHT : AlignmentType.CENTER);
     const width = Math.round((PAGE * wrappedSize(node.attrs?.size as number | null)) / 100);
     const [before, after] = stand === "wrapLeft" ? [0, 200] : [200, 0];
     return [
@@ -214,7 +232,21 @@ export async function toWord(source: NotebookExport): Promise<Blob> {
       case "pageBreak":
         return [new Paragraph({ children: [new PageBreak()] })];
       case "contents":
-        return contentsOf(source.doc).map(({ number, text, depth }) => new Paragraph({ indent: { left: depth * (INDENT / 2) }, spacing: { after: 60 }, children: [new TextRun([number, text].filter(Boolean).join("  "))] }));
+        {
+          const { title, of, rows } = listed(source, node, { items });
+          return [
+            ...(of === "headings" || !rows.length ? [] : [new Paragraph({ keepNext: true, spacing: { after: 60 }, children: [new TextRun({ text: title, bold: true })] })]),
+            ...rows.map(({ label, text, depth }) => new Paragraph({ indent: { left: depth * (INDENT / 2) }, spacing: { after: 60 }, children: [new TextRun([label, text].filter(Boolean).join("  "))] })),
+          ];
+        }
+      case "statement": {
+        const item = items.get(node);
+        const bold = (text: string) => new TextRun({ text, bold: true });
+        const head: ParagraphChild[] = item ? [bold(`${item.kind} `), counted(item, { bold: true }), bold(`${statementHead(node, "")} `)] : [bold(`${statementHead(node, undefined)} `)];
+        const [first, ...rest] = node.content ?? [];
+        const begins = first?.type === "paragraph" ? [new Paragraph({ indent, spacing, children: [...head, ...inline(first, base)] })] : [new Paragraph({ indent, keepNext: true, children: head }), ...(first ? block(first, inset) : [])];
+        return [...begins, ...rest.flatMap((child) => block(child, inset)), ...(statementOf(node.attrs?.kind) === "Proof" ? [new Paragraph({ alignment: AlignmentType.RIGHT, spacing, children: [new TextRun("□")] })] : [])];
+      }
       case "blockquote":
         return (node.content ?? []).flatMap((child) => block(child, left + INDENT));
       case "passage": {
@@ -316,11 +348,14 @@ export async function toWord(source: NotebookExport): Promise<Blob> {
             size: { width: Math.round(paper.width * TWIPS), height: Math.round(paper.height * TWIPS) },
             margin: Object.fromEntries(["top", "right", "bottom", "left"].map((side) => [side, Math.round(MARGINS[page.margins] * TWIPS)])),
           },
+          ...(page.columns === 2 ? { column: { count: 2, space: 400, equalWidth: true } } : {}),
+          ...(page.lineNumbers ? { lineNumbers: { countBy: 1, restart: LineNumberRestartFormat.CONTINUOUS } } : {}),
         },
+        ...(page.header.trim() ? { headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ text: page.header.trim(), size: 18 })] })] }) } } : {}),
         ...(page.pageNumbers ? { footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: [PageNumber.CURRENT] })] })] }) } } : {}),
         children: [
           ...(source.title ? [new Paragraph({ heading: HeadingLevel.TITLE, spacing: { after: 240 }, children: [new TextRun(source.title)] })] : []),
-          ...(source.title && page.authors.trim() ? page.authors.trim().split("\n").map((line) => new Paragraph({ children: [new TextRun(line.trim())] })) : []),
+          ...(source.title && authors ? authors.split("\n").map((line) => new Paragraph({ children: [new TextRun(line.trim())] })) : []),
           ...body,
           ...(references.length ? [new Paragraph({ heading: HeadingLevel.HEADING_1, children: [new TextRun("References")] }), ...references] : []),
         ],

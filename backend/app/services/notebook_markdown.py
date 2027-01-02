@@ -22,6 +22,7 @@ from app.services.notebooks import (
     numbers_of,
     plain_text,
     side_of,
+    statements_of,
 )
 from app.services.notebooks import _attrs as attrs_of
 from app.services.notebooks import _children as children_of
@@ -109,7 +110,8 @@ def notebook_items(
         items = [heading, NoteItem("details", f"[Open the notebook in IntuitRead]({address})")]
     footnotes = {id(node): str(at) for at, node in enumerate(footnotes_of(notebook.content), 1)}
     numbers = numbers_of(notebook.content) if notebook.numbered else {}
-    links = replace(links, numbers={**numbers, **footnotes})
+    statements = statements_of(notebook.content)
+    links = replace(links, numbers={**numbers, **footnotes, **statements})
     blocks = [text for node in children_of(notebook.content) if (text := _block(node, links, 0))]
     for node in footnotes_of(notebook.content):
         words = _escaped(" ".join(str(attrs_of(node).get("text") or "").split()))
@@ -163,6 +165,15 @@ def _block(node: Node, links: NotebookLinks, depth: int) -> str:
             return _blocks(_claim_in_bold(node), links, depth)
         case "argumentGroup":
             return f"*{side_of(node)}*\n\n{_blocks(node, links, depth)}"
+        case "statement":
+            head = f"**{_escaped(number or 'Theorem.')}**"
+            first, *rest = children_of(node) or [{}]
+            inside = _blocks({**node, "content": rest}, links, depth)
+            if first.get("type") == "paragraph":
+                start = f"{head} {_line(first, links)}".rstrip()
+            else:
+                start = "\n\n".join(filter(None, (head, _block(first, links, depth + 1))))
+            return "\n\n".join(filter(None, (start, inside)))
         case "bulletList":
             return _list(node, links, depth, None)
         case "orderedList":

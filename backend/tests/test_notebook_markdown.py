@@ -23,7 +23,7 @@ def text(value: str, *marks: dict[str, Any]) -> dict[str, Any]:
 BOOKS = {"d" * 32: "Methods, renamed"}
 
 
-def block(kind: str, *content: dict[str, Any], **attrs: Any) -> dict[str, Any]:
+def block(kind: str, /, *content: dict[str, Any], **attrs: Any) -> dict[str, Any]:
     return {"type": kind, "attrs": attrs, "content": list(content)}
 
 
@@ -217,3 +217,23 @@ def test_an_argument_outline_is_its_claim_and_its_groups_by_name() -> None:
     assert [use.page for use in uses_of(document, PAPER)] == [3]
     notion = [each["type"] for each in blocks_of(item)]
     assert notion == ["paragraph", "paragraph", "quote", "paragraph", "paragraph", "paragraph"]
+
+
+def test_theorems_are_numbered_and_what_is_suggested_to_go_is_gone() -> None:
+    gone = {"type": "suggestDelete", "attrs": {"at": "2027-01-01"}}
+    blocks = [
+        block("statement", para("A set is open."), kind="Definition", title=""),
+        block("statement", para("It holds."), para("Always."), kind="Theorem", title="Main"),
+        block("statement", para("Clear."), kind="Proof", title=""),
+        para("Kept ", text("dropped ", gone), text("added", {"type": "suggestAdd"})),
+        para(text("all of it", gone)),
+    ]
+    assert written(*blocks)[2:] == [
+        "**Definition 1.** A set is open.",
+        "**Theorem 1 (Main).** It holds.\n\nAlways.",
+        "**Proof.** Clear.",
+        "Kept added",
+    ]
+    document = block("doc", *blocks)
+    assert "dropped" not in plain_text(document)
+    assert not any("dropped" in each for each in read_by_ai(document, {}))

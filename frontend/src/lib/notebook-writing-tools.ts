@@ -1,7 +1,9 @@
 /** What helps to write a paper: its usual headings, signs that no keyboard has, and word counts. */
 import type { JSONContent } from "@tiptap/core";
 
+import { limitOf } from "./notebook-format";
 import { countWords, eachNode, wordsInLine } from "./notebook-schema";
+import { isDeleted } from "./notebook-suggest";
 
 type Outline = { name: string; headings: Array<[level: 1 | 2, text: string]> };
 export const PAPER_OUTLINES: Outline[] = [
@@ -89,7 +91,7 @@ export const SYMBOLS = [
   { name: "Text", signs: signs("– en dash range, — em dash, … ellipsis, • bullet, § section, ¶ paragraph, † dagger, ‡ double dagger, © copyright, ® registered, ™ trademark, € euro, £ pound, ¥ yen, « left guillemet, » right guillemet, Å angstrom, ✓ check mark") },
 ];
 
-const wordsOf = (node: JSONContent): string => (node.type === "text" ? (node.text ?? "") : (wordsInLine(node) ?? (node.content ?? []).map(wordsOf).join("")));
+const wordsOf = (node: JSONContent): string => isDeleted(node) ? "" : (node.type === "text" ? (node.text ?? "") : (wordsInLine(node) ?? (node.content ?? []).map(wordsOf).join("")));
 
 /** The characters of the same words that are counted. */
 function charactersIn(doc: JSONContent): { characters: number; letters: number } {
@@ -108,27 +110,31 @@ export interface SectionCount {
   depth: number;
   /** With the sections inside it. */
   words: number;
+  /** How many it may have, 0 for no limit. */
+  limit: number;
+  /** Which of the blocks of the notebook its heading is; -1 for none. */
+  block: number;
 }
 
 export function wordsBySection(doc: JSONContent): { words: number; characters: number; letters: number; sections: SectionCount[] } {
   const sections: Array<SectionCount & { level: number }> = [];
   let open: typeof sections = [];
-  for (const node of doc.content ?? []) {
+  for (const [block, node] of (doc.content ?? []).entries()) {
     if (node.type === "heading") {
       const level = Number(node.attrs?.level ?? 1);
       open = open.filter((each) => each.level < level && each.title !== null);
-      const section = { title: wordsOf(node).trim() || "Untitled", depth: open.length, words: 0, level };
+      const section = { title: wordsOf(node).trim() || "Untitled", depth: open.length, words: 0, level, limit: limitOf(node.attrs?.limit), block };
       sections.push(section);
       open.push(section);
       continue;
     }
     const words = countWords({ type: "doc", content: [node] });
     if (!open.length && words) {
-      const before = { title: null, depth: 0, words: 0, level: 0 };
+      const before = { title: null, depth: 0, words: 0, level: 0, limit: 0, block: -1 };
       sections.push(before);
       open = [before];
     }
     for (const each of open) each.words += words;
   }
-  return { words: countWords(doc), ...charactersIn(doc), sections: sections.map(({ title, depth, words }) => ({ title, depth, words })) };
+  return { words: countWords(doc), ...charactersIn(doc), sections: sections.map(({ title, depth, words, limit, block }) => ({ title, depth, words, limit, block })) };
 }
