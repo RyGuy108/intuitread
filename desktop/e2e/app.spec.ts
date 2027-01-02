@@ -317,11 +317,7 @@ test("a notebook is saved in every format, and kept up to date in Obsidian", asy
 
   const vault = join(desk.folder, "My vault");
   mkdirSync(join(vault, ".obsidian"), { recursive: true });
-  // The library's tour could come up behind the settings, where nothing can close it.
-  await desk.page.evaluate(() => {
-    localStorage.setItem("intuitread.tour.library", "1");
-    window.location.href = "/?fresh=1";
-  });
+  await desk.page.evaluate(() => (window.location.href = "/?fresh=1"));
   await desk.page.getByRole("button", { name: "Settings" }).click();
   await desk.page.getByRole("button", { name: /^Obsidian and Notion/ }).click();
   await desk.page.getByRole("textbox", { name: "Folder of the vault" }).fill(vault);

@@ -20,8 +20,11 @@ export async function question(page: Page): Promise<Locator> {
 
 /** From the list of notebooks, which may show its tour first. */
 export async function newNotebook(page: Page): Promise<void> {
-  // The tour can come up a moment after the list, over what is being clicked.
-  await page.addLocatorHandler(page.getByRole("button", { name: "Skip" }), (skip) => skip.click(), { times: 1 });
+  // The tour can come up a moment after the list, over what is being clicked. It is up already or
+  // not at all, and may go by itself as the notebook opens.
+  await page.evaluate(() => localStorage.setItem("intuitread.tour.library", "1"));
+  const skip = page.getByRole("button", { name: "Skip" });
+  await page.addLocatorHandler(skip, () => skip.click({ timeout: 2_000 }).catch(() => {}), { times: 1, noWaitAfter: true });
   await page.getByRole("button", { name: /^(New|Start a) notebook$/ }).click();
 }
 
