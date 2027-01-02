@@ -116,6 +116,19 @@ test("links open the app where they lead, also when it was closed", async () => 
   await handOver("intuitread://elsewhere.example/papers");
   await handOver(`intuitread://open${path}`);
   await desk.page.waitForURL((url) => url.pathname === path);
+  // Refused once, as it is now and then while the page changes its own address.
+  await desk.page.evaluate(() => (window.location.href = "/?fresh=1"));
+  await desk.page.waitForURL(/fresh=1/);
+  await desk.app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0]!;
+    const load = window.loadURL.bind(window);
+    window.loadURL = () => {
+      window.loadURL = load;
+      return Promise.reject(Object.assign(new Error("refused"), { code: "ERR_FAILED" }));
+    };
+  });
+  await handOver(`intuitread://open${path}`);
+  await desk.page.waitForURL((url) => url.pathname === path);
   // One in a note is not sent to the browser, which would only send it back.
   await desk.page.evaluate(() => (window.location.href = "/?fresh=1"));
   await desk.page.waitForURL(/fresh=1/);

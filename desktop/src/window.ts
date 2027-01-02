@@ -101,6 +101,15 @@ export function mainWindow(): BrowserWindow | undefined {
 }
 const isPopout = (window: BrowserWindow) => [...popouts.values()].includes(window);
 
+/** While a page changes its own address, another is refused at once. A moment later it is not. */
+export async function visit(window: BrowserWindow, url: string): Promise<void> {
+  for (let tried = 0; tried < 10 && !window.isDestroyed() && !isQuitting(); tried++) {
+    const refused = await window.loadURL(url).then(() => false, (error: NodeJS.ErrnoException) => error.code === "ERR_FAILED");
+    if (!refused) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
 export function raise(window: BrowserWindow): void {
   if (window.isMinimized()) window.restore();
   window.show();
