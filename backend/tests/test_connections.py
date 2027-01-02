@@ -229,7 +229,7 @@ def test_a_note_of_the_same_name_is_not_written_to(
 def test_a_change_is_followed_by_itself(client: TestClient, paper_id: str, my_vault: Path) -> None:
     connect(client, my_vault)
     keeps = client.app.state.notes_sync  # type: ignore[attr-defined]
-    keeps._wait = 0.01
+    keeps._wait = 0
     # Adding the paper has it waiting already, for longer.
     keeps._waiting.clear()
     highlight(client, paper_id, "global tokens")
