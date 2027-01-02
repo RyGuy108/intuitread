@@ -31,18 +31,15 @@ from app.ai.base import (
     AIProviderError,
     AIUse,
     ChatRequest,
-    CheckClaimsRequest,
     CiteRequest,
     CompareRequest,
     ConceptRequest,
     ConnectRequest,
     DigestRequest,
     DigestStage,
-    DraftClaim,
     Excerpt,
     Explainer,
     ExplainRequest,
-    FindClaimsRequest,
     FolderContext,
     FolderRequest,
     FoundPapers,
@@ -61,7 +58,6 @@ from app.ai.base import (
     ReviewPlanRequest,
     ScreenRequest,
     SourcePaper,
-    Stance,
     SummaryRequest,
     SummarySection,
     TakeVerdict,
@@ -240,20 +236,6 @@ FOLDER_EXCERPTS = [
     Excerpt(2, 4, 4, ["On WMT14 English-German, BLEU falls steadily once the beam exceeds 5."]),
     Excerpt(2, 9, 5, ["The steel beam of the test rig was fixed at both ends."]),
 ]
-
-DRAFT_SENTENCES = (
-    "Cole (2020) reports that wider beams make neural translation worse.",
-    "The same study finds that the loss is largest for long sentences.",
-    "Machine translation systems now serve over a billion people every day.",
-    "In this work we train six models on our own corpus.",
-    "Table 2 shows that our method is faster than the baseline.",
-)
-# Each with the paper it cites.
-DRAFT_CLAIMS = (
-    ("Beams wider than 5 lower BLEU on WMT14 English-German (Cole, 2020).", 2),
-    ("Widening the beam improves translation in every language pair (Cole, 2020).", 2),
-    ("Greedy decoding uses a tenth of the energy of beam search (Cole, 2020).", 2),
-)
 
 
 async def run_checks(
@@ -708,44 +690,6 @@ async def run_checks(
         result.check("leaves out the unrelated sentence", 5 not in found)
 
     await step("Connect a passage to other papers", connect)
-
-    async def draft_claims(result: Result) -> None:
-        draft = await explainer.find_claims(FindClaimsRequest(list(enumerate(DRAFT_SENTENCES, 1))))
-        texts = dict(enumerate(DRAFT_SENTENCES, 1))
-        result.output = "\n".join(
-            f"- {texts.get(c.sentence, '?')} (cited in {c.cited_in}; look for: {c.look_for})"
-            for c in draft.claims
-        )
-        found = {c.sentence: c.cited_in for c in draft.claims}
-        result.check("picks what other work found", {1, 2} <= set(found))
-        result.check("sees that a citation carries on", found.get(2) == 1)
-        result.check("picks the uncited fact", found.get(3) == 0)
-        result.check("leaves out what the authors did", not {4, 5} & set(found))
-
-    await step("Check a draft: which sentences need a source", draft_claims)
-
-    async def draft_check(result: Result) -> None:
-        excerpts = FOLDER_EXCERPTS[1:]
-        draft = await explainer.check_claims(
-            CheckClaimsRequest(
-                FOLDER_PAPERS, [DraftClaim(text, [cites], excerpts) for text, cites in DRAFT_CLAIMS]
-            )
-        )
-        checks = {c.claim: c for c in draft.checks}
-        result.output = "\n".join(
-            f"- **{text}** "
-            + (", ".join(f"[E{e.sentence}] {e.stance.value}" for e in checks[n].evidence) or "none")
-            + f". {checks[n].note}"
-            for n, (text, _) in enumerate(DRAFT_CLAIMS, 1)
-            if n in checks
-        )
-        stances = {n: {e.sentence: e.stance for e in c.evidence} for n, c in checks.items()}
-        result.check("judges every claim", set(stances) == {1, 2, 3})
-        result.check("finds the support", stances.get(1, {}).get(4) is Stance.SUPPORTS)
-        result.check("sees what is claimed wrongly", stances.get(2, {}).get(4) is Stance.DIFFERS)
-        result.check("does not stretch for the third", stances.get(3) == {})
-
-    await step("Check a draft: claims against the papers", draft_check)
 
     async def themes(result: Result) -> None:
         draft = await explainer.map_themes(ThemeRequest(REVIEW_QUESTION, THEME_PAPERS))

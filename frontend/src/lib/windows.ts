@@ -211,7 +211,7 @@ export function showHere(paperId: string, place: Place): boolean {
  * things up, and signs of life. A notebook's text is saved every second while it is being written.
  */
 const QUIET =
-  /\/(opened|keep-ready|references|cited-passage|code\/read|manuscripts\/read|places|find|lookup|to-cite|content)$|\/preview\/|^\/(ai|account)\//;
+  /\/(opened|keep-ready|references|cited-passage|code\/read|places|find|lookup|to-cite|content)$|\/preview\/|^\/(ai|account)\//;
 
 /** Something was saved here: the other windows read theirs again. */
 export function announceSaved(path: string): void {

@@ -2,7 +2,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import State
 
-from app.db.models import LiteratureReview, ManuscriptCheck, NotebookImage, Paper, User
+from app.db.models import LiteratureReview, NotebookImage, Paper, User
 from app.services.chat_memory import library_memory_id
 from app.services.plans import remember_use
 
@@ -27,8 +27,6 @@ async def discard_account(state: State, session: AsyncSession, user: User) -> No
     user_id = user.id
     for review_id in await session.scalars(select(LiteratureReview.id)):
         state.reviews.cancel(review_id)
-    for check_id in await session.scalars(select(ManuscriptCheck.id)):
-        state.manuscripts.cancel(check_id)
     for paper in (await session.scalars(select(Paper))).all():
         await discard_paper(state, session, paper)
     pictures = list(await session.scalars(select(NotebookImage.file_key)))

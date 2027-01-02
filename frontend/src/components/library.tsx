@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { openFeedback } from "@/lib/feedback";
-import { forgetHandedDraft, handedDraft } from "@/lib/notebook-draft";
 import { changeNotebook, folders as folderStore, libraryPapers, notebooks, startNotebook } from "@/lib/notebook-store";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -14,7 +13,6 @@ import {
   type Connection,
   folderExportUrl,
   READING_STATUS,
-  type DraftCheckRequest,
   type DuplicateGroup,
   type Folder,
   type NotebookSummary,
@@ -65,6 +63,7 @@ import {
   QuoteIcon,
   Search,
   GearIcon,
+  HomeIcon,
   SyncIcon,
   Trash,
   Upload,
@@ -103,8 +102,6 @@ import { LINK_DRAG, WebLinkDialog, WebsiteCard, WebsiteRow, type LinkActions, ty
 // Not on screen when the page opens, so the page doesn't wait for their code.
 const TeamReviewDetail = laterComponent(() => import("./team-lists").then((code) => code.TeamReviewDetail));
 const TeamPopups = laterComponent(() => import("./team-dialogs").then((code) => code.TeamPopups));
-const DraftCheckDetail = laterComponent(() => import("./draft-check").then((code) => code.DraftCheckDetail));
-const DraftChecksHome = laterComponent(() => import("./draft-check").then((code) => code.DraftChecksHome));
 const ReviewDetail = laterComponent(() => import("./literature-review").then((code) => code.ReviewDetail));
 const ReviewsHome = laterComponent(() => import("./literature-review").then((code) => code.ReviewsHome));
 const NotebooksHome = laterComponent(() => import("./notebooks-home").then((code) => code.NotebooksHome));
@@ -237,9 +234,6 @@ export function Library() {
   const [copied, setCopied] = useState<{ paper: PaperSummary; there: boolean } | null>(null);
   // An earlier literature search, opened to change and run again.
   const [reviewDraft, setReviewDraft] = useState<ReviewRequest | null>(null);
-  // An earlier draft, opened to change and check again.
-  const [draftAgain, setDraftAgain] = useState<DraftCheckRequest | null>(handedDraft);
-  useEffect(forgetHandedDraft, []);
   const writing = notebooks.use();
   // Papers the library already has more than once.
   const [copies, setCopies] = useState<DuplicateGroup[]>([]);
@@ -910,6 +904,13 @@ export function Library() {
           <MenuIcon />
         </button>
         <div className="sidebarBody">
+        {workspace && (
+          <HomeLink
+            open={view.kind === "folder" && view.id === workspace}
+            takes={filedIn(workspace)}
+            onOpen={() => go({ kind: "folder", id: workspace, tab: "recent" })}
+          />
+        )}
         {workspaceTeam && (
           <TeamFolders
             team={workspaceTeam}
@@ -926,8 +927,7 @@ export function Library() {
               folders={folders}
               parentId={workspace}
               selected={view.kind === "folder" ? view.id : null}
-              // Clicking the open folder again leaves it, for its workspace.
-              onSelect={(id) => go(view.kind === "folder" && view.id === id ? hub : { kind: "folder", id })}
+              onSelect={(id) => go({ kind: "folder", id })}
               onNewSubfolder={newFolder}
               takesIn={filedIn}
               contents={inFolders}
@@ -1045,37 +1045,6 @@ export function Library() {
         </section>
       )}
 
-      {view.kind === "drafts" && (
-        <section className="libraryMain">
-          <DraftChecksHome
-            key={`${draftAgain ? "again" : "new"} ${loaded ? workspace : ""}`}
-            prefill={draftAgain}
-            folders={choicesFrom(options, workspace).own}
-            workspace={workspace}
-            paperCount={loaded ? papers.length : null}
-            onOpen={(id) => {
-              setDraftAgain(null);
-              go({ kind: "draft", id });
-            }}
-          />
-        </section>
-      )}
-      {view.kind === "draft" && (
-        <section className="libraryMain">
-          <DraftCheckDetail
-            key={view.id}
-            checkId={view.id}
-            claim={view.claim}
-            folderName={(id) => folders.find((folder) => folder.id === id)?.name}
-            onBack={() => go({ kind: "drafts" })}
-            onCheckAgain={(request) => {
-              setDraftAgain(request);
-              go({ kind: "drafts" });
-            }}
-            onDeleted={() => go({ kind: "drafts" })}
-          />
-        </section>
-      )}
 
       {place && (
         <WithListChat
@@ -1247,7 +1216,7 @@ export function Library() {
                 <Plus /> Add
               </button>
               <Menu
-                label="More ways to add: a PDF, website, notebook or draft"
+                label="More ways to add: a PDF, website or notebook"
                 buttonClassName="button primary"
                 align="end"
                 button={<ChevronDown />}
@@ -1285,16 +1254,6 @@ export function Library() {
                     hint: "To write in, with your notes beside you",
                     icon: <NotebookIcon />,
                     onSelect: () => newNotebook(targetFolder),
-                  },
-                  "divider",
-                  {
-                    label: "Check a draft",
-                    hint: "Its claims against your papers",
-                    icon: <Pencil />,
-                    onSelect: () => {
-                      setDraftAgain(null);
-                      go({ kind: "drafts" });
-                    },
                   },
                 ]}
               />
@@ -1970,6 +1929,25 @@ function MovedNote({ moved, folders, onOpen, onUndo, onClose }: { moved: Moved; 
   );
 }
 
+/** The workspace's first page. What is dropped on it is in no folder of the workspace. */
+function HomeLink({ open, takes, onOpen }: { open: boolean; takes: Drops; onOpen: () => void }) {
+  const drop = useDrop(takes);
+  return (
+    <div className="navList homeLink">
+      <button
+        type="button"
+        className={`${open ? "active" : ""} ${drop.over ? "dropTarget" : ""}`}
+        aria-current={open ? "page" : undefined}
+        onClick={onOpen}
+        {...drop.handlers}
+      >
+        <HomeIcon />
+        <span className="navLabel">{drop.over ? "Out of its folder" : "Home"}</span>
+      </button>
+    </div>
+  );
+}
+
 /** Over the folders. What is dropped on it is in the workspace, and in no folder of it. */
 function FoldersHead({ title, takes, onNew }: { title: string; takes: Drops; onNew: () => void }) {
   const drop = useDrop(takes);
@@ -2039,7 +2017,6 @@ function FolderBranch({ folder, ...tree }: FolderTreeProps & { folder: Folder })
       <button
         className={`${open ? "active" : ""} ${drop.over ? "dropTarget" : ""}`}
         aria-current={open ? "page" : undefined}
-        title={open ? "Click again to leave this folder" : undefined}
         draggable
         onDragStart={(event) => event.dataTransfer.setData(FOLDER_DRAG, folder.id)}
         onClick={() => tree.onSelect(folder.id)}

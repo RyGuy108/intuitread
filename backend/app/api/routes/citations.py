@@ -38,7 +38,7 @@ from app.services.cited_passage import (
     whole_sentence,
 )
 from app.services.cross_paper import Cited
-from app.services.manuscript import Record, Shelf, record_of
+from app.services.library_copies import Record, Shelf, record_of
 from app.services.paper_check import CheckedPaper
 from app.services.references import (
     Reference,

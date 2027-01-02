@@ -19,11 +19,8 @@ from app.ai.base import (
     AIProviderError,
     ChatDraft,
     ChatRequest,
-    CheckClaimsRequest,
     CiteDraft,
     CiteRequest,
-    ClaimChecksDraft,
-    ClaimsDraft,
     CompareDraft,
     CompareRequest,
     ConceptDraft,
@@ -36,7 +33,6 @@ from app.ai.base import (
     ExplainDraft,
     Explainer,
     ExplainRequest,
-    FindClaimsRequest,
     FolderContext,
     FolderDraft,
     FolderRequest,
@@ -210,12 +206,6 @@ class ModelChoice:
 
     async def connect(self, paper_id: str, request: ConnectRequest) -> ConnectDraft:
         return await self.current.connect(paper_id, request)
-
-    async def find_claims(self, request: FindClaimsRequest) -> ClaimsDraft:
-        return await self.current.find_claims(request)
-
-    async def check_claims(self, request: CheckClaimsRequest) -> ClaimChecksDraft:
-        return await self.current.check_claims(request)
 
     async def reading_map(self, request: ReadingMapRequest) -> ReadingMapDraft:
         return await self.current.reading_map(request)

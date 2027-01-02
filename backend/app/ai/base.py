@@ -44,7 +44,6 @@ class Task(StrEnum):
     ORGANIZE = "organize"
     MAP = "map"
     REVIEW = "review"
-    DRAFT_CHECK = "draft_check"
     EVIDENCE = "evidence"
 
 
@@ -683,96 +682,6 @@ class ConnectDraft(BaseModel):
 
 
 @dataclass(frozen=True)
-class FindClaimsRequest:
-    """Which sentences of the researcher's own draft say something that needs a source."""
-
-    # Each with its number in the draft. Always in order; a long draft comes in parts.
-    sentences: Sequence[tuple[int, str]]
-
-
-class FoundClaim(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    sentence: int
-    # The sentence whose citation covers the claim: itself, an earlier one, or 0 for none.
-    cited_in: int = 0
-    # Other words that a paper would say this in, to find passages that share none with it.
-    look_for: str = ""
-
-
-class NoSourceNeeded(StrEnum):
-    """Why a sentence of a draft is not checked."""
-
-    OWN = "own"  # what the authors did or found themselves
-    OPINION = "opinion"  # also motivation, questions, and what the draft says about itself
-    KNOWN = "known"  # what every reader takes as given
-    NAMES = "names"  # only names a method, tool or dataset that was used
-
-
-class LeftOutSentence(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    sentence: int
-    why: NoSourceNeeded
-
-
-class ClaimsDraft(BaseModel):
-    """Every sentence is in one of the two, so that one that was passed over is noticed."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    claims: list[FoundClaim] = Field(default_factory=list)
-    left_out: list[LeftOutSentence] = Field(default_factory=list)
-
-
-@dataclass(frozen=True)
-class DraftClaim:
-    """A claim with what the library's papers say near it."""
-
-    text: str
-    # The papers it cites, by number. Empty when it cites none that is in the library.
-    cites: Sequence[int]
-    excerpts: Sequence[Excerpt]
-    # The sentence before it, or the one whose citation covers it.
-    context: str = ""
-
-
-@dataclass(frozen=True)
-class CheckClaimsRequest:
-    papers: Sequence[SourcePaper]
-    claims: Sequence[DraftClaim]
-
-
-class Stance(StrEnum):
-    SUPPORTS = "supports"
-    DIFFERS = "differs"
-
-
-class ClaimEvidence(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    # The number of the sentence.
-    sentence: int
-    stance: Stance
-
-
-class ClaimCheck(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    # The claim's number in the request (1-based).
-    claim: int
-    note: str = ""
-    # The sentences that settle it, best first. Empty when none does.
-    evidence: list[ClaimEvidence] = Field(default_factory=list)
-
-
-class ClaimChecksDraft(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    checks: list[ClaimCheck] = Field(default_factory=list)
-
-
-@dataclass(frozen=True)
 class MapCandidate:
     """A paper a search service returned for a reading-map topic."""
 
@@ -940,10 +849,6 @@ class Explainer(Protocol):
     async def organize(self, request: OrganizeRequest) -> OrganizeDraft: ...
 
     async def connect(self, paper_id: str, request: ConnectRequest) -> ConnectDraft: ...
-
-    async def find_claims(self, request: FindClaimsRequest) -> ClaimsDraft: ...
-
-    async def check_claims(self, request: CheckClaimsRequest) -> ClaimChecksDraft: ...
 
     async def reading_map(self, request: ReadingMapRequest) -> ReadingMapDraft: ...
 

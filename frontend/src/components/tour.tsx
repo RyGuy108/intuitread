@@ -57,8 +57,8 @@ export const libraryTour = (teams: boolean): TourStep[] => [
   },
   {
     target: "write",
-    title: "Write, and check what you wrote",
-    body: "Notebooks keep your writing beside your highlights and notes, and you can pin notes to the notebook they are for. Check a draft, in the menu beside Add, compares each of its claims with your papers.",
+    title: "Write with your notes beside you",
+    body: "Notebooks keep your writing beside your highlights and notes, and you can pin notes to the notebook they are for.",
   },
   {
     target: "add-paper",

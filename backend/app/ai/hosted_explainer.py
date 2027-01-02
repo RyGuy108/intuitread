@@ -31,12 +31,8 @@ from app.ai.base import (
     ChangeKind,
     ChatDraft,
     ChatRequest,
-    CheckClaimsRequest,
     CiteDraft,
     CiteRequest,
-    ClaimCheck,
-    ClaimChecksDraft,
-    ClaimsDraft,
     CompareDraft,
     CompareRequest,
     ConceptDraft,
@@ -48,7 +44,6 @@ from app.ai.base import (
     EvidenceRequest,
     ExplainDraft,
     ExplainRequest,
-    FindClaimsRequest,
     FolderContext,
     FolderDraft,
     FolderRequest,
@@ -59,7 +54,6 @@ from app.ai.base import (
     ListChatRequest,
     ListContext,
     MapPick,
-    NoSourceNeeded,
     OrganizeDraft,
     OrganizeRequest,
     PaperContext,
@@ -73,7 +67,6 @@ from app.ai.base import (
     ReviewPlanRequest,
     ScreenDraft,
     ScreenRequest,
-    Stance,
     SummaryDraft,
     SummaryPoint,
     SummaryRequest,
@@ -90,14 +83,11 @@ from app.ai.keys import NOBODY, Keys, Payer
 from app.ai.overnight import tonight
 from app.ai.pricing import Tokens, cost_usd
 from app.ai.prompts import (
-    CHECK_CLAIMS_SYSTEM_PROMPT,
-    CLAIMS_SYSTEM_PROMPT,
     COMPLETE_ANSWER,
     CONCEPT_SYSTEM_PROMPT,
     CONNECT_SYSTEM_PROMPT,
     LIST_SYSTEM_PROMPT,
     NO_THINKING,
-    ONLY_IF_SURE,
     ORGANIZE_SYSTEM_PROMPT,
     READING_MAP_SYSTEM_PROMPT,
     REASONS_GIVEN,
@@ -107,9 +97,7 @@ from app.ai.prompts import (
     SYSTEM_PROMPT,
     THEME_SYSTEM_PROMPT,
     chat_instruction,
-    check_claims_instruction,
     cite_instruction,
-    claims_instruction,
     compare_instruction,
     concept_instruction,
     connect_instruction,
@@ -316,87 +304,6 @@ CONNECT_SCHEMA: dict[str, Any] = {
     "required": ["connections"],
     "additionalProperties": False,
 }
-CLAIMS_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "claims": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "sentence": {"type": "integer"},
-                    "cited_in": {"type": "integer"},
-                    "look_for": {"type": "string"},
-                },
-                "required": ["sentence", "cited_in", "look_for"],
-                "additionalProperties": False,
-            },
-        },
-        "left_out": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "sentence": {"type": "integer"},
-                    "why": {"type": "string", "enum": [w.value for w in NoSourceNeeded]},
-                },
-                "required": ["sentence", "why"],
-                "additionalProperties": False,
-            },
-        },
-    },
-    "required": ["claims", "left_out"],
-    "additionalProperties": False,
-}
-CHECKS_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "checks": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "claim": {"type": "integer"},
-                    # Before the evidence, so that each stance is judged from it.
-                    "note": {"type": "string"},
-                    "evidence": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "sentence": {"type": "integer"},
-                                "stance": {"type": "string", "enum": [s.value for s in Stance]},
-                            },
-                            "required": ["sentence", "stance"],
-                            "additionalProperties": False,
-                        },
-                    },
-                },
-                "required": ["claim", "note", "evidence"],
-                "additionalProperties": False,
-            },
-        },
-    },
-    "required": ["checks"],
-    "additionalProperties": False,
-}
-_CHECK: dict[str, Any] = CHECKS_SCHEMA["properties"]["checks"]["items"]
-# The same for the small model that goes first (Saving.DRAFT_CHECK).
-FIRST_CHECKS_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "checks": {
-            "type": "array",
-            "items": _CHECK
-            | {
-                "properties": _CHECK["properties"] | {"sure": {"type": "boolean"}},
-                "required": [*_CHECK["required"], "sure"],
-            },
-        },
-    },
-    "required": ["checks"],
-    "additionalProperties": False,
-}
 CONCEPT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -483,14 +390,6 @@ class Output(Answered):
 
 class RightedAnswer(BaseModel):
     answer: str = ""
-
-
-class FirstCheck(ClaimCheck):
-    sure: bool = False
-
-
-class FirstChecks(BaseModel):
-    checks: list[FirstCheck] = []
 
 
 # Saving.AT_ONCE: what makes a question one to work out before answering. When in doubt it is, as a
@@ -1005,73 +904,6 @@ class HostedExplainer(ABC):
             effort=LOW,
             model=self._reader_model,
             paper_id=paper_id,
-        )
-
-    async def find_claims(self, request: FindClaimsRequest) -> ClaimsDraft:
-        # Sorting sentences into two heaps takes little thought.
-        return await self._send_as(
-            ClaimsDraft,
-            CLAIMS_SCHEMA,
-            [Block(CLAIMS_SYSTEM_PROMPT)],
-            Question(claims_instruction(request)),
-            Task.DRAFT_CHECK,
-            effort=LOW,
-            model=self._reader_model,
-        )
-
-    async def check_claims(self, request: CheckClaimsRequest) -> ClaimChecksDraft:
-        if Saving.DRAFT_CHECK not in self.savings or self._screen_model == self._reader_model:
-            return await self._check_claims(request)
-        sure = await self._sure_claims(request)
-        left = [n for n in range(1, len(request.claims) + 1) if n not in sure]
-        if not left:
-            return ClaimChecksDraft(checks=list(sure.values()))
-        rest = await self._check_claims(
-            replace(request, claims=[request.claims[n - 1] for n in left])
-        )
-        # The claims left over were numbered anew.
-        checked = [
-            check.model_copy(update={"claim": left[check.claim - 1]})
-            for check in rest.checks
-            if 1 <= check.claim <= len(left)
-        ]
-        return ClaimChecksDraft(checks=[*sure.values(), *checked])
-
-    async def _sure_claims(self, request: CheckClaimsRequest) -> dict[int, ClaimCheck]:
-        """The claims that the small model is sure are simply supported. It has the last word on
-        nothing else: not on a claim that differs, and not on one it found nothing for."""
-        try:
-            first = await self._send_as(
-                FirstChecks,
-                FIRST_CHECKS_SCHEMA,
-                _rules(CHECK_CLAIMS_SYSTEM_PROMPT + ONLY_IF_SURE),
-                Question(check_claims_instruction(request)),
-                Task.DRAFT_CHECK,
-                effort=MEDIUM,
-                model=self._screen_model,
-            )
-        except AIProviderError:
-            return {}  # the usual check goes over them all
-        return {
-            check.claim: ClaimCheck(claim=check.claim, evidence=check.evidence)
-            for check in first.checks
-            if check.sure
-            and 1 <= check.claim <= len(request.claims)
-            and not check.note.strip()
-            and check.evidence
-            and all(found.stance is Stance.SUPPORTS for found in check.evidence)
-        }
-
-    async def _check_claims(self, request: CheckClaimsRequest) -> ClaimChecksDraft:
-        # Telling "says more than the source" from a fair paraphrase does.
-        return await self._send_as(
-            ClaimChecksDraft,
-            CHECKS_SCHEMA,
-            _rules(CHECK_CLAIMS_SYSTEM_PROMPT),
-            Question(check_claims_instruction(request)),
-            Task.DRAFT_CHECK,
-            effort=self.usual_effort,
-            model=self._reader_model,
         )
 
     async def reading_map(self, request: ReadingMapRequest) -> ReadingMapDraft:

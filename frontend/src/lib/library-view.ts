@@ -6,7 +6,7 @@ import { remember } from "./drafts";
 import { folderPath, researchOf } from "./folder-path";
 
 /** The tabs over a workspace or folder. */
-export const LIBRARY_TABS = { recent: "Recent", papers: "All papers", notebooks: "Notebooks", reviews: "Literature review" } as const;
+export const LIBRARY_TABS = { recent: "Recent", papers: "Papers", notebooks: "Notebooks", reviews: "Literature review" } as const;
 export type LibraryTab = keyof typeof LIBRARY_TABS;
 
 /** A folder, or "unfiled" while the folders are not read yet. Without a tab it shows the papers. */
@@ -22,9 +22,7 @@ export type View =
   | { kind: "teamFolder"; id: string; lists?: boolean; notes?: string }
   | { kind: "teamReview"; id: string }
   /** With the folder it is for, when it was opened from there. */
-  | { kind: "review"; id: string; folder?: string }
-  | { kind: "drafts" }
-  | { kind: "draft"; id: string; claim?: number };
+  | { kind: "review"; id: string; folder?: string };
 
 export const isPlace = (view: View): view is Place => view.kind === "unfiled" || view.kind === "folder";
 
@@ -55,10 +53,7 @@ export function viewFromParams(params: URLSearchParams): View {
   const review = params.get("review");
   const folder = params.get("folder");
   if (review) return { kind: "review", id: review, ...(folder && { folder }) };
-  const draft = params.get("draft");
-  if (draft) return { kind: "draft", id: draft, claim: Number(params.get("claim")) || undefined };
   const view = params.get("view");
-  if (view === "drafts") return { kind: "drafts" };
   // Before there were workspaces, the notebooks and reviews of all folders were views of their own.
   const named = params.get("tab") ?? view;
   const tab = named === "notebooks" || named === "reviews" ? { tab: named as LibraryTab } : {};
@@ -71,8 +66,6 @@ export function viewToQuery(view: View): string {
   if (view.kind === "teamFolder") return `team-folder=${view.id}${view.lists ? "&show=lists" : ""}`;
   if (view.kind === "teamReview") return `team-review=${view.id}`;
   if (view.kind === "review") return `review=${view.id}${view.folder ? `&folder=${view.folder}` : ""}`;
-  if (view.kind === "drafts") return "view=drafts";
-  if (view.kind === "draft") return `draft=${view.id}`;
   const params = new URLSearchParams();
   if (view.kind === "folder") params.set("folder", view.id);
   if (view.tab && view.tab !== "papers") params.set("tab", view.tab);
