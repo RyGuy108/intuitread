@@ -38,8 +38,8 @@ export interface MarginNotesProps {
   teamNotes: SharedNote[];
   /** The page being read: only its button is among those that Tab goes to. */
   current: boolean;
-  /** A note was asked for from the keyboard, to start where the reader is looking. */
-  starts: boolean;
+  /** A note was asked for: at this height on the page, or where the reader is looking. */
+  starts: { y: number | null } | null;
   onStarted: () => void;
   onTeamNote: (note: SharedNote) => void;
   onCreate: (page: number, y: number, text: string, tags: string[], toNotebook?: boolean) => Promise<void>;
@@ -108,13 +108,14 @@ export function MarginNotes({
     const { top } = element.getBoundingClientRect();
     startAt((Math.max(view.top - top, 0) + view.height * 0.12) / height);
   }
-  const asked = useRef({ startInView, onStarted });
+  const asked = useRef({ startAt, startInView, onStarted });
   useEffect(() => {
-    asked.current = { startInView, onStarted };
+    asked.current = { startAt, startInView, onStarted };
   });
   useEffect(() => {
     if (!starts) return;
-    asked.current.startInView();
+    if (starts.y === null) asked.current.startInView();
+    else asked.current.startAt(starts.y);
     asked.current.onStarted();
   }, [starts]);
 

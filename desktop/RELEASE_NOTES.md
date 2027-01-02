@@ -4,6 +4,8 @@ IntuitRead as an app for Mac, Windows and Linux. It has everything in it: no Doc
 
 - The new IntuitRead logo, on the app and its pages.
 - The search button beside your profile is gone. To search everywhere, type in the search box and pick **All workspaces** under it.
+- **Ask this workspace** is now **Workspace AI**. **Undo AI changes** is inside it.
+- After a snip, **Margin note** starts a note beside it, in place of **Ask about it**.
 
 **New in 0.1.4**
 

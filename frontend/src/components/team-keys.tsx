@@ -51,7 +51,7 @@ export function TeamKeysSection({ teamId }: { teamId: string }) {
       <p className="folderAbout">
         {found.available === "yes"
           ? "When the plan’s credits run out, these pay for everyone in the team, from the top down. When one is out of credit, the next takes over by itself."
-          : "These pay only while the team is on the Team plan."}
+          : "These pay only while the team is on Team Plus or Team Pro."}
       </p>
       {found.keys.length > 0 && (
         <ul className="keyList">

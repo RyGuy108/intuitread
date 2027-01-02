@@ -1052,13 +1052,15 @@ export function Library() {
       {place && (
         <WithListChat
           open={asking}
-          label={isWorkspace ? "Ask this workspace" : "Ask this folder"}
+          label={isWorkspace ? "Workspace AI" : "Ask this folder"}
           chat={
             view.kind === "folder" && (
               <ListChat
                 key={view.id}
                 path={`folders/${view.id}`}
                 open={asking}
+                name={isWorkspace ? "Workspace AI" : undefined}
+                first={isHub && <PastChanges onUndone={reload} />}
                 papers={folderPapers}
                 intro={
                   folderPapers.length
@@ -1205,8 +1207,7 @@ export function Library() {
               />
             )}
             <span className="headerSpacer" />
-            {canAsk && <AskButton label={isWorkspace ? "Ask this workspace" : "Ask this folder"} open={asking} onToggle={() => setAsking(!asking)} />}
-            {isHub && <PastChanges onUndone={reload} />}
+            {canAsk && <AskButton label={isWorkspace ? "Workspace AI" : "Ask this folder"} open={asking} onToggle={() => setAsking(!asking)} />}
             <span data-tour="add-paper" className="addSplit">
               <button
                 type="button"

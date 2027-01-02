@@ -31,7 +31,7 @@ class TeamKeyOut(BaseModel):
 
 
 class TeamKeysOut(BaseModel):
-    # Whether keys can be added: "yes", "plan" when the team isn't on the Team plan, or "off" where
+    # Whether keys can be added: "yes", "plan" when the team isn't on a team plan, or "off" where
     # this copy of IntuitRead has none.
     available: Literal["yes", "plan", "off"]
     # The company whose keys these are: "anthropic" or "openai".
@@ -95,7 +95,7 @@ async def add_team_key(
             status.HTTP_409_CONFLICT, "This copy of IntuitRead can't keep keys for teams."
         )
     if not await has_team_plan(session, team_id):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "API keys need the Team plan.")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "API keys need a team plan.")
     if not (payload.api_key.isascii() and payload.api_key.isprintable()):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "The key has characters a key can't have."

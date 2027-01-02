@@ -7133,6 +7133,20 @@ kbd {
   font-size: 13px;
   line-height: 1.5;
 }
+.pastChanges {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.pastChanges > summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.pastChanges section > p {
+  margin: 12px 0 0;
+}
 .starters {
   margin: 0;
   padding: 0;

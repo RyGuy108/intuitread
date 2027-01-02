@@ -56,7 +56,7 @@ interface PdfPageProps extends PageActions {
   /** The page being read. */
   current: boolean;
   /** A margin note was asked for from the keyboard, to start on this page. */
-  startsNote: boolean;
+  startsNote: { y: number | null } | null;
   onNoteStarted: () => void;
   pulse: boolean;
   /** A sentence to find, flash and scroll to (from a citation). It may run on to `pageEnd`. */

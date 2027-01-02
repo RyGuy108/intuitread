@@ -26,7 +26,7 @@ export function PlanTable({ plans, current }: { plans: UsageHistory["plans"]; cu
             <th scope="row">
               {plan.label}
               {plan.label === current && <small>Your plan</small>}
-              {plan.label === "Team" && <small>For each person who uses AI, shared by them</small>}
+              {plan.label.startsWith("Team ") && <small>For each person who uses AI, shared by them</small>}
             </th>
             <td>{amount(plan.credits)}</td>
             <td>{plan.papers}</td>

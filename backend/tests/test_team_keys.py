@@ -95,8 +95,8 @@ def ask(app: TestClient, who: str) -> str:
     return asyncio.run(run())
 
 
-def use_up(app: TestClient, who: str, dollars: float = 80.0) -> None:
-    """Has someone use this much of the plan: two people's $76.20 by default."""
+def use_up(app: TestClient, who: str, dollars: float = 95.0) -> None:
+    """Has someone use this much of the plan: two people's $90 by default."""
 
     async def run() -> None:
         state = app.app.state  # type: ignore[attr-defined]
