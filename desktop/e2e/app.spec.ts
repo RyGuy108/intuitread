@@ -191,7 +191,6 @@ test("words are found in the page, and exports are saved", async () => {
 });
 
 test("a paper popped out has a window of its own, which comes back where it was", async () => {
-  test.setTimeout(150_000);
   await desk.open([desk.file("paper.pdf", PAPER)]);
   await desk.page.waitForURL(/\/papers\/[0-9a-f]{32}$/);
   await skipTour();
@@ -317,7 +316,6 @@ test("a paper popped out has a window of its own, which comes back where it was"
 });
 
 test("a notebook is written in its own window, beside a paper", async () => {
-  test.setTimeout(150_000);
   await desk.open([desk.file("paper.pdf", PAPER)]);
   await desk.page.waitForURL(/\/papers\/[0-9a-f]{32}$/);
   await skipTour();
@@ -353,7 +351,6 @@ test("a notebook is written in its own window, beside a paper", async () => {
 });
 
 test("a notebook is saved in every format, and kept up to date in Obsidian", async () => {
-  test.setTimeout(120_000);
   await desk.open([desk.file("paper.pdf", PAPER)]);
   await desk.page.waitForURL(/\/papers\/[0-9a-f]{32}$/);
   await skipTour();
@@ -419,7 +416,6 @@ const underButtons = (page: Page) =>
   });
 
 test("the page's own bar is the top of the window, and nothing lies under the window's buttons", async () => {
-  test.setTimeout(150_000);
   await desk.open([desk.file("paper.pdf", PAPER)]);
   await desk.page.waitForURL(/\/papers\/[0-9a-f]{32}$/);
   await skipTour();
@@ -520,7 +516,6 @@ test("a recording is added under Media, played from its middle and saved again",
 });
 
 test("suggested edits go to Word and back, earlier versions are kept, and sharing says what it needs", async () => {
-  test.setTimeout(120_000);
   await desk.open();
   await desk.page.getByRole("button", { name: "Skip" }).click();
   await desk.page.evaluate(() => (window.location.href = "/?view=notebooks"));
@@ -581,7 +576,6 @@ function wav(seconds: number): Buffer {
 }
 
 test("a figure is previewed, a journal's style is fetched, and a paper is matched to its code", async () => {
-  test.setTimeout(180_000);
   const figure = "0.8 0.1 0.1 rg 120 430 370 240 re f\nBT /F1 10 Tf 120 400 Td (Figure 1: Memory use falls as attention gets sparser.) Tj ET";
   const lines = [TITLE, "Figure 1 shows that memory use falls by a factor of eight.", "Our code is available at https://github.com/RyGuy108/intuitread for everyone."];
   await desk.open([desk.file("paper.pdf", makePdf(lines, figure))]);

@@ -56,7 +56,7 @@ export class Desk {
       env: { ...(process.env as Record<string, string>), CI: "1", LC_ALL: "C.UTF-8" },
     });
     this.page = await this.app.firstWindow();
-    this.page.setDefaultNavigationTimeout(60_000); // GitHub's Windows machines are at times very slow
+    this.page.setDefaultTimeout(60_000); // see playwright.config.ts
     return this.page;
   }
 
