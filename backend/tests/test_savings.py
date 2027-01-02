@@ -17,9 +17,6 @@ from app.ai.base import (
     AIUse,
     ChatDraft,
     ChatRequest,
-    CheckClaimsRequest,
-    DraftClaim,
-    Excerpt,
     Explainer,
     ExplainRequest,
     Level,
@@ -27,8 +24,6 @@ from app.ai.base import (
     PaperContext,
     PrereqRequest,
     ReadingMapRequest,
-    SourcePaper,
-    Stance,
     SummaryRequest,
     Target,
     ThemeRequest,
@@ -145,7 +140,7 @@ def test_only_what_was_accepted_is_on_until_more_is_chosen(client: TestClient) -
     assert client.get("/api/v1/ai/status").json()["savings"] == list(ACCEPTED)
     settings = client.get("/api/v1/ai/model").json()
     assert [s["number"] for s in settings["savings"]] == [
-        3, 4, 6, 8, 9, 11, 15, 18, 28, 33, 37,
+        3, 4, 6, 9, 11, 15, 18, 28, 33, 37,
     ]  # fmt: skip
     assert [s["id"] for s in settings["savings"] if s["on"]] == list(ACCEPTED)
     assert set(SAVINGS) == set(Saving)
@@ -271,43 +266,6 @@ def test_terms_are_explained_at_every_level(level: Level) -> None:
         asyncio.run(explainer.chat(PAPER, ChatRequest("What was measured?", level)))
         asyncio.run(explainer.explain(PAPER, explained))
         assert ["last year of high school" in sent_text(call) for call in claude.calls] == [on] * 2
-
-
-# The draft check --------------------------------------------------------------------------------
-
-
-def _claims(count: int) -> CheckClaimsRequest:
-    excerpt = Excerpt(1, 1, 1, ["We measured it twice.", "It was seven."])
-    claims = [DraftClaim(f"Claim {n}", [1], [excerpt]) for n in range(1, count + 1)]
-    return CheckClaimsRequest([SourcePaper("A Paper", ["Ada"], 2020)], claims)
-
-
-def _check(claim: int, *, sure: bool = True, stance: str = "supports", note: str = "") -> Any:
-    evidence = [{"sentence": 2, "stance": stance}]
-    return {"claim": claim, "note": note, "evidence": evidence, "sure": sure}
-
-
-def test_only_clear_support_is_left_to_the_small_model() -> None:
-    nothing = {"claim": 5, "note": "", "evidence": [], "sure": True}
-    first = [_check(1), _check(2, sure=False), _check(3, stance="differs"), _check(4, note="Hm."),
-             nothing]  # fmt: skip
-    later = [
-        {"claim": n, "note": "", "evidence": [{"sentence": 1, "stance": "differs"}]}
-        for n in (1, 2, 3, 4)
-    ]
-    claude = Claude({"checks": first}, {"checks": later})
-    draft = asyncio.run(make(claude, Saving.DRAFT_CHECK).check_claims(_claims(5)))
-    assert [call["model"] for call in claude.calls] == [HAIKU, SONNET]
-    assert "Claim 1\n" not in sent_text(claude.calls[1])
-    found = {check.claim: check.evidence[0].stance for check in draft.checks}
-    assert found == {1: Stance.SUPPORTS, **dict.fromkeys((2, 3, 4, 5), Stance.DIFFERS)}
-
-
-def test_nothing_goes_to_the_reading_model_when_all_is_clear() -> None:
-    claude = Claude({"checks": [_check(1), _check(2)]})
-    draft = asyncio.run(make(claude, Saving.DRAFT_CHECK).check_claims(_claims(2)))
-    assert len(claude.calls) == 1
-    assert [check.claim for check in draft.checks] == [1, 2]
 
 
 # Overnight --------------------------------------------------------------------------------------

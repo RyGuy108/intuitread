@@ -73,7 +73,7 @@ for more credits. Once there are payments, charge for everyone who was switched 
 members still cost you storage (their own copies of PDFs) and email.
 
 Every plan has every feature. On Free, the AI stops as soon as the credits run out, even partway
-through an answer, a review or a draft check; what a review or a check had finished by then is kept.
+through an answer or a review; what a review had finished by then is kept.
 On the other plans, an answer that has begun is finished, so someone can go a little over. Work left
 for the night is only stopped before it is sent. Set a monthly spending limit with Anthropic or
 OpenAI too, as the last safeguard.

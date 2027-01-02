@@ -184,13 +184,3 @@ def test_nothing_is_limited_on_ones_own_computer(client: TestClient) -> None:
 
     asyncio.run(work())
     assert client.get(f"{API}/account/usage").json()["papers_included"] is None
-
-
-def test_a_draft_can_be_checked_on_every_plan(client: TestClient) -> None:
-    _, user_id = on_plan(client, "free")
-    sign_in = client.post(f"{API}/account/sign-in", json=ADA)
-    signed = {"Cookie": f"intuitread_session={sign_in.cookies['intuitread_session']}"}
-    draft = {"text": "Attention replaced recurrence in most of the models."}
-    for plan in PLANS:
-        put_on_plan(client, user_id, plan)
-        assert client.post(f"{API}/manuscripts", json=draft, headers=signed).status_code == 202

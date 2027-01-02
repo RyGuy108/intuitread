@@ -16,7 +16,6 @@ it("finds the same page again from its address", () => {
     { kind: "folder", id: "llm", tab: "reviews" },
     { kind: "review", id: "r1" },
     { kind: "review", id: "r1", folder: "llm" },
-    { kind: "drafts" },
   ];
   for (const view of views) expect(viewFromParams(new URLSearchParams(viewToQuery(view)))).toEqual(view);
 });
@@ -40,7 +39,7 @@ it("shows what a team shares in one's own workspace for that team", () => {
 it("knows the workspace of a folder, and what belongs to it", () => {
   expect(workspaceOf(FOLDERS, { kind: "folder", id: "verify" })).toBe("llm");
   expect(workspaceOf(FOLDERS, { kind: "unfiled" })).toBeNull();
-  expect(workspaceOf(FOLDERS, { kind: "drafts" })).toBeUndefined();
+  expect(workspaceOf(FOLDERS, { kind: "review", id: "r" })).toBeUndefined();
   expect(workspaceOf(FOLDERS, { kind: "folder", id: "deleted" })).toBeUndefined();
   const places = ["llm", "verify", "quantum", null];
   expect(places.filter(holds(FOLDERS, { kind: "folder", id: "llm" }))).toEqual(["llm", "verify"]);

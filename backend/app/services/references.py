@@ -19,8 +19,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import PaperPage
 from app.domain.search_text import shown_text
 from app.services.evidence_validator import page_bodies
+from app.services.library_copies import ARXIV, DOI, TITLE_START, Shelf, squash
 from app.services.library_search import reference_list
-from app.services.manuscript import ARXIV, DOI, TITLE_START, Shelf, squash
 from app.services.pdf_text import clean_pages
 
 # Fewer letters than this are not enough to know a work by its title in another list.

@@ -4,7 +4,7 @@ from collections.abc import Sequence
 
 from app.api.schemas import TeamNotesOut
 from app.domain.paper import PaperMetadata
-from app.services.manuscript import Shelf, record_of
+from app.services.library_copies import Shelf, record_of
 from app.services.paper_check import LibraryEntry, library_owner
 from app.services.teams import NotedPaper
 

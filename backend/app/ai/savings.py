@@ -23,7 +23,6 @@ class Saving(StrEnum):
     FIVE_MINUTES = "five-minutes"
     THINK_HARDER = "think-harder"
     LOW_EFFORT = "low-effort"
-    DRAFT_CHECK = "draft-check"
     MAP_PICKS = "map-picks"
     OVERNIGHT = "overnight"
     PASSAGES_FIRST = "passages-first"
@@ -70,14 +69,6 @@ SAVINGS: dict[Saving, SavingInfo] = {
         "The summary is written with low effort instead of medium. The Guide stays as it is.",
         "Write the summary of a hard paper with this off, then press Refresh with it on.",
         "Wrong numbers, a result told without its condition, or terms left unexplained.",
-    ),
-    Saving.DRAFT_CHECK: SavingInfo(
-        8,
-        "Draft check: the small model takes the clear claims",
-        "The smallest model checks every claim first. Only those it is sure are supported keep its "
-        "verdict; everything else goes to the reading model as now.",
-        "Check a draft in which you changed one number and dropped one condition on purpose.",
-        "A changed claim that comes back as supported.",
     ),
     Saving.MAP_PICKS: SavingInfo(
         9,
@@ -150,7 +141,6 @@ ACCEPTED = (
     Saving.FIVE_MINUTES,
     Saving.THINK_HARDER,
     Saving.LOW_EFFORT,
-    Saving.DRAFT_CHECK,
     Saving.MAP_PICKS,
     Saving.OVERNIGHT,
     Saving.PLAIN_TERMS,

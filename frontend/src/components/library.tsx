@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { openFeedback } from "@/lib/feedback";
-import { forgetHandedDraft, handedDraft } from "@/lib/notebook-draft";
 import { changeNotebook, folders as folderStore, libraryPapers, notebooks, startNotebook } from "@/lib/notebook-store";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -14,7 +13,6 @@ import {
   type Connection,
   folderExportUrl,
   READING_STATUS,
-  type DraftCheckRequest,
   type DuplicateGroup,
   type Folder,
   type NotebookSummary,
@@ -104,8 +102,6 @@ import { LINK_DRAG, WebLinkDialog, WebsiteCard, WebsiteRow, type LinkActions, ty
 // Not on screen when the page opens, so the page doesn't wait for their code.
 const TeamReviewDetail = laterComponent(() => import("./team-lists").then((code) => code.TeamReviewDetail));
 const TeamPopups = laterComponent(() => import("./team-dialogs").then((code) => code.TeamPopups));
-const DraftCheckDetail = laterComponent(() => import("./draft-check").then((code) => code.DraftCheckDetail));
-const DraftChecksHome = laterComponent(() => import("./draft-check").then((code) => code.DraftChecksHome));
 const ReviewDetail = laterComponent(() => import("./literature-review").then((code) => code.ReviewDetail));
 const ReviewsHome = laterComponent(() => import("./literature-review").then((code) => code.ReviewsHome));
 const NotebooksHome = laterComponent(() => import("./notebooks-home").then((code) => code.NotebooksHome));
@@ -238,9 +234,6 @@ export function Library() {
   const [copied, setCopied] = useState<{ paper: PaperSummary; there: boolean } | null>(null);
   // An earlier literature search, opened to change and run again.
   const [reviewDraft, setReviewDraft] = useState<ReviewRequest | null>(null);
-  // An earlier draft, opened to change and check again.
-  const [draftAgain, setDraftAgain] = useState<DraftCheckRequest | null>(handedDraft);
-  useEffect(forgetHandedDraft, []);
   const writing = notebooks.use();
   // Papers the library already has more than once.
   const [copies, setCopies] = useState<DuplicateGroup[]>([]);
@@ -1052,37 +1045,6 @@ export function Library() {
         </section>
       )}
 
-      {view.kind === "drafts" && (
-        <section className="libraryMain">
-          <DraftChecksHome
-            key={`${draftAgain ? "again" : "new"} ${loaded ? workspace : ""}`}
-            prefill={draftAgain}
-            folders={choicesFrom(options, workspace).own}
-            workspace={workspace}
-            paperCount={loaded ? papers.length : null}
-            onOpen={(id) => {
-              setDraftAgain(null);
-              go({ kind: "draft", id });
-            }}
-          />
-        </section>
-      )}
-      {view.kind === "draft" && (
-        <section className="libraryMain">
-          <DraftCheckDetail
-            key={view.id}
-            checkId={view.id}
-            claim={view.claim}
-            folderName={(id) => folders.find((folder) => folder.id === id)?.name}
-            onBack={() => go({ kind: "drafts" })}
-            onCheckAgain={(request) => {
-              setDraftAgain(request);
-              go({ kind: "drafts" });
-            }}
-            onDeleted={() => go({ kind: "drafts" })}
-          />
-        </section>
-      )}
 
       {place && (
         <WithListChat
@@ -1254,7 +1216,7 @@ export function Library() {
                 <Plus /> Add
               </button>
               <Menu
-                label="More ways to add: a PDF, website, notebook or draft"
+                label="More ways to add: a PDF, website or notebook"
                 buttonClassName="button primary"
                 align="end"
                 button={<ChevronDown />}
@@ -1292,16 +1254,6 @@ export function Library() {
                     hint: "To write in, with your notes beside you",
                     icon: <NotebookIcon />,
                     onSelect: () => newNotebook(targetFolder),
-                  },
-                  "divider",
-                  {
-                    label: "Check a draft",
-                    hint: "Its claims against your papers",
-                    icon: <Pencil />,
-                    onSelect: () => {
-                      setDraftAgain(null);
-                      go({ kind: "drafts" });
-                    },
                   },
                 ]}
               />

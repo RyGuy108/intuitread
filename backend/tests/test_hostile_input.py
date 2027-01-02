@@ -1,8 +1,6 @@
 """Files and addresses made to cause trouble: they are read quickly or refused."""
 
-import io
 import time
-import zipfile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,14 +10,12 @@ from app.services.accounts import AccountError, tidy_email
 from app.services.code_repo import CodeFile, about_text, definitions
 from app.services.library_search import definition, reference_list
 from app.services.mailboxes import is_throwaway, mailbox_of
-from app.services.manuscript import UnreadableDraftError, read_draft, take_apart
 from app.services.paper_links import _sentence
 from app.services.passages import opening, question_passages
 from app.services.pdf_text import clean_pages
 from app.services.references import read_references, without_citations
 
 SIZE = 100_000
-WORD = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 
 @pytest.mark.parametrize(
@@ -42,7 +38,6 @@ def test_text_that_repeats_without_end_is_read_quickly(unit: str) -> None:
     question_passages([(1, page)], "attention model", max_chars=2000)
     definition("attention").search(page)
     _sentence(text, SIZE // 2)
-    take_apart(text, [])
     about_text(text)
     definitions(CodeFile("a.c", "C", f"{line}!\n" * 5))
     # A second or two here; without the limits, minutes for one of them.
@@ -70,29 +65,6 @@ def test_real_text_is_left_as_it_is() -> None:
 def test_where_a_c_function_starts(line: str, name: str | None) -> None:
     found = definitions(CodeFile("a.cpp", "C++", line))
     assert found[0].name == (name or "a")
-
-
-def _docx(xml: str | bytes) -> bytes:
-    out = io.BytesIO()
-    with zipfile.ZipFile(out, "w") as archive:
-        archive.writestr("word/document.xml", xml)
-    return out.getvalue()
-
-
-@pytest.mark.parametrize("encoding", ["utf-8", "utf-16"])
-def test_a_word_file_can_not_name_other_files(encoding: str) -> None:
-    space = " " * 3000
-    xml = (
-        f'<?xml version="1.0"?>{space}<!DOCTYPE d [<!ENTITY x SYSTEM "file:///etc/passwd">]>'
-        f'<d xmlns:w="{WORD[1:-1]}"><w:p><w:t>&x; is here</w:t></w:p></d>'
-    )
-    with pytest.raises(UnreadableDraftError):
-        read_draft("a.docx", _docx(xml.encode(encoding)))
-
-
-def test_a_word_file_nested_without_end_is_refused() -> None:
-    with pytest.raises(UnreadableDraftError):
-        read_draft("a.docx", _docx("<a>" * 20_000 + "</a>" * 20_000))
 
 
 def test_one_address_is_written_one_way() -> None:

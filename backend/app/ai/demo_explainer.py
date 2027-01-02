@@ -13,13 +13,8 @@ from app.ai.base import (
     ChangeKind,
     ChatDraft,
     ChatRequest,
-    CheckClaimsRequest,
     CiteDraft,
     CiteRequest,
-    ClaimCheck,
-    ClaimChecksDraft,
-    ClaimEvidence,
-    ClaimsDraft,
     CompareDraft,
     CompareRequest,
     ConceptDraft,
@@ -34,20 +29,16 @@ from app.ai.base import (
     EvidenceRequest,
     ExplainDraft,
     ExplainRequest,
-    FindClaimsRequest,
     FolderContext,
     FolderDraft,
     FolderRequest,
-    FoundClaim,
     Kept,
     KeyTerm,
-    LeftOutSentence,
     Level,
     ListChatDraft,
     ListChatRequest,
     ListContext,
     MapPick,
-    NoSourceNeeded,
     OrganizeDraft,
     OrganizeRequest,
     PaperContext,
@@ -64,7 +55,6 @@ from app.ai.base import (
     ScreenDraft,
     ScreenRequest,
     SimplerIdea,
-    Stance,
     SummaryDraft,
     SummaryPoint,
     SummaryRequest,
@@ -307,36 +297,6 @@ class DemoExplainer:
                 for excerpt in request.excerpts[:2]
             ]
         )
-
-    async def find_claims(self, request: FindClaimsRequest) -> ClaimsDraft:
-        """Sentences that cite something, or that hold a number and do not speak of "we"."""
-        claims: list[FoundClaim] = []
-        left_out: list[LeftOutSentence] = []
-        for number, text in request.sentences:
-            cites = bool(re.search(r"\(.*\d{4}.*\)|\[\d|\\\w*cite|et al", text))
-            own = re.search(r"\b(?:we|our|this paper)\b", text, re.IGNORECASE)
-            if cites or (not own and re.search(r"\d", text)):
-                claims.append(FoundClaim(sentence=number, cited_in=number if cites else 0))
-            else:
-                why = NoSourceNeeded.OWN if own else NoSourceNeeded.KNOWN
-                left_out.append(LeftOutSentence(sentence=number, why=why))
-        return ClaimsDraft(claims=claims, left_out=left_out)
-
-    async def check_claims(self, request: CheckClaimsRequest) -> ClaimChecksDraft:
-        """Takes the sentence that shares the most words as support, if it shares enough."""
-        checks: list[ClaimCheck] = []
-        for number, claim in enumerate(request.claims, 1):
-            words = _words(claim.text)
-            shared = [
-                (len(words & _words(text)), -n)
-                for excerpt in claim.excerpts
-                for n, text in enumerate(excerpt.sentences, excerpt.first)
-            ]
-            most, at = max(shared, default=(0, 0))
-            evidence = [ClaimEvidence(sentence=-at, stance=Stance.SUPPORTS)] if most >= 3 else []
-            note = "" if evidence else "(demo) No passage shares enough of its words."
-            checks.append(ClaimCheck(claim=number, note=note, evidence=evidence))
-        return ClaimChecksDraft(checks=checks)
 
     async def plan_review(self, request: ReviewPlanRequest) -> ReviewPlanDraft:
         """The question's own words, then the same with one word left out at a time."""

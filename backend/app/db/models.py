@@ -577,7 +577,8 @@ class ReviewPaper(RatedPaper, Base):
 
 
 class ManuscriptCheck(Owned, Base):
-    """A draft its author is writing, checked claim by claim against the papers they have."""
+    """A draft checked against the papers its author has. That feature is gone: the table only keeps
+    the checks made before."""
 
     __tablename__ = "manuscript_checks"
 
@@ -592,7 +593,6 @@ class ManuscriptCheck(Owned, Base):
     # "running", "done" or "failed".
     status: Mapped[str] = mapped_column(String(20), default="running")
     error: Mapped[str | None] = mapped_column(Text)
-    # app.services.manuscript_check.CheckedClaim, in the order of the draft.
     claims: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     # Counts for "How this was checked".
     stats: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)

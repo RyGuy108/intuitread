@@ -16,7 +16,6 @@ import { headingsIn, resolveLink, takeAnchors, withLinksAsText } from "@/lib/not
 import { citationsIn, citedSignature, formatCitations, NO_CITATIONS, textOf, workKey, type FormattedCitations } from "@/lib/notebook-citations";
 import { addToOutline, outlineNear, SIDES, withoutOutlines } from "@/lib/notebook-argument";
 import { citationNode, clipNodes, noteClip, readClip, receiveClips, workOf, type Clip } from "@/lib/notebook-clips";
-import { handDraft } from "@/lib/notebook-draft";
 import { citeSentence, insertBlocks, insertClip, sentenceAt, takeOver, writingAt } from "@/lib/notebook-edit";
 import { drawFigure } from "@/lib/notebook-figures";
 import { citedHtml, figureFiles, figureKey, imageKey, toHtml, toMarkdown, type NotebookExport } from "@/lib/notebook-export";
@@ -39,10 +38,10 @@ import { folderQuestion } from "@/lib/research-topic";
 import { placeOfWork, retractedIn, useRetractions } from "@/lib/retractions";
 import { copyLater } from "@/lib/copy";
 import { fileName, pictureBytes, saveBlob, saveFile, zipOf } from "@/lib/save-file";
-import { inDesktopApp, isAlone, leaveTo } from "@/lib/windows";
+import { inDesktopApp, leaveTo } from "@/lib/windows";
 import { useFormatter, StyleSelect } from "./cite-tools";
 import { Dialog } from "./dialog";
-import { Check, ClockIcon, CommentIcon, Copy, DocIcon, Download, FeedbackIcon, FindIcon, FolderIcon, LinkIcon, More, NotebookIcon, OutlineIcon, QuoteIcon, Search, SidebarRight, Trash, Warning } from "./icons";
+import { ClockIcon, CommentIcon, Copy, DocIcon, Download, FeedbackIcon, FindIcon, FolderIcon, LinkIcon, More, NotebookIcon, OutlineIcon, QuoteIcon, Search, SidebarRight, Trash, Warning } from "./icons";
 import { laterComponent } from "@/lib/later";
 import { Menu, type MenuItem } from "./menu";
 import { MoveDialog } from "./move-dialog";
@@ -828,18 +827,6 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
       await copyLater(making(), kind === "rich");
       say(kind === "latex" ? "Copied as LaTeX. Its keys are those of the .bib file under References only." : "Copied. Paste it into your document.", 5000);
     });
-  async function checkDraft() {
-    const what = await exported(false);
-    await saver.flush();
-    try {
-      handDraft({ title: title.trim(), text: toMarkdown(what), folder_id: notebook.folder_id }, isAlone(window.location.search));
-    } catch {
-      report(new Error("This browser blocks storage, so the draft can’t be handed over. Copy it and paste it under Check a draft."));
-      return;
-    }
-    go("/?view=drafts");
-  }
-
   const exports: Array<MenuItem | "divider"> = [
     ...(withdrawn.length
       ? [
@@ -919,7 +906,6 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
     { short: "Outline", label: outlined ? "Hide the outline" : "Show the outline", icon: <OutlineIcon />, checked: outlined, onSelect: () => (setOutlined(!outlined), setPart("write")) },
     ...actions,
     { short: "Move", label: "Move to a folder", icon: <FolderIcon />, onSelect: () => setMoving(true) },
-    { short: "Check", plain: true, label: "Check it against your papers", hint: "Fills in Check a draft, for you to start", icon: <Check />, onSelect: () => void checkDraft() },
     { short: "Record", label: "Record of how it was written", hint: "Sources, your notes and AI use, for an advisor", icon: <DocIcon />, onSelect: () => setRecording(editor!.getJSON()) },
   ];
   const fits = fitting(inBar);
