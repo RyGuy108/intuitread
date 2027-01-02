@@ -1,5 +1,14 @@
 IntuitRead as an app for Mac, Windows and Linux. It has everything in it: no Docker, no terminal and no account.
 
+**New in 0.1.6**
+
+- The new IntuitRead logo, on the app and its pages.
+- The search button beside your profile is gone. To search everywhere, type in the search box and pick **All workspaces** under it.
+- **Ask this workspace** is now **Workspace AI**. **Undo AI changes** is inside it.
+- After a snip, **Margin note** starts a note beside it, in place of **Ask about it**.
+- Drag the edge of the folders, or of the panel beside a notebook, to make it narrower or wider. A double click puts it back.
+- The app closes when you quit it while it is still opening a link.
+
 **New in 0.1.5**
 
 - Links to your papers and notebooks, in notes you export and from Claude, open the app even when it is closed.
@@ -16,7 +25,6 @@ IntuitRead as an app for Mac, Windows and Linux. It has everything in it: no Doc
 - Cited papers that were retracted are marked.
 - Settings has pages for credits, note tags, the AI model, and Obsidian and Notion.
 - Send feedback from the app.
-- A new logo.
 - Taken out: the draft check, and writing a summary of your own on a paper. Summaries you wrote are still there to read.
 
 If you have an older version: on Windows and as an AppImage, the app gets this one by itself and installs it when you quit. On a Mac or with the .deb, download it and install it over the old one. Your papers and notes stay.

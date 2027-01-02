@@ -42,7 +42,7 @@ const show = (more: Partial<MarginNotesProps> = {}) =>
         notes: [{ id: "a", page_number: 1, y: 0.2, text: "Mine", tags: [] } as unknown as MarginNote],
         teamNotes: [],
         current: true,
-        starts: false,
+        starts: null,
         onStarted: () => undefined,
         onTeamNote: () => undefined,
         onCreate: async () => undefined,

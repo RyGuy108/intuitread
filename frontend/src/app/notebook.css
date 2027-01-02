@@ -33,6 +33,9 @@
   .screen > .libSidebar {
     display: none;
   }
+  .sideHandle {
+    display: none;
+  }
   .screen .sidebarShow {
     display: inline-grid;
   }
@@ -553,6 +556,17 @@
 .nbPartsRow > .nbParts button[aria-selected="true"]::after {
   bottom: 0;
 }
+/* Beside the writing too, once the panel is dragged narrow. */
+.nbSide > .nbParts {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.nbSide > .nbParts button {
+  flex: none;
+}
+.nbSide > .nbParts button[aria-selected="true"]::after {
+  bottom: 0;
+}
 .nbTools {
   display: flex;
   flex: none;
@@ -640,7 +654,8 @@
 }
 .notebook.page .nbSide {
   flex: none;
-  width: clamp(320px, 30vw, 420px);
+  position: relative;
+  width: min(var(--nb-side-set, clamp(356px, 30vw, 420px)), 50vw);
   border-left: 1px solid var(--line);
   background: var(--bg);
 }

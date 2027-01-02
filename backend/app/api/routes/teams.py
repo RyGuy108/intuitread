@@ -31,7 +31,7 @@ from app.services import teams
 from app.services.accounts import AccountError, TooManyTriesError
 from app.services.mailboxes import plain_email
 from app.services.mailer import Mailer, join_link, team_invite_mail
-from app.services.plans import ai_users, end_seat, papers_used, this_month
+from app.services.plans import TEAM_PLANS, ai_users, end_seat, papers_used, this_month
 from app.services.teams import ArxivCopyError, Found, NotSharedError, SharedNote
 
 router = APIRouter(tags=["teams"])
@@ -485,10 +485,10 @@ async def choose_ai(team_id: str, user_id: str, payload: UsesAIIn, session: Sess
         raise missing("member")
     if payload.uses_ai:
         member.uses_ai = True
-    elif (await session.get_one(User, user_id)).plan == "team":
+    elif (await session.get_one(User, user_id)).plan in TEAM_PLANS:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            "The Team plan is on this person’s account, so it covers them",
+            "The team’s plan is on this person’s account, so it covers them",
         )
     else:
         await end_seat(session, member)

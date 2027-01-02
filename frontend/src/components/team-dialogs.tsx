@@ -198,7 +198,7 @@ function TeamDialog({
         </ul>
         {owns && team.members.some((member) => member.uses_ai !== null) && (
           <p className="folderAbout">
-            The Team plan is paid for each person who uses AI. Everyone else is free: they read, take notes and share here, and any AI they use
+            Team Plus and Team Pro are paid for each person who uses AI. Everyone else is free: they read, take notes and share here, and any AI they use
             is on their own plan. Switching someone off counts from next month.
           </p>
         )}

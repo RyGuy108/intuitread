@@ -529,7 +529,7 @@ textarea {
 /* Library ------------------------------------------------------------------ */
 
 :root {
-  --sidebar: clamp(232px, 17.5vw, 272px);
+  --sidebar: min(var(--sidebar-set, clamp(232px, 17.5vw, 272px)), 40vw);
 }
 
 .library {
@@ -1019,15 +1019,16 @@ textarea {
 
 .brandMark {
   flex: none;
+  fill: #17181c;
 }
-/* The mark is nearly black, so on a dark page it sits on a white tile. */
+.brandMark circle {
+  fill: #4b6384;
+}
 [data-theme="dark"] .brandMark {
-  box-sizing: border-box;
-  height: 28px;
-  width: 28px;
-  padding: 4px;
-  border-radius: 6px;
-  background: #ffffff;
+  fill: #f4f6fa;
+}
+[data-theme="dark"] .brandMark circle {
+  fill: #7f9cc4;
 }
 
 .navList {
@@ -2206,9 +2207,13 @@ textarea {
   left: auto;
   right: -3px;
 }
+.libSidebar > .sideHandle {
+  left: auto;
+  right: -3px;
+}
 .resizeHandle:hover,
 .resizeHandle:focus-visible,
-body.resizing .resizeHandle {
+.resizeHandle:active {
   background: var(--accent);
   opacity: 0.5;
 }
@@ -7131,6 +7136,20 @@ kbd {
   color: var(--fg-muted);
   font-size: 13px;
   line-height: 1.5;
+}
+.pastChanges {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.pastChanges > summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.pastChanges section > p {
+  margin: 12px 0 0;
 }
 .starters {
   margin: 0;

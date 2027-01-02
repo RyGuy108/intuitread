@@ -555,7 +555,12 @@ def test_a_team_on_the_team_plan_shares_its_allowance(
     usage = client.get(
         f"{API}/account/usage", headers={"Cookie": f"intuitread_session={token}"}
     ).json()
-    assert (usage["plan"], usage["papers_included"], usage["people"]) == ("Team", 200, 2)
+    assert (usage["plan"], usage["papers_included"], usage["people"]) == ("Team Pro", 300, 2)
+    put_on_plan(client, lab["ada"], "team_plus")
+    usage = client.get(
+        f"{API}/account/usage", headers={"Cookie": f"intuitread_session={token}"}
+    ).json()
+    assert (usage["plan"], usage["papers_included"], usage["people"]) == ("Team Plus", 70, 2)
 
 
 def test_only_members_who_use_ai_are_on_the_teams_plan(
@@ -594,25 +599,31 @@ def test_only_members_who_use_ai_are_on_the_teams_plan(
     assert [m["uses_ai"] for m in ask("GET", "/teams")[0]["members"]] == [True, False]
 
     bo, ada = asyncio.run(usage("bo")), asyncio.run(usage("ada"))
-    assert (bo.plan, bo.people, ada.plan, ada.people, ada.included) == ("Free", 1, "Team", 1, 3810)
+    assert (bo.plan, bo.people, ada.plan, ada.people, ada.included) == (
+        "Free",
+        1,
+        "Team Pro",
+        1,
+        4500,
+    )
 
     sign_in(client, ADA)
     ask("PUT", ai, {"uses_ai": True})
     asyncio.run(spend("bo", 30.0))
     ada = asyncio.run(usage("ada"))
-    assert (ada.people, ada.included, ada.used) == (2, 7620, 3000)
+    assert (ada.people, ada.included, ada.used) == (2, 9000, 3000)
 
     # The place is paid for until the month ends, with what was used of it, and gives nobody a
     # second allowance.
     ask("PUT", ai, {"uses_ai": False})
     bo, ada = asyncio.run(usage("bo")), asyncio.run(usage("ada"))
-    assert (bo.plan, ada.people, ada.included, ada.used) == ("Free", 1, 7620, 3000)
+    assert (bo.plan, ada.people, ada.included, ada.used) == ("Free", 1, 9000, 3000)
     ask("PUT", ai, {"uses_ai": True})
     ada = asyncio.run(usage("ada"))
-    assert (ada.included, ada.used) == (7620, 3000)
+    assert (ada.included, ada.used) == (9000, 3000)
     ask("DELETE", f"/teams/{lab['team']}/members/{lab['bo']}")
     ada = asyncio.run(usage("ada"))
-    assert (ada.people, ada.included, ada.used) == (1, 7620, 3000)
+    assert (ada.people, ada.included, ada.used) == (1, 9000, 3000)
     ask("PUT", f"/teams/{lab['team']}/members/{lab['ada']}/ai", {"uses_ai": False}, status=409)
 
 

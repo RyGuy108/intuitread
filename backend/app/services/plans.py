@@ -11,7 +11,7 @@ A paid plan's month starts on the day and at the time the plan did, as that is w
 a month from the 1st would let someone use two months' credits on one payment. Free's starts on the
 1st.
 
-A trial is a free month of Pro, once per person, with all that Pro includes. Nothing has to run
+A trial is a free month of Plus, once per person, with all that Plus includes. Nothing has to run
 when it ends: from then on its owner counts as being on Free (_plan_now).
 """
 
@@ -81,20 +81,23 @@ class Plan:
 
 PLANS = {
     "free": Plan("Free", 5, 2.00, finishes=False, on_us=True),
-    "plus": Plan("Plus", 30, 5.25, offered=False),
-    "pro": Plan("Pro", 35, 10.00),
-    "max": Plan("Max", 175, 48.00),
-    "team": Plan("Team", 100, 38.10),
+    "plus": Plan("Plus", 28, 8.00),
+    "pro": Plan("Pro", 140, 40.00),
+    "max": Plan("Max", 175, 48.00, offered=False),
+    "team_plus": Plan("Team Plus", 35, 10.00),
+    "team": Plan("Team Pro", 150, 45.00),
 }
-# The free month of Pro, which nobody pays for. To make it smaller, give it its own budget_usd.
-PLANS["trial"] = replace(PLANS["pro"], label="Pro trial", offered=False)
+# These are for each member who uses AI, and the team shares them.
+TEAM_PLANS = ("team_plus", "team")
+# The free month of Plus, which nobody pays for. To make it smaller, give it its own budget_usd.
+PLANS["trial"] = replace(PLANS["plus"], label="Plus trial", offered=False)
 
 
 class UsageOut(BaseModel):
     """What is used this month: by the viewer, or by their whole team where it shares a plan."""
 
     papers: int
-    # How many people share the allowance: more than one on the Team plan.
+    # How many people share the allowance: more than one on a team plan.
     people: int = 1
     used: float
     # Null where nothing is limited, and so are the rest.
@@ -181,7 +184,7 @@ def _plan_now(user: User, now: datetime) -> tuple[str, datetime | None]:
 
 
 async def start_trial(session: AsyncSession, user: User, now: datetime) -> bool:
-    """Gives someone their free month of Pro, unless they have had it or a paid plan, also with an
+    """Gives someone their free month of Plus, unless they have had it or a paid plan, also with an
     account that they deleted. Does not commit. Only app.set_plan calls this, so trials are not part
     of what Free may cost altogether. Once there are payments, call it when someone has given
     a card that no other account had a trial with: without one, every made-up account would get a
@@ -263,40 +266,40 @@ class _Share:
         return self.plan is PLANS["free"]
 
 
-async def plan_team(session: AsyncSession, user_id: str) -> tuple[str, datetime | None] | None:
-    """The team whose Team plan someone is on, and when that plan began: the first they joined that
-    has an owner with the plan and counts them among those who use AI."""
+async def plan_team(session: AsyncSession, user_id: str) -> tuple[str, str, datetime | None] | None:
+    """The team whose plan someone is on, which plan that is, and when it began: the first team they
+    joined that has an owner with such a plan and counts them among those who use AI."""
     owner, me = aliased(TeamMember), aliased(TeamMember)
     found = await session.execute(
-        select(me.team_id, User.plan_since)
+        select(me.team_id, User.plan, User.plan_since)
         .join(owner, owner.team_id == me.team_id)
         .join(User, User.id == owner.user_id)
         .where(
             me.user_id == user_id,
             or_(me.uses_ai, me.user_id == owner.user_id),
             owner.role == "owner",
-            User.plan == "team",
+            User.plan.in_(TEAM_PLANS),
         )
         .order_by(me.joined_at, me.team_id, owner.joined_at, owner.user_id)
         .limit(1)
     )
     team = found.first()
-    return None if team is None else (team[0], team[1])
+    return None if team is None else (team[0], team[1], team[2])
 
 
 async def has_team_plan(session: AsyncSession, team_id: str) -> bool:
-    """Whether an owner of the team is on the Team plan."""
+    """Whether an owner of the team is on a team plan."""
     found = await session.scalar(
         select(TeamMember.user_id)
         .join(User, User.id == TeamMember.user_id)
-        .where(TeamMember.team_id == team_id, TeamMember.role == "owner", User.plan == "team")
+        .where(TeamMember.team_id == team_id, TeamMember.role == "owner", User.plan.in_(TEAM_PLANS))
         .limit(1)
     )
     return found is not None
 
 
 async def _share(session: AsyncSession, user: User) -> _Share:
-    """A team whose owner is on the Team plan has one allowance together: so much for each
+    """A team whose owner is on a team plan has one allowance together: so much for each
     member who uses AI, whichever of them uses it, in the months of the owner's plan. The other
     members are in the team for free, and what they use is on a plan of their own."""
     now = datetime.now(UTC)
@@ -313,7 +316,7 @@ async def _share(session: AsyncSession, user: User) -> _Share:
             if before is not None:
                 return replace(share, papers_before=before.papers, usd_before=before.usd)
         return share
-    team_id, since = team
+    team_id, name, since = team
     members = await ai_users(session, team_id)
     ended = (
         await session.scalars(
@@ -324,7 +327,7 @@ async def _share(session: AsyncSession, user: User) -> _Share:
             )
         )
     ).all()
-    each = PLANS["team"]
+    each = PLANS[name]
     seats = len(members) + len(ended)
     return _Share(
         Plan(each.label, each.papers * seats, each.budget_usd * seats),
@@ -337,11 +340,11 @@ async def _share(session: AsyncSession, user: User) -> _Share:
 
 
 async def _pays_for(session: AsyncSession, team_id: str) -> User | None:
-    """The owner whose Team plan the team shares, if there is one."""
+    """The owner whose plan the team shares, if there is one."""
     payer: User | None = await session.scalar(
         select(User)
         .join(TeamMember, TeamMember.user_id == User.id)
-        .where(TeamMember.team_id == team_id, TeamMember.role == "owner", User.plan == "team")
+        .where(TeamMember.team_id == team_id, TeamMember.role == "owner", User.plan.in_(TEAM_PLANS))
         .order_by(TeamMember.joined_at, TeamMember.user_id)
         .limit(1)
     )

@@ -243,7 +243,7 @@ export interface Usage {
   extra: number;
   left: number | null;
   renews_at: string | null;
-  /** Whether the plan is the free month of Pro, which ends at `renews_at`. */
+  /** Whether the plan is the free month of Plus, which ends at `renews_at`. */
   trial: boolean;
   /** How many share the papers included: more than one in a team on a plan of its own. */
   people: number;
@@ -284,7 +284,7 @@ export interface TeamKey {
   problem: string | null;
 }
 export interface TeamKeys {
-  /** "plan": the team isn't on the Team plan. "off": this copy of IntuitRead has none. */
+  /** "plan": the team isn't on a team plan. "off": this copy of IntuitRead has none. */
   available: "yes" | "plan" | "off";
   provider: "anthropic" | "openai" | null;
   keys: TeamKey[];

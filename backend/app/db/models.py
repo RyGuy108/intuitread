@@ -54,7 +54,7 @@ class User(Base):
     # When they went from Free to a paid plan or a trial; its months are counted from there. None
     # on Free.
     plan_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Whether they have had the free month of Pro, or a paid plan: there is no trial after either.
+    # Whether they have had the free month of Plus, or a paid plan: there is no trial after either.
     trial_used: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Credits on top of the plan's, used once those are gone.
     extra_credits: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
@@ -488,8 +488,8 @@ class UsedAllowance(Base):
 
 
 class UsedTrial(Base):
-    """A deleted account had its free month of Pro, or a paid plan, so making it again does not give
-    another."""
+    """A deleted account had its free month of Plus, or a paid plan, so making it again does not
+    give another."""
 
     __tablename__ = "used_trials"
 
@@ -841,7 +841,7 @@ class TeamMember(Base):
     role: Mapped[str] = mapped_column(String(20), default="member")
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     # Whether they use AI on the team's plan, which is paid for by the person. Everyone else is in
-    # the team for free, and has their own plan. Only a team on the Team plan makes a difference.
+    # the team for free, and has their own plan. Only a team on a team plan makes a difference.
     uses_ai: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Whether the team keeps a copy of the notes they shared when they leave. Theirs to say.
     leaves_notes: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())

@@ -1,4 +1,4 @@
-"""API keys that a team adds, to go on when the credits of its Team plan are used up.
+"""API keys that a team adds, to go on when the credits of its plan are used up.
 
 Only a hosted copy has them: on someone's own computer their keys are under AI model. The credits
 that the team pays for go first. After that its own keys pay, one after another, and what they pay

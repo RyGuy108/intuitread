@@ -95,7 +95,7 @@ function Balance({ usage }: { usage: Usage }) {
       {limited ? (
         <>
           <p>
-            {usage.trial ? "You are on a free trial of Pro and have" : team ? `The ${usage.people} people in your team who use AI share the ${usage.plan} plan and have` : `You are on the ${usage.plan} plan and have`} used{" "}
+            {usage.trial ? "You are on a free trial of Plus and have" : team ? `The ${usage.people} people in your team who use AI share the ${usage.plan} plan and have` : `You are on the ${usage.plan} plan and have`} used{" "}
             {amount(Math.min(usage.used, usage.included ?? 0))} of its {amount(usage.included ?? 0)} credits
             {!usage.trial && usage.renews_at && ` this month. They start again on ${RENEWS.format(new Date(usage.renews_at))}`}.
             {usage.trial && usage.renews_at && ` The trial ends on ${RENEWS.format(new Date(usage.renews_at))}, and then you are on Free.`}

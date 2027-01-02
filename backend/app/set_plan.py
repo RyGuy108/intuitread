@@ -2,7 +2,7 @@
 
 docker compose exec backend python -m app.set_plan you@example.com pro
 
-The plan "trial" is a free month of Pro, once per person, after which they are on Free again.
+The plan "trial" is a free month of Plus, once per person, after which they are on Free again.
 """
 
 import asyncio
@@ -41,7 +41,7 @@ async def main(email: str, plan: str) -> int:
     chosen = PLANS[plan]
     if plan == "trial":
         print(
-            f"{email} has a free trial of Pro until {renews:%B} {renews.day}: {chosen.papers} "
+            f"{email} has a free trial of Plus until {renews:%B} {renews.day}: {chosen.papers} "
             f"papers and {chosen.credits:,} credits. Then they are on Free again."
         )
         return 0
