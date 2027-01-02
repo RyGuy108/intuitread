@@ -11,7 +11,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { version } from "../package.json";
-import { Desk, PAPER, TITLE } from "./app";
+import { Desk, PAPER } from "./app";
 import { open } from "./installed";
 
 const program = process.env.INTUITREAD_APP ?? "";
@@ -29,14 +29,18 @@ test("an update keeps papers and notes", async () => {
   rmSync(downloads, { recursive: true, force: true });
 
   const before = await open(program, desk, [desk.file("paper.pdf", PAPER), ...(install ? [] : github.args)]);
+  before.page.setDefaultTimeout(120_000); // or one wrong step takes the whole time of the test
   try {
     await before.page.waitForURL(/\/papers\/[0-9a-f]{32}$/, { timeout: 120_000 });
     expect(await before.page.evaluate(() => navigator.userAgent)).not.toContain(`/${version} `);
     await before.page.getByRole("button", { name: "Skip" }).click();
-    // Versions up to 0.1.3 had a summary of one's own on a paper, which is still there to read.
-    const fold = before.page.locator("summary", { hasText: "My summary" });
-    if (!(await fold.evaluate((summary) => (summary.parentElement as HTMLDetailsElement).open))) await fold.click();
-    await before.page.getByRole("textbox", { name: "My summary" }).fill(NOTE);
+    // In the margin, which 0.1.4 and later have.
+    await before.page.locator("canvas").first().waitFor();
+    await before.page.keyboard.press("a");
+    const note = before.page.getByRole("textbox", { name: "New margin note" });
+    await note.fill(NOTE);
+    await before.page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(note).toBeHidden();
     // It is there once the download is whole and is the file that the release says it is.
     if (!install) await expect.poll(() => existsSync(join(downloads, "pending/update-info.json")), { timeout: 240_000 }).toBe(true);
     await before.quit();
@@ -54,21 +58,8 @@ test("an update keeps papers and notes", async () => {
   const after = await open(program, desk);
   try {
     expect(await after.page.evaluate(() => navigator.userAgent)).toContain(`/${version} `);
-    // Versions up to 0.1.2 open the library, later ones the paper that was left.
-    const paper = after.page.locator("summary", { hasText: "Your earlier summary" });
-    const skip = after.page.getByRole("button", { name: "Skip" });
-    // On a small screen the panel beside the paper starts folded.
-    const folded = after.page.getByRole("button", { name: "Open Overview" });
-    await expect(paper.or(skip).or(folded).first()).toBeVisible();
-    if (await skip.isVisible()) {
-      await skip.click();
-      await after.page.getByText(TITLE).first().click();
-      await expect(paper.or(folded).first()).toBeVisible();
-    }
-    if (await folded.isVisible()) await folded.click();
-    const earlier = after.page.locator("details", { hasText: "Your earlier summary" }).last();
-    if (!(await earlier.evaluate((details) => (details as HTMLDetailsElement).open))) await earlier.locator("summary").click();
-    await expect(earlier).toContainText(NOTE);
+    // It opens the paper that was left.
+    await expect(after.page.getByText(NOTE).first()).toBeVisible({ timeout: 120_000 });
     await expect(after.page.locator("canvas").first()).toBeVisible();
     await after.quit();
   } finally {
