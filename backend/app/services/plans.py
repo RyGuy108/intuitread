@@ -3,8 +3,8 @@
 Only a hosted copy is limited: there IntuitRead pays for the AI, while on someone's own computer
 they do. A plan counts papers, meaning papers the AI works on for the first time. Everything else
 (more questions, reviews, maps) uses credits, of which a plan has so many a month, so that no one
-person can run up a bill. Extra credits (app.add_credits) are used once the plan's are gone, for
-anything, and stay until they are used. Everyone on Free together has a limit too
+person can run up a bill. Extra credits (app.services.credit_grants) are used once the plan's are
+gone, for anything, and stay until they are used. Everyone on Free together has a limit too
 (app.services.free_limits).
 
 A paid plan's month starts on the day and at the time the plan did, as that is when it is paid for:
@@ -33,11 +33,13 @@ from app.core.config import Settings
 from app.core.viewer import viewer_id
 from app.db.models import (
     AICall,
+    CreditGrant,
     EndedSeat,
     Paper,
     PaperStart,
     TeamMember,
     UsedAllowance,
+    UsedStarter,
     UsedTrial,
     User,
 )
@@ -383,7 +385,7 @@ async def _used_of(session: AsyncSession, share: _Share) -> tuple[int, float]:
 
 async def remember_use(session: AsyncSession, user: User) -> None:
     """Before an account is deleted: keep what it used of Free this month, and
-    for good that it had its trial. Does not commit."""
+    for good that it had its trial and the credits for its first steps. Does not commit."""
     await session.execute(
         delete(UsedAllowance).where(UsedAllowance.until <= datetime.now(UTC)),
     )
@@ -391,6 +393,11 @@ async def remember_use(session: AsyncSession, user: User) -> None:
         return
     if user.trial_used:
         await session.merge(UsedTrial(mailbox=user.mailbox))
+    had = select(CreditGrant.starter).where(
+        CreditGrant.user_id == user.id, CreditGrant.starter.is_not(None)
+    )
+    for starter in (await session.scalars(had)).all():
+        await session.merge(UsedStarter(mailbox=user.mailbox, starter=starter))
     share = await _share(session, user)
     papers, spent = await _used_of(session, share)
     if share.free and (papers or spent):

@@ -1,5 +1,5 @@
-"""Gives someone extra credits, used once their plan's are gone. There are no payments yet, so this
-is done by hand. A negative number takes some back.
+"""Gives someone extra credits, used once their plan's are gone. A negative number takes some
+back. Those in ADMIN_EMAILS can do this in Settings too, under Accounts.
 
 docker compose exec backend python -m app.add_credits you@example.com 100
 """
@@ -7,25 +7,21 @@ docker compose exec backend python -m app.add_credits you@example.com 100
 import asyncio
 import sys
 
-from sqlalchemy import case, update
+from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.db.models import User
 from app.db.session import create_engine, create_session_factory
+from app.services.credit_grants import give_credits
 from app.services.mailboxes import plain_email
 
 
 async def main(email: str, credits: int) -> int:
     engine = create_engine(get_settings().database_url)
-    total = User.extra_credits + credits
     async with create_session_factory(engine)() as session:
-        now = await session.scalar(
-            update(User)
-            .where(User.email == plain_email(email))
-            .values(extra_credits=case((total > 0, total), else_=0.0))
-            .returning(User.extra_credits)
-        )
-        await session.commit()
+        user_id = await session.scalar(select(User.id).where(User.email == plain_email(email)))
+        user = await give_credits(session, user_id, credits) if user_id else None
+        now = user.extra_credits if user else None
     await engine.dispose()
     if now is None:
         print(f"There is no account with the email {email}.", file=sys.stderr)

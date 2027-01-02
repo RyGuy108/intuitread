@@ -10,6 +10,7 @@ import { loadCredits, setBudgetShown, useCredits, useBudget } from "@/lib/credit
 
 import { CreditBar } from "./credits";
 import { Dialog } from "./dialog";
+import { FirstSteps } from "./first-steps";
 import { CoinIcon } from "./icons";
 import { PlanTable } from "./plans-dialog";
 
@@ -52,6 +53,7 @@ export function CreditDetails({ onLeave }: { onLeave: () => void }) {
   return (
     <>
       {usage && <Balance usage={usage} />}
+      {usage?.plan && <FirstSteps />}
       {error && (
         <p className="error" role="alert">
           {error}

@@ -44,6 +44,14 @@ from app.services.accounts import (
 )
 from app.services.bot_check import NOT_PASSED, BotCheck
 from app.services.browser_name import browser_name
+from app.services.credit_grants import (
+    STARTER_CREDITS,
+    Starter,
+    StarterError,
+    claim_starter,
+    is_admin,
+    starters,
+)
 from app.services.mailer import Mailer, code_mail, email_changed_mail, reset_mail
 from app.services.plans import HistoryOut, UsageOut, history, month_so_far
 from app.services.team_keys import TeamKeys
@@ -78,6 +86,8 @@ class AccountOut(BaseModel):
     can_turn_off: bool = False
     # Whether this is the person whose computer the app runs on, who chooses its AI model.
     owner: bool = False
+    # Whether this person can give others credits.
+    admin: bool = False
     # Nobody can make an account without an invitation.
     invited_only: bool = False
     # A link for a forgotten password can be emailed.
@@ -235,6 +245,7 @@ async def account_state(
     return AccountOut(
         on=on,
         owner=not on or (user is not None and user.id == LOCAL_USER_ID),
+        admin=user is not None and is_admin(settings, user),
         user=person,
         available=settings.accounts is not AccountsMode.OFF,
         takes_over=user is None and await accounts.takes_over(session),
@@ -452,6 +463,41 @@ async def usage_history(
 ) -> HistoryOut:
     """Where the credits went. ``offset`` is the viewer's clock less UTC, in minutes."""
     return await history(session, timedelta(minutes=offset))
+
+
+class StarterOut(BaseModel):
+    """A first step that gives credits."""
+
+    name: Starter
+    credits: int = STARTER_CREDITS
+    done: bool
+    claimed: bool
+
+
+@router.get("/starters", response_model=list[StarterOut])
+async def first_steps(request: Request, session: SessionDep, user: PersonDep) -> list[StarterOut]:
+    """The first steps and how far this person is. None where nothing is limited."""
+    settings: Settings = request.app.state.settings
+    if not settings.in_production:
+        return []
+    return [
+        StarterOut(name=name, done=done, claimed=claimed)
+        for name, done, claimed in await starters(session, user)
+    ]
+
+
+@router.post("/starters/{name}", status_code=status.HTTP_204_NO_CONTENT)
+async def claim_first_step(
+    name: Starter, request: Request, session: SessionDep, user: PersonDep
+) -> None:
+    """Add the credits for a first step that was done."""
+    settings: Settings = request.app.state.settings
+    if not settings.in_production:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "nothing is limited here")
+    try:
+        await claim_starter(session, settings, user.id, name)
+    except StarterError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
 
 
 @router.post("/reset", response_model=AccountOut)

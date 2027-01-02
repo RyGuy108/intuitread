@@ -20,6 +20,12 @@ async function skipTour() {
   await desk.page.getByRole("button", { name: "Skip" }).click();
 }
 
+/** In a small window the panel beside a paper starts closed. */
+async function openPanel() {
+  const button = desk.page.getByRole("button", { name: /^(Show|Collapse) panel$/ }).first();
+  if ((await button.getAttribute("aria-pressed")) === "false") await button.click();
+}
+
 test("a PDF opened with the app is read, noted on, and still there the next time", async () => {
   await desk.open([desk.file("Zoë’s paper.pdf", PAPER)]);
   await desk.page.waitForURL(/\/papers\/[0-9a-f]{32}$/);
@@ -94,6 +100,7 @@ test("words are found in the page, and exports are saved", async () => {
   await desk.open([desk.file("paper.pdf", PAPER)]);
   await desk.page.waitForURL(/\/papers\//);
   await skipTour();
+  await openPanel();
   await desk.menu("Find in Page…");
   await expect.poll(() => desk.app.windows().length).toBe(2);
   const bar = desk.app.windows().find((each) => each.url().endsWith("find.html"))!;
@@ -424,6 +431,7 @@ test("a figure is previewed, a journal's style is fetched, and a paper is matche
   expect(middle[0]! - middle[1]!).toBeGreaterThan(100);
   await desk.page.mouse.move(mention.x + 200, mention.y + 300);
 
+  await openPanel();
   await desk.page.locator("summary", { hasText: "Cite this paper" }).click();
   await desk.page.getByLabel("Citation style").selectOption({ label: "Any journal or style…" });
   const styles = desk.page.getByRole("dialog", { name: "Citation style" });
