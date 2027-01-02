@@ -233,7 +233,7 @@ export function showPoppedOut(front: Front, path: string): boolean {
 }
 
 function makeWindow(front: Front, path: string, place: Partial<Electron.Rectangle>): BrowserWindow {
-  const background = recall().background ?? "#f7f7f6";
+  const background = recall().background ?? "#0a0a0b"; // the dark theme, which the pages start in
   const window = new BrowserWindow({
     ...SIZE,
     ...place,
