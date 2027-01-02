@@ -231,7 +231,7 @@ function keepPlace(name: string, place: Place): void {
 /** To another page only if it is another: loading the same one again would lose the place in it. */
 function goTo(window: BrowserWindow, url: string): void {
   const [now, next] = [new URL(window.webContents.getURL() || "about:blank"), new URL(url)];
-  if (now.origin !== next.origin || now.pathname !== next.pathname || now.search !== next.search) void window.loadURL(url).catch(() => {});
+  if (now.origin !== next.origin || now.pathname !== next.pathname || now.search !== next.search) void visit(window, url);
   else if (next.hash && now.hash !== next.hash) void window.webContents.executeJavaScript(`location.hash = ${JSON.stringify(next.hash)}`).catch(() => {});
 }
 
