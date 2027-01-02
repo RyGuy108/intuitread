@@ -6,6 +6,7 @@ import { app, BrowserWindow, clipboard, dialog, Menu, screen, session, shell, ty
 import { recall, remember, type Place } from "./files";
 import { Finder } from "./find";
 import { TOKEN_HEADER, type Front } from "./front";
+import { pageOf } from "./links";
 
 const SIZE = { width: 1360, height: 900 };
 /** What a page may use without asking. Everything else is refused. */
@@ -250,6 +251,11 @@ function makeWindow(front: Front, path: string, place: Partial<Electron.Rectangl
   finders.set(window, new Finder(window));
 
   const { webContents } = window;
+  const follow = (url: string) => {
+    const page = pageOf(url);
+    if (page) front.onLink(page);
+    else openOutside(url);
+  };
   if (!mac) {
     window.setMenuBarVisibility(false); // its shortcuts still work
     let alone = false;
@@ -287,22 +293,22 @@ function makeWindow(front: Front, path: string, place: Partial<Electron.Rectangl
     }
     // The ChatGPT sign-in opens an empty tab at the click, and gives it an address a moment later.
     else if (url === "" || url === "about:blank") return { action: "allow", overrideBrowserWindowOptions: { show: false } };
-    else openOutside(url);
+    else follow(url);
     return { action: "deny" };
   });
   webContents.on("did-create-window", (tab) => {
-    const follow = (event: { preventDefault: () => void; url: string }) => {
+    const leave = (event: { preventDefault: () => void; url: string }) => {
       event.preventDefault();
-      openOutside(event.url);
+      follow(event.url);
       setImmediate(() => !tab.isDestroyed() && tab.destroy());
     };
-    tab.webContents.on("will-navigate", follow);
+    tab.webContents.on("will-navigate", leave);
     tab.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   });
   webContents.on("will-navigate", (event) => {
     if (ours(front, event.url)) return;
     event.preventDefault();
-    openOutside(event.url);
+    follow(event.url);
   });
   webContents.on("context-menu", (_, params) => contextMenu(webContents, params)?.popup({ window }));
   webContents.on("did-change-theme-color", (_, color) => {

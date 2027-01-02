@@ -96,6 +96,40 @@ test("only the app itself reaches the library", async () => {
   await desk.page.waitForURL(paper);
 });
 
+test("links open the app where they lead, also when it was closed", async () => {
+  await desk.open([desk.file("paper.pdf", PAPER)]);
+  await desk.page.waitForURL(/\/papers\/[0-9a-f]{32}$/);
+  await skipTour();
+  const path = new URL(desk.page.url()).pathname;
+  const link = `https://intuitread.com/open#${path}`;
+
+  // As each system hands one over: on a Mac as an event, and elsewhere to a second start of the app.
+  const handOver = (url: string) =>
+    desk.app.evaluate(({ app }, given) => {
+      if (process.platform === "darwin") app.emit("open-url", { preventDefault: () => {} }, given);
+      else app.emit("second-instance", {}, ["", given]);
+    }, url);
+  const opened = await desk.watchLinks();
+  await desk.page.evaluate(() => (window.location.href = "/?fresh=1"));
+  await desk.page.waitForURL(/fresh=1/);
+  await handOver("intuitread://open/api/v1/papers");
+  await handOver("intuitread://elsewhere.example/papers");
+  await handOver(`intuitread://open${path}`);
+  await desk.page.waitForURL((url) => url.pathname === path);
+  // One in a note is not sent to the browser, which would only send it back.
+  await desk.page.evaluate(() => (window.location.href = "/?fresh=1"));
+  await desk.page.waitForURL(/fresh=1/);
+  await desk.page.evaluate((url) => void window.open(url, "_blank"), link);
+  await desk.page.waitForURL((url) => url.pathname === path);
+  expect(await opened()).toEqual([]);
+
+  await desk.page.evaluate(() => (window.location.href = "/?fresh=1"));
+  await desk.page.waitForURL(/fresh=1/);
+  await desk.quit();
+  await desk.open([`intuitread://open${path}`]);
+  await desk.page.waitForURL((url) => url.pathname === path);
+});
+
 test("words are found in the page, and exports are saved", async () => {
   await desk.open([desk.file("paper.pdf", PAPER)]);
   await desk.page.waitForURL(/\/papers\//);

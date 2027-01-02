@@ -49,6 +49,8 @@ class Settings(BaseSettings):
     app_version: str = "0.1.0"
     app_env: AppEnvironment = AppEnvironment.DEVELOPMENT
     api_prefix: str = "/api/v1"
+    # Set by the desktop app, whose own address only works while it is open.
+    links_url: str | None = None
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
     # Whether people sign in. "auto", for one's own computer: once someone has made an account.
     accounts: AccountsMode = AccountsMode.AUTO
@@ -214,6 +216,11 @@ class Settings(BaseSettings):
     def web_url(self) -> str:
         """Where people open the app."""
         return self.cors_origins[0].rstrip("/")
+
+    @property
+    def link_base(self) -> str:
+        """What links to the app's pages start with in notes that are kept elsewhere."""
+        return self.links_url or self.web_url
 
     def unsafe_to_host(self) -> list[str]:
         """What has to be set otherwise before other people can reach the app."""

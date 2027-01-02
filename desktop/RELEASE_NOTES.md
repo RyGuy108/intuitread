@@ -1,5 +1,9 @@
 IntuitRead as an app for Mac, Windows and Linux. It has everything in it: no Docker, no terminal and no account.
 
+**New in 0.1.5**
+
+- Links to your papers and notebooks, in notes you export and from Claude, open the app even when it is closed.
+
 **New in 0.1.4**
 
 - A new layout: your folders stay at the left beside what you read and write, and papers and notebooks share one row of tabs. Put any two side by side, two papers too. The app starts in dark; change that in Settings.
