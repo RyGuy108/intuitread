@@ -1732,6 +1732,9 @@
   margin: 14px 0;
 }
 .nbPageFields label,
+.nbAuthorsField + .nbAuthorsField {
+  margin-top: 12px;
+}
 .nbAuthorsField {
   display: flex;
   flex-direction: column;
@@ -3949,4 +3952,137 @@ div.nbRemoved {
     opacity: 0;
     pointer-events: none;
   }
+}
+
+/* Suggested edits (lib/notebook-suggest.ts) */
+.nbWriting ins[data-suggest] {
+  color: var(--ink-green);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.nbWriting del[data-suggest] {
+  color: var(--ink-red);
+  text-decoration: line-through;
+}
+.nbReview {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-sidebar);
+  font-size: 13px;
+}
+.nbReview > span {
+  margin-right: 4px;
+  font-weight: 600;
+}
+.nbReview .hint {
+  margin-left: 8px;
+  font-weight: 400;
+}
+.nbReviewStop {
+  margin-left: auto;
+}
+
+/* Only the paragraph at the caret in full color */
+.nbFocusing > * {
+  transition: opacity 0.15s;
+}
+.nbFocusing > :not(.nbNow) {
+  opacity: 0.35;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nbFocusing > * {
+    transition: none;
+  }
+}
+
+/* Theorems, definitions and the like (lib/notebook-statements.ts) */
+.nbStatement {
+  margin: 0 0 1.2em;
+  padding-left: 14px;
+  border-left: 2px solid var(--line-strong);
+}
+.nbStatementHead {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  margin-bottom: 2px;
+  line-height: 1.6;
+}
+.nbStatementHead select,
+.nbStatementHead input {
+  padding: 1px 2px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--heading);
+  font: inherit;
+}
+.nbStatementHead select {
+  flex: none;
+  width: auto;
+  field-sizing: content;
+  margin-left: -2px;
+  appearance: none;
+  font-weight: 600;
+  cursor: pointer;
+}
+.nbStatementHead select:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.nbStatementHead option {
+  background: var(--bg);
+  color: var(--fg);
+}
+.nbStatementHead input {
+  flex: 1;
+  min-width: 0;
+}
+.nbStatementHead :is(select, input):is(:hover, :focus-visible):not(:disabled) {
+  background: var(--accent-tint);
+}
+.nbStatementNumber {
+  flex: none;
+  color: var(--heading);
+  font-weight: 600;
+}
+.nbStatementNumber::after {
+  content: var(--number, "");
+}
+.nbStatementBody > :last-child {
+  margin-bottom: 0;
+}
+
+/* Word limits */
+.nbWords.over,
+.nbCounts .nbOver {
+  color: var(--ink-red);
+}
+.nbCounts .nbOver {
+  margin-right: 8px;
+  font-size: 12px;
+}
+.nbCounts input {
+  width: 92px;
+  padding: 3px 6px;
+  font: inherit;
+  text-align: right;
+}
+.nbCounts th[scope="col"] {
+  padding-top: 14px;
+  color: var(--fg-muted);
+  text-align: right;
+}
+
+/* A section on its way to another place */
+.nbOutline li.dropBefore {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.nbOutline li.dropAfter {
+  box-shadow: inset 0 -2px 0 var(--accent);
 }

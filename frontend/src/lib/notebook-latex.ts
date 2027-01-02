@@ -6,10 +6,11 @@ import { citeKey, latexCite, withUniqueKeys } from "./citation";
 import type { Formatter } from "./citation-engine";
 import { findStyle } from "./cite-styles";
 import { captionOf, quoted } from "./copy";
-import { columnWidths, FIGURE_SCALE, figureCite, figureFiles, figureKey, footnoteText, imageKey, passageCite, refLabel, tableCaption, tableGrid, type NotebookExport } from "./notebook-export";
+import { columnWidths, FIGURE_SCALE, figureCite, figureFiles, figureKey, footnoteText, imageKey, listed as listRows, passageCite, refLabel, tableCaption, tableGrid, type NotebookExport } from "./notebook-export";
 import { locatorOf, workFor, workKey, type CitedWork } from "./notebook-citations";
-import { alignOf, indentOf, INKS, isWrapped, MARGINS, numbersOfSections, pageOf, standOf, takesNumber, wrappedSize } from "./notebook-format";
-import { numbersOf, type Kind, type Numbered } from "./notebook-numbers";
+import { alignOf, indentOf, INKS, isWrapped, MARGINS, namedAuthors, numbersOfSections, pageOf, standOf, takesNumber, wrappedSize } from "./notebook-format";
+import { isStatement, numbersOf, type Kind, type Numbered } from "./notebook-numbers";
+import { isCounted, STATEMENT_KINDS, statementOf } from "./notebook-statements";
 import type { CitationAttrs, FigureAttrs, ImageAttrs, PassageAttrs } from "./notebook-schema";
 
 /** Signs that pdfLaTeX has no letter for, as commands of its math. */
@@ -111,7 +112,7 @@ export function latexBody(source: NotebookExport, style: string): LatexParts {
     return latexCite(command, citeKey(work), locatorOf(cited, work));
   };
   const { items, byAnchor } = numbersOf(source);
-  const keyFor = (kind: Kind, anchor: string) => `${{ Figure: "fig", Table: "tab", Equation: "eq" }[kind]}:${anchor.replace(/[^A-Za-z0-9]/g, "")}`;
+  const keyFor = (kind: Kind, anchor: string) => `${isStatement(kind) ? "thm" : { Figure: "fig", Table: "tab", Equation: "eq" }[kind]}:${anchor.replace(/[^A-Za-z0-9]/g, "")}`;
   const labelled = ({ kind, anchor }: Numbered) => (anchor && byAnchor.has(anchor) ? `\\label{${keyFor(kind, anchor)}}` : "");
   const referred = (ref: JSONContent) => {
     const item = byAnchor.get(String(ref.attrs?.to));
@@ -197,7 +198,11 @@ export function latexBody(source: NotebookExport, style: string): LatexParts {
     const words = tableCaption(node) && `\\textit{${escapeTex(tableCaption(node))}}`;
     const item = items.get(node);
     const caption = item ? `\\caption{${words}}${labelled(item)}\\\\\n` : words && `\\caption*{${words}}\\\\\n`;
-    return `\\begin{longtable}{|${shares.map((_, index) => `${width(index, 1)}|`).join("")}}\n${caption}\\hline\n${rows.join("\n")}\n\\end{longtable}`;
+    const columnsOf = `{|${shares.map((_, index) => `${width(index, 1)}|`).join("")}}`;
+    // A longtable can't stand in two columns.
+    if (pageOf(source.doc.attrs?.page).columns === 2)
+      return `\\begin{table*}[!htbp]\n\\centering\n${caption.replace(/\\\\\n$/, "\n")}\\begin{tabular}${columnsOf}\n\\hline\n${rows.join("\n")}\n\\end{tabular}\n\\end{table*}`;
+    return `\\begin{longtable}${columnsOf}\n${caption}\\hline\n${rows.join("\n")}\n\\end{longtable}`;
   };
   /** Lists and quotes in a cell as lines: their environments don't fit in every column. */
   const inCell = (node: JSONContent): string => {
@@ -256,7 +261,23 @@ export function latexBody(source: NotebookExport, style: string): LatexParts {
       case "pageBreak":
         return "\\clearpage";
       case "contents":
-        return "\\tableofcontents";
+        {
+          const { title, of, rows } = listRows(source, node, { items });
+          if (of === "headings") return "\\tableofcontents";
+          if (!rows.length) return "";
+          // LaTeX lists what it numbers itself.
+          if (of !== "abbreviations" && source.numbered) return of === "figures" ? "\\listoffigures" : "\\listoftables";
+          return `\\paragraph*{${title}}\\mbox{}\n\\begin{description}\n${rows.map(({ label, text }) => `\\item[${label ? `{${escapeTex(label)}}` : "\\textbullet"}] ${escapeTex(text)}`).join("\n")}\n\\end{description}`;
+        }
+      case "statement": {
+        const kind = statementOf(node.attrs?.kind);
+        const name = escapeTex(String(node.attrs?.title ?? "").trim());
+        const item = items.get(node);
+        const words = blocks(node.content ?? [], false);
+        const environment = kind.toLowerCase();
+        const called = kind === "Proof" && name ? `Proof (${name})` : name;
+        return `\\begin{${environment}}${called ? `[{${called}}]` : ""}${item ? labelled(item) : ""}\n${words || "\\leavevmode"}\n\\end{${environment}}`;
+      }
       case "codeBlock": {
         const lines = (node.content ?? []).map((child) => child.text ?? "").join("").split("\n");
         return `\\begin{quote}\\ttfamily\n\\mbox{}${lines.map((line) => escapeTex(line.replace(/\t/g, "    ")).replace(/^ +| {2,}/g, (gap) => "~".repeat(gap.length)) || "~").join("\\\\\n\\mbox{}")}\n\\end{quote}`; // the box keeps the spaces that a line starts with
@@ -317,10 +338,12 @@ export function toLatex(source: NotebookExport, format: Formatter, style: string
   const numbered = !!findStyle(style).numeric;
   const chinese = /\p{Script=Han}/u.test(words);
   const page = pageOf(source.doc.attrs?.page);
-  const authors = page.authors.split("\n").map((line) => escapeTex(line.trim())).filter(Boolean);
+  const authors = namedAuthors(page).split("\n").map((line) => escapeTex(line.trim())).filter(Boolean);
+  const used = STATEMENT_KINDS.filter((kind) => kind !== "Proof" && body.includes(`\\begin{${kind.toLowerCase()}}`));
+  const statements = used.length || body.includes("\\begin{proof}") ? ["\\usepackage{amsthm}", ...used.map((kind) => `${kind === "Definition" || kind === "Example" ? "\\theoremstyle{definition}" : isCounted(kind) ? "\\theoremstyle{plain}" : "\\theoremstyle{remark}"}\\newtheorem${isCounted(kind) ? "" : "*"}{${kind.toLowerCase()}}{${kind}}`)] : [];
   const main = [
     ...(needsXeLatex ? ["% !TeX program = xelatex", "% This has letters that pdfLaTeX can't print. In Overleaf, open Menu and set Compiler to XeLaTeX."] : []),
-    `\\documentclass[${page.font === "times" ? "12pt" : "11pt"},${page.paper === "letter" ? "letterpaper" : "a4paper"}]{article}`,
+    `\\documentclass[${page.font === "times" ? "12pt" : "11pt"},${page.paper === "letter" ? "letterpaper" : "a4paper"}${page.columns === 2 ? ",twocolumn" : ""}]{article}`,
     ...(needsXeLatex
       ? [
           "\\usepackage{fontspec}",
@@ -330,6 +353,7 @@ export function toLatex(source: NotebookExport, format: Formatter, style: string
       : ["\\usepackage[utf8]{inputenc}", "\\usepackage[T1]{fontenc}", "\\usepackage{textcomp}", ...{ app: ["\\usepackage{lmodern}"], serif: ["\\usepackage{lmodern}"], times: ["\\usepackage{mathptmx}"], arial: ["\\usepackage[scaled]{helvet}", "\\renewcommand{\\familydefault}{\\sfdefault}"] }[page.font]]),
     `\\usepackage[margin=${MARGINS[page.margins]}mm]{geometry}`,
     "\\usepackage{amsmath,amssymb}",
+    ...statements,
     "\\usepackage{graphicx,caption,longtable,wrapfig}",
     "\\usepackage{xcolor}",
     ...(page.spacing ? ["\\usepackage{setspace}", `\\setstretch{${page.spacing}}`] : []),
@@ -341,6 +365,8 @@ export function toLatex(source: NotebookExport, format: Formatter, style: string
     `\\usepackage[${numbered ? "numbers" : "round,authoryear"}]{natbib}`,
     "\\usepackage[hidelinks]{hyperref}",
     ...(page.sections ? [] : ["\\setcounter{secnumdepth}{0} % remove this line to number the sections"]),
+    ...(page.header.trim() ? ["\\usepackage{fancyhdr}", "\\pagestyle{fancy}\\fancyhf{}", `\\fancyhead[R]{\\small ${escapeTex(page.header.trim())}}`, "\\fancyfoot[C]{\\thepage}", "\\renewcommand{\\headrulewidth}{0pt}", "\\fancypagestyle{plain}{}"] : []),
+    ...(page.lineNumbers ? ["\\usepackage[mathlines]{lineno}", "\\linenumbers"] : []),
     "\\emergencystretch=2em",
     "",
     ...(title ? [`\\title{${title}}`, `\\author{${authors.join(" \\\\ ")}}`, "\\date{}"] : []),

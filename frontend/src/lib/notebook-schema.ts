@@ -8,8 +8,11 @@
  * refers to a figure, table or equation of the notebook (lib/notebook-numbers.ts). A table with
  * `evidence` has papers down its side and questions along its top (lib/notebook-evidence.ts). An
  * `argument` is a claim with the notes on it, in an `argumentGroup` for each side (lib/notebook-argument.ts).
+ * A `statement` is a theorem, a definition or the like (lib/notebook-statements.ts). Suggested edits
+ * are marks (lib/notebook-suggest.ts).
  */
 import { Extension, mergeAttributes, Node, type Editor, type Extensions, type JSONContent } from "@tiptap/core";
+import { Code } from "@tiptap/extension-code";
 import { BlockMath, InlineMath } from "@tiptap/extension-mathematics";
 import { Subscript } from "@tiptap/extension-subscript";
 import { Superscript } from "@tiptap/extension-superscript";
@@ -25,6 +28,9 @@ import { ArgumentGroup, ArgumentNode, NotebookDocument } from "./notebook-argume
 import { Evidence } from "./notebook-evidence";
 import { Checklist, ChecklistItem, Contents, Ink, Layout, Marker, PageBreak, type Stand } from "./notebook-format";
 import { Numbering, type OwnRefAttrs } from "./notebook-numbers";
+import { StatementNode } from "./notebook-statements";
+import { isDeleted, SuggestAdd, SuggestDelete, Suggesting } from "./notebook-suggest";
+import { Typing } from "./notebook-typing";
 
 /** Enough of a work to cite it, kept with the citation in case the paper leaves the library. */
 export interface Work {
@@ -312,7 +318,7 @@ export function wordsInLine({ type, attrs }: JSONContent): string | null {
 /** What links and references know something by. A copy gets none (lib/notebook-numbers.ts). */
 const Anchors = Extension.create({
   name: "anchors",
-  addGlobalAttributes: () => [{ types: ["heading", "figure", "image", "table", "blockMath"], attributes: { anchor: kept("anchor") } }],
+  addGlobalAttributes: () => [{ types: ["heading", "figure", "image", "table", "blockMath", "statement"], attributes: { anchor: kept("anchor") } }],
 });
 
 /** A table that can have a caption: null for none, "" for one that is still to be written. */
@@ -367,6 +373,9 @@ const MathInline = InlineMath.extend({
   },
 });
 
+/** Code has no other looks, but it can be suggested too. */
+const SuggestableCode = Code.extend({ excludes: "bold italic underline strike superscript subscript link ink marker" });
+
 export interface SchemaParts {
   citation?: typeof Citation;
   passage?: typeof PassageNode;
@@ -392,11 +401,13 @@ export function notebookSchema({ citation = Citation, passage = PassageNode, fig
     NotebookDocument,
     StarterKit.configure({
       document: false,
+      code: false,
       heading: { levels: [1, 2, 3] },
       link: { openOnClick: false, defaultProtocol: "https" },
       codeBlock: { enableTabIndentation: true, tabSize: 2 },
       dropcursor: { width: 2, color: "var(--accent)" },
     }),
+    SuggestableCode,
     Superscript,
     Subscript,
     TableKit.configure({ table: false, tableCell: false }),
@@ -421,13 +432,19 @@ export function notebookSchema({ citation = Citation, passage = PassageNode, fig
     ChecklistItem,
     PageBreak,
     Contents,
+    StatementNode,
+    SuggestAdd,
+    SuggestDelete,
+    Suggesting,
+    Typing,
     Numbering.configure({ numbered }),
     Evidence.configure({ onAnswer: (pos, byKey) => onAnswer?.(pos, byKey) }),
   ];
 }
 
-/** Every node of a document, in the order it is read. */
+/** Every node of a document, in the order it is read, without those that are suggested to go. */
 export function* eachNode(node: JSONContent): Generator<JSONContent> {
+  if (isDeleted(node)) return;
   yield node;
   for (const child of node.content ?? []) yield* eachNode(child);
 }

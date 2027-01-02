@@ -4,8 +4,10 @@ import type { JSONContent } from "@tiptap/core";
 import { workAddress } from "./citation";
 import { captionOf, escapeHtml, quoted } from "./copy";
 import { signature, textOf, workFor, type FormattedCitations, type Works } from "./notebook-citations";
-import { alignOf, contentsOf, INKS, indentOf, isWrapped, MARKERS, numbersOfSections, pageOf, standOf, wrappedSize } from "./notebook-format";
-import { numberedCaption, numbersOf, type Counts } from "./notebook-numbers";
+import { alignOf, contentsOf, INKS, indentOf, isWrapped, MARKERS, namedAuthors, numbersOfSections, pageOf, standOf, wrappedSize } from "./notebook-format";
+import { abbreviationsIn, listOf, LISTS, paragraphsOf, type ListOf } from "./notebook-lists";
+import { numberedCaption, numbersOf, type Counts, type Numbers } from "./notebook-numbers";
+import { statementHead, statementOf } from "./notebook-statements";
 import { eachNode, plainCitation, type CitationAttrs, type FigureAttrs, type ImageAttrs, type PassageAttrs } from "./notebook-schema";
 
 export interface NotebookExport {
@@ -37,6 +39,31 @@ export const footnoteText = (footnote: JSONContent) => inOneLine(footnote.attrs?
 export const refLabel = (ref: JSONContent) => String(ref.attrs?.label ?? "");
 
 export const tableCaption = (table: JSONContent) => String(table.attrs?.caption ?? "").trim();
+
+export interface ListedRow {
+  /** "1.1", "Figure 2" or "RCT". */
+  label: string | null;
+  text: string;
+  depth: number;
+}
+/** What a list in the notebook has: its headings, figures, tables or abbreviations. */
+export function listed(source: NotebookExport, node: JSONContent, { items }: Pick<Numbers, "items">): { title: string; of: ListOf; rows: ListedRow[] } {
+  const of = listOf(node.attrs?.of);
+  const title = LISTS[of];
+  if (of === "headings") return { title, of, rows: contentsOf(source.doc).map(({ number, ...rest }) => ({ label: number, ...rest })) };
+  if (of === "abbreviations") return { title, of, rows: abbreviationsIn(paragraphsOf(source.doc)).map(({ short, long }) => ({ label: short, text: long, depth: 0 })) };
+  const rows: ListedRow[] = [];
+  const walk = (each: JSONContent) => {
+    const isTable = each.type === "table" || (each.type === "figure" && /^table\b/i.test(String(each.attrs?.label ?? "")));
+    if (isTable || each.type === "figure" || each.type === "image") {
+      if (isTable === (of === "tables")) rows.push({ label: items.get(each)?.label ?? null, text: each.type === "figure" ? captionOf(each.attrs as FigureAttrs) : String(each.attrs?.caption ?? "").trim(), depth: 0 });
+      return;
+    }
+    each.content?.forEach(walk);
+  };
+  walk(source.doc);
+  return { title, of, rows: rows.filter(({ label, text }) => label || text) };
+}
 
 type AnyCited = Pick<CitationAttrs, "paperId" | "sourceId" | "work" | "page"> & Partial<CitationAttrs>;
 
@@ -106,7 +133,7 @@ interface MarkdownOptions {
 export function toMarkdown(source: NotebookExport, { links = false, images }: MarkdownOptions = {}): string {
   const { items, footnotes } = numbersOf(source);
   const sections = numbersOfSections(source.doc);
-  const { authors } = pageOf(source.doc.attrs?.page);
+  const authors = namedAuthors(pageOf(source.doc.attrs?.page));
   const line = (node: JSONContent): string =>
     children(node)
       .map((child) => {
@@ -154,7 +181,16 @@ export function toMarkdown(source: NotebookExport, { links = false, images }: Ma
       case "pageBreak":
         return "";
       case "contents":
-        return contentsOf(source.doc).map(({ number, text, depth }) => `${"  ".repeat(depth)}- ${plain([number, text].filter(Boolean).join(" "))}`).join("\n");
+        {
+          const { title, of, rows } = listed(source, node, { items });
+          const list = rows.map(({ label, text, depth }) => `${"  ".repeat(depth)}- ${plain([label, text].filter(Boolean).join(of === "headings" ? " " : ": "))}`).join("\n");
+          return of === "headings" || !list ? list : `**${title}**\n\n${list}`;
+        }
+      case "statement": {
+        const head = `**${plain(statementHead(node, items.get(node)?.label))}**`;
+        const [first, ...rest] = children(node);
+        return [first?.type === "paragraph" ? `${head} ${line(first)}`.trim() : [head, first && block(first)].filter(Boolean).join("\n\n"), blocks(rest)].filter(Boolean).join("\n\n");
+      }
       case "orderedList":
         return children(node).map((item, index) => listItem(item, `${Number(node.attrs?.start ?? 1) + index}. `)).join("\n");
       case "codeBlock":
@@ -261,7 +297,7 @@ const PAGE = 600;
 export function toHtml(source: NotebookExport, math?: (latex: string, display: boolean) => string): string {
   const { items, footnotes } = numbersOf(source);
   const sections = numbersOfSections(source.doc);
-  const { authors } = pageOf(source.doc.attrs?.page);
+  const authors = namedAuthors(pageOf(source.doc.attrs?.page));
   const inner = (node: JSONContent): string => children(node).map(html).join("");
   const cite = (cited: AnyCited) => {
     const address = addressOf(source, cited);
@@ -332,7 +368,16 @@ export function toHtml(source: NotebookExport, math?: (latex: string, display: b
       case "pageBreak":
         return '<div style="break-after:page;page-break-after:always"></div>';
       case "contents":
-        return `<div class="contents">${contentsOf(source.doc).map(({ number, text, depth }) => `<p style="margin-left:${depth * 18}pt">${number ? `${number}&ensp;` : ""}${escapeHtml(text)}</p>`).join("")}</div>`;
+        {
+          const { title, of, rows } = listed(source, node, { items });
+          return `<div class="contents">${of === "headings" ? "" : `<p><b>${title}</b></p>`}${rows.map(({ label, text, depth }) => `<p style="margin-left:${depth * 18}pt">${label ? `${escapeHtml(label)}&ensp;` : ""}${escapeHtml(text)}</p>`).join("")}</div>`;
+        }
+      case "statement": {
+        const head = `<b>${escapeHtml(statementHead(node, items.get(node)?.label))}</b>`;
+        const [first, ...rest] = children(node);
+        const proof = statementOf(node.attrs?.kind) === "Proof";
+        return `<div class="statement">${first?.type === "paragraph" ? `<p${lineStyle(first)}>${head} ${inner(first)}${proof && !rest.length ? " □" : ""}</p>` : `<p>${head}</p>${first ? html(first) : ""}`}${rest.map(html).join("")}${proof && (rest.length || first?.type !== "paragraph") ? '<p style="text-align:right">□</p>' : ""}</div>`;
+      }
       case "listItem":
         return `<li>${inner(node)}</li>`;
       case "codeBlock":

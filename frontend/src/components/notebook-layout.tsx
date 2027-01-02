@@ -5,7 +5,7 @@ import { EditorContent, useEditorState } from "@tiptap/react";
 import { useMemo, useState } from "react";
 
 import { insertBlocks } from "@/lib/notebook-edit";
-import { FONTS, MARGINS, pageOf, PAPERS, SPACINGS, type PageSetup } from "@/lib/notebook-format";
+import { FONTS, limitOf, MARGINS, pageOf, PAPERS, SPACINGS, type PageSetup } from "@/lib/notebook-format";
 import { PAPER_OUTLINES, SYMBOLS, wordsBySection } from "@/lib/notebook-writing-tools";
 
 import { Dialog } from "./dialog";
@@ -16,10 +16,10 @@ const pageIn = (editor: Editor): PageSetup => pageOf(editor.state.doc.attrs.page
 
 /** The writing, in the font and with the spacing that were chosen for it. */
 export function PagedWriting({ editor }: { editor: Editor }) {
-  const { font, spacing, authors } = useEditorState({ editor, selector: ({ editor }) => pageIn(editor) });
+  const { font, spacing, authors, blind } = useEditorState({ editor, selector: ({ editor }) => pageIn(editor) });
   return (
     <>
-      {authors.trim() && <p className="nbAuthors">{authors.trim()}</p>}
+      {authors.trim() && <p className="nbAuthors">{authors.trim()}{blind && <span className="hint"> (left out of files)</span>}</p>}
       <EditorContent editor={editor} className={spacing ? "nbSpaced" : undefined} style={{ ...(font === "app" ? {} : { fontFamily: FONTS[font].css }), ...(spacing ? { "--spacing": spacing * 1.2 } : {}) } as React.CSSProperties} />
     </>
   );
@@ -64,6 +64,13 @@ function PageDialog({ editor, onClose }: { editor: Editor; onClose: () => void }
           </select>
         </label>
         {choice("Paper", "paper", keys(PAPERS).map((name) => [name, PAPERS[name].label]))}
+        <label>
+          <span>Columns in a file</span>
+          <select value={page.columns} onChange={(event) => change({ columns: event.target.value === "2" ? 2 : 1 })}>
+            <option value={1}>One</option>
+            <option value={2}>Two</option>
+          </select>
+        </label>
         {choice("Margins", "margins", keys(MARGINS).map((name) => [name, `${name[0].toUpperCase()}${name.slice(1)} (${(MARGINS[name] / 10).toFixed(1)} cm)`]))}
       </div>
       <label className="nbTick">
@@ -79,6 +86,24 @@ function PageDialog({ editor, onClose }: { editor: Editor; onClose: () => void }
           Page numbers
           <span className="hint">At the foot of each page of a PDF or Word file. LaTeX always has them.</span>
         </span>
+      </label>
+      <label className="nbTick">
+        <input type="checkbox" checked={page.lineNumbers} onChange={(event) => change({ lineNumbers: event.target.checked })} />
+        <span>
+          Line numbers
+          <span className="hint">For reviewers, in Word and LaTeX files. A PDF made here has none.</span>
+        </span>
+      </label>
+      <label className="nbTick">
+        <input type="checkbox" checked={page.blind} onChange={(event) => change({ blind: event.target.checked })} />
+        <span>
+          Leave the authors out of files
+          <span className="hint">For blind review. Your acknowledgments and file names stay as you wrote them.</span>
+        </span>
+      </label>
+      <label className="nbAuthorsField">
+        <span>At the top of each page</span>
+        <input maxLength={200} value={page.header} placeholder="A short title, or “Draft”" onChange={(event) => change({ header: event.target.value })} />
       </label>
       <label className="nbAuthorsField">
         <span>Authors, under the title</span>
@@ -100,19 +125,37 @@ function CountDialog({ editor, onClose }: { editor: Editor; onClose: () => void 
     return { whole: wordsBySection(editor.getJSON()), selected: part && wordsBySection(part) };
   }, [editor]);
   const number = (count: number) => count.toLocaleString("en-US");
-  const rows = (found: ReturnType<typeof wordsBySection>) => (
+  const [limits, setLimits] = useState(() => new Map(whole.sections.map(({ block, limit }) => [block, limit])));
+  const [most, setMost] = useState(() => pageIn(editor).words);
+  const limitSection = (block: number, words: number) => {
+    const { doc, tr } = editor.state;
+    setLimits((now) => new Map(now).set(block, words));
+    let pos = 0;
+    for (let index = 0; index < block; index += 1) pos += doc.child(index).nodeSize;
+    editor.view.dispatch(tr.setNodeAttribute(pos, "limit", words));
+  };
+  const limit = (label: string, words: number, value: number, set: (words: number) => void) => (
+    <td className={value && words > value ? "over" : undefined}>
+      {value && words > value ? <span className="nbOver">{number(words - value)} over</span> : null}
+      <input type="number" min={0} step={50} inputMode="numeric" aria-label={`Word limit of ${label}`} placeholder="No limit" value={value || ""} onChange={(event) => set(limitOf(Number(event.target.value)))} />
+    </td>
+  );
+  const rows = (found: ReturnType<typeof wordsBySection>, limited = false) => (
     <>
       <tr>
         <th scope="row">Words</th>
         <td>{number(found.words)}</td>
+        {limited ? limit("the whole notebook", found.words, most, (words) => (setMost(words), void editor.commands.setPage({ words }))) : <td />}
       </tr>
       <tr>
         <th scope="row">Characters</th>
         <td>{number(found.characters)}</td>
+        <td />
       </tr>
       <tr>
         <th scope="row">Characters without spaces</th>
         <td>{number(found.letters)}</td>
+        <td />
       </tr>
     </>
   );
@@ -135,22 +178,25 @@ function CountDialog({ editor, onClose }: { editor: Editor; onClose: () => void 
             <th colSpan={2} scope="rowgroup">
               The whole notebook
             </th>
+            <th scope="col">Limit</th>
           </tr>
-          {rows(whole)}
+          {rows(whole, true)}
         </tbody>
-        {whole.sections.length > 1 && (
+        {whole.sections.some(({ block }) => block >= 0) && (
           <tbody>
             <tr>
               <th colSpan={2} scope="rowgroup">
                 Words in each section
               </th>
+              <th scope="col">Limit</th>
             </tr>
-            {whole.sections.map(({ title, depth, words }, index) => (
+            {whole.sections.map(({ title, depth, words, block }, index) => (
               <tr key={index}>
                 <th scope="row" style={{ paddingLeft: depth * 16 }}>
                   {title ?? "Before the first heading"}
                 </th>
                 <td>{number(words)}</td>
+                {block < 0 ? <td /> : limit(title ?? "", words, limits.get(block) ?? 0, (next) => limitSection(block, next))}
               </tr>
             ))}
           </tbody>

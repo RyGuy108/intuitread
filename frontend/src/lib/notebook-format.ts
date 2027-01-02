@@ -9,6 +9,8 @@ import type { Node as DocNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
+import { abbreviationsIn, listOf, LISTS, type ListOf } from "./notebook-lists";
+import { isNumbered, itemsIn } from "./notebook-numbers";
 import { outlineOf } from "./notebook-outline";
 
 // Pages ---------------------------------------------------------------------
@@ -40,8 +42,22 @@ export interface PageSetup {
   pageNumbers: boolean;
   /** Who wrote it, under the title of a file. */
   authors: string;
+  /** Files have no authors, for a review in which they are not to be known. */
+  blind: boolean;
+  columns: 1 | 2;
+  /** Beside each line of a Word or LaTeX file. */
+  lineNumbers: boolean;
+  /** At the top of each page. */
+  header: string;
+  /** How many words the whole may have; 0 for as many as it takes. */
+  words: number;
 }
-export const PLAIN_PAGE: PageSetup = { font: "app", spacing: 0, paper: "a4", margins: "normal", sections: false, pageNumbers: false, authors: "" };
+export const PLAIN_PAGE: PageSetup = { font: "app", spacing: 0, paper: "a4", margins: "normal", sections: false, pageNumbers: false, authors: "", blind: false, columns: 1, lineNumbers: false, header: "", words: 0 };
+
+/** A number of words, or 0 for none. */
+export const limitOf = (held: unknown): number => (typeof held === "number" && Number.isFinite(held) ? Math.min(1_000_000, Math.max(0, Math.round(held))) : 0);
+/** The authors as a file names them. */
+export const namedAuthors = ({ authors, blind }: PageSetup): string => (blind ? "" : authors.trim());
 
 /** The pages that a document asks for. What is not known counts as not asked. */
 export function pageOf(held: unknown): PageSetup {
@@ -55,6 +71,11 @@ export function pageOf(held: unknown): PageSetup {
     sections: page.sections === true,
     pageNumbers: page.pageNumbers === true,
     authors: typeof page.authors === "string" ? page.authors.slice(0, 1000) : "",
+    blind: page.blind === true,
+    columns: page.columns === 2 ? 2 : 1,
+    lineNumbers: page.lineNumbers === true,
+    header: typeof page.header === "string" ? page.header.slice(0, 200) : "",
+    words: limitOf(page.words),
   };
 }
 
@@ -162,6 +183,8 @@ export const Layout = Extension.create({
         },
       },
     },
+    // How many words a section may have.
+    { types: ["heading"], attributes: { limit: { default: 0, parseHTML: (element: HTMLElement) => limitOf(Number(element.dataset.limit ?? 0)), renderHTML: ({ limit }: Record<string, unknown>) => (limitOf(limit) ? { "data-limit": limitOf(limit) } : {}) } } },
   ],
   addCommands() {
     const onLines =
@@ -287,26 +310,36 @@ export const PageBreak = Node.create({
   renderText: () => "",
 });
 
-/** The headings of the notebook, where the writer wants them listed. It follows them. */
+/** The headings of the notebook, where the writer wants them listed, or its figures, tables or abbreviations. It follows them. */
 export const Contents = Node.create({
   name: "contents",
   group: "block",
   atom: true,
   draggable: true,
+  addAttributes: () => ({
+    of: {
+      default: "headings",
+      parseHTML: (element: HTMLElement) => listOf(element.dataset.contents),
+      renderHTML: ({ of }: Record<string, unknown>) => ({ "data-contents": listOf(of) }),
+    },
+  }),
   parseHTML: () => [{ tag: "nav[data-contents]" }],
-  renderHTML: () => ["nav", { "data-contents": "" }],
+  renderHTML: ({ HTMLAttributes }) => ["nav", HTMLAttributes],
   renderText: () => "",
   addNodeView() {
-    return ({ editor }) => {
+    return ({ editor, node }) => {
+      const of = listOf(node.attrs.of);
       const dom = document.createElement("nav");
       dom.className = "nbContents";
       dom.contentEditable = "false";
-      dom.setAttribute("aria-label", "Contents");
-      const show = () => showContents(editor, dom);
+      dom.setAttribute("aria-label", LISTS[of]);
+      const show = () => showContents(editor, dom, of);
       show();
       let timer: ReturnType<typeof setTimeout> | undefined;
+      let numbered = isNumbered(editor.state);
       const onChange = ({ transaction }: { transaction: { docChanged: boolean } }) => {
-        if (!transaction.docChanged) return;
+        if (!transaction.docChanged && numbered === isNumbered(editor.state)) return;
+        numbered = isNumbered(editor.state);
         clearTimeout(timer);
         timer = setTimeout(() => !editor.isDestroyed && show(), 200);
       };
@@ -324,21 +357,50 @@ export const Contents = Node.create({
   },
 });
 
-function showContents(editor: Editor, dom: HTMLElement): void {
+interface ListRow {
+  words: string;
+  depth: number;
+  /** Where it leads, read again when it is pressed: it may have moved since. */
+  at: () => number | undefined;
+}
+const HINTS: Record<ListOf, string> = {
+  headings: "Headings you add are listed here.",
+  figures: "Figures and pictures are listed here with their captions.",
+  tables: "Tables are listed here with their captions.",
+  abbreviations: "Abbreviations are listed here once one is spelled out, as in “randomized controlled trial (RCT)”.",
+};
+
+function rowsOf(editor: Editor, of: ListOf): ListRow[] {
   const { doc } = editor.state;
-  const headings = outlineOf(doc);
-  const numbers = pageOf(doc.attrs.page).sections ? sectionNumbers(headings.map(({ text, pos }) => ({ text, level: Number(doc.nodeAt(pos)!.attrs.level) }))) : [];
+  if (of === "headings") {
+    const headings = outlineOf(doc);
+    const numbers = pageOf(doc.attrs.page).sections ? sectionNumbers(headings.map(({ text, pos }) => ({ text, level: Number(doc.nodeAt(pos)!.attrs.level) }))) : [];
+    return headings.map(({ text, depth }, index) => ({ words: [numbers[index], text].filter(Boolean).join("  "), depth, at: () => outlineOf(editor.state.doc)[index]?.pos }));
+  }
+  if (of === "abbreviations") {
+    const words: string[] = [];
+    doc.descendants((node) => {
+      if (node.isTextblock) words.push(node.textContent);
+      return !node.isTextblock;
+    });
+    return abbreviationsIn(words).map(({ short, long }) => ({ words: `${short}  ${long}`, depth: 0, at: () => undefined }));
+  }
+  const kind = of === "figures" ? "Figure" : "Table";
+  const found = () => itemsIn(editor.state.doc).filter((item) => item.kind === kind);
+  return found().map(({ label, caption }, index) => ({ words: [isNumbered(editor.state) && `${label}.`, caption.trim() || (isNumbered(editor.state) ? "" : `${kind} without a caption`)].filter(Boolean).join(" "), depth: 0, at: () => found()[index]?.pos }));
+}
+
+function showContents(editor: Editor, dom: HTMLElement, of: ListOf): void {
   const title = document.createElement("p");
-  title.textContent = "Contents";
-  const rows = headings.map(({ text, depth }, index) => {
-    const row = document.createElement("button");
-    row.type = "button";
+  title.textContent = LISTS[of];
+  const rows = rowsOf(editor, of).map(({ words, depth, at }) => {
+    const row = document.createElement(of === "abbreviations" ? "span" : "button");
+    if (row instanceof HTMLButtonElement) row.type = "button";
     row.style.paddingLeft = `${depth * 18}px`;
-    row.textContent = [numbers[index], text].filter(Boolean).join("  ");
+    row.textContent = words;
     row.addEventListener("click", () => {
-      // Read again: it may have moved since.
-      const now = outlineOf(editor.state.doc)[index];
-      const element = now && editor.view.nodeDOM(now.pos);
+      const now = at();
+      const element = now === undefined ? null : editor.view.nodeDOM(now);
       if (element instanceof HTMLElement) element.scrollIntoView({ block: "start" });
     });
     return row;
@@ -346,7 +408,7 @@ function showContents(editor: Editor, dom: HTMLElement): void {
   if (!rows.length) {
     const hint = document.createElement("span");
     hint.className = "hint";
-    hint.textContent = "Headings you add are listed here.";
+    hint.textContent = HINTS[of];
     dom.replaceChildren(title, hint);
   } else dom.replaceChildren(title, ...rows);
 }

@@ -5,6 +5,7 @@ import { useEditorState } from "@tiptap/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { STATEMENT_KINDS, STATEMENTS } from "@/lib/notebook-statements";
 import { insertOutline, openSlash } from "@/lib/notebook-edit";
 
 import { ChecklistIcon, LineIcon, CodeIcon, PageIcon, ListIcon, NotebookIcon, NumbersIcon, OutlineIcon, PictureIcon, QuoteIcon, TableIcon } from "./icons";
@@ -60,6 +61,7 @@ export const INSERTS: Insert[] = [
   { key: "picture", label: "Picture", hint: "Or paste one, or drag it in", icon: <PictureIcon />, words: "image photo figure upload", run: (_editor, { onPicture }) => onPicture() },
   { key: "paper", label: "Paper outline", hint: "The usual sections, to write in", icon: <OutlineIcon />, words: "template imrad sections structure thesis review proposal", run: (_editor, { onPaperOutline }) => onPaperOutline() },
   { key: "contents", label: "Table of contents", hint: "It follows your headings", icon: <ListIcon />, words: "toc headings index", run: (editor) => editor.chain().focus().insertContent([{ type: "contents" }, { type: "paragraph" }]).run() },
+  { key: "statement", label: "Theorem or definition", hint: "Numbered. Also hypotheses, examples and proofs", icon: letter("§"), words: "statement numbered", run: (editor) => void editor.chain().focus().insertStatement("Theorem").run() },
   { key: "symbol", label: "Special character", hint: "± → α ≤ and others", icon: letter("Ω"), words: "symbols greek math arrows", run: (_editor, { onSymbols }) => onSymbols() },
   { key: "break", label: "Page break", icon: <PageIcon />, words: "new page", run: (editor) => editor.chain().focus().insertPageBreak().run() },
   { key: "line", label: "Dividing line", icon: <LineIcon />, words: "rule separator horizontal", run: (editor) => editor.chain().focus().setHorizontalRule().run() },
@@ -84,12 +86,23 @@ const SOURCE: Insert = {
 const LINK: Insert = { key: "link", label: "Link to a notebook", hint: "Or type [[", icon: <NotebookIcon />, words: "heading section wiki", run: (editor) => editor.chain().focus().insertContent("[[").run() };
 const FOOTNOTE: Insert = { key: "footnote", label: "Footnote", icon: letter("¹"), words: "note endnote", run: (_editor, { onFootnote }) => onFootnote() };
 const ALL = [...STYLES, ...INSERTS, FOOTNOTE, CITE, SOURCE, LINK];
+/** Found by their names only, as they would make the list long. */
+const list = (key: string, label: string, hint: string, words: string): Insert => ({ key, label, hint, icon: <ListIcon />, words, run: (editor) => void editor.chain().focus().insertContent([{ type: "contents", attrs: { of: key } }, { type: "paragraph" }]).run() });
+export const LIST_INSERTS: Insert[] = [
+  list("figures", "List of figures", "With their captions", "index pictures"),
+  list("tables", "List of tables", "With their captions", "index"),
+  list("abbreviations", "List of abbreviations", "Those you spelled out, as in “randomized controlled trial (RCT)”", "acronyms glossary index"),
+];
+const BY_NAME: Insert[] = [
+  ...LIST_INSERTS,
+  ...STATEMENT_KINDS.map((kind): Insert => ({ key: `statement ${kind}`, label: kind, icon: letter("§"), words: STATEMENTS[kind], run: (editor) => void editor.chain().focus().insertStatement(kind).run() })),
+];
 
 /** Those whose name has every word, or that go by one of them. */
 export function findInserts(query: string): Insert[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const starts = (text: string, word: string) => text.toLowerCase().split(/\s+/).some((each) => each.startsWith(word));
-  const found = ALL.filter((each) => words.every((word) => starts(each.label, word) || starts(each.words, word)));
+  const found = (words.length ? [...ALL, ...BY_NAME] : ALL).filter((each) => words.every((word) => starts(each.label, word) || starts(each.words, word)));
   return found.sort((a, b) => Number(words.some((word) => starts(b.label, word))) - Number(words.some((word) => starts(a.label, word))));
 }
 

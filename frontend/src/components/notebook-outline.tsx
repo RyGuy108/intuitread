@@ -3,6 +3,7 @@
 import type { Editor } from "@tiptap/core";
 import { useEffect, useRef, useState } from "react";
 
+import { moveSection, sectionsOf, stepOf } from "@/lib/notebook-sections";
 import { outlineOf, sectionAt, type Heading } from "@/lib/notebook-outline";
 
 import { Close } from "./icons";
@@ -35,6 +36,32 @@ export function Outline({ editor, scroller, hasReferences, referencesId, onClose
   const [headings, setHeadings] = useState<Heading[]>(() => outlineOf(editor.state.doc));
   const [at, setAt] = useState(-1);
   const panel = useRef<HTMLElement>(null);
+  const [carried, setCarried] = useState<number | null>(null);
+  /** The heading it would come to stand before; the number of headings for the end. */
+  const [over, setOver] = useState<number | null>(null);
+  const movable = (index: number) => {
+    const heading = outlineOf(editor.state.doc)[index];
+    return heading && sectionsOf(editor.state.doc).find(({ from }) => from === heading.pos);
+  };
+  function drop() {
+    const section = carried === null ? undefined : movable(carried);
+    const before = over === null ? undefined : over < headings.length ? movable(over)?.from : editor.state.doc.content.size;
+    setCarried(null);
+    setOver(null);
+    if (section && before !== undefined && moveSection(editor, section.from, before)) setHeadings(outlineOf(editor.state.doc));
+  }
+  /** With the keys, past the section beside it. */
+  function step(index: number, down: boolean) {
+    const section = movable(index);
+    const to = section && stepOf(editor.state.doc, section.from, down);
+    if (!section || to == null) return;
+    const { text } = outlineOf(editor.state.doc)[index];
+    if (!moveSection(editor, section.from, to)) return;
+    const now = outlineOf(editor.state.doc);
+    setHeadings(now);
+    const at = now.findIndex((each) => each.text === text && (down ? each.pos > section.from : each.pos === to));
+    requestAnimationFrame(() => panel.current?.querySelectorAll<HTMLElement>("li button")[at]?.focus());
+  }
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -86,11 +113,42 @@ export function Outline({ editor, scroller, hasReferences, referencesId, onClose
         </button>
       </header>
       {headings.length || hasReferences ? (
-        <ul>
+        <ul
+          onDragOver={(event) => {
+            if (carried === null) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "move";
+            const rows = [...event.currentTarget.querySelectorAll("li[data-heading]")];
+            const below = rows.findIndex((row) => {
+              const { top, height } = row.getBoundingClientRect();
+              return event.clientY < top + height / 2;
+            });
+            setOver(below < 0 ? headings.length : below);
+          }}
+          onDrop={(event) => {
+            if (carried === null) return;
+            event.preventDefault();
+            event.stopPropagation();
+            drop();
+          }}
+        >
           {headings.map(({ text, depth }, index) => (
-            <li key={index}>
+            <li key={index} data-heading className={over === index ? "dropBefore" : over === headings.length && index === headings.length - 1 ? "dropAfter" : undefined}>
               <button
                 type="button"
+                title="Drag to move the section, or press Alt and an arrow key"
+                draggable
+                onDragStart={(event) => {
+                  event.dataTransfer.setData("application/x-intuitread-section", text);
+                  event.dataTransfer.effectAllowed = "move";
+                  setCarried(index);
+                }}
+                onDragEnd={() => (setCarried(null), setOver(null))}
+                onKeyDown={(event) => {
+                  if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+                  event.preventDefault();
+                  step(index, event.key === "ArrowDown");
+                }}
                 style={{ paddingLeft: 10 + depth * 14 }}
                 aria-current={index === at ? "location" : undefined}
                 onClick={() => {

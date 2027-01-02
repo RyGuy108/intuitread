@@ -10,10 +10,10 @@ describe("wordsBySection", () => {
   it("counts a section with the ones inside it", () => {
     const found = wordsBySection({ type: "doc", content: [para("one two"), heading(1, "Methods"), para("a b c"), heading(2, "Data"), para("d e"), heading(1, "Results"), para("f")] });
     expect(found.sections).toEqual([
-      { title: null, depth: 0, words: 2 },
-      { title: "Methods", depth: 0, words: 5 },
-      { title: "Data", depth: 1, words: 2 },
-      { title: "Results", depth: 0, words: 1 },
+      { title: null, depth: 0, words: 2, limit: 0, block: -1 },
+      { title: "Methods", depth: 0, words: 5, limit: 0, block: 1 },
+      { title: "Data", depth: 1, words: 2, limit: 0, block: 3 },
+      { title: "Results", depth: 0, words: 1, limit: 0, block: 5 },
     ]);
   });
 

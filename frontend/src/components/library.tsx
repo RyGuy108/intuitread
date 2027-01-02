@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { openFeedback } from "@/lib/feedback";
-import { changeNotebook, folders as folderStore, libraryPapers, media, notebooks, startNotebook } from "@/lib/notebook-store";
+import { changeNotebook, folders as folderStore, libraryPapers, media, notebookFromWord, notebooks, startNotebook } from "@/lib/notebook-store";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -65,6 +65,7 @@ import {
   Trash,
   Upload,
   NotebookIcon,
+  PageIcon,
   PictureIcon,
 } from "./icons";
 import { AccountButton } from "./account-button";
@@ -254,6 +255,7 @@ export function Library() {
   }, []);
   const menuButton = useRef<HTMLButtonElement>(null);
   const sidebar = useRef<HTMLElement>(null);
+  const wordInput = useRef<HTMLInputElement>(null);
   const mediaInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   // "auto" opens the first-time guide once; the sidebar can open it again.
@@ -691,6 +693,10 @@ export function Library() {
 
   const newNotebook = (folderId: string | null, back = "") =>
     void run("Starting a notebook…", async () => router.push(`/notebooks/${(await startNotebook("", folderId)).id}${back}`));
+  const openWord = (file: File) =>
+    void run(`Opening ${file.name}…`, async () => {
+      router.push(`/notebooks/${await notebookFromWord(file, targetFolder)}`);
+    });
   const moveNotebook = (id: string, folderId: string | null) => moveOne(writing?.find((each) => each.id === id), notebookToMove, folderId);
 
   /** What can be dropped on a folder or workspace. */
@@ -1263,9 +1269,27 @@ export function Library() {
                     icon: <NotebookIcon />,
                     onSelect: () => newNotebook(targetFolder),
                   },
+                  {
+                    label: "Open a Word file",
+                    hint: "As a notebook, with its tracked changes",
+                    icon: <PageIcon />,
+                    onSelect: () => wordInput.current?.click(),
+                  },
                 ]}
               />
             </span>
+            <input
+              ref={wordInput}
+              type="file"
+              hidden
+              accept=".docx"
+              aria-label="Choose a Word file to open as a notebook"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) openWord(file);
+              }}
+            />
             <input
               ref={mediaInput}
               type="file"
