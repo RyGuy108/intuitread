@@ -7,7 +7,7 @@ IntuitRead as an app for Mac, Windows and Linux. It has everything in it: no Doc
 - **Ask this workspace** is now **Workspace AI**. **Undo AI changes** is inside it.
 - After a snip, **Margin note** starts a note beside it, in place of **Ask about it**.
 - Drag the edge of the folders, or of the panel beside a notebook, to make it narrower or wider. A double click puts it back.
-- The app closes when you quit it while it is still opening a link, and a link opens its page even when the app has only just started.
+- The app closes when you quit it while it is still opening a link.
 
 **New in 0.1.5**
 
