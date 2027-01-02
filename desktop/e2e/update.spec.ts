@@ -57,11 +57,15 @@ test("an update keeps papers and notes", async () => {
     // Versions up to 0.1.2 open the library, later ones the paper that was left.
     const paper = after.page.locator("summary", { hasText: "Your earlier summary" });
     const skip = after.page.getByRole("button", { name: "Skip" });
-    await expect(paper.or(skip).first()).toBeVisible();
-    if (!(await paper.isVisible())) {
+    // On a small screen the panel beside the paper starts folded.
+    const folded = after.page.getByRole("button", { name: "Open Overview" });
+    await expect(paper.or(skip).or(folded).first()).toBeVisible();
+    if (await skip.isVisible()) {
       await skip.click();
       await after.page.getByText(TITLE).first().click();
+      await expect(paper.or(folded).first()).toBeVisible();
     }
+    if (await folded.isVisible()) await folded.click();
     const earlier = after.page.locator("details", { hasText: "Your earlier summary" }).last();
     if (!(await earlier.evaluate((details) => (details as HTMLDetailsElement).open))) await earlier.locator("summary").click();
     await expect(earlier).toContainText(NOTE);
