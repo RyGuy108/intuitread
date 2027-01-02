@@ -5,26 +5,12 @@ from dataclasses import dataclass
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Paper
-from app.providers.base import PaperNotFoundError, ProviderResponseError
 from app.services.details_lookup import DetailsLookup
 from app.services.duplicates import find_by_link, find_copy, is_elsewhere, research_of
 from app.services.importer import LinkImporter
-from app.services.link_parser import UnsupportedLinkError
 from app.services.paper_service import copy_paper, create_paper
-from app.services.pdf_fetcher import PdfDownloadError
-from app.services.pdf_text import InvalidPdfError, printed_details, read_pdf
+from app.services.pdf_text import printed_details, read_pdf
 from app.services.storage import PdfStorage
-from app.services.storage_room import NoRoomError
-
-# What can go wrong, each with a message for the reader.
-ADD_FAILURES = (
-    UnsupportedLinkError,
-    InvalidPdfError,
-    PaperNotFoundError,
-    PdfDownloadError,
-    ProviderResponseError,
-    NoRoomError,
-)
 
 
 @dataclass(frozen=True)

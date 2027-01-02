@@ -7236,6 +7236,35 @@ kbd {
   color: var(--accent-text);
   font-weight: 500;
 }
+.changeTick {
+  display: flex;
+  gap: 8px;
+  cursor: pointer;
+}
+.changeTick input {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  min-height: 0;
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+}
+.changeTick span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.changesDone ul .changeTick {
+  padding: 2px 0;
+  color: var(--fg);
+}
+.changeFrom {
+  color: var(--fg-muted);
+}
+.changesActions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
 .changesMade.undone .changeText {
   color: var(--fg-muted);
   text-decoration: line-through;

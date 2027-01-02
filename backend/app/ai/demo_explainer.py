@@ -9,6 +9,8 @@ from collections.abc import Awaitable, Callable
 
 from app.ai.base import (
     LEVEL_GUIDE,
+    Change,
+    ChangeKind,
     ChatDraft,
     ChatRequest,
     CheckClaimsRequest,
@@ -278,10 +280,19 @@ class DemoExplainer:
         return FolderDraft(answer=f"{DEMO_NOTICE}\n\n{intro}\n\n" + "\n".join(lines))
 
     async def organize(self, request: OrganizeRequest) -> OrganizeDraft:
-        # What a sentence asks for can't be told without a model.
+        """A folder for each year. What a paper is about can't be told without a model."""
+        years = sorted({paper.year for paper in request.papers if paper.year})
+        changes: list[Change] = []
+        for n, year in enumerate(years, 1):
+            papers = [f"P{i}" for i, p in enumerate(request.papers, 1) if p.year == year]
+            changes += [
+                Change(kind=ChangeKind.CREATE_FOLDER, name=f"Papers of {year}", target=f"NEW{n}"),
+                Change(kind=ChangeKind.MOVE, items=papers, into=f"NEW{n}"),
+            ]
         return OrganizeDraft(
-            answer=f"{DEMO_NOTICE}\n\nWith an AI model set up, asking for a change here makes it: "
-            'try "sort my unfiled papers into folders".'
+            changes=changes,
+            answer=f"{DEMO_NOTICE}\n\nSorted by year. With an AI model set up, the folders are by "
+            "subject, or however you ask.",
         )
 
     async def connect(self, paper_id: str, request: ConnectRequest) -> ConnectDraft:

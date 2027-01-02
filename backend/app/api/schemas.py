@@ -912,8 +912,16 @@ class KeyTermOut(BaseModel):
     meaning: str
 
 
-def _without_undo(extra: dict[str, Any]) -> dict[str, Any]:
-    """What it takes to undo the assistant's changes stays on the server."""
+def _as_shown(extra: dict[str, Any]) -> dict[str, Any]:
+    """What it takes to make the changes proposed in a chat, and to undo them, stays on the
+    server."""
+    if proposal := extra.get("proposal"):
+        steps = [
+            {key: step[key] for key in ("id", "text", "needs")}
+            | {"items": [{k: i[k] for k in ("id", "title", "where")} for i in step["items"]]}
+            for step in proposal["steps"]
+        ]
+        extra = {**extra, "proposal": {**proposal, "steps": steps}}
     changes = extra.get("changes")
     if not changes or "undo" not in changes:
         return extra
@@ -921,7 +929,7 @@ def _without_undo(extra: dict[str, Any]) -> dict[str, Any]:
     return {**extra, "changes": {**shown, "can_undo": bool(changes["undo"])}}
 
 
-Extra = Annotated[dict[str, Any], AfterValidator(_without_undo)]
+Extra = Annotated[dict[str, Any], AfterValidator(_as_shown)]
 
 
 class ChatMessageOut(ORM):
@@ -950,6 +958,11 @@ class ListChatIn(BaseModel):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4_000)
     ]
     level: Level = Level.UNDERGRAD
+
+
+class FolderAskIn(ListChatIn):
+    # Asked with a button that says so, so the AI need not find out.
+    organize: bool = False
 
 
 class NotebookAskIn(ListChatIn):
@@ -1134,6 +1147,14 @@ class ListMessageOut(BaseModel):
     papers: list[CheckedPaper]
     extra: Extra
     created_at: datetime
+
+
+class ChangesChosenIn(BaseModel):
+    """The IDs of the proposed steps and items that the reader ticked."""
+
+    chosen: list[Annotated[str, StringConstraints(max_length=20)]] = Field(
+        min_length=1, max_length=5_000
+    )
 
 
 class ChangesUndoneOut(BaseModel):

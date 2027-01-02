@@ -1,4 +1,4 @@
-"""Takes back what the assistant did for one message (app.services.organizer).
+"""Takes back what was changed in the library for one message of a chat (app.services.organizer).
 
 Something the reader has changed again since is left as it is, and they are told: their own work
 comes first.
@@ -10,12 +10,17 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.access import WITH_TRASH
 from app.db.models import (
     ChatMessage,
     Folder,
     Highlight,
     ListMessage,
+    LiteratureReview,
+    ManuscriptCheck,
     MarginNote,
+    Notebook,
+    NotebookImage,
     Paper,
     PaperResource,
     ReadingMap,
@@ -24,16 +29,39 @@ from app.db.models import (
 )
 from app.services.deleted_items import DeletedItems
 from app.services.folders import descendants
-from app.services.organizer import folder_is_empty, has_chat, map_paper_ids
 
-Row = Folder | Paper | WebLink | ReadingMap | ReviewPaper
+Row = Folder | Paper | WebLink | Notebook | ReadingMap | ReviewPaper
 ROWS: dict[str, type[Row]] = {
     "folder": Folder,
     "paper": Paper,
     "website": WebLink,
+    "notebook": Notebook,
     "map": ReadingMap,
     "review_paper": ReviewPaper,
 }
+
+
+async def in_folder(session: AsyncSession, folder_id: str) -> bool:
+    """Whether anything would lose its place, or go, if the folder did. A notebook in
+    the trash counts, and so does the folder's own chat."""
+    for column in (
+        Paper.folder_id,
+        WebLink.folder_id,
+        Folder.parent_id,
+        Notebook.folder_id,
+        NotebookImage.folder_id,
+        LiteratureReview.folder_id,
+        ManuscriptCheck.folder_id,
+        ListMessage.folder_id,
+    ):
+        query = select(func.count()).where(column == folder_id)
+        if await session.scalar(query, execution_options=WITH_TRASH):
+            return True
+    return False
+
+
+def map_paper_ids(reading_map: ReadingMap) -> list[str]:
+    return [str(item["paper_id"]) for item in reading_map.items]
 
 
 async def undo_changes(
@@ -105,7 +133,9 @@ async def _folder_back(session: AsyncSession, step: dict[str, Any]) -> str | Non
         parent = step["parent_id"]
         if parent and await session.get(Folder, parent) is None:
             parent = None
-        session.add(Folder(id=step["id"], name=step["name"], parent_id=parent))
+        session.add(
+            Folder(id=step["id"], name=step["name"], parent_id=parent, topic=step.get("topic"))
+        )
     return None
 
 
@@ -113,9 +143,7 @@ async def _unmake_folder(session: AsyncSession, step: dict[str, Any]) -> str | N
     folder = await session.get(Folder, step["id"])
     if folder is None:
         return None
-    if not await folder_is_empty(session, folder.id) or await has_chat(
-        session, ListMessage.folder_id == folder.id
-    ):
+    if await in_folder(session, folder.id):
         return f"The folder {_name(folder)} is in use now, so it was kept."
     for reading_map in await session.scalars(
         select(ReadingMap).where(ReadingMap.folder_id == folder.id)
@@ -131,7 +159,8 @@ async def _unmake_map(session: AsyncSession, step: dict[str, Any]) -> str | None
     if reading_map is None:
         return None
     changed = (reading_map.topic, map_paper_ids(reading_map)) != (step["topic"], step["papers"])
-    if changed or await has_chat(session, ListMessage.map_id == reading_map.id):
+    asked = select(func.count()).where(ListMessage.map_id == reading_map.id)
+    if changed or await session.scalar(asked):
         return f"The map {_name(reading_map)} is in use now, so it was kept."
     await session.delete(reading_map)
     return None

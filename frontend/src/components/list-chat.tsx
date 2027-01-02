@@ -23,6 +23,7 @@ import { ArrowRight, Close, QuoteIcon, Sparkle } from "./icons";
 import { ConfirmButton } from "./inline-controls";
 import { Markdown } from "./markdown";
 import { MathText } from "./math-text";
+import { ProposedChanges } from "./proposed-changes";
 import type { ReferencesOf } from "./references-dialog";
 import { SOURCE, SuggestedPapers } from "./paper-suggestions";
 import { SourceLink } from "./source-link";
@@ -115,6 +116,7 @@ export function ListChat({
   intro,
   sees,
   starters,
+  organize,
   folderId = null,
   passagesBack,
   notebook,
@@ -133,6 +135,8 @@ export function ListChat({
   /** What of the papers the AI is given, said under the question box. */
   sees: string;
   starters: string[];
+  /** For a folder: what to start with for a way to organize it, which the reader then approves. */
+  organize?: string;
   /** Where papers it suggests are added. */
   folderId?: string | null;
   /** For a folder: the library's address, which a cited passage's page leads back to. */
@@ -143,14 +147,14 @@ export function ListChat({
   onSent?: () => void;
   onShowPaper: (id: string) => void;
   onAdded: () => void;
-  /** Something the AI once changed in the library was undone. */
+  /** Changes proposed here were made in the library, or undone. */
   onChanged?: () => void;
   /** Left out where the chat is one of several tabs. */
   onClose?: () => void;
 }) {
   const [messages, setMessages] = useState<ListMessage[] | null>(null);
   const [question, setQuestion] = useTyped(`ask.${path}`);
-  const [asking, setAsking] = useState<{ question: string; text: string; searches: string[] } | null>(null);
+  const [asking, setAsking] = useState<{ question: string; text: string; searches: string[]; step: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [references, setReferences] = useState<ReferencesOf | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -192,12 +196,12 @@ export function ListChat({
     if (area && following.current && (asking || messages?.length)) area.scrollTop = area.scrollHeight;
   }, [messages, asking, open]);
 
-  async function ask(text: string) {
+  async function ask(text: string, organizing = false) {
     if (!text.trim() || asking || !messages) return;
     following.current = true;
     setError(null);
     setQuestion("");
-    setAsking({ question: text.trim(), text: "", searches: [] });
+    setAsking({ question: text.trim(), text: "", searches: [], step: "" });
     try {
       const added = await client.askList(
         path,
@@ -205,7 +209,8 @@ export function ListChat({
         storedLevel(),
         (soFar) => setAsking((now) => now && { ...now, text: soFar }),
         (searches) => setAsking((now) => now && { ...now, searches }),
-        await notebook?.writing(),
+        (step) => setAsking((now) => now && { ...now, step }),
+        organizing ? { organize: true } : await notebook?.writing(),
       );
       setMessages((now) => [...(now ?? []), ...added]);
     } catch (caught) {
@@ -230,6 +235,11 @@ export function ListChat({
   function undone(id: string, changes: ChangesMade) {
     setMessages((now) => now && now.map((m) => (m.id === id ? { ...m, extra: { ...m.extra, changes } } : m)));
     onChanged?.();
+  }
+
+  function settled(message: ListMessage) {
+    setMessages((now) => now && now.map((m) => (m.id === message.id ? message : m)));
+    if (message.extra.changes) onChanged?.();
   }
 
   const library = usePaperTitles();
@@ -330,6 +340,13 @@ export function ListChat({
                   </button>
                 </li>
               ))}
+              {organize && (
+                <li>
+                  <button type="button" onClick={() => void ask(organize, true)}>
+                    {organize}
+                  </button>
+                </li>
+              )}
             </ul>
           </>
         )}
@@ -374,6 +391,9 @@ export function ListChat({
                   </ul>
                 )}
                 <AnswerReferences message={message} onShow={setReferences} />
+                {message.extra.proposal && (
+                  <ProposedChanges messageId={message.id} proposal={message.extra.proposal} onSettled={settled} />
+                )}
                 {message.extra.changes && (
                   <ChangesList
                     messageId={message.id}
@@ -428,6 +448,8 @@ export function ListChat({
                 ? inside
                   ? "Writing. The passages open once the answer is checked."
                   : "Writing. Quotes and suggested papers are checked at the end."
+                : asking.step
+                  ? `${asking.step}…`
                 : asking.searches.length
                   ? inside
                     ? `Looking in the papers again, for ${asking.searches.join("; ")}…`
@@ -459,7 +481,7 @@ export function ListChat({
             rows={2}
             value={question}
             maxLength={4000}
-            placeholder="Ask a question…"
+            placeholder={organize ? "Ask a question, or how to organize this…" : "Ask a question…"}
             disabled={nothingToAsk}
             onChange={(event) => setQuestion(event.target.value)}
             onKeyDown={(event) => {
@@ -531,7 +553,7 @@ function CitedPassage({
 function AnswerReferences({ message, onShow }: { message: ListMessage; onShow: (references: ReferencesOf) => void }) {
   const library = usePaperTitles();
   const ids = papersInAnswer(message.content, message.quotes).filter((id) => library.some((paper) => paper.id === id));
-  if (!ids.length || message.extra.changes) return null;
+  if (!ids.length || message.extra.changes || message.extra.proposal) return null;
   return (
     <button type="button" className="textButton answerReferences" onClick={() => onShow({ name: "This answer", ids, inOrder: true })}>
       <QuoteIcon /> {ids.length === 1 ? "Reference for its paper" : `References for its ${ids.length} papers`}

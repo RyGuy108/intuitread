@@ -78,7 +78,6 @@ from app.ai.hosted_explainer import (
     CLAIMS_SCHEMA,
     CONCEPT_SCHEMA,
     CONNECT_SCHEMA,
-    FOLDER_SCHEMA,
     LIST_SCHEMA,
     ORGANIZE_SCHEMA,
     OUTPUT_SCHEMA,
@@ -86,6 +85,7 @@ from app.ai.hosted_explainer import (
     SCREEN_SCHEMA,
     THEME_SCHEMA,
     answer_only,
+    folder_schema,
     picks_from_titles,
     point_watcher,
 )
@@ -363,7 +363,9 @@ class CustomExplainer:
                 else:
                     return system, user
 
-        schema = answer_only(FOLDER_SCHEMA) if request.must_answer else FOLDER_SCHEMA
+        schema = folder_schema(folder)
+        if request.must_answer:
+            schema = answer_only(schema)
         return await self._send(FolderDraft, schema, build, on_text=request.on_text)
 
     async def organize(self, request: OrganizeRequest) -> OrganizeDraft:

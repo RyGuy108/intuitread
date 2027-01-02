@@ -896,7 +896,25 @@ export interface ChangeDone {
   map_id: string | null;
 }
 
-/** What the AI changed in the library when asked to in a chat. */
+/** One change proposed in a folder's chat, to tick or not. */
+export interface ProposedStep {
+  id: string;
+  text: string;
+  /** The steps without which it can't be made, such as the one that makes its folder. */
+  needs: string[];
+  /** What it moves or marks, each to tick by itself. Empty when the step is one thing. */
+  items: Array<{ id: string; title: string; /** The folder it is in now, or "" for the one asked about. */ where: string }>;
+}
+
+/** How a folder could be organized. Nothing has changed: that takes `applyChanges`. */
+export interface Proposal {
+  steps: ProposedStep[];
+  /** Part of the answer was of no use: it named something that is not there, for example. */
+  left_out: boolean;
+  dismissed: boolean;
+}
+
+/** What was changed in the library from a chat. */
 export interface ChangesMade {
   done: ChangeDone[];
   /** What could not be done, and why. */
@@ -1126,6 +1144,7 @@ export interface ListMessage {
     search_failed?: string[];
     /** Papers of a folder whose PDF holds no text, so that the answer leaves them out. */
     unread?: string[];
+    proposal?: Proposal;
     changes?: ChangesMade;
   };
   created_at: string;
@@ -1480,7 +1499,7 @@ export interface SearchScope {
 
 interface AnswerEvent<T> {
   searching: string[] | null;
-  /** What it is doing in the library, such as "Making the changes". */
+  /** What it is doing in the library, such as "Working out what could go where". */
   doing?: string | null;
   text: string | null;
   /** The paper's sentences found so far. */
@@ -1940,12 +1959,17 @@ export const client = {
     level: Level,
     onText: (text: string) => void,
     onSearch: (queries: string[]) => void,
-    /** From a notebook: what is selected, and the paragraph being written. */
-    at?: { selection: string; paragraph: string },
-  ) => streamAnswer<ListMessage[]>(`/${path}/chat/stream`, { question, level, ...at }, onText, onSearch),
+    onStep: (doing: string) => void,
+    /** From a notebook: what is selected, and the paragraph being written. Of a folder: whether the
+     * question is known to ask for a way to organize it. */
+    more?: { selection: string; paragraph: string } | { organize: boolean },
+  ) => streamAnswer<ListMessage[]>(`/${path}/chat/stream`, { question, level, ...more }, onText, onSearch, onStep),
+  /** Make the proposed changes with these IDs. Uses no AI. */
+  applyChanges: (messageId: string, chosen: string[]) => request<ListMessage>(`/changes/${messageId}/apply`, json("POST", { chosen })),
+  dismissChanges: (messageId: string) => request<ListMessage>(`/changes/${messageId}/dismiss`, { method: "POST" }),
   /** The conversation with the assistant that changed things in the library. It takes no more. */
   pastAssistantChat: () => request<ListMessage[]>("/assistant/chat"),
-  /** Take back what the AI changed for one message. */
+  /** Take back what was changed for one message. */
   undoChanges: (messageId: string) => request<{ kept: string[] }>(`/changes/${messageId}/undo`, { method: "POST" }),
   /** Passages of the papers in the same research that share the most with a sentence of the reader's. Uses no AI. */
   findSources: (text: string, folderId: string | null) => request<Nearby>("/sources/find", json("POST", { text, folder_id: folderId })),
