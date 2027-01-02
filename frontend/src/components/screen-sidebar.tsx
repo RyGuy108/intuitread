@@ -17,6 +17,7 @@ import { folderContents, folderOptions, FoldersHead, FolderTree, HomeLink } from
 import { NewFolderDialog } from "./new-folder-dialog";
 import type { SettingsPage } from "./settings-dialog";
 import { SidebarFoot, SidebarTop } from "./sidebar";
+import { SideHandle } from "./side-handle";
 import { TeamFolders } from "./team-folder";
 import { WorkspaceSwitcher } from "./workspaces";
 
@@ -58,6 +59,7 @@ export function ScreenSidebar({ workspace, folderId, shown, onOpen }: { workspac
     <>
       <div className="sidebarBackdrop" onClick={() => showSidebar(false)} aria-hidden />
       <aside className="libSidebar" aria-label="Library" onKeyDown={(event) => event.key === "Escape" && !event.defaultPrevented && leaveSidebar()}>
+        <SideHandle side="folders" />
         <SidebarTop>{workspace && <HomeLink open={false} onOpen={() => go({ kind: "folder", id: workspace, tab: "recent" })} />}</SidebarTop>
         <div className="sidebarBody">
           {teamId && team?.id === teamId && <TeamFolders team={team} selected={null} onSelect={(id) => go({ kind: "teamFolder", id })} />}

@@ -96,6 +96,7 @@ import { descendants, folderContents, folderOptions, FoldersHead, FolderTree, Ho
 import { AskButton, ListChat, WithListChat } from "./list-chat";
 import { PastChanges } from "./past-changes";
 import { RecentList } from "./recent-list";
+import { SideHandle } from "./side-handle";
 import { SidebarFoot, SidebarTop } from "./sidebar";
 import { libraryTour, Tour } from "./tour";
 import { DeleteFolderDialog, EditWorkspaceDialog, PlaceTabs, QuestionBar, SearchField, WorkspaceSwitcher } from "./workspaces";
@@ -929,6 +930,7 @@ export function Library() {
         >
           <MenuIcon />
         </button>
+        <SideHandle side="folders" />
         <SidebarTop>
           {workspace && (
             <HomeLink

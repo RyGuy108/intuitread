@@ -529,7 +529,7 @@ textarea {
 /* Library ------------------------------------------------------------------ */
 
 :root {
-  --sidebar: clamp(232px, 17.5vw, 272px);
+  --sidebar: min(var(--sidebar-set, clamp(232px, 17.5vw, 272px)), 40vw);
 }
 
 .library {
@@ -2207,9 +2207,13 @@ textarea {
   left: auto;
   right: -3px;
 }
+.libSidebar > .sideHandle {
+  left: auto;
+  right: -3px;
+}
 .resizeHandle:hover,
 .resizeHandle:focus-visible,
-body.resizing .resizeHandle {
+.resizeHandle:active {
   background: var(--accent);
   opacity: 0.5;
 }
