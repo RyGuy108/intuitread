@@ -87,56 +87,55 @@
   -webkit-text-size-adjust: 100%;
 }
 
-/* Parchment. Warm paper tones after vedabase.io: layered tans for the chrome, a lighter cream page,
-   sepia headings, near-black ink, deep teal for actions and muted crimson only for warnings. Link
-   teal, muted brown, crimson and the active ochre are a step off the source palette so text passes
+/* Parchment. Muted paper tones, dim enough to read by for hours: layered grayish tans for the chrome, a
+   lighter page, sepia headings, soft brown-black ink, and dusty teal, crimson and ochre. Text passes
    WCAG AA on every parchment surface. */
 :root[data-theme="parchment"] {
-  --bg: #f3d4a5;
-  --bg-sidebar: #eebd89;
-  --bg-hover: #e8bd86;
-  --bg-active: #e2ad70;
-  --bg-row-hover: #efcb97;
-  --bg-elevated: #fbe8ca;
-  --quote-bg: #fbe8ca;
-  --canvas: #ebc594;
-  --page: #fbe8ca;
+  --bg: #e0d1b6;
+  --bg-sidebar: #d5c4a6;
+  --bg-hover: #cfbd9d;
+  --bg-active: #c6b28f;
+  --bg-row-hover: #d6c6a9;
+  --bg-elevated: #e5d9c3;
+  --quote-bg: #e5d9c3;
+  --canvas: #cdbc9f;
+  --page: #e5d9c3;
 
-  --fg: #241709;
-  --fg-muted: #5a4100;
-  --fg-faint: #5f4428;
-  --heading: #604500;
+  --fg: #2a2116;
+  --fg-muted: #4d4029;
+  --fg-faint: #4f4230;
+  --heading: #4c3e22;
 
-  --line: #ddb582;
-  --line-strong: #c99b62;
+  --line: #c5b394;
+  --line-strong: #a89473;
 
-  --accent: #0f766e;
-  --accent-hover: #115e59;
-  --accent-text: #0b5650;
-  --accent-tint: rgb(15 118 110 / 0.14);
-  --folder: #8a4300;
-  --folder-tint: rgb(138 67 0 / 0.13);
-  --book: #6a3a78;
-  --book-tint: rgb(106 58 120 / 0.13);
-  --on-accent: #ffffff;
-  --danger: #9f1a1a;
-  --danger-hover: #7f1d1d;
-  --danger-text: #9f1a1a;
-  --ok: #3f7d3a;
-  --ok-text: #2e5e2a;
-  --ok-tint: #d9d9a0;
-  --warn-fg: #5c1f00;
-  --warn-tint: #ffedb8;
-  --warn-line: #b3601a;
+  --accent: #2b645d;
+  --accent-hover: #22524c;
+  --accent-text: #1b4c46;
+  --accent-tint: rgb(43 100 93 / 0.13);
+  --folder: #67380f;
+  --folder-tint: rgb(111 62 20 / 0.12);
+  --book: #573a62;
+  --book-tint: rgb(87 58 98 / 0.12);
+  --on-accent: #f6efe2;
+  --danger: #8c2a24;
+  --danger-hover: #73211c;
+  --danger-text: #7c211c;
+  --ok: #4a7145;
+  --ok-text: #2a4826;
+  --ok-tint: #ccc9a0;
+  --warn-fg: #542a10;
+  --warn-tint: #e6d3a4;
+  --warn-line: #98693b;
 
-  --code-bg: #ebc99b;
-  --selection: rgb(214 140 40 / 0.32);
-  --overlay: rgb(251 232 202 / 0.9);
-  --scrim: rgb(52 32 8 / 0.3);
-  --margin-bg: #f2d3a8;
-  --hl-mark: rgb(60 35 5 / 0.45);
-  --toast-bg: #3a2810;
-  --toast-fg: #fbe8ca;
+  --code-bg: #d2c1a2;
+  --selection: rgb(176 130 62 / 0.32);
+  --overlay: rgb(229 217 195 / 0.9);
+  --scrim: rgb(42 32 18 / 0.34);
+  --margin-bg: #d8c8aa;
+  --hl-mark: rgb(56 40 18 / 0.45);
+  --toast-bg: #3a2e1e;
+  --toast-fg: #e8dcc6;
 
   --shadow-float: 0 1px 2px rgb(80 50 10 / 0.1), 0 6px 20px rgb(80 50 10 / 0.14);
   --shadow-page: 0 0 0 1px rgb(96 69 0 / 0.14), 0 1px 3px rgb(80 50 10 / 0.12);
@@ -146,10 +145,10 @@
   --font: "Noto Sans Variable", "Noto Sans", "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI",
     sans-serif;
 
-  --hl-yellow-solid: #f4c66b;
-  --hl-green-solid: #7fb069;
-  --hl-blue-solid: #6aa5b4;
-  --hl-pink-solid: #d98a8a;
+  --hl-yellow-solid: #dcb765;
+  --hl-green-solid: #86a673;
+  --hl-blue-solid: #7199a3;
+  --hl-pink-solid: #c48a86;
   --hl-yellow: color-mix(in srgb, var(--hl-yellow-solid) 60%, transparent);
   --hl-green: color-mix(in srgb, var(--hl-green-solid) 42%, transparent);
   --hl-blue: color-mix(in srgb, var(--hl-blue-solid) 40%, transparent);
