@@ -21,13 +21,14 @@ import { returnToTabs } from "@/lib/workspace";
 import { beWindow, BLOCKED, canOpenWindows, forgetWindow, hasWindow, isAlone, linkTarget, notebookWindow, openNotebookWindow, paperWindow, showPaper } from "@/lib/windows";
 
 import { FolderTrail } from "./folder-trail";
-import { ChevronLeft, Close, Columns, ListIcon, PopOut, Stack } from "./icons";
+import { ChevronLeft, Close, Columns, PopOut, Stack } from "./icons";
 import { NotebookChoice } from "./notebook-choice";
 import type { BarAction, EditorProps } from "./notebook-editor";
-import { NotebookExplorer } from "./notebook-explorer";
 import type { Place } from "./notebook-nodes";
-import { DropSides, LibraryTab, OpenTabsRow, type Arrangement, type Switching } from "./open-tabs";
+import { DropSides, OpenTabsRow, type Arrangement, type Switching } from "./open-tabs";
 import type { ReaderProps } from "./reader";
+import { ScreenSidebar } from "./screen-sidebar";
+import { ShowSidebar } from "./sidebar";
 import { SplitDivider, useSplit } from "./split-divider";
 
 // Neither waits for the code of the other. The one in the address is asked for right away.
@@ -48,18 +49,8 @@ if (typeof window !== "undefined") void (window.location.pathname.startsWith("/p
 const START: Omit<Place, "paperId"> = { page: null, quote: null };
 const NO_PLACE = { ...START, summary: false };
 const NONE: [] = [];
-const LIST_KEY = "intuitread.notebooks.list";
 /** On a phone one side is shown at a time, as in the stylesheet. */
 const isSmall = () => window.innerWidth <= 760;
-
-/** Whether the list of notebooks was open. On a phone it would lie over the writing. */
-function readListed(): boolean {
-  try {
-    return window.localStorage.getItem(LIST_KEY) === "1" && !isSmall();
-  } catch {
-    return false; // storage is blocked
-  }
-}
 
 /** Where each paper in view starts: at the place that the address names in the first of them. */
 function arrivalsAt({ first, second }: { first: string; second: string | null }, search: string): Record<string, PassageTarget> {
@@ -145,7 +136,6 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
   const [error, setError] = useState<string | null>(null);
   const report = useCallback((caught: unknown) => setError((caught as Error).message), []);
   const [focus, setFocus] = useState({ id: "", count: 0 });
-  const [listed, setListed] = useState(readListed);
   const [switching, setSwitching] = useState<Switching>(null);
   const [dragged, setDragged] = useState<string | null>(null);
   const [split, setSplit] = useSplit(papersOnly ? "papers" : paper ? "paper" : "notebooks", !!paper && paper === second);
@@ -197,7 +187,6 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
   const openOne = (id: string, beside: boolean) => {
     if (!view.includes(id) && elsewhere(id)) return;
     go(beside ? openBeside(open, id) : goToTab(open, id));
-    if (isSmall()) setListed(false); // it lies over the writing there
   };
   /** From a notebook to the sentence it cites. The notebook stays, and stays in use. */
   const openPlace = (place: Place, from: string) => {
@@ -292,18 +281,9 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
   const closeOne = (id: string) => <CloseSide onClick={() => go(closeSide(open, id), { instead: true })} />;
   const besideThis: BarAction = { short: "Beside", plain: true, label: "Open something beside this", hint: "Another notebook, or a paper", icon: <Columns />, onSelect: () => setSwitching("beside") };
 
-  const list = (show: boolean) => {
-    setListed(show);
-    try {
-      window.localStorage.setItem(LIST_KEY, show ? "1" : "0");
-    } catch {
-      // storage is blocked: not remembered
-    }
-  };
-  const allBeside: BarAction = { short: "Notebooks", label: "Show the list of notebooks", icon: <ListIcon />, checked: listed, onSelect: () => list(!listed) };
-
   return (
     <div className={`screen ${alone ? "alone" : ""} ${row.tabs.length < 2 ? "single" : ""}`}>
+      {!alone && <ScreenSidebar workspace={here} folderId={folderId} shown={view} onOpen={(id) => openOne(id, false)} />}
       {!alone && (
         <OpenTabsRow
           open={row}
@@ -311,7 +291,12 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
           active={active}
           folderId={folderId}
           named={named}
-          lead={<LibraryTab href={home} title={homeLabel} />}
+          lead={
+            <>
+              <ShowSidebar />
+              {lead}
+            </>
+          }
           dragged={dragged}
           onDrag={setDragged}
           onOpen={openOne}
@@ -332,7 +317,6 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
         </p>
       )}
       <div className="screenBody">
-        {listed && !paper && !alone && <NotebookExplorer notebooks={allNotebooks ?? NONE} folders={folders ?? NONE} folderId={folderId} shown={view} onOpen={openOne} onNew={() => start("", false)} onHide={() => list(false)} />}
         <div className="sides" style={{ "--split": split } as React.CSSProperties}>
           {nowReady.map((id) => {
             const shown = view.includes(id);
@@ -404,7 +388,6 @@ function Sides({ at, asked, address }: { at: { first: string; second: string | n
                         : [
                             ...(alone ? [] : [besideThis]),
                             ...(canOpenWindows() ? [{ short: "Window", plain: true, label: "Open in its own window", hint: "To write on another screen", icon: <PopOut />, onSelect: () => popOut(id) }] : []),
-                            ...(alone || paper ? [] : [allBeside]),
                           ]
                     }
                     end={half && closeOne(id)}

@@ -1,10 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { pauseDrawing } from "@/lib/draw-order";
 import { folderPath, researchOf } from "@/lib/folder-path";
 import { authorsAndYear } from "@/lib/format";
 import type { Workspace } from "@/lib/library-view";
@@ -16,6 +14,7 @@ import { screenHref } from "@/lib/passage-link";
 import { Close, DocIcon, NotebookIcon, OneSide, Plus, Separate } from "./icons";
 import { MathText } from "./math-text";
 import { MenuAt, type MenuItem } from "./menu";
+import { ShowSidebar } from "./sidebar";
 import { commandKey, TabSwitcher } from "./tab-switcher";
 
 /** Every notebook and paper that can have a tab, by the name of the tab. */
@@ -269,13 +268,6 @@ export function OpenTabsRow({
   );
 }
 
-/** The first tab, which leads to the library. */
-export const LibraryTab = ({ href, title, current = false }: { href: string; title?: string; current?: boolean }) => (
-  <Link href={href} className="libraryTab" title={title} aria-current={current ? "page" : undefined} onNavigate={current ? undefined : pauseDrawing}>
-    Library
-  </Link>
-);
-
 /** The row over the library: what is open in the workspace that is shown, as it was left. */
 export function WorkspaceTabs({
   workspace,
@@ -317,7 +309,7 @@ export function WorkspaceTabs({
         active=""
         folderId={folderId}
         named={null}
-        lead={<LibraryTab href={address ? `/?${address}` : "/"} current />}
+        lead={<ShowSidebar />}
         onOpen={(id) => go(id, pairOf(open, id))}
         onNew={(title) => void startNotebook(title, folderId).then((made) => go(made.id), (caught: Error) => onError(caught.message))}
         onClose={(id) => change(withoutTab(open, id))}

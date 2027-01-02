@@ -102,12 +102,12 @@ export function homeOf(folders: Folder[], papers: Array<Pick<PaperSummary, "fold
 }
 
 let left: { address: string; workspace: Workspace } | null = null;
-/** Remembers what the library showed, for the Library tab over papers and notebooks. */
+/** Remembers what the library showed, for the way back from papers and notebooks. */
 export function leftLibraryAt(query: string, workspace: Workspace): void {
   left = { address: query ? `/?${query}` : "/", workspace };
   if (workspace) remember(LAST_KEY, workspace);
 }
-/** Where the Library tab leads from something in this workspace: to what was shown there last, or else to what is recent in it. */
+/** Where the way back leads from something in this workspace: to what was shown there last, or else to what is recent in it. */
 export function libraryAddress(workspace: string | null): string {
   if (left && (left.workspace === undefined || left.workspace === workspace)) return left.address;
   return workspace ? `/?${viewToQuery({ kind: "folder", id: workspace, tab: "recent" })}` : "/";

@@ -32,16 +32,17 @@ export function WorkspaceSwitcher({
   current: string | null;
   name: string;
   /** False where there can be no teams. */
-  canTeam: boolean;
+  canTeam?: boolean;
   /** What can be dropped on a workspace, to move it there. */
-  takesIn: (id: string) => Drops;
+  takesIn?: (id: string) => Drops;
   onOpen: (id: string) => void;
-  onNew: () => void;
-  onNewTeam: () => void;
+  /** Without these, as beside a paper, it only leads to another one. */
+  onNew?: () => void;
+  onNewTeam?: () => void;
   /** Who is in the team of one. */
-  onPeople: (teamId: string) => void;
-  onEdit: (workspace: Folder) => void;
-  onDelete: (workspace: Folder) => void;
+  onPeople?: (teamId: string) => void;
+  onEdit?: (workspace: Folder) => void;
+  onDelete?: (workspace: Folder) => void;
 }) {
   const [carrying, setCarrying] = useState(false);
   const sorted = [...workspaces].sort((a, b) => a.name.localeCompare(b.name));
@@ -50,10 +51,10 @@ export function WorkspaceSwitcher({
   const open = workspaces.find(({ id }) => id === current);
   const actions = (folder: Folder): MenuItem[] =>
     folder.team_id
-      ? [{ label: "People and settings", icon: <Pencil />, onSelect: () => onPeople(folder.team_id!) }]
+      ? [...(onPeople ? [{ label: "People and settings", icon: <Pencil />, onSelect: () => onPeople(folder.team_id!) }] : [])]
       : [
-          { label: "Edit", icon: <Pencil />, onSelect: () => onEdit(folder) },
-          { label: "Delete", hint: own.length > 1 ? undefined : "Make another workspace first", icon: <Trash />, danger: true, disabled: own.length < 2, onSelect: () => onDelete(folder) },
+          ...(onEdit ? [{ label: "Edit", icon: <Pencil />, onSelect: () => onEdit(folder) }] : []),
+          ...(onDelete ? [{ label: "Delete", hint: own.length > 1 ? undefined : "Make another workspace first", icon: <Trash />, danger: true, disabled: own.length < 2, onSelect: () => onDelete(folder) }] : []),
         ];
   const item = (folder: Folder) => ({
     key: folder.id,
@@ -68,7 +69,7 @@ export function WorkspaceSwitcher({
     <div
       className="workspaceSwitcher"
       data-tour="workspaces"
-      onDragEnter={(event) => Object.keys(takesIn(current ?? "")).some((kind) => event.dataTransfer.types.includes(kind)) && setCarrying(true)}
+      onDragEnter={(event) => takesIn && Object.keys(takesIn(current ?? "")).some((kind) => event.dataTransfer.types.includes(kind)) && setCarrying(true)}
       onDragLeave={(event) => !event.currentTarget.contains(event.relatedTarget as Node | null) && setCarrying(false)}
       onDrop={() => setCarrying(false)}
     >
@@ -78,6 +79,7 @@ export function WorkspaceSwitcher({
         buttonClassName="workspaceButton"
         button={
           <>
+            {open && <PlaceIcon folder={open} />}
             <span>
               <small>{open?.team_id ? "Team workspace" : "Workspace"}</small>
               <strong>{name}</strong>
@@ -90,12 +92,11 @@ export function WorkspaceSwitcher({
           ...(teams.length ? [{ heading: "Personal" }] : []),
           ...own.map(item),
           ...(teams.length ? ["divider" as const, { heading: "Team" }, ...teams.map(item)] : []),
-          "divider",
-          { key: "new", label: "New workspace", icon: <Plus />, onSelect: onNew },
-          ...(canTeam ? [{ key: "newTeam", label: "New team workspace", icon: <PeoplePlus />, onSelect: onNewTeam }] : []),
+          ...(onNew ? ["divider" as const, { key: "new", label: "New workspace", icon: <Plus />, onSelect: onNew }] : []),
+          ...(canTeam && onNewTeam ? [{ key: "newTeam", label: "New team workspace", icon: <PeoplePlus />, onSelect: onNewTeam }] : []),
         ]}
       />
-      {carrying && (
+      {carrying && takesIn && (
         <ul className="workspaceDrops" aria-label="Move to another workspace">
           <li className="menuHeading">{others.length ? "Drop on another workspace" : "There is no other workspace yet"}</li>
           {others.map((folder) => (
