@@ -116,6 +116,15 @@ test("links open the app where they lead, also when it was closed", async () => 
   await handOver("intuitread://elsewhere.example/papers");
   await handOver(`intuitread://open${path}`);
   await desk.page.waitForURL((url) => url.pathname === path);
+  // The page goes somewhere itself at the same moment, as it can while it still opens.
+  await desk.page.evaluate(() => (window.location.href = "/?fresh=1"));
+  await desk.page.waitForURL(/fresh=1/);
+  await desk.app.evaluate(({ app, BrowserWindow }, given) => {
+    if (process.platform === "darwin") app.emit("open-url", { preventDefault: () => {} }, given);
+    else app.emit("second-instance", {}, ["", given]);
+    void BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScript('void (window.location.href = "/?late=1")').catch(() => {});
+  }, `intuitread://open${path}`);
+  await desk.page.waitForURL((url) => url.pathname === path);
   // One in a note is not sent to the browser, which would only send it back.
   await desk.page.evaluate(() => (window.location.href = "/?fresh=1"));
   await desk.page.waitForURL(/fresh=1/);

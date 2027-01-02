@@ -101,6 +101,24 @@ export function mainWindow(): BrowserWindow | undefined {
 }
 const isPopout = (window: BrowserWindow) => [...popouts.values()].includes(window);
 
+/** A page that is still opening can go somewhere itself just then, which drops what was asked for. */
+export async function goTo(window: BrowserWindow, url: string): Promise<void> {
+  const { webContents } = window;
+  let there = false;
+  const arrived = (_: unknown, at: string) => void (there ||= at === url);
+  webContents.on("did-navigate", arrived);
+  for (let tried = 0; tried < 3 && !there && !window.isDestroyed() && !isQuitting(); tried++) {
+    await webContents.loadURL(url).catch(() => {});
+    if (!there && !window.isDestroyed() && webContents.isLoadingMainFrame()) {
+      await new Promise<void>((resolve) => {
+        webContents.once("did-stop-loading", resolve);
+        webContents.once("destroyed", resolve);
+      });
+    }
+  }
+  if (!window.isDestroyed()) webContents.off("did-navigate", arrived);
+}
+
 export function raise(window: BrowserWindow): void {
   if (window.isMinimized()) window.restore();
   window.show();

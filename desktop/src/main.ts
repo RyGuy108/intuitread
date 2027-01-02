@@ -13,7 +13,7 @@ import { LINKS_URL, pageOf } from "./links";
 import { buildMenu } from "./menu";
 import { Backend, LibraryError, log, Website } from "./servers";
 import { checkForUpdates, keepUpToDate } from "./updates";
-import { ask, closePopouts, currentWindow, isQuitting, mainWindow, openWindow, popOutAgain, raise, setUpSession, showPoppedOut } from "./window";
+import { ask, closePopouts, currentWindow, goTo, isQuitting, mainWindow, openWindow, popOutAgain, raise, setUpSession, showPoppedOut } from "./window";
 
 const token = randomBytes(32).toString("hex");
 let front: Front;
@@ -48,7 +48,7 @@ function showWindow(path?: string): void {
   const window = mainWindow();
   if (!window) return void openWindow(front, path);
   // Loading the paper that is there would lose the place in it. The library has to show what is new.
-  if (path && (path === "/" || path === LIBRARY || window.webContents.getURL() !== front.url + path)) void window.loadURL(front.url + path).catch(() => {});
+  if (path && (path === "/" || path === LIBRARY || window.webContents.getURL() !== front.url + path)) void goTo(window, front.url + path);
   raise(window);
 }
 
