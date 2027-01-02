@@ -22,7 +22,7 @@ export const DEFAULT_THEME = "dark" satisfies AppliedTheme;
 /** Browser chrome color (address bar, iOS status bar) for each applied theme. */
 export const THEME_COLORS: Record<AppliedTheme, string> = {
   light: "#f7f7f6",
-  parchment: "#eebd89",
+  parchment: "#d5c4a6",
   dark: "#0a0a0b",
 };
 
