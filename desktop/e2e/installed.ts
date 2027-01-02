@@ -20,6 +20,8 @@ export async function open(program: string, desk: Desk, args: string[] = []): Pr
     expect(browser.contexts()[0]!.pages().length).toBeGreaterThan(0);
   }).toPass({ timeout: 120_000 });
   const page = browser.contexts()[0]!.pages()[0]!;
+  // Without one, a button that is not there is waited for until the whole test is over.
+  page.setDefaultTimeout(60_000);
   const gone = new Promise<void>((resolve) => app.once("exit", () => resolve()));
   const quit = async () => {
     const { url } = JSON.parse(readFileSync(join(desk.folder, "data/connection.json"), "utf8")) as { url: string };

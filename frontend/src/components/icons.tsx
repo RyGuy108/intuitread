@@ -89,16 +89,17 @@ export const HomeIcon = (p: IconProps) => (
   </Icon>
 );
 
-/** The mark of IntuitRead. It is taller than it is wide, so only its height is set. */
+/** The mark of IntuitRead, always beside its name. Its two colors follow the theme, in globals.css. */
 export const BrandMark = () => (
-  <svg className="brandMark" height="26" viewBox="133 91 270 326" aria-hidden focusable="false">
-    <g fill="#17181c" stroke="#17181c" strokeLinejoin="round" strokeWidth="14">
-      <path d="M262 100V410H204Q196 410 196 402V261C162 253 140 222 140 181C140 134 172 100 216 100Z" />
-      <path d="M304 196H374V372H388Q396 372 396 380V402Q396 410 388 410H304V372H322V234H304Z" />
-    </g>
-    <circle cx="350" cy="127" r="36" fill="#4b6384" />
+  <svg className="brandMark" width="26" height="26" viewBox="93 93 326 326" aria-hidden focusable="false">
+    <path d={BRACKET} />
+    <path d={BRACKET} transform="matrix(-1 0 0 1 512 0)" />
+    <rect x="230" y="226" width="52" height="128" rx="8" />
+    <circle cx="256" cy="176" r="30" />
   </svg>
 );
+const BRACKET =
+  "M129 93H193Q201 93 201 101V125Q201 133 193 133H143Q133 133 133 143V369Q133 379 143 379H193Q201 379 201 387V411Q201 419 193 419H129Q93 419 93 383V129Q93 93 129 93Z";
 
 export const FolderIcon = (p: IconProps) => (
   <Icon {...p}>

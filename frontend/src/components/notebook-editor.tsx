@@ -70,6 +70,7 @@ import { AnswerCard, EvidenceDialog, FindAnswersDialog } from "./notebook-eviden
 import { FootnoteEditor, FootnoteList } from "./notebook-footnote";
 import { LinkMenu } from "./notebook-link-menu";
 import { ShareDialog } from "./notebook-share";
+import { SideHandle } from "./side-handle";
 import { TrailPanel } from "./notebook-trail";
 import { RecordDialog } from "./notebook-record";
 import { OutsideSourceDialog } from "./outside-source";
@@ -103,11 +104,11 @@ const BLANK_STARTERS = ["Which of my papers disagree with each other, and on wha
 export type NotebookPart = "write" | Beside;
 type Beside = "notes" | "find" | "references" | "figures" | "trail" | "ask";
 
-const BESIDE: Record<Beside, string> = { notes: "Notes", find: "Find", references: "References", figures: "Figures", trail: "Trail", ask: "Ask" };
+const BESIDE: Record<Beside, string> = { find: "Find", notes: "Notes", references: "References", figures: "Figures", trail: "Trail", ask: "Ask" };
 /** The tabs that an icon is enough for. */
-const TAB_ICONS: Partial<Record<string, React.ReactNode>> = { Find: <Search />, Ask: <FeedbackIcon /> };
+const TAB_ICONS: Partial<Record<string, React.ReactNode>> = { Find: <Search /> };
 const iconTab = (label: string) => (TAB_ICONS[label] ? { "aria-label": label, title: TAB_HINTS[label], className: "iconTab" } : {});
-const TAB_HINTS: Partial<Record<string, string>> = { Find: "Find in your papers, notes and notebooks", Ask: "Ask about your papers, notes and notebooks" };
+const TAB_HINTS: Partial<Record<string, string>> = { Find: "Find in your papers, notes and notebooks" };
 
 interface Loaded {
   notebook: Notebook;
@@ -999,8 +1000,10 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
     <div className="nbParts" role="tablist" aria-label="Notebook">
       {(
         [
+          // The only symbol among the words stands at the edge.
+          ["find", BESIDE.find],
           ["write", "Write"],
-          ...Object.entries(BESIDE),
+          ...Object.entries(BESIDE).filter(([value]) => value !== "find"),
         ] as Array<[NotebookPart, string]>
       ).map(([value, label]) => (
         <button
@@ -1323,6 +1326,7 @@ function LoadedNotebook({ loaded, layout, onOpen, lead, actions = NO_ACTIONS, en
           </div>
           {layout === "page" ? (
             <aside className="nbSide" aria-label="Notes, references and questions" hidden={folded}>
+              <SideHandle side="notebook" />
               <div className="nbParts" role="tablist" aria-label="Beside your writing">
                 {(Object.keys(BESIDE) as Beside[]).map((value) => (
                   <button key={value} type="button" role="tab" aria-selected={side === value} onClick={() => setSide(value)} {...iconTab(BESIDE[value])}>

@@ -62,13 +62,15 @@ const paperName = (paper: ChatPaper | undefined, whole = false) =>
   paper ? authorsAndYear(paper.authors, paper.year) : `A paper no longer in ${whole ? "your library" : "this folder"}`;
 
 /** The button in a page's header that opens and closes the chat beside it. */
-export function AskButton({ open, onToggle, label = "Ask AI" }: { open: boolean; onToggle: () => void; label?: `Ask ${string}` }) {
+export function AskButton({ open, onToggle, label = "Ask AI" }: { open: boolean; onToggle: () => void; label?: `Ask ${string}` | `${string} AI` }) {
+  const named = label.endsWith(" AI") && !label.startsWith("Ask ");
   return (
-    <button className={`button ${open ? "selected" : ""}`} aria-expanded={open} aria-controls="list-chat" onClick={onToggle}>
+    <button className={`button ${open ? "selected" : ""}`} aria-label={label} aria-expanded={open} aria-controls="list-chat" onClick={onToggle}>
       <Sparkle />
-      {/* A phone has room only for "Ask". */}
+      {/* A phone has room only for "Ask" or "AI". */}
       <span>
-        Ask<span className="askWhat">{label.slice(3)}</span>
+        {named ? <span className="askWhat">{label.slice(0, -2)}</span> : "Ask"}
+        {named ? "AI" : <span className="askWhat">{label.slice(3)}</span>}
       </span>
     </button>
   );
@@ -112,8 +114,10 @@ export function WithListChat({
 export function ListChat({
   path,
   open,
+  name,
   papers,
   intro,
+  first,
   sees,
   starters,
   organize,
@@ -129,9 +133,13 @@ export function ListChat({
 }: {
   path: ListPath;
   open: boolean;
+  /** What stands above the chat, where it has a name of its own. */
+  name?: string;
   papers: ChatPaper[];
   /** What can be asked. */
   intro: string;
+  /** What comes before the conversation. */
+  first?: React.ReactNode;
   /** What of the papers the AI is given, said under the question box. */
   sees: string;
   starters: string[];
@@ -304,7 +312,7 @@ export function ListChat({
   return (
     <>
       <header className="listChatHead">
-        <h2>{notebook ? "Ask about your work" : inside ? "Ask these papers" : "Ask AI"}</h2>
+        <h2>{name ?? (notebook ? "Ask about your work" : inside ? "Ask these papers" : "Ask AI")}</h2>
         <span className="headerSpacer" />
         {!!messages?.length && !asking && (
           <ConfirmButton
@@ -328,6 +336,7 @@ export function ListChat({
           following.current = area.scrollHeight - area.scrollTop - area.clientHeight < 40;
         }}
       >
+        {first}
         {messages === null && <p className="hint">Loading…</p>}
         {empty && (
           <>

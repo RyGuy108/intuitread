@@ -38,11 +38,13 @@ in dollars; one credit is one cent of what the AI costs you.
 | Plan | New papers a month | Credits a month | Which cost you at most |
 |---|---|---|---|
 | Free | 5 | 200 | $2.00 |
-| Pro | 35 | 1,000 | $10.00 |
-| Max | 175 | 4,800 | $48.00 |
-| Team, for each person who uses AI | 100 | 3,810 | $38.10 |
+| Plus | 28 | 800 | $8.00 |
+| Pro | 140 | 4,000 | $40.00 |
+| Team Plus, for each person who uses AI | 35 | 1,000 | $10.00 |
+| Team Pro, for each person who uses AI | 150 | 4,500 | $45.00 |
 
-Accounts put on Plus before it was dropped keep its 30 papers and 525 credits ($5.25).
+Accounts put on Max before it was dropped keep its 175 papers and 4,800 credits ($48).
+`set_plan` calls Team Plus `team_plus` and Team Pro `team`.
 
 Extra credits are used once the plan's are gone, also for papers beyond the plan's, and stay until they
 are used. To give them in the app, put your address in `.env`, and that of anyone who helps you:
@@ -69,17 +71,17 @@ On a paid plan the credits and papers start again each month on the day the acco
 the last day of a shorter month. That is also the day to charge on, so nobody gets two months' credits
 for one payment. Changing between paid plans keeps that day and what was used. Put someone who
 cancels on Free only once the month they paid for is over: going from Free to a paid plan starts a new
-month. Free starts again on the 1st, a team on the Team plan on its owner's day, and accounts put on a
+month. Free starts again on the 1st, a team on a team plan on its owner's day, and accounts put on a
 plan before this was added keep the 1st.
 
-`set_plan` with `trial` gives someone a free month of Pro, with all of its papers and credits, so it can
-cost you $10. After a month they are on Free again by themselves, unless you put them on a paid
+`set_plan` with `trial` gives someone a free month of Plus, with all of its papers and credits, so it can
+cost you $8. After a month they are on Free again by themselves, unless you put them on a paid
 plan, which starts a new month. Each mailbox gets one trial, and none after a paid plan: a
 hash of the address is kept when the account is deleted. Trials don't count towards what Free may
 cost altogether. People can't start one themselves until there are payments: without a card, every
 made-up account would get one.
 
-On the Team plan, only members who use AI count and are to be paid for; an owner ticks **Uses AI** for them
+On Team Plus and Team Pro, only members who use AI count and are to be paid for; an owner ticks **Uses AI** for them
 in the team's popup, and whoever joins starts without it. The rest are in the team for free, and any AI they
 use is on their own plan, so most count towards what Free may cost altogether. Someone who is switched off or
 leaves keeps counting until the plan's month ends, with what they used, so one place can't be passed around
@@ -232,7 +234,7 @@ what stops them.
 
 ## API keys of teams
 
-Owners of a team on the Team plan can add API keys of their own under the team's settings. The plan's
+Owners of a team on Team Plus or Team Pro can add API keys of their own under the team's settings. The plan's
 credits are used first. Then the keys pay, one after another as each runs out of credit. They have to
 be for the company whose AI answers on this copy, Claude or ChatGPT.
 

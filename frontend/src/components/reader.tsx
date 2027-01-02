@@ -169,7 +169,7 @@ interface Attached {
   image?: string;
 }
 
-/** A region just snipped, waiting for the reader to explain it or ask about it. */
+/** A region just snipped, waiting for the reader to say what to do with it. */
 interface SnipChoice {
   page: number;
   /** Where it is on the page, in the PDF's own units. */
@@ -244,8 +244,8 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
   const [doc, setDoc] = useState<{ pdf: PDFDocumentProxy; sizes: PageSize[] } | null>(null);
   const [highlights, setHighlights] = useState<Highlight[]>([]);
   const [notes, setNotes] = useState<MarginNote[]>([]);
-  /** The page to start a margin note on, asked for from the keyboard. */
-  const [noteStart, setNoteStart] = useState<number | null>(null);
+  /** Where to start a margin note, asked for from the keyboard (what is in view) or for a snip. */
+  const [noteStart, setNoteStart] = useState<{ page: number; y: number | null } | null>(null);
   // The team folders the paper is in, and what is shared there.
   const [places, setPlaces] = useState<PaperInTeam[]>([]);
   const [teamFocus, setTeamFocus] = useState<{ id: string; key: number } | null>(null);
@@ -1180,7 +1180,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
       if (selectionShown) return void addHighlight("yellow", true);
       if (figuresOpen) return;
       if (!layout.margin) setLayout({ margin: true });
-      setNoteStart(currentPage);
+      setNoteStart({ page: currentPage, y: null });
     },
     citeText: () => selectionShown && setSelectionCite((open) => !open),
     keepText: () => selectionShown && selectionToNotebook(selectionShown),
@@ -1939,7 +1939,7 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
                   blocks={structure?.[index]}
                   showMargin={layout.margin}
                   current={number === currentPage}
-                  startsNote={number === noteStart}
+                  startsNote={noteStart?.page === number ? noteStart : null}
                   onNoteStarted={() => setNoteStart(null)}
                   onSnip={(page, image, text, box, label) => {
                     const { x, y } = lastPointer.current;
@@ -2174,9 +2174,11 @@ export const Reader = memo(function Reader({ paperId, arrival, alone, inUse, bes
             setSnipChoice(null);
             explainSnip(snipChoice);
           }}
-          onAttach={() => {
+          onNote={() => {
             setSnipChoice(null);
-            attachSnip(snipChoice);
+            const { page, box } = snipChoice;
+            if (!layout.margin) setLayout({ margin: true });
+            setNoteStart({ page, y: doc ? box.top / doc.sizes[page - 1].height : null });
           }}
           onNotebook={() => {
             setSnipChoice(null);
@@ -2349,18 +2351,18 @@ function regionOnPage({ region }: PaperObject, size: PageSize): Rect {
 /** Where a menu over the paper points to; the style sheet keeps it inside the window. */
 const at = ({ x, y }: { x: number; y: number }) => ({ "--x": `${x}px`, "--y": `${y}px` }) as React.CSSProperties;
 
-/** After a snip: explain it now, or attach it to a question of the reader's own. */
+/** After a snip: explain it, write a note beside it, or put it in the notebook. */
 function SnipMenu({
   choice,
   onExplain,
-  onAttach,
+  onNote,
   onNotebook,
   onCancel,
 }: {
   choice: SnipChoice;
   onNotebook: () => void;
   onExplain: () => void;
-  onAttach: () => void;
+  onNote: () => void;
   onCancel: () => void;
 }) {
   const first = useRef<HTMLButtonElement>(null);
@@ -2383,10 +2385,10 @@ function SnipMenu({
       {/* eslint-disable-next-line @next/next/no-img-element -- a local data: URL */}
       <img className="snipThumb" src={choice.image} alt="" aria-hidden />
       <button ref={first} className="button small primary" onClick={onExplain}>
-        Explain now
+        Explain
       </button>
-      <button className="menuButton" onClick={onAttach} title="Attach it to the chat box and write your own question">
-        Ask about it…
+      <button className="menuButton" onClick={onNote} title="Write a note in the margin beside it">
+        Margin note
       </button>
       <button className="menuButton" onClick={onNotebook} title="Put the picture in your notebook, with a link to its page">
         Add to notebook

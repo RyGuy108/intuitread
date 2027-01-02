@@ -96,6 +96,7 @@ import { descendants, folderContents, folderOptions, FoldersHead, FolderTree, Ho
 import { AskButton, ListChat, WithListChat } from "./list-chat";
 import { PastChanges } from "./past-changes";
 import { RecentList } from "./recent-list";
+import { SideHandle } from "./side-handle";
 import { SidebarFoot, SidebarTop } from "./sidebar";
 import { libraryTour, Tour } from "./tour";
 import { DeleteFolderDialog, EditWorkspaceDialog, PlaceTabs, QuestionBar, SearchField, WorkspaceSwitcher } from "./workspaces";
@@ -847,13 +848,6 @@ export function Library() {
 
   /** What is under each folder in the sidebar, by folder. */
   const inFolders = folderContents(papers, writing ?? NO_NOTEBOOKS);
-  function searchAll() {
-    // Notebooks have a search of their own, which stays in the place.
-    if (!place || place.tab === "notebooks" || place.tab === "media") go({ ...(place ?? hub), tab: "recent" });
-    searchIn("all");
-    setDrawer(null);
-    setTimeout(() => document.querySelector<HTMLInputElement>(".placeBar input")?.focus(), 0);
-  }
   const resumeLine = resume && !adding && (
     <Link className="resumeLine" href={`/papers/${resume.id}`}>
       <BookmarkIcon />
@@ -894,9 +888,6 @@ export function Library() {
   return (
     <div className="library">
       <div className="libTools">
-        <button type="button" className="iconButton" aria-label="Search all workspaces" title="Search all workspaces" onClick={searchAll}>
-          <Search />
-        </button>
         <AccountButton
           onSettings={() => setSettings("account")}
           onTour={() => {
@@ -939,6 +930,7 @@ export function Library() {
         >
           <MenuIcon />
         </button>
+        <SideHandle side="folders" />
         <SidebarTop>
           {workspace && (
             <HomeLink
@@ -1062,13 +1054,15 @@ export function Library() {
       {place && (
         <WithListChat
           open={asking}
-          label={isWorkspace ? "Ask this workspace" : "Ask this folder"}
+          label={isWorkspace ? "Workspace AI" : "Ask this folder"}
           chat={
             view.kind === "folder" && (
               <ListChat
                 key={view.id}
                 path={`folders/${view.id}`}
                 open={asking}
+                name={isWorkspace ? "Workspace AI" : undefined}
+                first={isHub && <PastChanges onUndone={reload} />}
                 papers={folderPapers}
                 intro={
                   folderPapers.length
@@ -1215,8 +1209,7 @@ export function Library() {
               />
             )}
             <span className="headerSpacer" />
-            {canAsk && <AskButton label={isWorkspace ? "Ask this workspace" : "Ask this folder"} open={asking} onToggle={() => setAsking(!asking)} />}
-            {isHub && <PastChanges onUndone={reload} />}
+            {canAsk && <AskButton label={isWorkspace ? "Workspace AI" : "Ask this folder"} open={asking} onToggle={() => setAsking(!asking)} />}
             <span data-tour="add-paper" className="addSplit">
               <button
                 type="button"

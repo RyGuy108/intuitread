@@ -43,6 +43,7 @@ const isPdf = (path: string) => extname(path).toLowerCase() === ".pdf" && exists
 const api = (path: string, init: RequestInit = {}) => fetch(`${front.url}/api/v1${path}`, { ...init, headers: { ...init.headers, [TOKEN_HEADER]: token } });
 
 function showWindow(path?: string): void {
+  if (isQuitting()) return;
   if (path && showPoppedOut(front, path)) return;
   const window = mainWindow();
   if (!window) return void openWindow(front, path);
@@ -177,7 +178,7 @@ async function start(): Promise<void> {
   Menu.setApplicationMenu(
     buildMenu({
       openPdf: () => void choosePdfs(),
-      newWindow: () => openWindow(front, LIBRARY),
+      newWindow: () => void (isQuitting() || openWindow(front, LIBRARY)),
       fromDocker: () => void bringOverFromDocker(library).catch(report),
       showLibrary: showLibraryFolder,
       openSettings,
@@ -191,6 +192,7 @@ async function start(): Promise<void> {
   popOutAgain(front);
   writePrivate(connectionFile(), JSON.stringify({ url: front.url, token, links: LINKS_URL }));
   await backend.ready;
+  if (isQuitting()) return;
   ready = true;
   log().write(`ready after ${Date.now() - started} ms\n`);
   await addPdfs(waiting.splice(0));

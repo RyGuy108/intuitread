@@ -8,7 +8,7 @@ import { setAccount, useAccount } from "@/lib/account";
 import { client, type Account, type Invitation } from "@/lib/api";
 
 import { BotCheck } from "./bot-check";
-import { GoogleMark } from "./icons";
+import { BrandMark, GoogleMark } from "./icons";
 import { ThemePicker } from "./theme-picker";
 
 export const MIN_PASSWORD = 10;
@@ -288,7 +288,9 @@ export function SignInPage() {
   return (
     <div className="signInPage">
       <section className="signInCard" aria-labelledby="sign-in-title">
-        <p className="brand">IntuitRead</p>
+        <p className="brand">
+          <BrandMark /> IntuitRead
+        </p>
         <h1 id="sign-in-title">{creating ? "Create an account" : "Sign in"}</h1>
         <Notice />
         {creating ? <SignUpForm onDone={setAccount} /> : <SignInForm onDone={setAccount} />}
@@ -384,7 +386,9 @@ export function JoinPage() {
   return (
     <div className="signInPage">
       <section className="signInCard" aria-labelledby="join-title">
-        <p className="brand">IntuitRead</p>
+        <p className="brand">
+          <BrandMark /> IntuitRead
+        </p>
         <h1 id="join-title">{invitation?.team ? `Join ${invitation.team}` : home ? "Invitation" : "Create an account"}</h1>
         {error && (
           <p className="error" role="alert">
@@ -444,7 +448,9 @@ export function ResetPage() {
   return (
     <div className="signInPage">
       <section className="signInCard" aria-labelledby="reset-title">
-        <p className="brand">IntuitRead</p>
+        <p className="brand">
+          <BrandMark /> IntuitRead
+        </p>
         <h1 id="reset-title">Set a new password</h1>
         <form className="detailsForm" onSubmit={submit}>
           <PasswordField label="New password" hint="Other browsers are signed out." isNew autoFocus value={password} onChange={setPassword} />

@@ -28,7 +28,7 @@ from app.services.mailboxes import is_throwaway, mailbox_of
 from app.services.plans import PlanLimits
 from tests.test_accounts import API, BO
 from tests.test_ai_costs import OPUS, PAPER, SONNET, FakeClaude, _usage
-from tests.test_credits import _give, _run, _try_pro, _use
+from tests.test_credits import _give, _run, _try_plus, _use
 from tests.test_hosting import HOSTED, Sent, invite, mail, on_plan, put_on_plan
 from tests.test_sign_in import FakeGoogle, code_in, google, run_sql
 
@@ -331,7 +331,7 @@ def test_it_does_not_start_with_a_hole_in_the_limits(
 
 def test_an_account_made_again_gets_no_second_trial(hosted: TestClient, mail: Sent) -> None:
     now = datetime.now(UTC)
-    assert _try_pro(hosted, make(hosted, mail, "ada@gmail.com"), now)
+    assert _try_plus(hosted, make(hosted, mail, "ada@gmail.com"), now)
     hosted.post(f"{API}/account/delete", json={"password": "correct horse"})
-    assert not _try_pro(hosted, make(hosted, mail, "a.da+2@gmail.com"), now)
-    assert _try_pro(hosted, make(hosted, mail, "bo@gmail.com"), now)
+    assert not _try_plus(hosted, make(hosted, mail, "a.da+2@gmail.com"), now)
+    assert _try_plus(hosted, make(hosted, mail, "bo@gmail.com"), now)

@@ -6,15 +6,13 @@ import { type ChangesMade, client, type ListMessage } from "@/lib/api";
 import { undoableChanges } from "@/lib/changes";
 
 import { ChangesList } from "./changes-made";
-import { Dialog } from "./dialog";
 
 /**
  * What the library's AI assistant changed before it was taken out of the app, for as long as it can
- * be undone. A button that is not there when there is nothing to undo, as for anyone new.
+ * be undone. It stands in the chat of the workspace, and is not there when there is nothing to undo, as for anyone new.
  */
 export function PastChanges({ onUndone }: { onUndone: () => void }) {
   const [changes, setChanges] = useState<Array<{ asked: string; answer: ListMessage }>>([]);
-  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     let gone = false;
@@ -36,23 +34,17 @@ export function PastChanges({ onUndone }: { onUndone: () => void }) {
 
   if (!changes.length) return null;
   return (
-    <>
-      <button className="button" onClick={() => setOpen(true)}>
-        Undo AI changes
-      </button>
-      {open && (
-        <Dialog title="Changes made by the AI assistant" className="pastChanges" onClose={() => setOpen(false)}>
-          <p className="hint">The assistant is no longer in the app. You can undo what it did for 30 days.</p>
-          {changes.map(({ asked, answer }) => (
-            <section key={answer.id}>
-              <p>&ldquo;{asked}&rdquo;</p>
-              {answer.extra.changes && (
-                <ChangesList messageId={answer.id} changes={answer.extra.changes} onUndone={(made) => undone(answer.id, made)} />
-              )}
-            </section>
-          ))}
-        </Dialog>
-      )}
-    </>
+    <details className="pastChanges">
+      <summary>Undo AI changes</summary>
+      <p className="hint">Made by the earlier AI assistant, which is no longer in the app. You can undo each for 30 days.</p>
+      {changes.map(({ asked, answer }) => (
+        <section key={answer.id}>
+          <p>&ldquo;{asked}&rdquo;</p>
+          {answer.extra.changes && (
+            <ChangesList messageId={answer.id} changes={answer.extra.changes} onUndone={(made) => undone(answer.id, made)} />
+          )}
+        </section>
+      ))}
+    </details>
   );
 }

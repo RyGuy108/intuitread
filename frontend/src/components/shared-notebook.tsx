@@ -12,6 +12,7 @@ import { commentOnShared, readShared, sharedPicture, type SharedNotebook } from 
 
 import { useFormatter } from "./cite-tools";
 import { withoutLabel } from "./gallery-panel";
+import { BrandMark } from "./icons";
 import { ArgumentWithView } from "./notebook-argument";
 import { CommentBox, useOpenThread } from "./notebook-comments";
 import { FootnoteList } from "./notebook-footnote";
@@ -96,7 +97,9 @@ export function SharedNotebookPage() {
   return (
     <div className="signInPage">
       <section className="signInCard">
-        <p className="brand">IntuitRead</p>
+        <p className="brand">
+          <BrandMark /> IntuitRead
+        </p>
         {error ? (
           <p role="alert">{error}</p>
         ) : (
@@ -211,7 +214,9 @@ function Shared({ token, notebook }: { token: string; notebook: SharedNotebook }
     <NotebookProvider value={view}>
       <div className="sharedNotebook">
         <header className="sharedBar">
-          <p className="brand">IntuitRead</p>
+          <p className="brand">
+            <BrandMark /> IntuitRead
+          </p>
           <p>
             Select words to comment on them. Open until {LONG.format(new Date(notebook.expires_at))}.
           </p>
