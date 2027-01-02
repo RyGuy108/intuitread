@@ -130,6 +130,19 @@ test("links open the app where they lead, also when it was closed", async () => 
   await desk.page.waitForURL((url) => url.pathname === path);
 });
 
+test("quitting goes on when the system brings the app forward meanwhile", async () => {
+  test.skip(process.platform !== "darwin", "only a Mac says so");
+  await desk.open();
+  await expect(desk.page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+  const program = desk.app.process();
+  // As just after a link opened the app: the word that it is in front comes late.
+  await desk.app.evaluate(({ app }) => {
+    for (const wait of [20, 50, 150, 300, 600]) setTimeout(() => app.emit("activate"), wait);
+    app.quit();
+  });
+  await expect.poll(() => program.exitCode).toBe(0);
+});
+
 test("words are found in the page, and exports are saved", async () => {
   await desk.open([desk.file("paper.pdf", PAPER)]);
   await desk.page.waitForURL(/\/papers\//);

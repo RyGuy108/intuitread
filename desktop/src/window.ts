@@ -31,8 +31,12 @@ const popouts = new Map<string, BrowserWindow>();
 const PLACES_KEPT = 100;
 const mac = process.platform === "darwin";
 let leaving = false;
+let stopping = false;
 app.on("before-quit", () => (leaving = true));
-app.on("activate", () => (leaving = false));
+app.on("will-quit", () => (stopping = true));
+app.on("activate", () => {
+  if (!isQuitting()) leaving = false;
+});
 
 /** A page that closes its own window would otherwise be gone before anything is saved. */
 const CLOSE = "close-this-window";
@@ -81,6 +85,8 @@ const buttons = (background: string) => {
 const finders = new WeakMap<BrowserWindow, Finder>();
 export const finderOf = (window: BrowserWindow) => finders.get(window);
 const closing = new WeakSet<BrowserWindow>();
+/** Its windows are saving, or are gone and the library is being closed. Nothing may open then, or the app stays. */
+export const isQuitting = () => stopping || (leaving && BrowserWindow.getAllWindows().some((each) => closing.has(each)));
 
 /** The window in front, or any other that is open or still loading. */
 export function currentWindow(): BrowserWindow | undefined {
@@ -108,6 +114,7 @@ export function raise(window: BrowserWindow): void {
  * app, its server too, would otherwise stand still until it is answered.
  */
 export function ask(options: Electron.MessageBoxOptions): Promise<Electron.MessageBoxReturnValue> {
+  if (isQuitting()) return Promise.resolve({ response: options.cancelId ?? 0, checkboxChecked: false });
   const window = currentWindow();
   if (!window) return dialog.showMessageBox(options);
   if (!window.isVisible()) window.show();

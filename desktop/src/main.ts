@@ -13,7 +13,7 @@ import { LINKS_URL, pageOf } from "./links";
 import { buildMenu } from "./menu";
 import { Backend, LibraryError, log, Website } from "./servers";
 import { checkForUpdates, keepUpToDate } from "./updates";
-import { ask, closePopouts, currentWindow, mainWindow, openWindow, popOutAgain, raise, setUpSession, showPoppedOut } from "./window";
+import { ask, closePopouts, currentWindow, isQuitting, mainWindow, openWindow, popOutAgain, raise, setUpSession, showPoppedOut } from "./window";
 
 const token = randomBytes(32).toString("hex");
 let front: Front;
@@ -233,6 +233,7 @@ if (process.argv.includes(MCP_SWITCH)) {
     if (link) openLink(link);
   });
   app.on("activate", () => {
+    if (isQuitting()) return;
     leaving = false;
     if (!front) return;
     const window = currentWindow();

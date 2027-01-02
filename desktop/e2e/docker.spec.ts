@@ -13,7 +13,7 @@ const containers = () => execFileSync("docker", ["ps", "-a", "--format", "{{.Nam
 test("a new app offers to bring over the library of the Docker version", async () => {
   test.setTimeout(180_000);
   const before = containers();
-  const desk = new Desk();
+  const desk = new Desk({ docker: true });
   try {
     await desk.open();
     const said = await desk.answer("Bring Over");
