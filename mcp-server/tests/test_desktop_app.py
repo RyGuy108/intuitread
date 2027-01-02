@@ -38,6 +38,9 @@ async def test_follows_the_app_when_it_is_opened_again(
         ("http://127.0.0.1:5002/api/v1/papers", "second"),
     ]
     assert api.reader_url("p1") == "http://127.0.0.1:5002/papers/p1"
+    links = {"url": "http://127.0.0.1:5002", "token": "t", "links": "https://intuitread.com/open#"}
+    file.write_text(json.dumps(links))
+    assert api.reader_url("p1") == "https://intuitread.com/open#/papers/p1"
     await api.aclose()
 
 

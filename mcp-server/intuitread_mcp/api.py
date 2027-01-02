@@ -47,7 +47,10 @@ class Config:
         try:
             found = json.loads(self.connection_file.read_text(encoding="utf-8"))
             return replace(
-                self, api_url=found["url"], web_url=found["url"], app_token=found["token"]
+                self,
+                api_url=found["url"],
+                web_url=found.get("links", found["url"]),
+                app_token=found["token"],
             )
         except (OSError, ValueError, KeyError) as error:
             raise ApiError(OPEN_THE_APP) from error

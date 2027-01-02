@@ -8,7 +8,7 @@ import { delimiter, join } from "node:path";
 
 import { libraryFolder, recall, remember } from "./files";
 import { log, startPython, type Said } from "./servers";
-import { ask as showMessage, currentWindow } from "./window";
+import { ask as showMessage, currentWindow, isQuitting } from "./window";
 
 /** Apps opened from the Dock or the Start menu do not know where a terminal would find Docker. */
 function dockerProgram(): string | null {
@@ -136,7 +136,7 @@ export async function offerDockerOnce(host: App): Promise<void> {
   mkdirSync(place, { recursive: true });
   const found = await ask(["--look"], place);
   // Docker may not be running now. Then it is looked for the next time.
-  if (found.event !== "found") return;
+  if (found.event !== "found" || isQuitting()) return;
   remember({ askedAboutDocker: true });
   if (found.papers) await bringOverFromDocker(host);
 }

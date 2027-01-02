@@ -13,6 +13,8 @@ module.exports = {
   directories: { output: "release", buildResources: "build" },
   files: ["dist/**", "package.json"],
   extraResources: [{ from: "stage", to: "server", filter: ["**/*"] }],
+  // Links that the website's page /open hands over (src/links.ts). Windows is told in build/open-with.nsh.
+  protocols: [{ name: "IntuitRead link", schemes: ["intuitread"] }],
   electronLanguages: ["en", "en-US"],
   publish: { provider: "github", owner: "RyGuy108", repo: "intuitread" },
   electronFuses: {

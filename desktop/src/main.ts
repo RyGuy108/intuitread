@@ -9,13 +9,16 @@ import { MCP_SWITCH, offerClaude, runMcpServer } from "./claude";
 import { bringOverFromDocker, offerDockerOnce, showLibraryFolder } from "./docker";
 import { connectionFile, libraryFolder, settingsFile, writePrivate } from "./files";
 import { openFront, TOKEN_HEADER, type Front } from "./front";
+import { LINKS_URL, pageOf } from "./links";
 import { buildMenu } from "./menu";
 import { Backend, LibraryError, log, Website } from "./servers";
 import { checkForUpdates, keepUpToDate } from "./updates";
-import { ask, closePopouts, currentWindow, mainWindow, openWindow, popOutAgain, raise, setUpSession, showPoppedOut } from "./window";
+import { ask, closePopouts, currentWindow, isQuitting, mainWindow, openWindow, popOutAgain, raise, setUpSession, showPoppedOut } from "./window";
 
 const token = randomBytes(32).toString("hex");
 let front: Front;
+/** The library is open, and its pages can be shown. */
+let ready = false;
 let quitting = false;
 /** The reader asked to quit, and the windows are saving before they close. */
 let leaving = false;
@@ -23,6 +26,8 @@ let leaving = false;
 const LIBRARY = "/?fresh=1";
 /** PDFs opened with the app before it was ready for them. */
 const waiting: string[] = [];
+/** A link opened with the app before it was ready for it. */
+let waitingLink: string | null = null;
 
 const backend: Backend = new Backend(token, () => front.url, (error) => void cannotGoOn(error, () => backend.start()));
 const website: Website = new Website((error) => void cannotGoOn(error, () => website.start()));
@@ -33,6 +38,7 @@ const pdfsIn = (argv: string[]) =>
     .slice(1)
     .map((each) => (each.startsWith("file://") ? fileURLToPath(each) : each))
     .filter(isPdf);
+const linkIn = (argv: string[]) => argv.map(pageOf).find((page) => page !== null) ?? null;
 const isPdf = (path: string) => extname(path).toLowerCase() === ".pdf" && existsSync(path);
 const api = (path: string, init: RequestInit = {}) => fetch(`${front.url}/api/v1${path}`, { ...init, headers: { ...init.headers, [TOKEN_HEADER]: token } });
 
@@ -69,6 +75,11 @@ async function addPdfs(paths: string[]): Promise<void> {
 function openPdfs(paths: string[]): void {
   if (front) void addPdfs(paths);
   else waiting.push(...paths);
+}
+
+function openLink(page: string): void {
+  if (ready) showWindow(page);
+  else waitingLink = page;
 }
 
 async function choosePdfs(): Promise<void> {
@@ -178,10 +189,13 @@ async function start(): Promise<void> {
   void website.start().catch(() => {});
   openWindow(front);
   popOutAgain(front);
-  writePrivate(connectionFile(), JSON.stringify({ url: front.url, token }));
+  writePrivate(connectionFile(), JSON.stringify({ url: front.url, token, links: LINKS_URL }));
   await backend.ready;
+  ready = true;
   log().write(`ready after ${Date.now() - started} ms\n`);
   await addPdfs(waiting.splice(0));
+  if (waitingLink) showWindow(waitingLink);
+  waitingLink = null;
   keepUpToDate();
   await offerDockerOnce(library);
 }
@@ -204,14 +218,22 @@ if (process.argv.includes(MCP_SWITCH)) {
 } else {
   app.on("second-instance", (_, argv) => {
     const pdfs = pdfsIn(argv);
-    if (pdfs.length) openPdfs(pdfs);
+    const link = linkIn(argv);
+    if (link) openLink(link);
+    else if (pdfs.length) openPdfs(pdfs);
     else if (front) showWindow();
   });
   app.on("open-file", (event, path) => {
     event.preventDefault();
     if (isPdf(path)) openPdfs([path]);
   });
+  app.on("open-url", (event, url) => {
+    event.preventDefault();
+    const link = pageOf(url);
+    if (link) openLink(link);
+  });
   app.on("activate", () => {
+    if (isQuitting()) return;
     leaving = false;
     if (!front) return;
     const window = currentWindow();
@@ -231,5 +253,6 @@ if (process.argv.includes(MCP_SWITCH)) {
       .finally(() => app.quit());
   });
   waiting.push(...pdfsIn(process.argv));
+  waitingLink ??= linkIn(process.argv);
   void start().catch(report);
 }

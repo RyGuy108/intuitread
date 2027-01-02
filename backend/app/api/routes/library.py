@@ -218,7 +218,7 @@ async def export_folder(
         titles,
         app,
         # Only an address IntuitRead is known to run at: a made-up one would end up in the files.
-        opened_at if opened_at in settings.cors_origins else None,
+        (settings.links_url or opened_at) if opened_at in settings.cors_origins else None,
     )
     filename = f"{safe_filename(folder.name)} ({app.value.capitalize()}).zip"
     return Response(

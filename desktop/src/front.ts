@@ -5,6 +5,8 @@ import { timingSafeEqual } from "node:crypto";
 import { Agent, createServer, request, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
+import { isPage } from "./links";
+
 /** Below the ports that systems hand out by themselves. If another program has it, the next is tried. */
 const FIRST_PORT = 21737;
 const TRIES = 20;
@@ -22,6 +24,8 @@ interface Behind {
 
 export interface Front {
   url: string;
+  /** Shows a page that a link leads to. */
+  onLink: (path: string) => void;
   /** Resolves when nothing is being saved any more. */
   saved: (withinMs: number) => Promise<void>;
   close: () => void;
@@ -31,8 +35,6 @@ const agent = new Agent({ keepAlive: true });
 const isVisit = ({ headers }: IncomingMessage) =>
   // Not a picture or a frame in some website, which could move the reader's window at will.
   (headers["sec-fetch-dest"] ?? "document") === "document" && (headers["sec-fetch-mode"] ?? "navigate") === "navigate";
-/** Pages that links from Claude or from exported notes lead to. */
-const LINK = /^\/((?:papers|notebooks)\/[0-9a-f]{32})?(\?[^#]*)?$/;
 
 export async function openFront(behind: Behind): Promise<Front> {
   let saving = 0;
@@ -70,7 +72,7 @@ export async function openFront(behind: Behind): Promise<Front> {
     const failed = () => say(outgoing, 503, "IntuitRead could not start.");
     if (path.startsWith("/auth/callback")) return void pass(incoming, outgoing, behind.backend()).catch(failed);
     if (!fromTheApp(incoming)) {
-      if (incoming.method === "GET" && LINK.test(path) && isVisit(incoming)) {
+      if (incoming.method === "GET" && isPage(path) && isVisit(incoming)) {
         behind.onLink(path);
         return page(outgoing, "Opened in IntuitRead", "You can close this tab.");
       }
@@ -92,6 +94,7 @@ export async function openFront(behind: Behind): Promise<Front> {
   const port = await listen(server);
   return {
     url: `http://127.0.0.1:${port}`,
+    onLink: behind.onLink,
     saved: (withinMs) =>
       new Promise((resolve) => {
         if (saving === 0) return resolve();

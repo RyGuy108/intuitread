@@ -15,6 +15,16 @@ The library is a folder: `~/Library/Application Support/IntuitRead/library` on a
 `%LOCALAPPDATA%\IntuitRead\library` on Windows and `~/.config/IntuitRead/library` on Linux. Beside it,
 `server.log` says what went wrong. `settings.txt` inside it takes the same names as `.env`.
 
+## Links
+
+Links to the app from outside it, as in exported notes or from Claude, start with
+`https://intuitread.com/open#`, followed by the page, such as `/papers/<id>`. That page of the website opens
+`intuitread://open/papers/<id>`, which the installers give to the app, and offers the download to those who
+don't have it. `src/links.ts` says which pages a link may lead to. An AppImage is known to the system only
+when a program such as AppImageLauncher has put it in the menu. A link only names something in
+one's own library, so it shows nobody else anything. What others can open is a team's folder, for its
+members, and a notebook that its owner has shared for comments, both on a hosted copy.
+
 ## Separate windows
 
 A page opens a paper or notebook in a window of its own with `window.open(path, name, "popup,width=…,height=…")`.
