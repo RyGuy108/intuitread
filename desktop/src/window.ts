@@ -102,7 +102,7 @@ export function mainWindow(): BrowserWindow | undefined {
 const isPopout = (window: BrowserWindow) => [...popouts.values()].includes(window);
 
 /** A page that is still opening can go somewhere itself just then, which drops what was asked for. */
-export async function goTo(window: BrowserWindow, url: string): Promise<void> {
+export async function visit(window: BrowserWindow, url: string): Promise<void> {
   const { webContents } = window;
   let there = false;
   const arrived = (_: unknown, at: string) => void (there ||= at === url);
